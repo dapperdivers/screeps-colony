@@ -177,3 +177,9 @@ test('builders draw from containers as well as piles', () => {
   assert.deepEqual(fetch({ allStructures: [box(49)] }), []);
   assert.deepEqual(fetch({ allStructures: [box(49)], dropped: [{ id: 'pile', resourceType: 'energy', amount: 80 }] }), [['pickup', 'pile']]);
 });
+
+test('builders put a lost container before extensions that are already begun, but after the tower', () => {
+  const sites = [{ id: 'begun', structureType: 'extension', progress: 50 }, { id: 'box', structureType: 'container', progress: 0 }];
+  assert.deepEqual(act('builder', true, { sites }), [['build', 'box']]);
+  assert.deepEqual(act('builder', true, { sites: [...sites, { id: 'tower', structureType: 'tower' }] }), [['build', 'tower']]);
+});

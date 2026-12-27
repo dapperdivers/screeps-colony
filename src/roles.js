@@ -180,9 +180,12 @@ function deliver(creep) {
 
 /** @param {Creep} creep */
 function build(creep) {
-  // The tower protects everything else, so it is built first. Then one site at a time: only a finished one is of use.
+  // The tower protects everything else, so it is built first, then containers, also when one has to be replaced while
+  // extensions are waiting. Of the rest the site that is furthest along: only a finished one is of use.
+  const first = (type) => creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === type });
   const site =
-    creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === STRUCTURE_TOWER }) ||
+    first(STRUCTURE_TOWER) ||
+    first(STRUCTURE_CONTAINER) ||
     creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => b.progress - a.progress)[0];
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });
