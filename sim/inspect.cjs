@@ -156,9 +156,15 @@ function report(summary, terrain, errors = []) {
   const lines = [`Ran ${ticks} ticks, ${errors.length} errors`];
   if (errors.length) lines.push(`  first: ${errors[0].split('\n')[0]}`);
   lines.push('Sources (harvested / could supply)');
-  for (const { source, harvested: got, supply } of summary.sources) {
-    lines.push(`  ${source.room} ${source.x},${source.y}: ${got} / ${supply} (${percent(got, supply)})`);
-  }
+  // The home room's sources get a line each and the others share one, so the report stays short.
+  const gave = (label, list) => {
+    const got = list.reduce((sum, s) => sum + s.harvested, 0);
+    const supply = list.reduce((sum, s) => sum + s.supply, 0);
+    lines.push(`  ${label}: ${got} / ${supply} (${percent(got, supply)})`);
+  };
+  for (const s of summary.sources.filter((s) => s.source.room === ROOM)) gave(`${ROOM} ${s.source.x},${s.source.y}`, [s]);
+  const others = summary.sources.filter((s) => s.source.room !== ROOM);
+  if (others.length) gave(`${others.length} in other rooms`, others);
   lines.push(
     'Energy in',
     row('harvested', harvested),
@@ -173,7 +179,13 @@ function report(summary, terrain, errors = []) {
     `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})`,
     'Creeps, share of ticks   working  moving  neither',
   );
-  for (const [role, { working, moving, neither }] of Object.entries(summary.roles)) {
+  const roles = Object.entries(summary.roles);
+  if (roles.length > 6) {
+    const rest = { working: 0, moving: 0, neither: 0 };
+    for (const [, share] of roles.splice(5)) for (const key in rest) rest[key] += share[key];
+    roles.push(['(other roles)', rest]);
+  }
+  for (const [role, { working, moving, neither }] of roles) {
     const total = working + moving + neither;
     lines.push(`  ${role.padEnd(21)}${[working, moving, neither].map((n) => percent(n, total).padStart(8)).join('')}`);
   }

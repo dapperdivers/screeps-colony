@@ -63,11 +63,14 @@ test('an old creep leaves nothing of its body, a killed young one does', () => {
 });
 
 test('the report fits in 80 lines', () => {
-  const names = ['harvester', 'upgrader', 'builder', 'miner', 'hauler', 'defender'].map((role) => `${role}-1`);
+  const names = ['harvester', 'upgrader', 'builder', 'miner', 'hauler', 'defender', 'claimer', 'scout'].map((role) => `${role}-1`);
   const creeps = names.map((name, i) => creep(0, 11 + i, name));
-  const tracker = createTracker([source, { ...source, _id: 's2', x: 36 }, spawn(300), ...creeps]);
-  tracker.tick([source, spawn(300), ...creeps], []);
+  const away = Array.from({ length: 8 }, (_, i) => ({ ...source, _id: `n${i}`, room: 'W0N2' }));
+  const tracker = createTracker([source, { ...source, _id: 's2', x: 36 }, ...away, spawn(300), ...creeps]);
+  const harvests = away.map((s) => event(EVENT.harvest, 'scout-1', { targetId: s._id, amount: 2 }));
+  tracker.tick([source, ...away, spawn(300), ...creeps], harvests);
   const lines = report(tracker.summary(), '0'.repeat(2500), ['ERROR a\nstack']).split('\n');
   assert.ok(lines.length <= 80, `${lines.length} lines`);
-  assert.match(lines.at(-25), /^\.{10}S\.hubmhd/);
+  assert.ok(lines.includes('  8 in other rooms: 16 / 24000 (0.1%)'));
+  assert.match(lines.at(-25), /^\.{10}Shubmhdcs\./);
 });
