@@ -18,9 +18,10 @@ function run(room) {
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
-  const home = nextCreep({ ...economy.survey(room, spawn), remoteIncome: income }, capacity);
+  const colony = economy.survey(room, spawn);
+  const home = nextCreep({ ...colony, remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet.
-  const away = home ? null : remote.nextCreep(abroad, capacity);
+  const away = home || colony.hasSites ? null : remote.nextCreep(abroad, capacity);
   const next = home || away;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
