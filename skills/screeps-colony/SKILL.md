@@ -17,7 +17,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
-| Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
+| Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
 | Versus workflow | 20,000 ticks against TooAngel on seeds 1, 2 and 3, after every merge | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -45,7 +45,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - TooAngel reaches level 2 by tick 750, then spends until about tick 4,000 on five extensions before it upgrades
   again. A match shorter than 5,000 ticks only compares openings. Three of 5,000 side by side take about 4 minutes;
   run them that long only when an issue asks for it.
-- TooAngel uses `Math.random`, so its side varies a little from run to run. Ours repeats exactly.
+- TooAngel uses `Math.random`, so its side varies from run to run: at 5,000 ticks its score differed up to about 3 times between runs, enough to change the winner. Ours repeats exactly.
 - The bot is downloaded at a pinned commit into a temp folder. Never commit its code or copy from it: TooAngel is AGPL.
 - To see what the other bot is doing, read the world (`server.world.roomObjects`). It doesn't write our `Memory.stats`.
 

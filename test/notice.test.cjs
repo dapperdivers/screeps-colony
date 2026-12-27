@@ -10,3 +10,13 @@ test('score lines go into one notice, other output does not', () => {
 test('a run without scores says so', () => {
   assert.match(notice('Scores', 'npm error'), /No scores/);
 });
+
+test('each map heading is kept before its own table', () => {
+  const lines = [
+    'each side ran for 20000 ticks on the default room',
+    'level (rcl)  4  4  0',
+    'each side ran for 20000 ticks on map 1',
+    'level (rcl)  3  3  0',
+  ];
+  assert.equal(notice('Scores', lines.join('\n')), `::notice title=Scores::${lines.join('%0A')}`);
+});

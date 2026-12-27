@@ -2,9 +2,11 @@
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
 // Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--json file]
+// Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
+// With --map <seed> it plays only that map.
 // Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
-// energy is more than 5% below the ref. Exits 2 if the arguments are bad, the ref is unknown or its simulator run
-// does not finish.
+// energy is more than 5% below the ref, on any map played. Exits 2 if the arguments are bad, the ref is unknown or its
+// simulator run does not finish on any map. Runs go side by side, never more than MAX_PARALLEL or the number of cores.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,6 +15,8 @@ const { execFile, execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const MAX_DROP = 0.05;
+const MAX_PARALLEL = 4;
+const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
 
 // Reads the command line without running git or the simulator. Throws on bad input, so main can exit 2.
 function parseArgs(argv) {
@@ -107,8 +111,25 @@ async function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
   return JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
 }
 
+// Runs the jobs with at most min(MAX_PARALLEL, cores) at once. Returns the results in job order; a null is a run that did not finish.
+async function runPool(jobs, ticks, spawn) {
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      const job = jobs[i];
+      results[i] = await runSim(job.label, job.srcDir, job.jsonFile, ticks, spawn, job.map);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, os.availableParallelism()) }, worker));
+  return results;
+}
+
 // Stands in for a working-tree run that did not finish, so it is reported as a failure.
 const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, pass: false };
+
+const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 
 function row(name, base, head, diff) {
   return `${name.padEnd(24)}${String(base).padStart(14)}${String(head).padStart(14)}${String(diff).padStart(14)}`;
@@ -131,40 +152,74 @@ async function main(argv, spawn = run) {
     return 2;
   }
 
-  let base;
-  let head;
+  const maps = map ? [map] : DEFAULT_MAPS;
+  const multi = maps.length > 1;
+  const tag = (m) => (multi ? ` on ${mapLabel(m)}` : '');
+  let sides;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
-    [base, head] = await Promise.all([
-      runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), ticks, spawn, map),
-      runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), ticks, spawn, map),
+    const jobs = maps.flatMap((m, i) => [
+      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m },
+      { label: `head (working tree)${tag(m)}`, srcDir: path.join(ROOT, 'src'), jsonFile: path.join(tmp, `head-${i}.json`), map: m },
     ]);
-    if (!base) throw new Error(`cannot compare: the simulator run of ${ref} did not finish`);
-    head = head || UNFINISHED;
+    // Every run finishes before any verdict, so a base that did not finish gives exit 2 even if a head also failed.
+    const results = await runPool(jobs, ticks, spawn);
+    sides = maps.map((m, i) => ({ map: m, base: results[2 * i], head: results[2 * i + 1] }));
+    const unfinished = sides.filter((s) => !s.base).map((s) => mapLabel(s.map));
+    if (unfinished.length) {
+      throw new Error(`cannot compare: the simulator run of ${ref} did not finish${multi ? ` (${unfinished.join(', ')})` : ''}`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  const v = verdict(base, head);
 
   const n = (x) => Number(x).toLocaleString('en-US');
+  for (const s of sides) {
+    s.head = s.head || UNFINISHED;
+    s.v = verdict(s.base, s.head);
+    const { base, head, v } = s;
+    console.log('');
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}`);
+    console.log(row('', 'base', 'working tree', 'difference'));
+    console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
+    console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
+    console.log(row('controller progress', n(base.progress), n(head.progress), n(head.progress - base.progress)));
+    console.log(row('total controller energy', n(v.baseEnergy), n(v.headEnergy), n(v.headEnergy - v.baseEnergy)));
+    console.log(row('creeps', base.creeps, head.creeps, head.creeps - base.creeps));
+    console.log(row('max CPU', base.cpuMax, head.cpuMax, (head.cpuMax - base.cpuMax).toFixed(2)));
+    console.log(row('simulator pass', base.pass, head.pass, ''));
+  }
   console.log('');
-  console.log(`each side ran for ${ticks} ticks${map ? ` on map ${map}` : ''}`);
-  console.log(row('', 'base', 'working tree', 'difference'));
-  console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
-  console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
-  console.log(row('controller progress', n(base.progress), n(head.progress), n(head.progress - base.progress)));
-  console.log(row('total controller energy', n(v.baseEnergy), n(v.headEnergy), n(v.headEnergy - v.baseEnergy)));
-  console.log(row('creeps', base.creeps, head.creeps, head.creeps - base.creeps));
-  console.log(row('max CPU', base.cpuMax, head.cpuMax, (head.cpuMax - base.cpuMax).toFixed(2)));
-  console.log(row('simulator pass', base.pass, head.pass, ''));
-  console.log('');
-  console.log(v.ok ? 'OK: no regression against the base' : `FAIL: ${v.reasons.join('; ')}`);
+  const failed = sides.filter((s) => !s.v.ok);
+  if (!multi) {
+    console.log(failed.length ? `FAIL: ${sides[0].v.reasons.join('; ')}` : 'OK: no regression against the base');
+  } else {
+    console.log(
+      failed.length
+        ? `FAIL: ${failed.map((s) => `${mapLabel(s.map)}: ${s.v.reasons.join('; ')}`).join('; ')}`
+        : `OK: no regression against the base on ${sides.map((s) => mapLabel(s.map)).join(' and ')}`,
+    );
+  }
 
   if (jsonOut) {
-    fs.writeFileSync(jsonOut, JSON.stringify({ ref, ...(map && { map }), ticks, base, head, baseEnergy: v.baseEnergy, headEnergy: v.headEnergy, drop: v.drop, ok: v.ok, reasons: v.reasons }, null, 2) + '\n');
+    // Without --map, the top level is the default room (as before) and map 1 is in its own object of the same shape.
+    const entry = (s) => ({
+      ref,
+      ...(s.map && { map: s.map }),
+      ticks,
+      base: s.base,
+      head: s.head,
+      baseEnergy: s.v.baseEnergy,
+      headEnergy: s.v.headEnergy,
+      drop: s.v.drop,
+      ok: s.v.ok,
+      reasons: s.v.reasons,
+    });
+    const out = multi ? { ...entry(sides[0]), map1: entry(sides[1]) } : entry(sides[0]);
+    fs.writeFileSync(jsonOut, JSON.stringify(out, null, 2) + '\n');
   }
-  return v.ok ? 0 : 1;
+  return sides.every((s) => s.v.ok) ? 0 : 1;
 }
 
 if (require.main === module) {
@@ -177,4 +232,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { LEVEL_COST, MAX_DROP, TICKS, controllerEnergy, parseArgs, verdict, main };
+module.exports = { DEFAULT_MAPS, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main };
