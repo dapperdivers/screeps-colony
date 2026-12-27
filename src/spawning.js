@@ -6,6 +6,7 @@ const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const SITE_UPGRADERS = 2; // upgraders at most while a site is open
+const PLENTY = 1000; // energy waiting at the controller that is enough for builders and all upgraders, with remote income
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
@@ -18,10 +19,9 @@ function run(room) {
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
-  const colony = economy.survey(room, spawn);
-  const home = nextCreep({ ...colony, remoteIncome: income }, capacity);
+  const home = nextCreep({ ...economy.survey(room, spawn), remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet.
-  const away = home || colony.hasSites ? null : remote.nextCreep(abroad, capacity);
+  const away = home ? null : remote.nextCreep(abroad, capacity);
   const next = home || away;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
@@ -63,8 +63,10 @@ function nextCreep(colony, capacity) {
     }
   }
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, colony.remoteIncome || 0);
-  // While something is being built, the builders get the energy that more upgraders would take.
-  const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
+  // While something is being built, the builders get the energy that more upgraders would take. Remote mining can bring
+  // more than they use, and what doesn't fit into the container decays.
+  const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
+  const allowed = colony.hasSites && !plenty ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
   if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }

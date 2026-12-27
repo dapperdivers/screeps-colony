@@ -183,11 +183,15 @@ function deliver(creep) {
     (s) => s.structureType !== STRUCTURE_TOWER || s.store[RESOURCE_ENERGY] < s.store.getCapacity(RESOURCE_ENERGY) / 2,
   );
   const attacked = towers.length > 0 && creep.room.find(FIND_HOSTILE_CREEPS).length > 0;
+  // A remote hauler keeps its target while that is hungry: there are many, and each search for the closest is costly.
+  const kept = !attacked && creep.memory.role === 'remoteHauler' && urgent.find((s) => s.id === creep.memory.target);
   const target =
+    kept ||
     (attacked && creep.pos.findClosestByPath(towers)) ||
     creep.pos.findClosestByPath(urgent) ||
     creep.pos.findClosestByPath(towers);
   if (!target) return false;
+  if (creep.memory.role === 'remoteHauler') creep.memory.target = target.id;
   if (creep.transfer(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) creep.moveTo(target, { reusePath: 10 });
   return true;
 }

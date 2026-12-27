@@ -174,3 +174,11 @@ test('while a site is open there are at most 2 upgraders, so the builders get th
   assert.equal(s({ upgraders: 2 }), null);
   assert.equal(s({ upgraders: 2, hasSites: false }).role, 'upgrader');
 });
+
+test('while a site is open, remote energy that piles up brings more upgraders than 2', () => {
+  const s = (over) => nextCreep(colony({ upgraders: 2, upgraderWork: 4, hasSites: true, builders: 4, ...over }), 300);
+  assert.equal(s({ pile: 1000 }), null);
+  assert.equal(s({ pile: 999, remoteIncome: 5 }), null);
+  assert.equal(s({ pile: 1000, remoteIncome: 5 }).role, 'upgrader');
+  assert.equal(s({ pile: 1000, remoteIncome: 5, upgraders: 6 }), null);
+});
