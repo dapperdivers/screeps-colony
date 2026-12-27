@@ -68,6 +68,7 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, count }) 
   return picked;
 }
 
+/** @param {Room} room */
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   if (!spawn) return;
@@ -79,8 +80,9 @@ function run(room) {
 
   const blocked = new Set();
   const occupied = new Set();
+  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
   for (const o of [...structures, ...sites]) {
-    (OBSTACLE_OBJECT_TYPES.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
+    (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
   }
   const terrain = room.getTerrain();
   const positions = plan({
