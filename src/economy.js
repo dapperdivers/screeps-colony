@@ -123,6 +123,7 @@ function survey(room, spawn) {
   const haulers = role('hauler');
   const upgraders = role('upgrader');
   const pile = dropPile(room);
+  const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -143,7 +144,8 @@ function survey(room, spawn) {
     upgraders: upgraders.length,
     upgraderWork: upgraders.reduce((n, c) => n + parts(c, WORK), 0),
     pile: pile ? pile.amount : 0,
-    hasSites: room.find(FIND_MY_CONSTRUCTION_SITES).length > 0,
+    hasSites: sites.length > 0,
+    towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
   };
 }
 

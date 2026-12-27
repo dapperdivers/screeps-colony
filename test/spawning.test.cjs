@@ -108,6 +108,15 @@ test('builders are only made when there is something to build', () => {
   assert.equal(nextCreep(colony({ hasSites: true, builders: 2 }), 300), null);
 });
 
+test('builders for a tower come before the second source, but not before the first one is supplied', () => {
+  const s = (over) => colony({ sources: [source(), source({ id: 'far', miners: 0 })], hasSites: true, towerSite: true, ...over });
+  assert.equal(nextCreep(s({ builders: 2 }), 300).role, 'builder');
+  assert.equal(nextCreep(s({ builders: 3 }), 300).role, 'miner');
+  assert.equal(nextCreep(s({ upgraders: 0 }), 300).role, 'upgrader');
+  assert.equal(nextCreep(s({ sources: [source({ carry: 0 }), source()], harvesters: 1 }), 300).role, 'hauler');
+  assert.equal(nextCreep(dead({ hasSites: true, towerSite: true }), 300).role, 'harvester');
+});
+
 test('builder bodies fit the budget and stop growing at four units', () => {
   assert.equal(bodyFor(199).length, 0);
   assert.equal(bodyFor(300).length, 3);
