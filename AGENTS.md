@@ -12,7 +12,7 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
 - Don't loosen a pass condition in `sim/` to make a change pass. Changing one needs its own issue.
 - Never commit a Screeps token.
 - Read `GOALS.md` for what matters now, and `docs/PLAYBOOK.md` before you design something other bots have solved.
-- `npm run bench` is the benchmark that runs after every merge. Its output must keep one `RESULT {json}` line per map.
+- `npm run bench` is the benchmark that runs after every merge. Its output must keep one `RESULT {json}` line per map, and it also prints one more per map for the raid (`"scenario":"raid"`, 2,000 ticks).
 - Long runs belong in CI. Every pull request that touches `src/` or `sim/` gets a 20,000-tick comparison with `main` from
   the Compare workflow. Don't run more than 2,000 ticks in a knight's sandbox: it is about ten times slower.
 - `skills/` holds the skills these knights load. If you learn something the next task needs, add it there in the same
