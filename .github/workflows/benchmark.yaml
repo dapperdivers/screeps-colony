@@ -28,4 +28,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run bench
+      - name: Benchmark
+        run: |
+          code=0
+          npm run bench > out.txt 2>&1 || code=$?
+          cat out.txt
+          node tools/notice.cjs "Scores" out.txt
+          exit "$code"

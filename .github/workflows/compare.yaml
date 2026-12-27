@@ -32,5 +32,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           code=0
-          npm run compare -- "$BASE" --ticks 20000 || code=$?
+          npm run compare -- "$BASE" --ticks 20000 > out.txt 2>&1 || code=$?
+          cat out.txt
+          node tools/notice.cjs "Scores" out.txt
           if [ "$code" -gt 1 ]; then exit "$code"; fi
