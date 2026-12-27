@@ -1,0 +1,185 @@
+// Places tower, extension and container sites near the spawn whenever the controller level allows more.
+const economy = require('economy');
+
+const MAX_RANGE = 10;
+
+const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const key = (x, y) => y * 50 + x;
+
+// Numbers every tile a creep can walk to from the start position: 1 for the start, one more for each step.
+// Plain arrays keep this cheap on CPU.
+function reachable(start, closed) {
+  const seen = new Uint16Array(2500);
+  const queue = [key(start.x, start.y)];
+  seen[queue[0]] = 1;
+  for (let i = 0; i < queue.length; i++) {
+    const cx = queue[i] % 50;
+    const cy = (queue[i] - cx) / 50;
+    for (let y = Math.max(cy - 1, 0); y <= Math.min(cy + 1, 49); y++) {
+      for (let x = Math.max(cx - 1, 0); x <= Math.min(cx + 1, 49); x++) {
+        const tile = key(x, y);
+        if (seen[tile] || closed[tile]) continue;
+        seen[tile] = seen[queue[i]] + 1;
+        queue.push(tile);
+      }
+    }
+  }
+  return seen;
+}
+
+function nextTo(tiles, pos) {
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      if ((dx || dy) && tiles[key(pos.x + dx, pos.y + dy)]) return true;
+    }
+  }
+  return false;
+}
+
+function closedTiles(isWall, tiles) {
+  const closed = new Uint8Array(2500);
+  for (let tile = 0; tile < 2500; tile++) {
+    if (tiles.has(tile) || isWall(tile % 50, Math.floor(tile / 50))) closed[tile] = 1;
+  }
+  return closed;
+}
+
+// Picks up to `count` tiles, nearest to the spawn first. They form a checkerboard, so creeps can pass between
+// them. `blocked` holds the tiles creeps can't walk on, `occupied` every other tile that can't take a site, and
+// `parked` the containers miners stand on: nobody can pass there, but haulers have to get to them.
+function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = [], count }) {
+  const candidates = [];
+  // The two outermost rows are left free, so exits stay usable.
+  for (let x = 2; x <= 47; x++) {
+    for (let y = 2; y <= 47; y++) {
+      const pos = { x, y };
+      const distance = range(pos, spawn);
+      if (distance < 2 || distance > MAX_RANGE || (x + y) % 2 !== (spawn.x + spawn.y) % 2) continue;
+      if (isWall(x, y) || blocked.has(key(x, y)) || occupied.has(key(x, y))) continue;
+      if ([controller, ...sources].some((target) => range(pos, target) < 2)) continue;
+      candidates.push(pos);
+    }
+  }
+  candidates.sort((a, b) => range(a, spawn) - range(b, spawn));
+
+  const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
+  const open = reachable(spawn, closed);
+  // Targets that have a path now must keep it.
+  const targets = [controller, ...sources, ...parked].filter((target) => nextTo(open, target));
+  const picked = [];
+  for (const pos of candidates) {
+    if (picked.length >= count) break;
+    closed[key(pos.x, pos.y)] = 1;
+    const after = reachable(spawn, closed);
+    if (targets.every((target) => nextTo(after, target))) picked.push(pos);
+    else closed[key(pos.x, pos.y)] = 0;
+  }
+  return picked;
+}
+
+// The tile for the next source container: beside the source that is the fewest steps from the spawn, on its nearest
+// tile where a parked miner cuts nothing off. Null if no source has one. `occupied` includes the ring around the drop
+// spot, which upgraders and haulers need.
+function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked }) {
+  const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
+  const steps = reachable(spawn, closed);
+  const size = (tiles) => tiles.reduce((n, step) => n + (step ? 1 : 0), 0);
+  const candidates = [];
+  for (const source of sources) {
+    for (let x = source.x - 1; x <= source.x + 1; x++) {
+      for (let y = source.y - 1; y <= source.y + 1; y++) {
+        const tile = key(x, y);
+        if (steps[tile] && !occupied.has(tile) && range({ x, y }, spawn) > 0) candidates.push({ x, y, steps: steps[tile] });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.steps - b.steps);
+  const before = size(steps);
+  for (const { x, y } of candidates) {
+    closed[key(x, y)] = 1;
+    if (size(reachable(spawn, closed)) === before - 1) return { x, y };
+    closed[key(x, y)] = 0;
+  }
+  return null;
+}
+
+// The tower comes first, so it gets the best tile and is never kept waiting by extensions.
+const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
+
+/** @param {Room} room */
+function run(room) {
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  if (!spawn) return;
+  const structures = room.find(FIND_STRUCTURES);
+  const sites = room.find(FIND_CONSTRUCTION_SITES);
+  const containers = [...structures, ...sites].filter((s) => s.structureType === STRUCTURE_CONTAINER);
+  const spot = economy.dropSpot(room);
+  const onSpot = (c) => range(c.pos, spot) === 0;
+  const sources = room.find(FIND_SOURCES).map((s) => s.pos);
+  const filled = (source) => containers.some((c) => !onSpot(c) && range(c.pos, source) <= 1);
+  const spotEmpty = !containers.some(onSpot);
+  const bare = sources.filter((source) => !filled(source));
+  const building = sites.some((s) => s.structureType === STRUCTURE_CONTAINER);
+  const missing = STRUCTURES.map((type) => {
+    const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
+    return { type, count: CONTROLLER_STRUCTURES[type][room.controller.level] - placed };
+  }).filter(({ count }) => count > 0);
+  if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
+
+  const blocked = new Set();
+  const occupied = new Set();
+  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+  for (const o of [...structures, ...sites]) {
+    (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
+  }
+  const { haulers, places } = economy.dropRing(room);
+  // Haulers drop energy here and come and go beside it, so these tiles have to stay walkable.
+  for (const tile of [spot, ...haulers]) occupied.add(key(tile.x, tile.y));
+  const terrain = room.getTerrain();
+  const isWall = (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL;
+  /** @type {{ x: number, y: number }[]} */
+  const parked = containers.filter((c) => !onSpot(c) && sources.some((s) => range(c.pos, s) <= 1)).map((c) => c.pos);
+
+  // Containers come before the extensions: they stop decay, and extensions don't. The sources' own come first, because
+  // the miners build them where the energy already is. The one on the drop spot follows.
+  let waiting = building;
+  // Level 1 needs only 200 energy to end, so nothing is built there.
+  if (room.controller.level > 1) {
+    for (let left = bare; left.length > 0; left = left.filter((s) => !parked.some((p) => range(p, s) <= 1))) {
+      const next = planSourceContainer({
+        spawn: spawn.pos,
+        sources: left,
+        isWall,
+        blocked,
+        occupied: new Set([...occupied, ...places.map((p) => key(p.x, p.y))]),
+        parked,
+      });
+      // A container that can't be placed must not hold up the others or the extensions.
+      if (!next || room.createConstructionSite(next.x, next.y, STRUCTURE_CONTAINER) !== OK) break;
+      waiting = true;
+      occupied.add(key(next.x, next.y));
+      parked.push(next);
+    }
+    if (!waiting && spotEmpty && room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK) waiting = true;
+  }
+
+  for (const { type, count } of missing) {
+    if (type === STRUCTURE_EXTENSION && waiting) continue;
+    const positions = plan({
+      spawn: spawn.pos,
+      sources,
+      controller: room.controller.pos,
+      isWall,
+      blocked,
+      occupied,
+      parked,
+      count,
+    });
+    for (const { x, y } of positions) {
+      room.createConstructionSite(x, y, type);
+      blocked.add(key(x, y));
+    }
+  }
+}
+
+module.exports = { run, plan, planSourceContainer };

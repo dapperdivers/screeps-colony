@@ -25,8 +25,10 @@ function repeat(part, n) {
  */
 function minerBody(energy, missing = MINER_WORK) {
   const fits = Math.floor((energy - 50) / 100);
-  const work = fits >= MINER_WORK ? MINER_WORK : Math.min(missing, fits);
-  return work > 0 ? repeat(WORK, work).concat(MOVE) : [];
+  if (fits >= MINER_WORK) return repeat(WORK, MINER_WORK).concat(MOVE);
+  // One of several needs a CARRY, to hand its energy to the one on the container.
+  const work = Math.min(missing, Math.floor((energy - 100) / 100));
+  return work > 0 ? repeat(WORK, work).concat(CARRY, MOVE) : [];
 }
 
 // One MOVE per CARRY keeps a full hauler at one tile per tick without roads.
@@ -154,6 +156,15 @@ function sourceContainer(source) {
   return firstContainer(source.pos.findInRange(FIND_STRUCTURES, 1).filter((s) => !s.pos.isEqualTo(spot)));
 }
 
+// Where a source's container stands or is being built. Its first miner stands there and the others around it.
+/** @param {Source} source */
+function sourceSite(source) {
+  const spot = dropSpot(source.room);
+  return source.pos
+    .findInRange(FIND_MY_CONSTRUCTION_SITES, 1)
+    .find((s) => s.structureType === STRUCTURE_CONTAINER && !s.pos.isEqualTo(spot));
+}
+
 // The energy piles a creep on this tile can pick up, biggest first.
 /** @param {RoomPosition} pos */
 function pilesBeside(pos) {
@@ -223,5 +234,5 @@ function survey(room, spawn) {
 
 module.exports = {
   minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropRing, controllerContainer, sourceContainer,
-  pilesBeside, survey,
+  sourceSite, openAround, pilesBeside, survey,
 };

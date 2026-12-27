@@ -35,15 +35,42 @@ function idle(creep) {
   if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
-// The first miner at a source stands on its container, so what it harvests falls in. Any other one mines from
-// beside it, and takes over the container when it comes free.
+// The first miner at a source stands on its container, so what it harvests falls in. The others stand beside it and hand
+// their energy over, because every extra pile decays. While the container is being built, the first one builds it.
 /** @param {Creep} creep */
 function mine(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
   const container = source && economy.sourceContainer(source);
-  if (!container || creep.pos.isEqualTo(container.pos) || container.pos.lookFor(LOOK_CREEPS).length > 0) return harvest(creep);
+  const site = source && !container && economy.sourceSite(source);
+  const middle = container || site;
+  if (!middle) return harvest(creep);
+  if (creep.pos.isEqualTo(middle.pos)) return site && buildUnderneath(creep, site) ? undefined : harvest(creep);
+  const holder = middle.pos.lookFor(LOOK_CREEPS)[0];
   creep.harvest(source);
-  creep.moveTo(container, { reusePath: 10 });
+  if (!holder) return void creep.moveTo(middle, { reusePath: 10 });
+  if (creep.pos.isNearTo(middle)) {
+    if (creep.pos.isNearTo(source)) {
+      if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
+      return;
+    }
+  }
+  const place = economy.openAround(creep.room, source.pos).find((p) => p.isNearTo(middle.pos) && p.lookFor(LOOK_CREEPS).length === 0);
+  creep.moveTo(place || source, { reusePath: 10, range: place ? 0 : 1 });
+}
+
+// Returns false when the miner should harvest: the spawn comes first, and a build tick needs energy for every WORK.
+/**
+ * @param {Creep} creep
+ * @param {ConstructionSite} site
+ */
+function buildUnderneath(creep, site) {
+  if (creep.store.getCapacity() === 0 || creep.room.energyAvailable < creep.room.energyCapacityAvailable) {
+    if (creep.store[RESOURCE_ENERGY] > 0) creep.drop(RESOURCE_ENERGY);
+    return false;
+  }
+  const [pile] = creep.pos.lookFor(LOOK_ENERGY);
+  if (pile && creep.store.getFreeCapacity() > 0) creep.pickup(pile);
+  return creep.store[RESOURCE_ENERGY] >= BUILD_POWER * creep.getActiveBodyparts(WORK) && creep.build(site) === OK;
 }
 
 // Fill up from what the miner left at this hauler's source.

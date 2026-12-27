@@ -42,13 +42,13 @@ function nextCreep(colony, capacity) {
     // them started sooner: with the other one the raid scenario arrives before the tower is up.
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
-  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
   // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
   for (const s of colony.level > 1 ? colony.sources : []) {
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
       return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
     }
   }
+  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // While something is being built, the builders get the energy that more upgraders would take.
   const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;

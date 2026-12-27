@@ -9,7 +9,7 @@
     "test": "node --test test/*.test.cjs",
     "sim": "node sim/run.cjs 1500",
     "inspect": "node sim/inspect.cjs",
-    "compare": "node sim/compare.cjs",
+    "compare": "LAB='20000;main,v1,v2,v3;1,2,3' node lab/run.cjs",
     "bench": "node sim/bench.cjs",
     "versus": "node sim/versus.cjs",
     "check": "tsc -p .",
