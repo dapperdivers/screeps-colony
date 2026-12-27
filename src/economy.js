@@ -58,10 +58,20 @@ function replaceAhead(distance, work) {
   return 3 * (work + 1) + distance * Math.max(1, work);
 }
 
+// Whether a structure or construction site on this tile keeps creeps off it.
+/** @param {RoomPosition} pos */
+function isBlocked(pos) {
+  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+  return [...pos.lookFor(LOOK_STRUCTURES), ...pos.lookFor(LOOK_CONSTRUCTION_SITES)].some((o) =>
+    obstacles.includes(o.structureType),
+  );
+}
+
 // The tile where haulers drop energy: 2 from the controller, so every tile around it is in upgrade range.
 /** @param {Room} room */
 function dropSpot(room) {
-  if (spots[room.name]) return spots[room.name];
+  // Haulers have to stand on it, so a cached spot that has been built on is picked again.
+  if (spots[room.name] && !isBlocked(spots[room.name])) return spots[room.name];
   const terrain = room.getTerrain();
   const open = (x, y) => x > 0 && x < 49 && y > 0 && y < 49 && terrain.get(x, y) !== TERRAIN_MASK_WALL;
   const spawn = room.find(FIND_MY_SPAWNS)[0];
@@ -71,6 +81,7 @@ function dropSpot(room) {
     for (let dy = -2; dy <= 2; dy++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== 2 || !open(center.x + dx, center.y + dy)) continue;
       const pos = new RoomPosition(center.x + dx, center.y + dy, room.name);
+      if (isBlocked(pos)) continue;
       let score = 0;
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (open(pos.x + i, pos.y + j)) score++;
       if (spawn) score -= pos.getRangeTo(spawn) / 100;

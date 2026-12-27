@@ -1,11 +1,23 @@
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+
+// Screeps modules load each other by bare name.
+process.env.NODE_PATH = path.join(__dirname, '..', 'src');
+require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_EXTENSION: 'extension', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension'],
   CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 } },
+  LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
+  RoomPosition: class {
+    constructor(x, y) { Object.assign(this, { x, y }); }
+    getRangeTo(t) { return Math.max(Math.abs(t.x - this.x), Math.abs(t.y - this.y)); }
+    lookFor() { return []; }
+  },
 });
+const economy = require('economy');
 const { plan, run } = require('../src/planner.js');
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -56,13 +68,14 @@ test('the only gap to a source stays open', () => {
   assert.ok(!picked.some((p) => p.x === 23 && p.y === 23));
 });
 
-function fakeRoom(level, structures = [], sites = []) {
+function fakeRoom(level, structures = [], sites = [], controller = { x: 35, y: 35 }) {
   const created = [];
-  const at = (x, y) => ({ pos: { x, y } });
+  const at = (x, y) => ({ pos: new RoomPosition(x, y) });
   const found = { spawns: [at(25, 25)], structures, sites, sources: [at(10, 25)] };
   return {
     created,
-    controller: { level, ...at(35, 35) },
+    name: `W${controller.x}N${controller.y}`,
+    controller: { level, ...at(controller.x, controller.y) },
     find: (type) => found[type],
     getTerrain: () => ({ get: () => 0 }),
     createConstructionSite: (x, y, type) => created.push({ x, y, type }),
@@ -75,6 +88,17 @@ test('built extensions and sites both count against the level limit', () => {
   run(r);
   assert.equal(r.created.length, 2);
   assert.ok(r.created.every((c) => c.type === 'extension'));
+});
+
+test('no extension is placed on the drop spot', () => {
+  // The controller is 4 tiles from the spawn, so the drop spot is one of the nearest extension tiles.
+  const r = fakeRoom(3, [], [], { x: 29, y: 25 });
+  const spot = economy.dropSpot(r);
+  assert.equal(range(spot, { x: 25, y: 25 }), 2);
+  assert.equal((spot.x + spot.y) % 2, 0);
+  run(r);
+  assert.equal(r.created.length, 10);
+  assert.ok(!r.created.some((c) => c.x === spot.x && c.y === spot.y));
 });
 
 test('nothing is placed at level 1', () => {

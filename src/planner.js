@@ -1,4 +1,6 @@
 // Places extension sites near the spawn whenever the controller level allows more.
+const economy = require('economy');
+
 const MAX_RANGE = 10;
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -84,6 +86,9 @@ function run(room) {
   for (const o of [...structures, ...sites]) {
     (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
   }
+  // Haulers drop energy on this tile, so it has to stay walkable.
+  const drop = economy.dropSpot(room);
+  occupied.add(key(drop.x, drop.y));
   const terrain = room.getTerrain();
   const positions = plan({
     spawn: spawn.pos,
