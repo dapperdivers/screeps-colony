@@ -26,6 +26,7 @@ gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[]
 ```
 
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
+The Compare job is green even when the score drops, so never report green as a score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
