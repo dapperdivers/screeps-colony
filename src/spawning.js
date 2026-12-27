@@ -4,10 +4,9 @@ const economy = require('economy');
 const MAX_BUILDERS = 2;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const HARVESTER = [WORK, CARRY, MOVE]; // 200 energy
+const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
-const BUILDER_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
-const BUILDER_UNIT_COST = 300;
+const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
 const MAX_UNITS = 3;
 
 /** @param {Room} room */
@@ -31,17 +30,18 @@ function nextCreep(colony, capacity) {
   // No energy arrives unless one source has both a miner and a hauler. The harvester does both jobs for 200 energy,
   // which the spawn regenerates by itself, so the colony restarts from nothing.
   const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
-  if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: HARVESTER };
+  if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
 
   for (const s of colony.sources) {
     if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
     if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(capacity, missing) };
     if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
-    // Without its tower the colony has no defense, so these don't wait for the second source.
-    if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+    // Without its tower the colony has no defense, so these don't wait for the second source. The cheap body gets
+    // them started sooner: with the other one the raid scenario arrives before the tower is up.
+    if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
-  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
   // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
   for (const s of colony.level > 1 ? colony.sources : []) {
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
@@ -57,10 +57,15 @@ function nextCreep(colony, capacity) {
   return null;
 }
 
-function bodyFor(energy) {
-  const units = Math.min(Math.floor(energy / BUILDER_UNIT_COST), MAX_UNITS);
+/**
+ * @param {number} energy
+ * @param {BodyPartConstant[]} unit
+ */
+function bodyFor(energy, unit) {
+  const cost = unit.reduce((n, part) => n + (part === WORK ? 100 : 50), 0);
+  const units = Math.min(Math.floor(energy / cost), MAX_UNITS);
   let body = [];
-  for (let i = 0; i < units; i++) body = body.concat(BUILDER_UNIT);
+  for (let i = 0; i < units; i++) body = body.concat(unit);
   return body;
 }
 

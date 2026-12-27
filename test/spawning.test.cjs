@@ -118,9 +118,10 @@ test('builders for a tower come before the second source, but not before the fir
 });
 
 test('builder bodies fit the budget and stop growing at three units', () => {
-  assert.equal(bodyFor(299).length, 0);
-  assert.deepEqual(bodyFor(300), ['work', 'carry', 'carry', 'move', 'move']);
-  assert.equal(bodyFor(5000).length, 15);
+  const unit = ['work', 'carry', 'carry', 'move', 'move'];
+  assert.equal(bodyFor(299, unit).length, 0);
+  assert.deepEqual(bodyFor(300, unit), unit);
+  assert.equal(bodyFor(5000, unit).length, 15);
 });
 
 test('a source is filled to five WORK by several miners, each sized to what is missing', () => {
@@ -159,4 +160,10 @@ test('extra miners wait for level 2, and for the builders', () => {
   assert.equal(s({ level: 1 }), null);
   assert.equal(s({ hasSites: true, builders: 1 }).role, 'builder');
   assert.equal(s({ hasSites: true, builders: 2 }).role, 'miner');
+});
+
+test('builders for a tower are the cheap kind, and others carry more', () => {
+  const s = (over) => nextCreep(colony({ hasSites: true, ...over }), 300);
+  assert.deepEqual(s({ towerSite: true }).body, ['work', 'carry', 'move']);
+  assert.deepEqual(s({}).body, ['work', 'carry', 'carry', 'move', 'move']);
 });
