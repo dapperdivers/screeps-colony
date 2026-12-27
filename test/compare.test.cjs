@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { controllerEnergy, verdict, main } = require('../sim/compare.cjs');
+const { TICKS, controllerEnergy, parseArgs, verdict, main } = require('../sim/compare.cjs');
 
 const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, ...extra });
 
@@ -95,4 +95,51 @@ test('a ref run that does not finish throws (exit 2) and leaves no temp director
 
   assert.equal(jsonFiles.length, 1);
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
+});
+
+test('the defaults are origin/main, 1,500 ticks and no JSON file', () => {
+  assert.deepEqual(parseArgs([]), { ref: 'origin/main', ticks: 1500, jsonOut: null });
+  assert.equal(TICKS, 1500);
+});
+
+test('--ticks sets the length of both runs, before or after the ref and --json', () => {
+  assert.deepEqual(parseArgs(['origin/main', '--ticks', '5000']), { ref: 'origin/main', ticks: 5000, jsonOut: null });
+  assert.deepEqual(parseArgs(['--ticks', '5000', 'HEAD']), { ref: 'HEAD', ticks: 5000, jsonOut: null });
+  assert.deepEqual(parseArgs(['--json', 'out.json', '--ticks', '200', 'abc123']), {
+    ref: 'abc123',
+    ticks: 200,
+    jsonOut: 'out.json',
+  });
+  assert.deepEqual(parseArgs(['--ticks', '7', '--json', 'out.json']), { ref: 'origin/main', ticks: 7, jsonOut: 'out.json' });
+});
+
+test('--ticks rejects a missing, zero, negative, fractional, exponent or non-numeric value', () => {
+  for (const bad of [['--ticks'], ['--ticks', '--json', 'x.json'], ['--ticks', '0'], ['--ticks', '-5'],
+    ['--ticks', '1.5'], ['--ticks', '1e3'], ['--ticks', 'abc'], ['--ticks', ''], ['--ticks', '5000 ']]) {
+    assert.throws(() => parseArgs(bad), /--ticks/, JSON.stringify(bad));
+  }
+});
+
+test('an unknown option is an error, not a silent 1,500-tick run', () => {
+  assert.throws(() => parseArgs(['--ticks=5000']), /unknown option: --ticks=5000/);
+  assert.throws(() => parseArgs(['--tick', '5000']), /unknown option: --tick/);
+});
+
+test('--json needs a file name and only one git ref may be given', () => {
+  assert.throws(() => parseArgs(['--json']), /--json needs a value/);
+  assert.throws(() => parseArgs(['--json', '--ticks', '5']), /--json needs a value/);
+  assert.throws(() => parseArgs(['HEAD', 'main']), /only one git ref/);
+});
+
+test('bad arguments exit 2 without running git or the simulator', (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const calls = [];
+  const spawn = (...args) => {
+    calls.push(args);
+    return { status: 1, stdout: '' };
+  };
+  assert.equal(main(['--ticks', '0'], spawn), 2);
+  assert.equal(main(['--ticks=5000'], spawn), 2);
+  assert.equal(calls.length, 0);
+  assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /usage: npm run compare/);
 });
