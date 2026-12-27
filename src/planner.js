@@ -4,19 +4,20 @@ const MAX_RANGE = 10;
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const key = (x, y) => y * 50 + x;
 
-// Every tile a creep can walk to from the start position.
-function reachable(start, isWall, blocked) {
-  const seen = new Set([key(start.x, start.y)]);
-  const queue = [start];
+// Marks every tile a creep can walk to from the start position. Plain arrays keep this cheap on CPU.
+function reachable(start, closed) {
+  const seen = new Uint8Array(2500);
+  const queue = [key(start.x, start.y)];
+  seen[queue[0]] = 1;
   for (let i = 0; i < queue.length; i++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const x = queue[i].x + dx;
-        const y = queue[i].y + dy;
-        if (x < 0 || y < 0 || x > 49 || y > 49 || seen.has(key(x, y))) continue;
-        if (isWall(x, y) || blocked.has(key(x, y))) continue;
-        seen.add(key(x, y));
-        queue.push({ x, y });
+    const cx = queue[i] % 50;
+    const cy = (queue[i] - cx) / 50;
+    for (let y = Math.max(cy - 1, 0); y <= Math.min(cy + 1, 49); y++) {
+      for (let x = Math.max(cx - 1, 0); x <= Math.min(cx + 1, 49); x++) {
+        const tile = key(x, y);
+        if (seen[tile] || closed[tile]) continue;
+        seen[tile] = 1;
+        queue.push(tile);
       }
     }
   }
@@ -26,7 +27,7 @@ function reachable(start, isWall, blocked) {
 function nextTo(tiles, pos) {
   for (let dx = -1; dx <= 1; dx++) {
     for (let dy = -1; dy <= 1; dy++) {
-      if ((dx || dy) && tiles.has(key(pos.x + dx, pos.y + dy))) return true;
+      if ((dx || dy) && tiles[key(pos.x + dx, pos.y + dy)]) return true;
     }
   }
   return false;
@@ -49,17 +50,20 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, count }) 
   }
   candidates.sort((a, b) => range(a, spawn) - range(b, spawn));
 
-  const taken = new Set(blocked);
-  let open = reachable(spawn, isWall, taken);
+  const closed = new Uint8Array(2500);
+  for (let tile = 0; tile < 2500; tile++) {
+    if (blocked.has(tile) || isWall(tile % 50, Math.floor(tile / 50))) closed[tile] = 1;
+  }
+  const open = reachable(spawn, closed);
   // Targets that have a path now must keep it.
   const targets = [controller, ...sources].filter((target) => nextTo(open, target));
   const picked = [];
   for (const pos of candidates) {
     if (picked.length >= count) break;
-    taken.add(key(pos.x, pos.y));
-    const after = reachable(spawn, isWall, taken);
+    closed[key(pos.x, pos.y)] = 1;
+    const after = reachable(spawn, closed);
     if (targets.every((target) => nextTo(after, target))) picked.push(pos);
-    else taken.delete(key(pos.x, pos.y));
+    else closed[key(pos.x, pos.y)] = 0;
   }
   return picked;
 }
