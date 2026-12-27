@@ -1,27 +1,103 @@
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+// Screeps modules load each other by bare name.
+process.env.NODE_PATH = path.join(__dirname, '..', 'src');
+require('node:module').Module._initPaths();
 Object.assign(globalThis, { WORK: 'work', CARRY: 'carry', MOVE: 'move' });
-const { nextRole, bodyFor } = require('../src/spawning.js');
+const economy = require('../src/economy.js');
+const { nextCreep, bodyFor } = require('../src/spawning.js');
 
-test('the first creeps are harvesters', () => {
-  assert.equal(nextRole({ harvester: 0, upgrader: 0, builder: 0 }, true), 'harvester');
+const COST = { work: 100, carry: 50, move: 50 };
+const cost = (body) => body.reduce((n, p) => n + COST[p], 0);
+const count = (body, part) => body.filter((p) => p === part).length;
+const source = (over) => ({ id: 'near', distance: 20, miners: 1, energyPerTick: 4, carry: 4, ...over });
+// A colony with nothing missing: 4 energy per tick over 20 tiles needs 4 CARRY per source.
+const colony = (over) => ({
+  sources: [source(), source({ id: 'far' })],
+  miners: 2, haulers: 2, harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, pile: 0, hasSites: false,
+  ...over,
+});
+const dead = (over) => colony({
+  sources: [source({ miners: 0, energyPerTick: 0, carry: 0 }), source({ id: 'far', miners: 0, energyPerTick: 0, carry: 0 })],
+  miners: 0, haulers: 0, upgraders: 0, upgraderWork: 0,
+  ...over,
 });
 
-test('an upgrader comes before the third harvester, so the controller never decays', () => {
-  assert.equal(nextRole({ harvester: 2, upgrader: 0, builder: 0 }, true), 'upgrader');
+test('with no miners and haulers left, a harvester of at most 200 energy restarts the colony', () => {
+  for (const capacity of [300, 550, 5600]) {
+    const next = nextCreep(dead(), capacity);
+    assert.equal(next.role, 'harvester');
+    assert.ok(cost(next.body) <= 200);
+    for (const part of [WORK, CARRY, MOVE]) assert.ok(next.body.includes(part));
+  }
+});
+
+test('losing only the miners or only the haulers also brings the harvester back', () => {
+  assert.equal(nextCreep(dead({ haulers: 2 }), 550).role, 'harvester');
+  assert.equal(nextCreep(dead({ miners: 2 }), 550).role, 'harvester');
+});
+
+test('upgraders and builders left alive do not hide that income stopped', () => {
+  assert.equal(nextCreep(dead({ upgraders: 4, upgraderWork: 8, builders: 2, pile: 900, hasSites: true }), 300).role, 'harvester');
+});
+
+test('the harvester is not replaced once a miner and a hauler are alive', () => {
+  assert.equal(nextCreep(colony({ harvesters: 0 }), 300), null);
+});
+
+test('a restart goes harvester, miner, hauler, upgrader, then the next source', () => {
+  const s = dead({ harvesters: 1 });
+  assert.deepEqual(nextCreep(s, 300), { role: 'miner', source: 'near', body: ['work', 'work', 'move'] });
+  Object.assign(s.sources[0], { miners: 1, energyPerTick: 4 });
+  assert.equal(nextCreep(s, 300).role, 'hauler');
+  assert.equal(nextCreep(s, 300).source, 'near');
+  s.sources[0].carry = 4;
+  assert.equal(nextCreep(s, 300).role, 'upgrader');
+  s.upgraders = 1;
+  assert.equal(nextCreep(s, 300).role, 'miner');
+  assert.equal(nextCreep(s, 300).source, 'far');
+});
+
+test('every body the spawn is asked for fits its capacity', () => {
+  const states = [dead(), dead({ harvesters: 1 }), colony({ sources: [source({ carry: 0 })] }), colony({ upgraders: 0 }), colony({ hasSites: true }), colony({ pile: 900 })];
+  for (const capacity of [300, 350, 550, 800, 5600]) {
+    for (const s of states) {
+      const { role, body } = nextCreep(s, capacity);
+      assert.ok(body.length > 0 && body.length <= 50 && cost(body) <= capacity, `${role} at ${capacity}`);
+    }
+  }
+});
+
+test('a miner has as many WORK parts as fit, up to five', () => {
+  assert.deepEqual([149, 150, 300, 450, 550, 5000].map((e) => count(economy.minerBody(e), WORK)), [0, 1, 2, 4, 5, 5]);
+});
+
+test('hauling follows the distance and the energy mined', () => {
+  assert.equal(economy.carryNeeded(23, 4), 4);
+  assert.equal(economy.carryNeeded(23, 10), 10);
+  assert.equal(economy.carryNeeded(48, 4), 8);
+  const short = colony({ sources: [source({ carry: 3 })] });
+  assert.deepEqual(nextCreep(short, 300), { role: 'hauler', source: 'near', body: ['carry', 'move'] });
+});
+
+test('a miner with a longer walk is replaced earlier', () => {
+  assert.ok(economy.replaceAhead(40, 2) > economy.replaceAhead(10, 2));
+});
+
+test('upgraders are added only while energy piles up, and never past what is mined', () => {
+  assert.equal(nextCreep(colony({ pile: 0 }), 300), null);
+  assert.equal(nextCreep(colony({ pile: 500 }), 300).role, 'upgrader');
+  assert.equal(nextCreep(colony({ pile: 500, upgraderWork: 8 }), 300), null);
 });
 
 test('builders are only made when there is something to build', () => {
-  assert.equal(nextRole({ harvester: 4, upgrader: 1, builder: 0 }, false), 'upgrader');
-  assert.equal(nextRole({ harvester: 4, upgrader: 1, builder: 0 }, true), 'builder');
+  assert.equal(nextCreep(colony({ hasSites: true }), 300).role, 'builder');
+  assert.equal(nextCreep(colony({ hasSites: true, builders: 2 }), 300), null);
 });
 
-test('nothing is built when every role is full', () => {
-  assert.equal(nextRole({ harvester: 4, upgrader: 3, builder: 2 }, true), null);
-});
-
-test('bodies fit the budget and stop growing at four units', () => {
+test('builder bodies fit the budget and stop growing at four units', () => {
   assert.equal(bodyFor(199).length, 0);
   assert.equal(bodyFor(300).length, 3);
   assert.equal(bodyFor(5000).length, 12);

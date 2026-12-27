@@ -1,5 +1,8 @@
 // Decides which creep to build next, and how big.
-const TARGETS = { harvester: 4, upgrader: 3, builder: 2 };
+const economy = require('economy');
+
+const MAX_BUILDERS = 2;
+const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 const UNIT_COST = 200;
 const MAX_UNITS = 4;
@@ -7,26 +10,31 @@ const MAX_UNITS = 4;
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS).find((s) => !s.spawning);
   if (!spawn) return;
-
-  const count = { harvester: 0, upgrader: 0, builder: 0 };
-  for (const creep of room.find(FIND_MY_CREEPS)) count[creep.memory.role]++;
-
-  const role = nextRole(count, room.find(FIND_MY_CONSTRUCTION_SITES).length > 0);
-  if (!role) return;
-
-  // With no harvesters left, build whatever is affordable now, or the colony starves.
-  const budget = count.harvester === 0 ? room.energyAvailable : room.energyCapacityAvailable;
-  const body = bodyFor(budget);
-  if (body.length === 0) return;
-  spawn.spawnCreep(body, `${role}-${Game.time}`, { memory: { role, working: false } });
+  const next = nextCreep(economy.survey(room, spawn), room.energyCapacityAvailable);
+  // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
+  if (!next || next.body.length === 0) return;
+  const memory = Object.assign({ role: next.role, working: false }, next.source && { source: next.source });
+  spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
 }
 
-function nextRole(count, hasSites) {
-  if (count.harvester < 2) return 'harvester';
-  if (count.upgrader < 1) return 'upgrader';
-  if (count.harvester < TARGETS.harvester) return 'harvester';
-  if (hasSites && count.builder < TARGETS.builder) return 'builder';
-  if (count.upgrader < TARGETS.upgrader) return 'upgrader';
+// colony comes from economy.survey(). Bodies are sized for a full spawn, so something must always be
+// bringing energy in. That is what the first rule guarantees.
+function nextCreep(colony, capacity) {
+  // Without both a miner and a hauler no energy arrives. The harvester does both jobs for 200 energy, which
+  // the spawn regenerates by itself, so the colony restarts from nothing.
+  if ((colony.miners === 0 || colony.haulers === 0) && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
+
+  for (const s of colony.sources) {
+    if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };
+    const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
+    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(capacity, missing) };
+    if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
+  }
+  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined) {
+    return { role: 'upgrader', body: economy.upgraderBody(capacity) };
+  }
   return null;
 }
 
@@ -37,4 +45,4 @@ function bodyFor(energy) {
   return body;
 }
 
-module.exports = { run, nextRole, bodyFor };
+module.exports = { run, nextCreep, bodyFor };

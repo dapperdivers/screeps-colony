@@ -1,12 +1,61 @@
-// What each creep does. Every role alternates: fill up, then spend.
+// What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
+const economy = require('economy');
+
 function run(creep) {
+  if (creep.memory.role === 'miner') return harvest(creep);
+  if (creep.memory.role === 'upgrader') return upgradeAtPile(creep);
   if (creep.memory.working && creep.store[RESOURCE_ENERGY] === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
-  if (!creep.memory.working) return harvest(creep);
 
-  if (creep.memory.role === 'harvester' && deliver(creep)) return;
-  if (creep.memory.role === 'builder' && build(creep)) return;
-  upgrade(creep);
+  if (creep.memory.role === 'hauler') return creep.memory.working ? haul(creep) : collect(creep);
+  if (creep.memory.role === 'builder') {
+    if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return upgradeAtPile(creep);
+    return creep.memory.working ? build(creep) : pickUpNearest(creep);
+  }
+  // The harvester restarts a colony that has no miner or no hauler, so it depends on no other creep.
+  if (!creep.memory.working) return harvest(creep);
+  if (!deliver(creep)) upgrade(creep);
+}
+
+// Fill up from what the miner dropped at this hauler's source.
+function collect(creep) {
+  const source = Game.getObjectById(creep.memory.source);
+  if (!source) return pickUpNearest(creep);
+  const piles = source.pos.findInRange(FIND_DROPPED_RESOURCES, 2, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
+  const pile = piles.sort((a, b) => b.amount - a.amount)[0];
+  if (pile) return pickUp(creep, pile);
+  if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
+  else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
+}
+
+// The spawn and extensions first. The rest is dropped beside the controller, for the upgraders.
+function haul(creep) {
+  if (deliver(creep)) return;
+  const spot = economy.dropSpot(creep.room);
+  if (creep.pos.isEqualTo(spot)) creep.drop(RESOURCE_ENERGY);
+  else creep.moveTo(spot, { reusePath: 10 });
+}
+
+function pickUp(creep, pile) {
+  if (creep.pickup(pile) === ERR_NOT_IN_RANGE) creep.moveTo(pile, { reusePath: 10 });
+}
+
+function pickUpNearest(creep) {
+  const pile = creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
+    filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
+  });
+  if (pile) pickUp(creep, pile);
+}
+
+// Stands beside the drop spot, never on it, and refills in the same tick as it upgrades.
+function upgradeAtPile(creep) {
+  const spot = economy.dropSpot(creep.room);
+  if (creep.pos.getRangeTo(spot) !== 1) creep.moveTo(spot, { range: 1, reusePath: 10 });
+  if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
+  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK) && creep.pos.isNearTo(spot)) {
+    const pile = economy.dropPile(creep.room);
+    if (pile) creep.pickup(pile);
+  }
 }
 
 function harvest(creep) {
