@@ -17,13 +17,19 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
+npm run bench   # 20,000 ticks on each of four generated maps
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
 `npm_config_nodedir=$(dirname $(dirname $(which node))) npm ci`
 
-The simulator has one closed room, no enemies and a 20 CPU limit. It prints one `RESULT` line and exits 1 if the
-colony stalls, dies out or logs an error. Real rooms are harder.
+The simulator has no enemies and a 20 CPU limit. It prints one `RESULT` line and exits 1 if the colony stalls, dies
+out or logs an error. Real rooms are harder.
+
+By default it runs one closed room, the same every time. `--map <seed>` (`node -r ./sim/nodelay.cjs sim/run.cjs 1500
+--map 7`) generates a world from the seed instead: the colony's room with other walls, swamps and positions, a
+mineral, and exits to two to four neighboring rooms with sources. The same seed always gives the same world.
+`npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
 
 ### Compare with a git ref
 
@@ -31,6 +37,7 @@ colony stalls, dies out or logs an error. Real rooms are harder.
 npm run compare                                  # src/ at origin/main against the working tree, 1,500 ticks
 npm run compare -- origin/main --ticks 5000      # both sides run for 5,000 ticks
 npm run compare -- HEAD~1 --json out.json        # also write the full results to out.json
+npm run compare -- origin/main --map 7           # both sides on the generated map with seed 7
 ```
 
 `npm run compare` runs `src/` from a git ref and from the working tree through the simulator, for the same number of
@@ -39,5 +46,6 @@ energy is more than 5% below the ref, and 2 if the arguments are bad, the ref is
 
 - `[ref]` is any commit-ish; it may come before or after the options. The default is `origin/main`.
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
+- `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
