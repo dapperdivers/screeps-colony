@@ -59,10 +59,9 @@ async function main() {
         const s = tr.summary(), cur = { harv: s.harvested, ...s.used }, d = {};
         for (const k in cur) d[k.slice(0, 4)] = +((cur[k] - (prev ? prev[k] : 0)) / 1000).toFixed(1);
         prev = cur;
-        const h = objs.filter((o) => o.room === ROOM), of = (t) => h.filter((o) => o.type === t);
-        const parts = (n, p) => of('creep').filter((o) => o.name.startsWith(n)).reduce((a, o) => a + o.body.filter((b) => b.type === p).length, 0);
-        const sum = (t, k) => of(t).reduce((a, o) => a + k(o), 0);
-        windows.push([of('controller')[0].level, ...Object.values(d), 'm' + parts('miner', 'work'), 'h' + parts('hauler', 'carry'), 'u' + parts('upgrader', 'work'), 'b' + parts('builder', 'work'), of('container').map((o) => Math.round((o.store.energy || 0) / 100)).join('/'), 's' + of('constructionSite').length, 'e' + of('extension').length, 'g' + sum('energy', (o) => o.energy)].join(' '));
+        const h = objs.filter((o) => o.room === ROOM), of = (t) => h.filter((o) => o.type === t), cr = {};
+        of('creep').forEach((o) => { const n = o.name.split('-')[0]; cr[n] = (cr[n] || '') + ' ' + o.body.filter((p) => p.type === (n === 'hauler' ? 'carry' : 'work')).length; });
+        windows.push([i, of('controller')[0].level, of('controller')[0].progress, d, cr, 'C', of('container').map((o) => (o.store.energy || 0)).join(), 'S', of('constructionSite').map((o) => o.structureType[0] + o.progress).join(), 'E', of('extension').length, 'G', of('energy').map((o) => o.energy).join()]);
       }
       if (i % 10 && i !== ticks) continue;
       const memory = JSON.parse((await bot.memory) || '{}');
@@ -84,7 +83,7 @@ async function main() {
       maxDeadTicks,
       errors: errors.length,
       // Hits of every container that stands at the end, to see whether repairs keep up. A new one has 250,000.
-      windows: windows.join('|'),
+      windows,
       containers: (await server.world.roomObjects(ROOM)).filter((o) => o.type === 'container').map((o) => o.hits),
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
