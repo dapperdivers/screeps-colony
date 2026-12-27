@@ -9,7 +9,7 @@
     "test": "node --test test/*.test.cjs",
     "sim": "node -r ./sim/nodelay.cjs sim/run.cjs 1500",
     "compare": "node sim/compare.cjs",
-    "bench": "node -r ./sim/nodelay.cjs sim/run.cjs 20000",
+    "bench": "node sim/bench.cjs",
     "check": "tsc -p .",
     "api": "node tools/api.cjs"
   },

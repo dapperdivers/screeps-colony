@@ -1,0 +1,166 @@
+// Builds a world from a seed: the colony's room and its neighbors. The same seed always gives the same world.
+// Pure: it needs no server, and it never uses Math.random.
+
+const SIZE = 50;
+const PLAIN = 0;
+const WALL = 1;
+const SWAMP = 2;
+const HOME = 'W0N1';
+
+// Each side of the home room: the room behind it, the side of that room that faces home, and the tile at position i.
+const SIDES = {
+  top: { room: 'W0N2', opposite: 'bottom', tile: (i, depth) => [i, depth] },
+  right: { room: 'E0N1', opposite: 'left', tile: (i, depth) => [SIZE - 1 - depth, i] },
+  bottom: { room: 'W0N0', opposite: 'top', tile: (i, depth) => [i, SIZE - 1 - depth] },
+  left: { room: 'W1N1', opposite: 'right', tile: (i, depth) => [depth, i] },
+};
+
+// mulberry32, seeded with an FNV-1a hash of the seed's text.
+function random(seed) {
+  let state = 2166136261;
+  for (const c of String(seed)) state = Math.imul(state ^ c.charCodeAt(0), 16777619);
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const between = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
+const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const inside = (x, y) => x >= 0 && y >= 0 && x < SIZE && y < SIZE;
+
+function around(x, y) {
+  const tiles = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if ((dx || dy) && inside(x + dx, y + dy)) tiles.push([x + dx, y + dy]);
+    }
+  }
+  return tiles;
+}
+
+// Random walks with a thick brush give irregular patches.
+function paint(rng, tiles, value, patches) {
+  for (let p = 0; p < patches; p++) {
+    let x = between(rng, 1, SIZE - 2);
+    let y = between(rng, 1, SIZE - 2);
+    for (let step = between(rng, 5, 30); step > 0; step--) {
+      for (const [bx, by] of [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]) {
+        if (inside(bx, by)) tiles[by * SIZE + bx] = value;
+      }
+      x = Math.min(SIZE - 2, Math.max(1, x + between(rng, -1, 1)));
+      y = Math.min(SIZE - 2, Math.max(1, y + between(rng, -1, 1)));
+    }
+  }
+}
+
+// Which tiles a creep can walk to from `start`. Room objects block the way.
+function flood(tiles, blocked, start) {
+  const seen = new Set([start[1] * SIZE + start[0]]);
+  const queue = [start];
+  for (let head = 0; head < queue.length; head++) {
+    for (const [x, y] of around(...queue[head])) {
+      const i = y * SIZE + x;
+      if (seen.has(i) || tiles[i] === WALL || blocked.has(i)) continue;
+      seen.add(i);
+      queue.push([x, y]);
+    }
+  }
+  return seen;
+}
+
+// One attempt at a room. Returns null if something in it cannot be reached.
+// `wanted` lists the objects to place; `spawn` says whether the colony starts here.
+function tryRoom(rng, exits, wanted, spawn) {
+  const tiles = new Array(SIZE * SIZE).fill(PLAIN);
+  paint(rng, tiles, SWAMP, between(rng, 4, 9));
+  paint(rng, tiles, WALL, between(rng, 8, 18));
+  for (let i = 0; i < SIZE; i++) {
+    for (const side of Object.values(SIDES)) {
+      const [x, y] = side.tile(i, 0);
+      tiles[y * SIZE + x] = WALL;
+    }
+  }
+  const exitTiles = [];
+  for (const { side, from, to } of exits) {
+    for (let i = from; i <= to; i++) {
+      for (const depth of [0, 1, 2]) {
+        const [x, y] = SIDES[side].tile(i, depth);
+        tiles[y * SIZE + x] = PLAIN;
+      }
+      exitTiles.push(SIDES[side].tile(i, 0));
+    }
+  }
+
+  const placed = [];
+  const place = (type, margin) => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const at = { type, x: between(rng, margin, SIZE - 1 - margin), y: between(rng, margin, SIZE - 1 - margin) };
+      if (placed.every((o) => distance(o, at) >= (o.type === type ? 15 : 8))) {
+        placed.push(at);
+        return true;
+      }
+    }
+    return false;
+  };
+  if (spawn && !place('spawn', 10)) return null;
+  if (!wanted.every((type) => place(type, 4))) return null;
+
+  // Room to build around the spawn. Everything else sits in rock, as in the game.
+  const blocked = new Set();
+  for (const { type, x, y } of placed) {
+    blocked.add(y * SIZE + x);
+    if (type === 'spawn') {
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) tiles[(y + dy) * SIZE + x + dx] = PLAIN;
+      }
+    } else {
+      tiles[y * SIZE + x] = WALL;
+    }
+  }
+
+  const start = spawn ? [placed[0].x + 1, placed[0].y] : exitTiles[0];
+  const reached = flood(tiles, blocked, start);
+  const has = ([x, y]) => reached.has(y * SIZE + x);
+  // Two free tiles next to each object, so more than one creep can work it.
+  const reachable = (o) => o.type === 'spawn' || around(o.x, o.y).filter(has).length >= 2;
+  if (!exitTiles.every(has) || !placed.every(reachable)) return null;
+  return { terrain: tiles.join(''), objects: placed };
+}
+
+function buildRoom(rng, exits, wanted, spawn = false) {
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const room = tryRoom(rng, exits, wanted, spawn);
+    if (room) return room;
+  }
+  throw new Error('could not generate a room');
+}
+
+// Returns { spawn: {x, y}, rooms: { name: { terrain, objects } } }. terrain has one character per tile,
+// row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1.
+function generateMap(seed) {
+  const rng = random(seed);
+  const sides = Object.keys(SIDES);
+  for (let i = sides.length - 1; i > 0; i--) {
+    const j = between(rng, 0, i);
+    [sides[i], sides[j]] = [sides[j], sides[i]];
+  }
+  const exits = sides.slice(0, between(rng, 2, 4)).map((side) => {
+    const from = between(rng, 5, 33);
+    return { side, from, to: from + between(rng, 4, 11) };
+  });
+
+  const home = buildRoom(rng, exits, ['source', 'source', 'controller', 'mineral'], true);
+  const [spawn, ...objects] = home.objects;
+  const rooms = { [HOME]: { terrain: home.terrain, objects } };
+  for (const exit of exits) {
+    const { room, opposite } = SIDES[exit.side];
+    const wanted = between(rng, 1, 2) === 2 ? ['source', 'source', 'controller'] : ['source', 'controller'];
+    rooms[room] = buildRoom(rng, [{ ...exit, side: opposite }], wanted);
+  }
+  return { spawn: { x: spawn.x, y: spawn.y }, rooms };
+}
+
+module.exports = { HOME, generateMap };

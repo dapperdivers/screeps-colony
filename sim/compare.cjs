@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--json file]
 // Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
 // energy is more than 5% below the ref. Exits 2 if the arguments are bad, the ref is unknown or its simulator run
 // does not finish.
@@ -27,13 +27,16 @@ function parseArgs(argv) {
     if (a === '--json') {
       opts.jsonOut = value(i, '--json');
       i++;
+    } else if (a === '--map') {
+      opts.map = value(i, '--map');
+      i++;
     } else if (a === '--ticks') {
       const v = value(i, '--ticks');
       if (!/^[1-9]\d*$/.test(v)) throw new Error(`--ticks must be a positive whole number, got "${v}"`);
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -79,10 +82,10 @@ function exportRef(ref, dir) {
 }
 
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-function runSim(label, srcDir, jsonFile, ticks, spawn) {
+function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
   const sim = spawn(
     process.execPath,
-    ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile],
+    ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : [])],
     { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -106,10 +109,10 @@ function main(argv, spawn = spawnSync) {
   try {
     opts = parseArgs(argv);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut } = opts;
+  const { ref, ticks, jsonOut, map } = opts;
 
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: ROOT, stdio: 'ignore' });
@@ -123,9 +126,9 @@ function main(argv, spawn = spawnSync) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
-    base = runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), ticks, spawn);
+    base = runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), ticks, spawn, map);
     if (!base) throw new Error(`cannot compare: the simulator run of ${ref} did not finish`);
-    head = runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), ticks, spawn) || UNFINISHED;
+    head = runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), ticks, spawn, map) || UNFINISHED;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -133,7 +136,7 @@ function main(argv, spawn = spawnSync) {
 
   const n = (x) => Number(x).toLocaleString('en-US');
   console.log('');
-  console.log(`each side ran for ${ticks} ticks`);
+  console.log(`each side ran for ${ticks} ticks${map ? ` on map ${map}` : ''}`);
   console.log(row('', 'base', 'working tree', 'difference'));
   console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
   console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
@@ -146,7 +149,7 @@ function main(argv, spawn = spawnSync) {
   console.log(v.ok ? 'OK: no regression against the base' : `FAIL: ${v.reasons.join('; ')}`);
 
   if (jsonOut) {
-    fs.writeFileSync(jsonOut, JSON.stringify({ ref, ticks, base, head, baseEnergy: v.baseEnergy, headEnergy: v.headEnergy, drop: v.drop, ok: v.ok, reasons: v.reasons }, null, 2) + '\n');
+    fs.writeFileSync(jsonOut, JSON.stringify({ ref, ...(map && { map }), ticks, base, head, baseEnergy: v.baseEnergy, headEnergy: v.headEnergy, drop: v.drop, ok: v.ok, reasons: v.reasons }, null, 2) + '\n');
   }
   return v.ok ? 0 : 1;
 }
