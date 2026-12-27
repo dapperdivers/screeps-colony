@@ -130,6 +130,23 @@ function tryRoom(rng, exits, wanted, spawn) {
   return { terrain: tiles.join(''), objects: placed };
 }
 
+// Every room with a controller has a mineral in the game, and other bots rely on it. It goes into rock that is already
+// there, so the terrain doesn't change.
+function addMineral(rng, { terrain, objects }, [exit]) {
+  const tiles = [...terrain].map(Number);
+  const [startX, startY] = SIDES[exit.side].tile(exit.from, 0);
+  const reached = flood(tiles, new Set(), [startX, startY]);
+  const spots = [];
+  for (let y = 4; y < SIZE - 4; y++) {
+    for (let x = 4; x < SIZE - 4; x++) {
+      if (tiles[y * SIZE + x] !== WALL || objects.some((o) => distance(o, { x, y }) < 4)) continue;
+      if (around(x, y).filter(([ax, ay]) => reached.has(ay * SIZE + ax)).length >= 2) spots.push({ type: 'mineral', x, y });
+    }
+  }
+  if (!spots.length) throw new Error('no rock for a mineral');
+  objects.push(spots[between(rng, 0, spots.length - 1)]);
+}
+
 function buildRoom(rng, exits, wanted, spawn = false) {
   for (let attempt = 0; attempt < 1000; attempt++) {
     const room = tryRoom(rng, exits, wanted, spawn);
@@ -152,13 +169,17 @@ function generateMap(seed) {
     return { side, from, to: from + between(rng, 4, 11) };
   });
 
+  // Minerals have their own random numbers. Drawing from `rng` would move everything that comes after.
+  const mineralRng = random(`${seed}/minerals`);
   const home = buildRoom(rng, exits, ['source', 'source', 'controller', 'mineral'], true);
   const [spawn, ...objects] = home.objects;
   const rooms = { [HOME]: { terrain: home.terrain, objects } };
   for (const exit of exits) {
     const { room, opposite } = SIDES[exit.side];
     const wanted = between(rng, 1, 2) === 2 ? ['source', 'source', 'controller'] : ['source', 'controller'];
-    rooms[room] = buildRoom(rng, [{ ...exit, side: opposite }], wanted);
+    const entrance = [{ ...exit, side: opposite }];
+    rooms[room] = buildRoom(rng, entrance, wanted);
+    addMineral(mineralRng, rooms[room], entrance);
   }
   return { spawn: { x: spawn.x, y: spawn.y }, rooms };
 }

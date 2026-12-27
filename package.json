@@ -11,6 +11,7 @@
     "inspect": "node sim/inspect.cjs",
     "compare": "node sim/compare.cjs",
     "bench": "node sim/bench.cjs",
+    "versus": "node sim/versus.cjs",
     "check": "tsc -p .",
     "api": "node tools/api.cjs"
   },

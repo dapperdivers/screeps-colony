@@ -1,4 +1,5 @@
-// The world the colony runs in: the server, the rooms and the bot. Shared by run.cjs and inspect.cjs.
+// The world a simulation runs in: the server, the rooms and the bot. run.cjs and inspect.cjs start our colony here;
+// score.cjs, which also plays other bots, uses the same map and code loading.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -78,4 +79,4 @@ function stopColony(server) {
   server.stop();
 }
 
-module.exports = { ROOM, startColony, stopColony };
+module.exports = { ROOM, buildMap, loadModules, startColony, stopColony };

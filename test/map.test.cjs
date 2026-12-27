@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createHash } = require('crypto');
 const { EventEmitter } = require('events');
 const { HOME, generateMap } = require('../sim/map.cjs');
 const { seeds, main } = require('../sim/bench.cjs');
@@ -58,6 +59,33 @@ test('on 50 seeds the spawn reaches both sources, the controller and the exits',
     assert.ok(exits.length > 0, seed);
     assert.ok(exits.every(([x, y]) => seen.has(`${x},${y}`)), `seed ${seed}: an exit is out of reach`);
   }
+});
+
+test('every neighbor has a mineral in rock that a creep can reach from the exit', () => {
+  for (const seed of SEEDS) {
+    const { rooms } = generateMap(seed);
+    for (const [name, room] of Object.entries(rooms)) {
+      if (name === HOME) continue;
+      const minerals = room.objects.filter((o) => o.type === 'mineral');
+      assert.equal(minerals.length, 1, `seed ${seed}: ${name}`);
+      const [{ x, y }] = minerals;
+      assert.ok(wall(room, x, y), `seed ${seed}: ${name}`);
+      assert.equal(room.objects.filter((o) => o.x === x && o.y === y).length, 1);
+      const [ex, ey] = openEdges(room)[0];
+      const seen = walkable(room, { x: ex, y: ey });
+      assert.ok([-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => seen.has(`${x + dx},${y + dy}`))), `seed ${seed}: ${name}`);
+    }
+  }
+});
+
+// A different world would make every earlier score useless. If this has to change, say so in the pull request.
+test('the bench maps stay the same: terrain, spawn and everything but the neighbors\' minerals', () => {
+  const hash = (seed) => {
+    const { spawn, rooms } = generateMap(seed);
+    const kept = Object.entries(rooms).map(([name, { terrain, objects }]) => [name, terrain, objects.filter((o) => name === HOME || o.type !== 'mineral')]);
+    return createHash('sha256').update(JSON.stringify([spawn, kept])).digest('hex').slice(0, 16);
+  };
+  assert.deepEqual(['1', '2', '3'].map(hash), ['a0203f13cc1fa864', '52b3eec36391da5a', 'eacfe44b33b598c8']);
 });
 
 test('exits lead to at least two neighbors with sources, and match on both sides', () => {
