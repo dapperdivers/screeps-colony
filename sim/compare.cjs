@@ -2,7 +2,8 @@
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
 // Usage: node sim/compare.cjs [ref] [--json file]
-// Exits 1 if the working tree fails the simulator, or its total controller energy is more than 5% below the ref.
+// Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
+// energy is more than 5% below the ref. Exits 2 if the ref is unknown or its simulator run does not finish.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -46,26 +47,30 @@ function exportRef(ref, dir) {
   return dir;
 }
 
-function runSim(label, srcDir) {
-  const jsonFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'compare-')), 'result.json');
-  const sim = spawnSync(
+// Returns null if the run did not finish, for example because the colony code made run.cjs throw.
+function runSim(label, srcDir, jsonFile, spawn) {
+  const sim = spawn(
     process.execPath,
     ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(TICKS), '--src', srcDir, '--json', jsonFile],
     { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
   if (!resultLine || !fs.existsSync(jsonFile)) {
-    throw new Error(`${label}: the simulator did not finish (exit ${sim.status})`);
+    console.error(`${label}: the simulator did not finish (exit ${sim.status})`);
+    return null;
   }
   console.log(`${label} ${resultLine}`);
   return JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
 }
 
+// Stands in for a working-tree run that did not finish, so it is reported as a failure.
+const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, pass: false };
+
 function row(name, base, head, diff) {
   return `${name.padEnd(24)}${String(base).padStart(14)}${String(head).padStart(14)}${String(diff).padStart(14)}`;
 }
 
-function main(argv) {
+function main(argv, spawn = spawnSync) {
   const jsonIdx = argv.indexOf('--json');
   const jsonOut = jsonIdx >= 0 ? argv[jsonIdx + 1] : null;
   const ref = argv.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1))[0] || 'origin/main';
@@ -77,10 +82,17 @@ function main(argv) {
     return 2;
   }
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-src-'));
-  const baseSrc = exportRef(ref, path.join(tmp, 'base'));
-  const base = runSim(`base (${ref})`, baseSrc);
-  const head = runSim('head (working tree)', path.join(ROOT, 'src'));
+  let base;
+  let head;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
+  try {
+    const baseSrc = exportRef(ref, path.join(tmp, 'base'));
+    base = runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), spawn);
+    if (!base) throw new Error(`cannot compare: the simulator run of ${ref} did not finish`);
+    head = runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), spawn) || UNFINISHED;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
   const v = verdict(base, head);
 
   const n = (x) => Number(x).toLocaleString('en-US');
@@ -99,7 +111,6 @@ function main(argv) {
   if (jsonOut) {
     fs.writeFileSync(jsonOut, JSON.stringify({ ref, ticks: TICKS, base, head, baseEnergy: v.baseEnergy, headEnergy: v.headEnergy, drop: v.drop, ok: v.ok, reasons: v.reasons }, null, 2) + '\n');
   }
-  fs.rmSync(tmp, { recursive: true, force: true });
   return v.ok ? 0 : 1;
 }
 
@@ -112,4 +123,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { LEVEL_COST, MAX_DROP, controllerEnergy, verdict };
+module.exports = { LEVEL_COST, MAX_DROP, controllerEnergy, verdict, main };

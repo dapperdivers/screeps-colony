@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { controllerEnergy, verdict } = require('../sim/compare.cjs');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { controllerEnergy, verdict, main } = require('../sim/compare.cjs');
 
 const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, ...extra });
 
@@ -52,4 +55,44 @@ test('a head that fails the simulator fails the comparison', () => {
   const v = verdict(result(2, 100), result(2, 200, { pass: false }));
   assert.equal(v.ok, false);
   assert.deepEqual(v.reasons, ['the new code fails the simulator']);
+});
+
+// Stands in for sim/run.cjs: a run with a result writes it like run.cjs does, one without exits 1 like a crash.
+function fakeSim(results, jsonFiles) {
+  return (cmd, args) => {
+    const jsonFile = args[args.indexOf('--json') + 1];
+    jsonFiles.push(jsonFile);
+    const next = results.shift();
+    if (!next) return { status: 1, stdout: '' };
+    fs.writeFileSync(jsonFile, JSON.stringify(next));
+    return { status: 0, stdout: `RESULT ${JSON.stringify(next)}\n` };
+  };
+}
+
+test('a working tree run that does not finish is a failed result: table, JSON, exit 1', (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'out.json');
+  const jsonFiles = [];
+
+  const code = main(['HEAD', '--json', out], fakeSim([result(2, 100, { ticks: 1500 }), null], jsonFiles));
+
+  assert.equal(code, 1);
+  assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /simulator pass +true +false/);
+  const { head, ok } = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(ok, false);
+  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, pass: false });
+  assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
+});
+
+test('a ref run that does not finish throws (exit 2) and leaves no temp directory', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const jsonFiles = [];
+
+  assert.throws(() => main(['HEAD'], fakeSim([null], jsonFiles)), /HEAD did not finish/);
+
+  assert.equal(jsonFiles.length, 1);
+  assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
