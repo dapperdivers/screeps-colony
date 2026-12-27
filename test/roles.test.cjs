@@ -9,7 +9,8 @@ Object.assign(globalThis, {
   WORK: 'work', RESOURCE_ENERGY: 'energy', ERR_NOT_IN_RANGE: -9,
   FIND_MY_SPAWNS: 'spawns', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
-  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower',
+  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
+  FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
 });
 const economy = require('economy');
 const roles = require('roles');
@@ -23,11 +24,12 @@ const position = (x, y) => ({
 });
 
 // The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
-function parked(role, x, y, taken = [], waited = 0) {
+function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }) {
   const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
   economy.dropSpot = () => tile(12, 10);
   economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: [tile(11, 9), tile(11, 10)] });
-  economy.pilesBeside = () => [{ id: 'pile' }];
+  economy.pilesBeside = () => (pile ? [pile] : []);
+  economy.controllerContainer = () => container && { ...container, pos: tile(12, 10) };
   const did = [];
   roles.run({
     memory: { role, working: true, waited },
@@ -37,6 +39,8 @@ function parked(role, x, y, taken = [], waited = 0) {
     moveTo: (target) => did.push(['move', (target.pos || target).x, (target.pos || target).y]),
     drop: () => did.push(['drop']),
     pickup: (pile) => did.push(['pickup', pile.id]),
+    withdraw: (from) => did.push(['withdraw', from.id]),
+    transfer: (to) => did.push(['transfer', to.id]),
     upgradeController: () => 0,
     getActiveBodyparts: () => 50,
   });
@@ -79,7 +83,7 @@ function act(role, working, found) {
     store: { energy: working ? 50 : 0, getFreeCapacity: () => (working ? 0 : 50) },
     room: { find, controller: { id: 'controller' } },
     pos: { findClosestByPath: (what, opts) => find(what, opts)[0] || null },
-    ...Object.fromEntries(['transfer', 'build', 'pickup', 'upgradeController'].map((name) => [name, record(name)])),
+    ...Object.fromEntries(['transfer', 'build', 'pickup', 'withdraw', 'upgradeController'].map((name) => [name, record(name)])),
   });
   return done;
 }
@@ -114,4 +118,62 @@ test('builders build the tower before anything nearer', () => {
 test('builders finish the site that is furthest along before they start another', () => {
   const sites = [{ id: 'near', structureType: 'extension', progress: 0 }, { id: 'begun', structureType: 'extension', progress: 50 }];
   assert.deepEqual(act('builder', true, { sites }), [['build', 'begun']]);
+});
+
+const box = (energy) => ({ ...store('container', energy, 2000), pos: position(9, 10) });
+
+test('a hauler fills the container from beside it, and drops only when it stays too full', () => {
+  const haul = (x, waited, energy) => parked('hauler', x, 10, [], waited, box(energy));
+  assert.deepEqual(haul(13, 0, 0), [['transfer', 'container']]);
+  assert.deepEqual(haul(14, 0, 0), [['move', 12, 10]]);
+  assert.deepEqual(haul(13, 2, 2000), [['transfer', 'container']]);
+  assert.deepEqual(haul(13, 3, 2000), [['drop']]);
+  assert.deepEqual(haul(13, 3, 1000), [['transfer', 'container']]);
+});
+
+test('an upgrader takes a real pile first, then the container, then crumbs', () => {
+  const refill = (energy, pile) => parked('upgrader', 11, 10, [], 0, box(energy), pile);
+  assert.deepEqual(refill(500, { id: 'pile', amount: 50 }), [['pickup', 'pile']]);
+  assert.deepEqual(refill(500, { id: 'pile', amount: 49 }), [['withdraw', 'container']]);
+  assert.deepEqual(refill(500, null), [['withdraw', 'container']]);
+  assert.deepEqual(refill(0, { id: 'pile', amount: 49 }), [['pickup', 'pile']]);
+});
+
+// A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container at 9,10.
+function atSource(role, x, { container, pile, taken = false } = {}) {
+  const did = [];
+  const source = { id: 'source', pos: { ...position(10, 10), findInRange: () => (pile ? [pile] : []) } };
+  globalThis.Game = { getObjectById: () => source };
+  economy.sourceContainer = () => container && { ...container, pos: { ...container.pos, lookFor: () => (taken ? [{}] : []) } };
+  const record = (name) => (target) => (did.push([name, target.id]), 0);
+  roles.run({
+    memory: { role, source: 'source', working: false },
+    pos: { ...position(x, 10), inRangeTo: () => true },
+    store: { energy: 0, getFreeCapacity: () => 50 },
+    ...Object.fromEntries(['harvest', 'moveTo', 'pickup', 'withdraw'].map((name) => [name, record(name)])),
+  });
+  return did;
+}
+
+test('a miner stands on the container, and stays beside it while another creep is there', () => {
+  assert.deepEqual(atSource('miner', 9, { container: box(0), taken: true }), [['harvest', 'source']]);
+  assert.deepEqual(atSource('miner', 11, { container: box(0), taken: true }), [['harvest', 'source']]);
+  assert.deepEqual(atSource('miner', 11, { container: box(0) }), [['harvest', 'source'], ['moveTo', 'container']]);
+  assert.deepEqual(atSource('miner', 11), [['harvest', 'source']]);
+});
+
+test('a hauler empties real piles before the container, and works without one', () => {
+  const pile = { id: 'pile', amount: 60 };
+  assert.deepEqual(atSource('hauler', 8, { container: box(500), pile }), [['pickup', 'pile']]);
+  assert.deepEqual(atSource('hauler', 8, { container: box(500), pile: { ...pile, amount: 5 } }), [['withdraw', 'container']]);
+  assert.deepEqual(atSource('hauler', 8, { pile: { ...pile, amount: 5 } }), [['pickup', 'pile']]);
+  assert.deepEqual(atSource('hauler', 8, { container: box(0) }), []);
+});
+
+test('builders draw from containers as well as piles', () => {
+  const sites = [{ id: 'site', structureType: 'extension' }];
+  const fetch = (found) => act('builder', false, { sites, ...found });
+  assert.deepEqual(fetch({ allStructures: [box(500)] }), [['withdraw', 'container']]);
+  assert.deepEqual(fetch({ allStructures: [box(49)] }), []);
+  assert.deepEqual(fetch({ allStructures: [box(49)], dropped: [{ id: 'pile', resourceType: 'energy', amount: 80 }] }), [['pickup', 'pile']]);
 });

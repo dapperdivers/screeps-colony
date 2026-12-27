@@ -132,6 +132,28 @@ function dropSpot(room) {
   return spots[room.name];
 }
 
+// Finished containers only: energy dropped on a site still lies on the ground.
+/**
+ * @param {Structure[]} structures
+ * @returns {StructureContainer | undefined}
+ */
+function firstContainer(structures) {
+  return /** @type {StructureContainer | undefined} */ (structures.find((s) => s.structureType === STRUCTURE_CONTAINER));
+}
+
+// The container the upgraders draw from, once it stands on the drop spot.
+/** @param {Room} room */
+function controllerContainer(room) {
+  return firstContainer(dropSpot(room).lookFor(LOOK_STRUCTURES));
+}
+
+// The container a source's miner fills, once it stands.
+/** @param {Source} source */
+function sourceContainer(source) {
+  const spot = dropSpot(source.room);
+  return firstContainer(source.pos.findInRange(FIND_STRUCTURES, 1).filter((s) => !s.pos.isEqualTo(spot)));
+}
+
 // The energy piles a creep on this tile can pick up, biggest first.
 /** @param {RoomPosition} pos */
 function pilesBeside(pos) {
@@ -167,6 +189,7 @@ function survey(room, spawn) {
   const haulers = role('hauler');
   const upgraders = role('upgrader');
   const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
+  const container = controllerContainer(room);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -190,11 +213,15 @@ function survey(room, spawn) {
     upgraders: upgraders.length,
     upgraderWork: work(upgraders),
     places: dropRing(room).places.length,
-    pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, 0),
+    // What waits for the upgraders, on the ground and in their container.
+    pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, container ? container.store[RESOURCE_ENERGY] : 0),
     level: room.controller.level,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
   };
 }
 
-module.exports = { minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropRing, pilesBeside, survey };
+module.exports = {
+  minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropRing, controllerContainer, sourceContainer,
+  pilesBeside, survey,
+};

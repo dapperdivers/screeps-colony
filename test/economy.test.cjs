@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower',
+  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites',
@@ -21,7 +21,7 @@ Object.assign(globalThis, {
     lookFor(type) { return (tiles[`${this.x},${this.y}`] || {})[type] || []; }
   },
 });
-const { dropSpot, dropRing, survey } = require('economy');
+const { dropSpot, dropRing, sourceContainer, survey } = require('economy');
 
 const room = (name) => ({
   name,
@@ -112,4 +112,27 @@ test('the survey adds up the miners of a source and counts its open tiles', () =
   assert.equal(look([miner(5, 5), miner(5, 1000)]).energyPerTick, 10);
   const walls = ['29,29', '29,30', '29,31', '30,29', '30,31', '31,29'];
   assert.equal(look([], walls).maxMiners, 2);
+});
+
+test('energy in the container on the drop spot counts as waiting for upgraders', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('stored');
+  const spawn = { pos: new RoomPosition(20, 10) };
+  const found = { spawns: [spawn], creeps: [], mySites: [], sources: [] };
+  r.find = (what) => found[what];
+  assert.equal(survey(r, spawn).pile, 0);
+  const spot = dropSpot(r);
+  tiles[`${spot.x},${spot.y}`] = { structures: [{ structureType: 'container', store: { energy: 700 } }] };
+  assert.equal(survey(r, spawn).pile, 700);
+});
+
+test('the container on the drop spot is never taken for the one of a source beside it', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('beside');
+  const spot = dropSpot(r);
+  const at = (x, y) => ({ structureType: 'container', pos: { x, y, isEqualTo: (t) => t.x === x && t.y === y } });
+  const source = (list) => ({ room: r, pos: { findInRange: () => list } });
+  const own = at(spot.x + 2, spot.y);
+  assert.equal(sourceContainer(source([at(spot.x, spot.y)])), undefined);
+  assert.equal(sourceContainer(source([at(spot.x, spot.y), own])), own);
 });

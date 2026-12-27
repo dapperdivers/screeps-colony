@@ -65,6 +65,8 @@ async function main() {
       cpuMax: Number(cpuMax.toFixed(2)),
       maxDeadTicks,
       errors: errors.length,
+      // Hits of every container that stands at the end, to see whether repairs keep up. A new one has 250,000.
+      containers: (await server.world.roomObjects(ROOM)).filter((o) => o.type === 'container').map((o) => o.hits),
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
     result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
