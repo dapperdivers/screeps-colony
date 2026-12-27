@@ -69,7 +69,7 @@ function fakeSim(results, jsonFiles) {
   };
 }
 
-test('a working tree run that does not finish is a failed result: table, JSON, exit 1', (t) => {
+test('a working tree run that does not finish is a failed result: table, JSON, exit 1', async (t) => {
   const log = t.mock.method(console, 'log', () => {});
   t.mock.method(console, 'error', () => {});
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
@@ -77,7 +77,7 @@ test('a working tree run that does not finish is a failed result: table, JSON, e
   const out = path.join(dir, 'out.json');
   const jsonFiles = [];
 
-  const code = main(['HEAD', '--json', out], fakeSim([result(2, 100, { ticks: 1500 }), null], jsonFiles));
+  const code = await main(['HEAD', '--json', out], fakeSim([result(2, 100, { ticks: 1500 }), null], jsonFiles));
 
   assert.equal(code, 1);
   assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /simulator pass +true +false/);
@@ -87,13 +87,13 @@ test('a working tree run that does not finish is a failed result: table, JSON, e
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
 
-test('a ref run that does not finish throws (exit 2) and leaves no temp directory', (t) => {
+test('a ref run that does not finish throws (exit 2) and leaves no temp directory', async (t) => {
   t.mock.method(console, 'error', () => {});
   const jsonFiles = [];
 
-  assert.throws(() => main(['HEAD'], fakeSim([null], jsonFiles)), /HEAD did not finish/);
+  await assert.rejects(() => main(['HEAD'], fakeSim([null, null], jsonFiles)), /HEAD did not finish/);
 
-  assert.equal(jsonFiles.length, 1);
+  assert.equal(jsonFiles.length, 2);
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
 
@@ -131,25 +131,25 @@ test('--json needs a file name and only one git ref may be given', () => {
   assert.throws(() => parseArgs(['HEAD', 'main']), /only one git ref/);
 });
 
-test('bad arguments exit 2 without running git or the simulator', (t) => {
+test('bad arguments exit 2 without running git or the simulator', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   const calls = [];
   const spawn = (...args) => {
     calls.push(args);
     return { status: 1, stdout: '' };
   };
-  assert.equal(main(['--ticks', '0'], spawn), 2);
-  assert.equal(main(['--ticks=5000'], spawn), 2);
+  assert.equal(await main(['--ticks', '0'], spawn), 2);
+  assert.equal(await main(['--ticks=5000'], spawn), 2);
   assert.equal(calls.length, 0);
   assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /usage: npm run compare/);
 });
 
-test('--map gives both sides the same seed, and is not read as the ref', (t) => {
+test('--map gives both sides the same seed, and is not read as the ref', async (t) => {
   t.mock.method(console, 'log', () => {});
   const maps = [];
   const sim = fakeSim([result(2, 100, { ticks: 1500 }), result(2, 100, { ticks: 1500 })], []);
 
-  const code = main(['--map', '7', 'HEAD'], (cmd, args) => {
+  const code = await main(['--map', '7', 'HEAD'], (cmd, args) => {
     maps.push(args[args.indexOf('--map') + 1]);
     return sim(cmd, args);
   });
@@ -158,7 +158,7 @@ test('--map gives both sides the same seed, and is not read as the ref', (t) => 
   assert.deepEqual(maps, ['7', '7']);
 });
 
-test('--map without a seed exits 2 and runs nothing', (t) => {
+test('--map without a seed exits 2 and runs nothing', async (t) => {
   t.mock.method(console, 'error', () => {});
-  assert.equal(main(['HEAD', '--map'], () => assert.fail('the simulator ran')), 2);
+  assert.equal(await main(['HEAD', '--map'], () => assert.fail('the simulator ran')), 2);
 });
