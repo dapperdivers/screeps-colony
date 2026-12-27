@@ -18,7 +18,7 @@ const con=globalThis.console;
   o=await read(); const logs=busy.length?await env.hmget(env.keys.ROOM_EVENT_LOG,busy):[];
   tr.tick(o,logs.flatMap(l=>JSON.parse(l||'[]')));
   for(const e of o) if(e.type==='energy'){const n=Math.ceil(e.energy/999); dec[e.room===ROOM&&srcs.some(s=>d(s,e)<=2)?'src':e.room===ROOM&&d(ctl,e)<=4?'ctl':'oth']+=n;}
-  if([2000,5000,10000,ticks].includes(i)){const q=tr.summary();con.log(`AT ${path.basename(path.resolve(src))} m${seed} t${i} ctrl ${q.used.controller} harv ${q.harvested} decay ${(100*q.used.decayed/q.harvested).toFixed(1)}% build ${q.used.buildings} err ${errors.length} ${errors[0]||''}`);}
+  if([2000,5000,10000,ticks].includes(i)){const q=tr.summary();con.log(`RESULT AT ${path.basename(path.resolve(src))} m${seed} t${i} ctrl ${q.used.controller} harv ${q.harvested} decay ${(100*q.used.decayed/q.harvested).toFixed(1)}% build ${q.used.buildings} err ${errors.length} ${errors[0]||''}`);}
   if(false){const s=tr.summary(); const c={};for(const x of o)if(x.type==='creep'){const r=x.name.split('-')[0];c[r]=(c[r]||0)+1;}
    const cu={h:s.harvested,c:s.used.controller,b:s.used.buildings,cr:s.bodies,...dec};
    const L=last||{h:0,c:0,b:0,cr:0,src:0,ctl:0,oth:0};
