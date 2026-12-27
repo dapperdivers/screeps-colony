@@ -31,9 +31,6 @@ By default it runs one closed room, the same every time. `--map <seed>` (`node -
 mineral, and exits to two to four neighboring rooms with sources. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
 
-The simulator has one closed room, no enemies and a 20 CPU limit. It prints one `RESULT` line and exits 1 if the
-colony stalls, dies out or logs an error. Real rooms are harder.
-
 ### Compare with a git ref
 
 ```
