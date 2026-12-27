@@ -76,3 +76,11 @@ npm run versus -- tooangel --ticks 2000 --map 7      # another length and map
 generated map, each in its own world, and prints both results side by side. Both are scored from the controller in the
 world. It exits 0 whoever wins, 1 if a side did not finish, and 2 if the arguments are bad or the download failed.
 `--json <file>` writes both results, with the errors and the progress over time.
+
+## Going live
+
+The Deploy workflow uploads `src/` to the official server when a merge beats the live version: a higher average over
+seeds 1, 2 and 3 at 20,000 ticks, no map more than 5% worse, and the raid survived. The `live` tag marks what is playing.
+It needs a Screeps auth token in the `SCREEPS_TOKEN` Actions secret, and does nothing without one.
+
+To roll back, run Deploy by hand with an older commit and "skip checks".
