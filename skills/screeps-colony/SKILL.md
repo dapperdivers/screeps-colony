@@ -59,6 +59,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   miners at one source, or energy dropped in several places, cost as much as a small creep's whole output.
 - Total controller energy is the score. Energy spent on buildings lowers it at first and pays back later, so judge
   buildings at 20,000 ticks and not at 1,500.
+- A container costs 5,000 energy to build and saves about 0.8 per tick, so it takes about 6,000 ticks to pay back. The
+  tower keeps it whole for 0.2 per tick. `containers` in a `RESULT` line lists the hits of each at the end.
 
 ## Traps
 
