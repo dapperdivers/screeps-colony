@@ -3,6 +3,7 @@ const spawning = require('spawning');
 const roles = require('roles');
 const defense = require('defense');
 const planner = require('planner');
+const recovery = require('recovery');
 const stats = require('stats');
 
 module.exports.loop = function () {
@@ -13,11 +14,12 @@ module.exports.loop = function () {
     const room = Game.rooms[name];
     if (!room.controller || !room.controller.my) continue;
     guard('defense', () => defense.run(room));
+    guard('recovery', () => recovery.run(room));
     guard('spawning', () => spawning.run(room));
     if (Game.time % 50 === 0) guard('planner', () => planner.run(room));
   }
   for (const name in Game.creeps) {
-    guard(name, () => roles.run(Game.creeps[name]));
+    guard(name, () => recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
   guard('stats', () => stats.run());
 };

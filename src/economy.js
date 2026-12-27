@@ -223,5 +223,5 @@ function survey(room, spawn) {
 
 module.exports = {
   minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropRing, controllerContainer, sourceContainer,
-  pilesBeside, survey,
+  pilesBeside, openAround, survey,
 };
