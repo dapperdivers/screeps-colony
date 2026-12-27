@@ -183,3 +183,36 @@ test('builders put a lost container before extensions that are already begun, bu
   assert.deepEqual(act('builder', true, { sites }), [['build', 'box']]);
   assert.deepEqual(act('builder', true, { sites: [...sites, { id: 'tower', structureType: 'tower' }] }), [['build', 'tower']]);
 });
+
+test('a builder without a site upgrades for 100 ticks, then walks to the spawn and is recycled', () => {
+  economy.dropRing = () => ({ places: [{ x: 0, y: 0 }] });
+  const spawn = { id: 'spawn', pos: position(30, 10), recycleCreep: () => -9 };
+  const moves = [];
+  const builder = (memory) => ({
+    memory,
+    pos: { ...position(0, 0), isEqualTo: () => true },
+    store: { energy: 0, getFreeCapacity: () => 50 },
+    room: { controller: {}, find: (what) => (what === 'spawns' ? [spawn] : []) },
+    moveTo: (target) => moves.push(target.id),
+    getActiveBodyparts: () => 0,
+  });
+  economy.pilesBeside = () => [];
+  economy.controllerContainer = () => undefined;
+  const memory = { role: 'builder' };
+  for (let i = 0; i < 100; i++) roles.run(builder(memory));
+  assert.deepEqual(moves, []);
+  roles.run(builder(memory));
+  assert.deepEqual(moves, ['spawn']);
+  const recycled = [];
+  spawn.recycleCreep = (creep) => (recycled.push(creep.memory), 0);
+  roles.run(builder(memory));
+  assert.deepEqual(recycled, [memory]);
+  assert.deepEqual(moves, ['spawn']);
+});
+
+test('a builder that gets a site again starts its wait anew', () => {
+  const memory = { role: 'builder', working: true, idle: 90 };
+  roles.run({ memory, store: { energy: 50, getFreeCapacity: () => 0 }, pos: { findClosestByPath: () => ({ id: 's' }) },
+    room: { find: () => [{ id: 's' }] }, build: () => 0 });
+  assert.equal(memory.idle, 0);
+});

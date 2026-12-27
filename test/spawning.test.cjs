@@ -140,12 +140,11 @@ test('a source gets no more miners than it has open tiles, and never more than i
   assert.equal(nextCreep(colony({ sources: [source({ miners: 0, missingWork: 5, maxMiners: 1 })] }), 300).role, 'miner');
 });
 
-test('upgraders and idle builders together never outnumber the places, but one upgrader is always made', () => {
+test('upgraders never outnumber the places, idle builders not counted, but one upgrader is always made', () => {
   const s = (over) => nextCreep(colony({ pile: 500, places: 3, upgraderWork: 0, ...over }), 300);
   assert.equal(s({ upgraders: 2 }).role, 'upgrader');
   assert.equal(s({ upgraders: 3 }), null);
-  assert.equal(s({ upgraders: 1, builders: 2 }), null);
-  assert.equal(s({ upgraders: 1, builders: 2, hasSites: true }).role, 'upgrader');
+  assert.equal(s({ upgraders: 2, builders: 4 }).role, 'upgrader');
   assert.equal(s({ upgraders: 0, builders: 3 }).role, 'upgrader');
 });
 
