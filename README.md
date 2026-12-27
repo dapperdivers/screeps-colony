@@ -24,3 +24,20 @@ If the install can't download Node's headers from nodejs.org, point it at the lo
 
 The simulator has one closed room, no enemies and a 20 CPU limit. It prints one `RESULT` line and exits 1 if the
 colony stalls, dies out or logs an error. Real rooms are harder.
+
+### Compare with a git ref
+
+```
+npm run compare                                  # src/ at origin/main against the working tree, 1,500 ticks
+npm run compare -- origin/main --ticks 5000      # both sides run for 5,000 ticks
+npm run compare -- HEAD~1 --json out.json        # also write the full results to out.json
+```
+
+`npm run compare` runs `src/` from a git ref and from the working tree through the simulator, for the same number of
+ticks, and prints both results side by side. It exits 1 if the working tree fails the simulator or its total controller
+energy is more than 5% below the ref, and 2 if the arguments are bad, the ref is unknown or the ref's run does not finish.
+
+- `[ref]` is any commit-ish; it may come before or after the options. The default is `origin/main`.
+- `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
+- `--json <file>` writes both results, the verdict and the reasons to a file.
+- Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.

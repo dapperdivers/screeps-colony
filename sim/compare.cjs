@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--json file]
 // Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
-// energy is more than 5% below the ref. Exits 2 if the ref is unknown or its simulator run does not finish.
+// energy is more than 5% below the ref. Exits 2 if the arguments are bad, the ref is unknown or its simulator run
+// does not finish.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -12,6 +13,36 @@ const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const MAX_DROP = 0.05;
+
+// Reads the command line without running git or the simulator. Throws on bad input, so main can exit 2.
+function parseArgs(argv) {
+  const opts = { ref: null, ticks: TICKS, jsonOut: null };
+  const value = (i, name) => {
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--')) throw new Error(`${name} needs a value`);
+    return v;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') {
+      opts.jsonOut = value(i, '--json');
+      i++;
+    } else if (a === '--ticks') {
+      const v = value(i, '--ticks');
+      if (!/^[1-9]\d*$/.test(v)) throw new Error(`--ticks must be a positive whole number, got "${v}"`);
+      opts.ticks = Number(v);
+      i++;
+    } else if (a.startsWith('--')) {
+      throw new Error(`unknown option: ${a} (use --ticks <n> and --json <file>)`);
+    } else if (opts.ref === null) {
+      opts.ref = a;
+    } else {
+      throw new Error(`only one git ref can be given, got "${opts.ref}" and "${a}"`);
+    }
+  }
+  if (opts.ref === null) opts.ref = 'origin/main';
+  return opts;
+}
 
 // Energy needed to go from level n to n + 1 (CONTROLLER_LEVELS in the Screeps engine).
 const LEVEL_COST = { 1: 200, 2: 45000, 3: 135000, 4: 405000, 5: 1215000, 6: 3645000, 7: 10935000 };
@@ -48,10 +79,10 @@ function exportRef(ref, dir) {
 }
 
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-function runSim(label, srcDir, jsonFile, spawn) {
+function runSim(label, srcDir, jsonFile, ticks, spawn) {
   const sim = spawn(
     process.execPath,
-    ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(TICKS), '--src', srcDir, '--json', jsonFile],
+    ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile],
     { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -71,9 +102,14 @@ function row(name, base, head, diff) {
 }
 
 function main(argv, spawn = spawnSync) {
-  const jsonIdx = argv.indexOf('--json');
-  const jsonOut = jsonIdx >= 0 ? argv[jsonIdx + 1] : null;
-  const ref = argv.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1))[0] || 'origin/main';
+  let opts;
+  try {
+    opts = parseArgs(argv);
+  } catch (err) {
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--json file]`);
+    return 2;
+  }
+  const { ref, ticks, jsonOut } = opts;
 
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: ROOT, stdio: 'ignore' });
@@ -87,9 +123,9 @@ function main(argv, spawn = spawnSync) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
-    base = runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), spawn);
+    base = runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), ticks, spawn);
     if (!base) throw new Error(`cannot compare: the simulator run of ${ref} did not finish`);
-    head = runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), spawn) || UNFINISHED;
+    head = runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), ticks, spawn) || UNFINISHED;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -97,6 +133,7 @@ function main(argv, spawn = spawnSync) {
 
   const n = (x) => Number(x).toLocaleString('en-US');
   console.log('');
+  console.log(`each side ran for ${ticks} ticks`);
   console.log(row('', 'base', 'working tree', 'difference'));
   console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
   console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
@@ -109,7 +146,7 @@ function main(argv, spawn = spawnSync) {
   console.log(v.ok ? 'OK: no regression against the base' : `FAIL: ${v.reasons.join('; ')}`);
 
   if (jsonOut) {
-    fs.writeFileSync(jsonOut, JSON.stringify({ ref, ticks: TICKS, base, head, baseEnergy: v.baseEnergy, headEnergy: v.headEnergy, drop: v.drop, ok: v.ok, reasons: v.reasons }, null, 2) + '\n');
+    fs.writeFileSync(jsonOut, JSON.stringify({ ref, ticks, base, head, baseEnergy: v.baseEnergy, headEnergy: v.headEnergy, drop: v.drop, ok: v.ok, reasons: v.reasons }, null, 2) + '\n');
   }
   return v.ok ? 0 : 1;
 }
@@ -123,4 +160,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { LEVEL_COST, MAX_DROP, controllerEnergy, verdict, main };
+module.exports = { LEVEL_COST, MAX_DROP, TICKS, controllerEnergy, parseArgs, verdict, main };
