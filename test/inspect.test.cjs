@@ -1,0 +1,73 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('@screeps/common/lib/constants');
+const { BODY_COST, EVENT, createTracker, corpseEnergy, report } = require('../sim/inspect.cjs');
+
+const spawn = (energy) => ({ _id: 'p', type: 'spawn', room: 'W0N1', x: 25, y: 25, store: { energy } });
+const source = { _id: 's', type: 'source', room: 'W0N1', x: 10, y: 25, energy: 3000, energyCapacity: 3000 };
+const creep = (energy, x = 11, name = 'harvester-1') => ({
+  _id: name, type: 'creep', name, room: 'W0N1', x, y: 25, store: { energy }, body: [{ type: 'work' }, { type: 'carry' }, { type: 'move' }],
+});
+const pile = (energy) => ({ _id: 'e', type: 'energy', room: 'W0N1', x: 12, y: 25, energy });
+const event = (type, objectId, data) => ({ event: type, objectId, data });
+
+test('the constants match the engine', () => {
+  assert.deepEqual(BODY_COST, C.BODYPART_COST);
+  const names = { attack: 'ATTACK', destroyed: 'OBJECT_DESTROYED', attackController: 'ATTACK_CONTROLLER', build: 'BUILD', harvest: 'HARVEST',
+    heal: 'HEAL', repair: 'REPAIR', reserve: 'RESERVE_CONTROLLER', upgrade: 'UPGRADE_CONTROLLER', exit: 'EXIT', power: 'POWER', transfer: 'TRANSFER' };
+  for (const [key, name] of Object.entries(names)) assert.equal(EVENT[key], C[`EVENT_${name}`], key);
+});
+
+test('energy harvested equals where it went', () => {
+  const tracker = createTracker([source, spawn(300)]);
+  // A 200 energy creep is ordered; the spawn makes 1.
+  tracker.tick([source, spawn(101), { ...creep(0, 25), spawning: true }], []);
+  tracker.tick([source, spawn(102), creep(0)], []);
+  // It harvests 10, and 3 lie on the ground, 1 of which decays.
+  tracker.tick([source, spawn(103), creep(7), pile(2)], [event(EVENT.harvest, 'harvester-1', { targetId: 's', amount: 10 })]);
+  // It puts 4 in the spawn, upgrades with 1 and builds with 1; the pile loses 1 more.
+  tracker.tick([source, spawn(108), creep(1), pile(1)], [
+    event(EVENT.transfer, 'harvester-1', { targetId: 'p', resourceType: 'energy', amount: 4 }),
+    event(EVENT.upgrade, 'harvester-1', { energySpent: 1 }),
+    event(EVENT.build, 'harvester-1', { amount: 1 }),
+  ]);
+  const result = tracker.summary();
+  assert.equal(result.harvested, 10);
+  assert.equal(result.free, 304);
+  assert.deepEqual(result.used, { controller: 1, creeps: -104, buildings: 1, decayed: 2, stored: 110 });
+  assert.equal(result.imbalance, 0);
+});
+
+test('a full spawn makes nothing', () => {
+  const tracker = createTracker([spawn(300)]);
+  tracker.tick([spawn(300)], []);
+  assert.equal(tracker.summary().free, 300);
+});
+
+test('a creep is working, moving or neither, and the longest stop is kept', () => {
+  const tracker = createTracker([source, creep(0)]);
+  tracker.tick([source, creep(0, 12)], []);
+  tracker.tick([source, creep(0, 12)], []);
+  tracker.tick([source, creep(0, 12)], []);
+  // Picking up has no event, only more energy.
+  tracker.tick([source, creep(5, 12)], []);
+  tracker.tick([source, creep(5, 12)], []);
+  const { roles, stuck } = tracker.summary();
+  assert.deepEqual(roles.harvester, { working: 1, moving: 1, neither: 3 });
+  assert.deepEqual(stuck.map((c) => [c.name, c.longest]), [['harvester-1', { ticks: 2, to: 3, room: 'W0N1', x: 12, y: 25 }]]);
+});
+
+test('an old creep leaves nothing of its body, a killed young one does', () => {
+  assert.equal(corpseEnergy({ creepBody: ['work', 'carry', 'move'], creepTicksToLive: 1 }), 0);
+  assert.equal(corpseEnergy({ creepBody: ['work', 'carry', 'move'], creepTicksToLive: 1500 }), 40);
+});
+
+test('the report fits in 80 lines', () => {
+  const names = ['harvester', 'upgrader', 'builder', 'miner', 'hauler', 'defender'].map((role) => `${role}-1`);
+  const creeps = names.map((name, i) => creep(0, 11 + i, name));
+  const tracker = createTracker([source, { ...source, _id: 's2', x: 36 }, spawn(300), ...creeps]);
+  tracker.tick([source, spawn(300), ...creeps], []);
+  const lines = report(tracker.summary(), '0'.repeat(2500), ['ERROR a\nstack']).split('\n');
+  assert.ok(lines.length <= 80, `${lines.length} lines`);
+  assert.match(lines.at(-25), /^\.{10}S\.hubmhd/);
+});
