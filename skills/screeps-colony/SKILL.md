@@ -13,15 +13,19 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run check` | Type-checks `src/` against that API | Sandbox, seconds |
 | `npm test` | Unit tests | Sandbox, seconds |
 | `npm run sim` | 1,500 ticks, pass or fail | Sandbox, 1 to 2 minutes |
+| `node -r ./sim/nodelay.cjs sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, 2 to 4 minutes |
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
-| Benchmark workflow | 20,000 ticks on `main`, after every merge | GitHub Actions |
+| Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, after every merge | GitHub Actions |
 
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
 ```
-gh run list --workflow compare.yaml --branch <branch> --limit 1
-gh run view <run id> --log | grep -E 'RESULT|FAIL|OK:|energy'
+sha=<full commit sha>   # the pull request's head, or a merge commit on main
+gh api "repos/dapperdivers/screeps-colony/commits/$sha/check-runs" --jq '.check_runs[] | "\(.id) \(.name): \(.status) \(.conclusion)"'
+gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[] | select(.title == "Scores") | .message'
 ```
+
+Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 

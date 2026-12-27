@@ -143,3 +143,22 @@ test('bad arguments exit 2 without running git or the simulator', (t) => {
   assert.equal(calls.length, 0);
   assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /usage: npm run compare/);
 });
+
+test('--map gives both sides the same seed, and is not read as the ref', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const maps = [];
+  const sim = fakeSim([result(2, 100, { ticks: 1500 }), result(2, 100, { ticks: 1500 })], []);
+
+  const code = main(['--map', '7', 'HEAD'], (cmd, args) => {
+    maps.push(args[args.indexOf('--map') + 1]);
+    return sim(cmd, args);
+  });
+
+  assert.equal(code, 0);
+  assert.deepEqual(maps, ['7', '7']);
+});
+
+test('--map without a seed exits 2 and runs nothing', (t) => {
+  t.mock.method(console, 'error', () => {});
+  assert.equal(main(['HEAD', '--map'], () => assert.fail('the simulator ran')), 2);
+});
