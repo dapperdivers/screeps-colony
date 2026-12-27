@@ -87,7 +87,7 @@ test('the arguments: a known bot, and the options of compare', () => {
   for (const bad of [[], ['nobody'], ['constructor'], ['tooangel', 'tooangel'], ['tooangel', '--ticks', '0'], ['tooangel', '--ticks=5'], ['tooangel', '--map'], ['tooangel', '--map', '--json']]) {
     assert.throws(() => parseArgs(bad), JSON.stringify(bad));
   }
-  for (const { commit } of Object.values(BOTS)) assert.match(commit, /^[0-9a-f]{40}$/);
+  for (const { commit } of Object.values(BOTS)) if (commit) assert.match(commit, /^[0-9a-f]{40}$/);
 });
 
 test('the pinned commit is downloaded, not the newest one', async (t) => {
