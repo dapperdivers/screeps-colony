@@ -91,6 +91,7 @@ function runSim(label, srcDir, jsonFile, ticks, spawn) {
     return null;
   }
   console.log(`${label} ${resultLine}`);
+  console.log(`::notice::${label} ${resultLine}`);
   return JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
 }
 
