@@ -1,7 +1,9 @@
 ---
-# Our colony against an open-source bot (goal 3 in GOALS.md), 20,000 ticks on
-# the three fixed maps. Too slow for a knight's sandbox. The other bot is
-# downloaded at a pinned commit and never committed here.
+# Our colony against open-source bots (GOALS.md). Too slow for a knight's
+# sandbox. The bots are downloaded at pinned versions and never committed here.
+#
+# After every merge: 20,000 ticks against each bot on the three fixed maps.
+# Every night: 100,000 ticks on map 1, where bots that expand pull ahead.
 name: Versus
 on:
   push:
@@ -9,21 +11,28 @@ on:
     paths: [src/**, sim/**]
   pull_request:
     paths: [sim/versus.cjs, sim/score.cjs, .github/workflows/versus.yaml]
+  schedule:
+    - cron: "23 6 * * *"
   workflow_dispatch:
+    inputs:
+      ticks:
+        description: Ticks per match
+        default: "20000"
 permissions:
   contents: read
 concurrency:
-  group: versus-${{ github.ref }}
-  cancel-in-progress: true
+  group: versus-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   versus:
-    name: Versus TooAngel (map ${{ matrix.map }})
+    name: Versus ${{ matrix.bot }} (map ${{ matrix.map }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        map: [1, 2, 3]
+        bot: [hivemind, tooangel, choreographer, quorum]
+        map: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1, 2, 3]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,9 +52,11 @@ jobs:
       - name: Versus
         env:
           MAP: ${{ matrix.map }}
+          BOT: ${{ matrix.bot }}
+          TICKS: ${{ github.event_name == 'schedule' && '100000' || inputs.ticks || '20000' }}
         run: |
           code=0
-          npm run versus -- tooangel --ticks 20000 --map "$MAP" > out.txt 2>&1 || code=$?
+          npm run versus -- "$BOT" --ticks "$TICKS" --map "$MAP" > out.txt 2>&1 || code=$?
           cat out.txt
           node tools/notice.cjs "Scores" out.txt
           if [ "$code" -gt 1 ]; then exit "$code"; fi

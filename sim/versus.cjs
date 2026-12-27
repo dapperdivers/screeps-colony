@@ -4,6 +4,7 @@
 // Exits 0 when both sides finished, whoever won, 1 if a side did not finish, and 2 if the arguments are bad or the bot
 // could not be downloaded.
 // The bot's code is downloaded into a temp folder and removed again. Never commit it: TooAngel's license is the AGPL.
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,6 +14,7 @@ const { controllerEnergy } = require('./compare.cjs');
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const DOWNLOAD_TIMEOUT = 120000;
+const BUILD_TIMEOUT = 600000;
 
 // `src` is the folder in the repository with the files to upload. The commit is pinned so that results stay comparable.
 const BOTS = {
@@ -20,6 +22,32 @@ const BOTS = {
     url: 'https://github.com/TooAngel/screeps.git',
     commit: 'dc97bf4abcd314ceb993eefc5f1c191de37d765e',
     src: 'src',
+  },
+  // Built from source. Its lock file pins what the build uses, and no install scripts run.
+  hivemind: {
+    url: 'https://github.com/Mirroar/hivemind.git',
+    commit: 'dcad7a76de39a40e41fbbbe030ea7520d544ce19',
+    src: 'dist',
+    copy: { 'settings.local.example.ts': 'src/settings.local.ts', 'relations.local.example.ts': 'src/relations.local.ts' },
+    build: [
+      ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+      // The locked tslib is too old for current Node versions, in both places.
+      ['npm', 'install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', 'tslib@2.6.2'],
+      ['rm', '-rf', 'node_modules/rollup-plugin-typescript2/node_modules/tslib'],
+      ['node', 'scripts/prebuild.cjs'],
+      ['node', 'node_modules/rollup/dist/bin/rollup', '-c'],
+    ],
+  },
+  // Prebuilt npm packages, checked against the pinned hash.
+  choreographer: {
+    npm: 'screeps-bot-choreographer@1.0.1',
+    integrity: 'sha512-Ss7PbD535eV9uWyiLmJuUYBTGl2ow8DBs7H7XZcrfk91ago0yP118O8Psx3pRLaA/vW6+7iRmH9yr5BUTIct6A==',
+    src: 'package/dist',
+  },
+  quorum: {
+    npm: 'screepsbot-quorum@2018.5.7-33485',
+    integrity: 'sha512-L4yxJ066uQfShMOV0hlcuPMFVaQO3MbpBgPvpMPDVaIfRQVWtyb5Feb3D7T+3gfMBweZ+5T30kPi3kcMeSN98g==',
+    src: 'package/dist',
   },
 };
 
@@ -56,7 +84,7 @@ function run(command, args, options) {
 }
 
 // Fetches the pinned commit into dir. Git checks the content against the commit's hash. Returns the folder with the code.
-async function download({ url, commit, src }, dir) {
+async function downloadGit({ url, commit, src, copy = {}, build = [] }, dir) {
   const git = (...args) => run('git', ['-C', dir, ...args], { timeout: DOWNLOAD_TIMEOUT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   fs.mkdirSync(dir, { recursive: true });
   try {
@@ -66,9 +94,37 @@ async function download({ url, commit, src }, dir) {
   } catch (err) {
     throw new Error(`could not download ${url} at ${commit}: ${err.message}`);
   }
+  try {
+    for (const [from, to] of Object.entries(copy)) fs.copyFileSync(path.join(dir, from), path.join(dir, to));
+    for (const [command, ...args] of build) await run(command, args, { cwd: dir, timeout: BUILD_TIMEOUT, maxBuffer: 64 * 1024 * 1024 });
+  } catch (err) {
+    throw new Error(`could not build ${url} at ${commit}: ${err.message}`);
+  }
   if (!fs.existsSync(path.join(dir, src, 'main.js'))) throw new Error(`${url} at ${commit} has no ${src}/main.js`);
   return path.join(dir, src);
 }
+
+// Throws unless the file has the pinned hash.
+function verify(file, integrity) {
+  const actual = `sha512-${crypto.createHash('sha512').update(fs.readFileSync(file)).digest('base64')}`;
+  if (actual !== integrity) throw new Error(`${path.basename(file)} is not the pinned version: its hash is ${actual}`);
+}
+
+// Downloads and unpacks an npm package without installing it, so none of its scripts run.
+async function downloadNpm({ npm, integrity, src }, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  try {
+    await run('npm', ['pack', npm, '--silent', '--ignore-scripts'], { cwd: dir, timeout: DOWNLOAD_TIMEOUT });
+    const file = path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.tgz')));
+    verify(file, integrity);
+    await run('tar', ['-xzf', file, '-C', dir], { timeout: DOWNLOAD_TIMEOUT });
+  } catch (err) {
+    throw new Error(`could not download ${npm}: ${err.message}`);
+  }
+  return path.join(dir, src);
+}
+
+const download = (bot, dir) => (bot.npm ? downloadNpm(bot, dir) : downloadGit(bot, dir));
 
 // Returns null if the side did not finish.
 async function play(name, src, { ticks, map }, out) {
@@ -138,7 +194,7 @@ async function main(argv, { fetchBot = download, playSide = play } = {}) {
     ]);
     if (!theirs || !ours) return 1;
     console.log(report(bot, theirs, ours).join('\n'));
-    if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify({ bot, commit: BOTS[bot].commit, theirs, ours }, null, 2) + '\n');
+    if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify({ bot, version: BOTS[bot].commit || BOTS[bot].npm, theirs, ours }, null, 2) + '\n');
     return 0;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -147,4 +203,4 @@ async function main(argv, { fetchBot = download, playSide = play } = {}) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => (process.exitCode = code));
 
-module.exports = { BOTS, download, main, parseArgs, report };
+module.exports = { BOTS, download, main, parseArgs, report, verify };
