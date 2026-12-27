@@ -39,8 +39,8 @@ test('scored from the world, our colony gets the same result as run.cjs on every
   await Promise.all(['1', '2', '3'].map(async (seed) => {
     const [ran, scored] = [path.join(dir, `run-${seed}.json`), path.join(dir, `score-${seed}.json`)];
     await Promise.all([
-      node(path.join(SIM, 'run.cjs'), '400', '--map', seed, '--json', ran),
-      node(path.join(SIM, 'score.cjs'), path.join(SIM, '..', 'src'), '400', seed, scored),
+      node(path.join(SIM, 'run.cjs'), '750', '--map', seed, '--json', ran),
+      node(path.join(SIM, 'score.cjs'), path.join(SIM, '..', 'src'), '750', seed, scored),
     ]);
     const pick = ({ ticks, rcl, progress, creeps, errors }) => ({ ticks, rcl, progress, creeps, errors });
     const [a, b] = [ran, scored].map((f) => pick(JSON.parse(fs.readFileSync(f, 'utf8'))));
