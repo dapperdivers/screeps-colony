@@ -7,6 +7,7 @@ const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 const UNIT_COST = 200;
 const MAX_UNITS = 4;
 
+/** @param {Room} room */
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS).find((s) => !s.spawning);
   if (!spawn) return;
@@ -19,6 +20,10 @@ function run(room) {
 
 // colony comes from economy.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
+/**
+ * @param {ReturnType<typeof economy.survey>} colony
+ * @param {number} capacity
+ */
 function nextCreep(colony, capacity) {
   // Without both a miner and a hauler no energy arrives. The harvester does both jobs for 200 energy, which
   // the spawn regenerates by itself, so the colony restarts from nothing.

@@ -1,6 +1,7 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 const economy = require('economy');
 
+/** @param {Creep} creep */
 function run(creep) {
   if (creep.memory.role === 'miner') return harvest(creep);
   if (creep.memory.role === 'upgrader') return upgradeAtPile(creep);
@@ -18,8 +19,9 @@ function run(creep) {
 }
 
 // Fill up from what the miner dropped at this hauler's source.
+/** @param {Creep} creep */
 function collect(creep) {
-  const source = Game.getObjectById(creep.memory.source);
+  const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
   if (!source) return pickUpNearest(creep);
   const piles = source.pos.findInRange(FIND_DROPPED_RESOURCES, 2, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
   const pile = piles.sort((a, b) => b.amount - a.amount)[0];
@@ -29,6 +31,7 @@ function collect(creep) {
 }
 
 // The spawn and extensions first. The rest is dropped beside the controller, for the upgraders.
+/** @param {Creep} creep */
 function haul(creep) {
   if (deliver(creep)) return;
   const spot = economy.dropSpot(creep.room);
@@ -36,10 +39,15 @@ function haul(creep) {
   else creep.moveTo(spot, { reusePath: 10 });
 }
 
+/**
+ * @param {Creep} creep
+ * @param {Resource} pile
+ */
 function pickUp(creep, pile) {
   if (creep.pickup(pile) === ERR_NOT_IN_RANGE) creep.moveTo(pile, { reusePath: 10 });
 }
 
+/** @param {Creep} creep */
 function pickUpNearest(creep) {
   const pile = creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
     filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
@@ -48,6 +56,7 @@ function pickUpNearest(creep) {
 }
 
 // Stands beside the drop spot, never on it, and refills in the same tick as it upgrades.
+/** @param {Creep} creep */
 function upgradeAtPile(creep) {
   const spot = economy.dropSpot(creep.room);
   if (creep.pos.getRangeTo(spot) !== 1) creep.moveTo(spot, { range: 1, reusePath: 10 });
