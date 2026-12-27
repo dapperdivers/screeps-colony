@@ -2,11 +2,14 @@
   "name": "screeps-colony",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22.9 <23" },
+  "engines": {
+    "node": ">=22.9 <23"
+  },
   "scripts": {
     "test": "node --test test/*.test.cjs",
     "sim": "node -r ./sim/nodelay.cjs sim/run.cjs 1500",
-    "compare": "node sim/compare.cjs"
+    "compare": "node sim/compare.cjs",
+    "bench": "node -r ./sim/nodelay.cjs sim/run.cjs 20000"
   },
   "devDependencies": {
     "@screeps/common": "2.16.0",
