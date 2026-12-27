@@ -95,7 +95,7 @@ function run(command, args, options) {
 async function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
   const sim = await spawn(
     process.execPath,
-    ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : [])],
+    [path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));

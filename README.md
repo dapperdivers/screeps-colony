@@ -23,12 +23,16 @@ npm run bench   # 20,000 ticks on each of four generated maps
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
 `npm_config_nodedir=$(dirname $(dirname $(which node))) npm ci`
 
-The simulator has no enemies and a 20 CPU limit. It prints one `RESULT` line and exits 1 if the colony stalls, dies
+The simulator has a 20 CPU limit, and no enemies unless you add `--scenario raid`. It prints one `RESULT` line and exits 1 if the colony stalls, dies
 out or logs an error. Real rooms are harder.
 
-By default it runs one closed room, the same every time. `--map <seed>` (`node -r ./sim/nodelay.cjs sim/run.cjs 1500
---map 7`) generates a world from the seed instead: the colony's room with other walls, swamps and positions, a
-mineral, and exits to two to four neighboring rooms with sources. The same seed always gives the same world.
+`node sim/run.cjs 2000 --scenario raid` starts the colony at controller level 3 with energy for a tower and no safe mode,
+and sends hostile creeps for its spawn at ticks 1,000 and 1,050. It also fails if the spawn is lost, a raider is left, or
+the colony isn't upgrading again within 1,000 ticks. It works with `--map`.
+
+By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
+generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
+exits to two to four neighboring rooms with sources. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
 
 ### Compare with a git ref
