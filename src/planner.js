@@ -105,7 +105,6 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
 
 // The tower comes first, so it gets the best tile and is never kept waiting by extensions.
 const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
-const FIRST_EXTENSIONS = 5; // all that level 2 allows: enough for a miner that empties a source
 
 /** @param {Room} room */
 function run(room) {
@@ -141,11 +140,10 @@ function run(room) {
   /** @type {{ x: number, y: number }[]} */
   const parked = containers.filter((c) => !onSpot(c) && sources.some((s) => range(c.pos, s) <= 1)).map((c) => c.pos);
 
-  // Containers come after the first extensions and before the others, one site at a time.
+  // Containers come before the extensions, one site at a time: they stop decay, and extensions don't.
   let waiting = building;
-  const extensions = structures.filter((s) => s.structureType === STRUCTURE_EXTENSION).length;
-  // Level 1 has no extensions to wait for, but it needs only 200 energy to end.
-  if (!building && room.controller.level > 1 && extensions >= FIRST_EXTENSIONS) {
+  // Level 1 needs only 200 energy to end, so nothing is built there.
+  if (!building && room.controller.level > 1) {
     const next = spotEmpty ? spot : planSourceContainer({
       spawn: spawn.pos,
       sources: bare,
@@ -162,12 +160,8 @@ function run(room) {
     }
   }
 
-  for (const { type, count: allowed } of missing) {
-    // How many of the first extensions are still unplaced, while the others wait.
-    const placed = CONTROLLER_STRUCTURES[type][room.controller.level] - allowed;
-    const held = type === STRUCTURE_EXTENSION && (waiting || extensions < FIRST_EXTENSIONS);
-    const count = held ? Math.min(allowed, FIRST_EXTENSIONS - placed) : allowed;
-    if (count <= 0) continue;
+  for (const { type, count } of missing) {
+    if (type === STRUCTURE_EXTENSION && waiting) continue;
     const positions = plan({
       spawn: spawn.pos,
       sources,

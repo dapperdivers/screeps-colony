@@ -16,7 +16,7 @@ const source = (over) => ({ id: 'near', distance: 20, miners: 1, maxMiners: 3, m
 // A colony with nothing missing: 4 energy per tick over 20 tiles needs 4 CARRY per source.
 const colony = (over) => ({
   sources: [source(), source({ id: 'far' })],
-  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false, towerSite: false, containerSite: false,
+  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false, towerSite: false,
   ...over,
 });
 const dead = (over) => colony({
@@ -105,7 +105,8 @@ test('upgraders are added only while energy piles up, and never past what is min
 
 test('builders are only made when there is something to build', () => {
   assert.equal(nextCreep(colony({ hasSites: true }), 300).role, 'builder');
-  assert.equal(nextCreep(colony({ hasSites: true, builders: 2 }), 300), null);
+  assert.equal(nextCreep(colony({ hasSites: true, builders: 3 }), 300).role, 'builder');
+  assert.equal(nextCreep(colony({ hasSites: true, builders: 4 }), 300), null);
 });
 
 test('builders for a tower come before the second source, but not before the first one is supplied', () => {
@@ -158,7 +159,7 @@ test('extra miners wait for level 2, and for the builders', () => {
   const s = (over) => nextCreep(colony({ sources: [source({ missingWork: 3 })], ...over }), 300);
   assert.equal(s({ level: 1 }), null);
   assert.equal(s({ hasSites: true, builders: 1 }).role, 'builder');
-  assert.equal(s({ hasSites: true, builders: 2 }).role, 'miner');
+  assert.equal(s({ hasSites: true, builders: 4 }).role, 'miner');
 });
 
 test('builders for a tower are the cheap kind, and others carry more', () => {
@@ -167,10 +168,9 @@ test('builders for a tower are the cheap kind, and others carry more', () => {
   assert.deepEqual(s({}).body, ['work', 'carry', 'carry', 'move', 'move']);
 });
 
-test('a container gets more builders than other sites, once every source is supplied', () => {
-  const s = (over) => nextCreep(colony({ hasSites: true, containerSite: true, ...over }), 550);
-  assert.equal(s({ builders: 3 }).role, 'builder');
-  assert.equal(s({ builders: 4 }), null);
-  assert.equal(s({ builders: 2, containerSite: false }), null);
-  assert.equal(s({ sources: [source(), source({ id: 'far', miners: 0 })] }).role, 'miner');
+test('while a site is open there are at most 2 upgraders, so the builders get the energy', () => {
+  const s = (over) => nextCreep(colony({ pile: 500, upgraderWork: 0, hasSites: true, builders: 4, ...over }), 300);
+  assert.equal(s({ upgraders: 1 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 2 }), null);
+  assert.equal(s({ upgraders: 2, hasSites: false }).role, 'upgrader');
 });

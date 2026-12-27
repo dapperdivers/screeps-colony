@@ -68,11 +68,12 @@ test('the only gap to a source stays open', () => {
   assert.ok(!picked.some((p) => p.x === 23 && p.y === 23));
 });
 
-function fakeRoom(level, structures = [], sites = [], controller = { x: 35, y: 35 }) {
+// The room has all its containers unless a test passes `bare`.
+function fakeRoom(level, structures = [], sites = [], controller = { x: 35, y: 35 }, bare = false) {
   const created = [];
   const at = (x, y) => ({ pos: new RoomPosition(x, y) });
   const found = { spawns: [at(25, 25)], structures, sites, sources: [at(10, 25)] };
-  return {
+  const r = {
     created,
     name: `W${controller.x}N${controller.y}`,
     controller: { level, ...at(controller.x, controller.y) },
@@ -80,6 +81,8 @@ function fakeRoom(level, structures = [], sites = [], controller = { x: 35, y: 3
     getTerrain: () => ({ get: () => 0 }),
     createConstructionSite: (x, y, type) => (created.push({ x, y, type }), 0),
   };
+  if (!bare && level > 1) structures.push({ structureType: 'container', pos: economy.dropSpot(r) }, container(11, 25));
+  return r;
 }
 
 const extensions = (n) => Array.from({ length: n }, (_, i) => ({ structureType: 'extension', pos: { x: 5 + 2 * i, y: 5 } }));
@@ -96,13 +99,11 @@ test('built extensions and sites both count against the level limit', () => {
 test('nothing is placed on the drop spot or the haulers\' tiles', () => {
   // The controller is 4 tiles from the spawn, so the drop spot is one of the nearest extension tiles.
   const r = fakeRoom(3, [], [], { x: 29, y: 25 });
-  // The first extensions and all containers stand, so every other extension is placed too.
-  r.find('structures').push(...extensions(5), { structureType: 'container', pos: economy.dropSpot(r) }, container(11, 25));
   const spot = economy.dropSpot(r);
   assert.equal(range(spot, { x: 25, y: 25 }), 2);
   assert.equal((spot.x + spot.y) % 2, 0);
   run(r);
-  assert.equal(r.created.length, 6); // a tower and the other 5 extensions
+  assert.equal(r.created.length, 11); // a tower and 10 extensions
   for (const t of [spot, ...economy.dropRing(r).haulers]) assert.ok(!r.created.some((c) => c.x === t.x && c.y === t.y));
 });
 
@@ -115,17 +116,16 @@ test('nothing is placed at level 1', () => {
 test('level 3 gets one tower, placed before the extensions and beside the spawn', () => {
   const r = fakeRoom(3);
   run(r);
-  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(5).fill('extension')]);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(10).fill('extension')]);
   assert.equal(range(r.created[0], { x: 25, y: 25 }), 2);
-  assert.equal(new Set(r.created.map(key)).size, 6);
+  assert.equal(new Set(r.created.map(key)).size, 11);
 });
 
 test('a second tower is not placed, and a lost one is replaced', () => {
-  const built = [...extensions(10), container(33, 33), container(11, 25)];
-  const full = fakeRoom(3, built, [{ structureType: 'tower', pos: { x: 23, y: 23 } }]);
+  const full = fakeRoom(3, extensions(10), [{ structureType: 'tower', pos: { x: 23, y: 23 } }]);
   run(full);
   assert.equal(full.created.length, 0);
-  const lost = fakeRoom(3, built);
+  const lost = fakeRoom(3, extensions(10));
   run(lost);
   assert.deepEqual(lost.created.map((c) => c.type), ['tower']);
 });
@@ -143,44 +143,43 @@ function buildAll(r) {
   throw new Error('the planner never finishes');
 }
 
-test('containers come one by one after the first 5 extensions: drop spot, nearest source, other source, then the rest', () => {
-  const r = fakeRoom(3);
+test('containers come one by one before the extensions: drop spot, nearest source, other source', () => {
+  const r = fakeRoom(3, [], [], undefined, true);
   r.find('sources').splice(0, 1, { pos: new RoomPosition(8, 25) }, { pos: new RoomPosition(32, 14) });
   const rounds = buildAll(r);
   assert.deepEqual(rounds.map((round) => round.map((c) => c.type).join()), [
-    'tower,extension,extension,extension,extension,extension', 'container', 'container', 'container',
-    'extension,extension,extension,extension,extension',
+    'container,tower', 'container', 'container', new Array(10).fill('extension').join(),
   ]);
-  const [spot, near, far] = rounds.slice(1, 4).map(([c]) => c);
+  const [spot, near, far] = rounds.slice(0, 3).map(([c]) => c);
   assert.equal(range(spot, economy.dropSpot(r)), 0);
   assert.equal(range(near, { x: 32, y: 14 }), 1);
   assert.equal(range(far, { x: 8, y: 25 }), 1);
   assert.equal(far.x, 9); // the side facing the spawn
 });
 
-test('no container is placed before the first 5 extensions stand, or while another one is being built', () => {
-  const early = fakeRoom(2, extensions(4), [{ structureType: 'extension', pos: { x: 23, y: 23 } }]);
+test('no container is placed at level 1, or while another one is being built', () => {
+  const early = fakeRoom(1, [], [], undefined, true);
   run(early);
   assert.equal(early.created.length, 0);
-  const busy = fakeRoom(3, extensions(5), [container(33, 33), { structureType: 'tower', pos: { x: 23, y: 23 } }]);
+  const busy = fakeRoom(3, [], [container(33, 33), { structureType: 'tower', pos: { x: 23, y: 23 } }], undefined, true);
   run(busy);
   assert.equal(busy.created.length, 0);
 });
 
 test('a destroyed container is placed again', () => {
-  const lostSource = fakeRoom(2, [...extensions(5), container(33, 33)]);
+  const lostSource = fakeRoom(2, [...extensions(5), container(33, 33)], [], undefined, true);
   run(lostSource);
   assert.deepEqual(lostSource.created.map((c) => [c.type, range(c, { x: 10, y: 25 })]), [['container', 1]]);
-  const lostSpot = fakeRoom(2, [...extensions(5), container(11, 25)]);
+  const lostSpot = fakeRoom(2, [...extensions(5), container(11, 25)], [], undefined, true);
   run(lostSpot);
   assert.deepEqual(lostSpot.created, [{ x: 33, y: 33, type: 'container' }]);
 });
 
 test('a container that cannot be placed does not hold up the extensions', () => {
-  const r = fakeRoom(3, extensions(5));
+  const r = fakeRoom(3, [], [], undefined, true);
   r.createConstructionSite = (x, y, type) => (type === 'container' ? -14 : (r.created.push({ x, y, type }), 0));
   run(r);
-  assert.equal(r.created.filter((c) => c.type === 'extension').length, 5);
+  assert.equal(r.created.filter((c) => c.type === 'extension').length, 10);
 });
 
 const beside = (extra) => planSourceContainer({
