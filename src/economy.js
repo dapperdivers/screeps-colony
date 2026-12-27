@@ -218,6 +218,7 @@ function survey(room, spawn) {
     level: room.controller.level,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
+    containerSite: sites.some((s) => s.structureType === STRUCTURE_CONTAINER),
   };
 }
 

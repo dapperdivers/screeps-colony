@@ -3,6 +3,7 @@ const economy = require('economy');
 
 const MAX_BUILDERS = 2;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
+const CONTAINER_BUILDERS = 4; // while a container is unbuilt: it pays back only once it stands, so the sooner the better
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
@@ -41,7 +42,8 @@ function nextCreep(colony, capacity) {
     // them started sooner: with the other one the raid scenario arrives before the tower is up.
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
-  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
+  const maxBuilders = colony.containerSite ? CONTAINER_BUILDERS : MAX_BUILDERS;
+  if (colony.hasSites && colony.builders < maxBuilders) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
   // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
   for (const s of colony.level > 1 ? colony.sources : []) {
     if (s.missingWork > 0 && s.miners < s.maxMiners) {

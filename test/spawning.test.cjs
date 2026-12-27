@@ -16,7 +16,7 @@ const source = (over) => ({ id: 'near', distance: 20, miners: 1, maxMiners: 3, m
 // A colony with nothing missing: 4 energy per tick over 20 tiles needs 4 CARRY per source.
 const colony = (over) => ({
   sources: [source(), source({ id: 'far' })],
-  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false,
+  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false, towerSite: false, containerSite: false,
   ...over,
 });
 const dead = (over) => colony({
@@ -166,4 +166,12 @@ test('builders for a tower are the cheap kind, and others carry more', () => {
   const s = (over) => nextCreep(colony({ hasSites: true, ...over }), 300);
   assert.deepEqual(s({ towerSite: true }).body, ['work', 'carry', 'move']);
   assert.deepEqual(s({}).body, ['work', 'carry', 'carry', 'move', 'move']);
+});
+
+test('a container gets more builders than other sites, once every source is supplied', () => {
+  const s = (over) => nextCreep(colony({ hasSites: true, containerSite: true, ...over }), 550);
+  assert.equal(s({ builders: 3 }).role, 'builder');
+  assert.equal(s({ builders: 4 }), null);
+  assert.equal(s({ builders: 2, containerSite: false }), null);
+  assert.equal(s({ sources: [source(), source({ id: 'far', miners: 0 })] }).role, 'miner');
 });
