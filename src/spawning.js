@@ -1,5 +1,6 @@
 // Decides which creep to build next, and how big.
 const economy = require('economy');
+const remote = require('remote');
 
 const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
@@ -14,17 +15,28 @@ const MAX_UNITS = 3;
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS).find((s) => !s.spawning);
   if (!spawn) return;
-  const next = nextCreep(economy.survey(room, spawn), room.energyCapacityAvailable);
+  const capacity = room.energyCapacityAvailable;
+  const abroad = remote.survey(room);
+  const income = abroad.sources.reduce((n, s) => n + s.income, 0);
+  const home = nextCreep({ ...economy.survey(room, spawn), remoteIncome: income }, capacity);
+  // Home comes first, also while its next creep is not affordable yet.
+  const away = home ? null : remote.nextCreep(abroad, capacity);
+  const next = home || away;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
-  const memory = Object.assign({ role: next.role, working: false }, next.source && { source: next.source });
-  spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
+  const memory = Object.assign(
+    { role: next.role, working: false },
+    next.source && { source: next.source },
+    away && { home: room.name, room: away.room },
+  );
+  const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
+  if (away && result === OK) remote.ordered(room.name, away);
 }
 
 // colony comes from economy.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof economy.survey>} colony
+ * @param {ReturnType<typeof economy.survey> & { remoteIncome?: number }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -49,7 +61,7 @@ function nextCreep(colony, capacity) {
       return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
     }
   }
-  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
+  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, colony.remoteIncome || 0);
   // While something is being built, the builders get the energy that more upgraders would take.
   const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
   if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {

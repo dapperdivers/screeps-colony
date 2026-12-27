@@ -1,5 +1,6 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 const economy = require('economy');
+const remote = require('remote');
 
 // Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
 // upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
@@ -15,6 +16,7 @@ function run(creep) {
   if (creep.memory.working && creep.store[RESOURCE_ENERGY] === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
 
+  if (remote.ROLES.includes(creep.memory.role)) return remote.act(creep) || haul(creep);
   if (creep.memory.role === 'hauler') return creep.memory.working ? haul(creep) : collect(creep);
   if (creep.memory.role === 'builder') {
     if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return idle(creep);
