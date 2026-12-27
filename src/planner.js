@@ -1,4 +1,4 @@
-// Places extension sites near the spawn whenever the controller level allows more.
+// Places tower and extension sites near the spawn whenever the controller level allows more.
 const MAX_RANGE = 10;
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -68,15 +68,20 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, count }) 
   return picked;
 }
 
+// The tower comes first, so it gets the best tile and is never kept waiting by extensions.
+const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
+
 /** @param {Room} room */
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   if (!spawn) return;
   const structures = room.find(FIND_STRUCTURES);
   const sites = room.find(FIND_CONSTRUCTION_SITES);
-  const extensions = [...structures, ...sites].filter((s) => s.structureType === STRUCTURE_EXTENSION);
-  const count = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][room.controller.level] - extensions.length;
-  if (count <= 0) return;
+  const missing = STRUCTURES.map((type) => {
+    const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
+    return { type, count: CONTROLLER_STRUCTURES[type][room.controller.level] - placed };
+  }).filter(({ count }) => count > 0);
+  if (missing.length === 0) return;
 
   const blocked = new Set();
   const occupied = new Set();
@@ -85,16 +90,21 @@ function run(room) {
     (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
   }
   const terrain = room.getTerrain();
-  const positions = plan({
-    spawn: spawn.pos,
-    sources: room.find(FIND_SOURCES).map((s) => s.pos),
-    controller: room.controller.pos,
-    isWall: (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL,
-    blocked,
-    occupied,
-    count,
-  });
-  for (const { x, y } of positions) room.createConstructionSite(x, y, STRUCTURE_EXTENSION);
+  for (const { type, count } of missing) {
+    const positions = plan({
+      spawn: spawn.pos,
+      sources: room.find(FIND_SOURCES).map((s) => s.pos),
+      controller: room.controller.pos,
+      isWall: (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL,
+      blocked,
+      occupied,
+      count,
+    });
+    for (const { x, y } of positions) {
+      room.createConstructionSite(x, y, type);
+      blocked.add(key(x, y));
+    }
+  }
 }
 
 module.exports = { run, plan };

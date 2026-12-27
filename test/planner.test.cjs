@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
-  STRUCTURE_EXTENSION: 'extension', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension'],
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 } },
+  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
+  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 }, tower: { 1: 0, 2: 0, 3: 1 } },
 });
 const { plan, run } = require('../src/planner.js');
 
@@ -81,4 +81,22 @@ test('nothing is placed at level 1', () => {
   const r = fakeRoom(1);
   run(r);
   assert.equal(r.created.length, 0);
+});
+
+test('level 3 gets one tower, placed before the extensions and beside the spawn', () => {
+  const r = fakeRoom(3);
+  run(r);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(10).fill('extension')]);
+  assert.equal(range(r.created[0], { x: 25, y: 25 }), 2);
+  assert.equal(new Set(r.created.map(key)).size, 11);
+});
+
+test('a second tower is not placed, and a lost one is replaced', () => {
+  const extensions = Array.from({ length: 10 }, (_, i) => ({ structureType: 'extension', pos: { x: 5 + i, y: 5 } }));
+  const full = fakeRoom(3, extensions, [{ structureType: 'tower', pos: { x: 23, y: 23 } }]);
+  run(full);
+  assert.equal(full.created.length, 0);
+  const lost = fakeRoom(3, extensions);
+  run(lost);
+  assert.deepEqual(lost.created.map((c) => c.type), ['tower']);
 });
