@@ -15,6 +15,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run sim` | 1,500 ticks, pass or fail | Sandbox, under a minute |
 | `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text | Sandbox, like `sim` |
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
+| `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, after every merge | GitHub Actions |
@@ -31,6 +32,20 @@ Don't use `gh run view --log`: job logs come from a host your sandbox can't reac
 The Compare job is green even when the score drops, so never report green as a score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
+
+## Playing against another bot
+
+`npm run versus -- <bot> [--ticks n] [--map seed] [--json file]` plays both sides in their own copy of the world, with
+the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are listed in `sim/versus.cjs`.
+
+- Losing is not a failure: it exits 0 when both sides finished. Read the table and the `WINNER` line.
+- Look at the energy over time and the errors before you believe a win. A bot that has stopped is no opponent.
+- TooAngel reaches level 2 by tick 750, then spends until about tick 4,000 on five extensions before it upgrades
+  again. A match shorter than 5,000 ticks only compares openings. Three of 5,000 side by side take about 4 minutes;
+  run them that long only when an issue asks for it.
+- TooAngel uses `Math.random`, so its side varies a little from run to run. Ours repeats exactly.
+- The bot is downloaded at a pinned commit into a temp folder. Never commit its code or copy from it: TooAngel is AGPL.
+- To see what the other bot is doing, read the world (`server.world.roomObjects`). It doesn't write our `Memory.stats`.
 
 ## The numbers that decide most designs
 
