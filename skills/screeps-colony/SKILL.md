@@ -13,7 +13,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run check` | Type-checks `src/` against that API | Sandbox, seconds |
 | `npm test` | Unit tests | Sandbox, seconds |
 | `npm run sim` | 1,500 ticks, pass or fail | Sandbox, 1 to 2 minutes |
-| `node -r ./sim/nodelay.cjs sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, 2 to 4 minutes |
+| `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, 2 to 4 minutes |
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, after every merge | GitHub Actions |
 

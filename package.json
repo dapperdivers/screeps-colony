@@ -7,7 +7,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.cjs",
-    "sim": "node -r ./sim/nodelay.cjs sim/run.cjs 1500",
+    "sim": "node sim/run.cjs 1500",
     "compare": "node sim/compare.cjs",
     "bench": "node sim/bench.cjs",
     "check": "tsc -p .",
