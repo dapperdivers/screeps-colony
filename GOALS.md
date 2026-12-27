@@ -11,8 +11,8 @@ The owner sets these. Knights never edit this file.
 ## Now
 
 4. **Go live:** run on the official server. The owner starts this one: skip it when you choose work.
-5. **Beat every rival:** out-score TooAngel, Choreographer and Quorum at 20,000 ticks on maps 1, 2 and 3 by at least 25%.
-   One match can be luck, because some bots play at random: judge by the average of the last three Versus runs.
+5. **Beat every rival:** out-score Hivemind, TooAngel, Choreographer and Quorum at 20,000 ticks on maps 1, 2 and 3 by at least 25%.
+   Hivemind is the one to catch: on 2026-12-27 it scored 215,704 on map 1, against our 182,412. One match can be luck, because some bots play at random: judge by the average of the last three Versus runs.
 6. **Recover:** rebuild after losing the spawn, and after losing every creep, without help.
 7. **Hold out:** survive raids that come back, grow and bring healers.
 8. **Win the long game:** out-score every rival at 100,000 ticks on map 1. That takes more than one room: mine the

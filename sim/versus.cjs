@@ -14,6 +14,7 @@ const { controllerEnergy } = require('./compare.cjs');
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const DOWNLOAD_TIMEOUT = 120000;
+const BUILD_TIMEOUT = 600000;
 
 // `src` is the folder in the repository with the files to upload. The commit is pinned so that results stay comparable.
 const BOTS = {
@@ -21,6 +22,20 @@ const BOTS = {
     url: 'https://github.com/TooAngel/screeps.git',
     commit: 'dc97bf4abcd314ceb993eefc5f1c191de37d765e',
     src: 'src',
+  },
+  // Built from source. Its lock file pins what the build uses, and no install scripts run.
+  hivemind: {
+    url: 'https://github.com/Mirroar/hivemind.git',
+    commit: 'dcad7a76de39a40e41fbbbe030ea7520d544ce19',
+    src: 'dist',
+    copy: { 'settings.local.example.ts': 'src/settings.local.ts', 'relations.local.example.ts': 'src/relations.local.ts' },
+    build: [
+      ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+      // This copy of tslib is too old for current Node versions. Without it, the build uses the newer one next to it.
+      ['rm', '-rf', 'node_modules/rollup-plugin-typescript2/node_modules/tslib'],
+      ['node', 'scripts/prebuild.cjs'],
+      ['node', 'node_modules/rollup/dist/bin/rollup', '-c'],
+    ],
   },
   // Prebuilt npm packages, checked against the pinned hash.
   choreographer: {
@@ -68,7 +83,7 @@ function run(command, args, options) {
 }
 
 // Fetches the pinned commit into dir. Git checks the content against the commit's hash. Returns the folder with the code.
-async function downloadGit({ url, commit, src }, dir) {
+async function downloadGit({ url, commit, src, copy = {}, build = [] }, dir) {
   const git = (...args) => run('git', ['-C', dir, ...args], { timeout: DOWNLOAD_TIMEOUT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   fs.mkdirSync(dir, { recursive: true });
   try {
@@ -77,6 +92,12 @@ async function downloadGit({ url, commit, src }, dir) {
     await git('checkout', '--quiet', 'FETCH_HEAD');
   } catch (err) {
     throw new Error(`could not download ${url} at ${commit}: ${err.message}`);
+  }
+  try {
+    for (const [from, to] of Object.entries(copy)) fs.copyFileSync(path.join(dir, from), path.join(dir, to));
+    for (const [command, ...args] of build) await run(command, args, { cwd: dir, timeout: BUILD_TIMEOUT, maxBuffer: 64 * 1024 * 1024 });
+  } catch (err) {
+    throw new Error(`could not build ${url} at ${commit}: ${err.message}`);
   }
   if (!fs.existsSync(path.join(dir, src, 'main.js'))) throw new Error(`${url} at ${commit} has no ${src}/main.js`);
   return path.join(dir, src);
