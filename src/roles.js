@@ -59,7 +59,9 @@ function pickUpNearest(creep) {
 /** @param {Creep} creep */
 function upgradeAtPile(creep) {
   const spot = economy.dropSpot(creep.room);
-  if (creep.pos.getRangeTo(spot) !== 1) creep.moveTo(spot, { range: 1, reusePath: 10 });
+  // moveTo does nothing when the target is the creep's own tile, so step off the spot towards the controller.
+  if (creep.pos.isEqualTo(spot)) creep.moveTo(creep.room.controller, { range: 1 });
+  else if (creep.pos.getRangeTo(spot) !== 1) creep.moveTo(spot, { range: 1, reusePath: 10 });
   if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
   if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK) && creep.pos.isNearTo(spot)) {
     const pile = economy.dropPile(creep.room);

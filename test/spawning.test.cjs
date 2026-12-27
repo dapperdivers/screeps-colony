@@ -16,12 +16,12 @@ const source = (over) => ({ id: 'near', distance: 20, miners: 1, energyPerTick: 
 // A colony with nothing missing: 4 energy per tick over 20 tiles needs 4 CARRY per source.
 const colony = (over) => ({
   sources: [source(), source({ id: 'far' })],
-  miners: 2, haulers: 2, harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, pile: 0, hasSites: false,
+  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, pile: 0, hasSites: false,
   ...over,
 });
 const dead = (over) => colony({
   sources: [source({ miners: 0, energyPerTick: 0, carry: 0 }), source({ id: 'far', miners: 0, energyPerTick: 0, carry: 0 })],
-  miners: 0, haulers: 0, upgraders: 0, upgraderWork: 0,
+  upgraders: 0, upgraderWork: 0,
   ...over,
 });
 
@@ -35,8 +35,19 @@ test('with no miners and haulers left, a harvester of at most 200 energy restart
 });
 
 test('losing only the miners or only the haulers also brings the harvester back', () => {
-  assert.equal(nextCreep(dead({ haulers: 2 }), 550).role, 'harvester');
-  assert.equal(nextCreep(dead({ miners: 2 }), 550).role, 'harvester');
+  const only = (over) => colony({ sources: [source(over), source({ id: 'far', ...over })] });
+  assert.equal(nextCreep(only({ miners: 0, energyPerTick: 0 }), 550).role, 'harvester');
+  assert.equal(nextCreep(only({ carry: 0 }), 550).role, 'harvester');
+});
+
+test('a miner and a hauler at different sources do not count as income', () => {
+  const s = colony({ sources: [source({ carry: 0 }), source({ id: 'far', miners: 0, energyPerTick: 0 })] });
+  assert.equal(nextCreep(s, 550).role, 'harvester');
+});
+
+test('a miner due for replacement still counts as income', () => {
+  const s = colony({ sources: [source({ miners: 0 })] });
+  assert.equal(nextCreep(s, 550).role, 'miner');
 });
 
 test('upgraders and builders left alive do not hide that income stopped', () => {

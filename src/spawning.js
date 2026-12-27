@@ -25,9 +25,10 @@ function run(room) {
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
-  // Without both a miner and a hauler no energy arrives. The harvester does both jobs for 200 energy, which
-  // the spawn regenerates by itself, so the colony restarts from nothing.
-  if ((colony.miners === 0 || colony.haulers === 0) && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
+  // No energy arrives unless one source has both a miner and a hauler. The harvester does both jobs for 200 energy,
+  // which the spawn regenerates by itself, so the colony restarts from nothing.
+  const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
+  if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
 
   for (const s of colony.sources) {
     if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };

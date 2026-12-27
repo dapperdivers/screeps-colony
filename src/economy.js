@@ -127,8 +127,6 @@ function survey(room, spawn) {
   });
   return {
     sources: sources.sort((a, b) => a.distance - b.distance),
-    miners: miners.length,
-    haulers: haulers.length,
     harvesters: role('harvester').length,
     builders: role('builder').length,
     upgraders: upgraders.length,
