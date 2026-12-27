@@ -39,8 +39,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 - Losing is not a failure: it exits 0 when both sides finished. Read the table and the `WINNER` line.
 - Look at the energy over time and the errors before you believe a win. A bot that has stopped is no opponent.
-- TooAngel reaches level 2 by tick 750 and then builds before it upgrades: its progress stays near 0 past tick 2,000.
-  That is slow, not stuck. A win over it in 2,000 ticks says nothing about a long run, which is too slow for the sandbox.
+- TooAngel reaches level 2 by tick 750, then spends until about tick 4,000 on five extensions before it upgrades
+  again. A match shorter than 5,000 ticks only compares openings. Three of 5,000 side by side take about 4 minutes;
+  run them that long only when an issue asks for it.
 - TooAngel uses `Math.random`, so its side varies a little from run to run. Ours repeats exactly.
 - The bot is downloaded at a pinned commit into a temp folder. Never commit its code or copy from it: TooAngel is AGPL.
 - To see what the other bot is doing, read the world (`server.world.roomObjects`). It doesn't write our `Memory.stats`.
