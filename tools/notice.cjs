@@ -4,7 +4,7 @@
 // Usage: node tools/notice.cjs <title> <file>
 const fs = require('fs');
 
-const SCORE = /RESULT |total controller energy|level \(rcl\)|creeps  |max CPU|simulator pass|^OK:|^FAIL|did not finish|cannot compare/;
+const SCORE = /RESULT |total controller energy|level \(rcl\)|creeps  |max CPU|simulator pass|^OK:|^FAIL|^WINNER|^tick \d+ |^errors  |did not finish|cannot compare/;
 
 function notice(title, text) {
   const lines = text.split('\n').filter((l) => SCORE.test(l));
