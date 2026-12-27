@@ -5,7 +5,8 @@
   "engines": { "node": ">=22.9 <23" },
   "scripts": {
     "test": "node --test test/*.test.cjs",
-    "sim": "node -r ./sim/nodelay.cjs sim/run.cjs 1500"
+    "sim": "node -r ./sim/nodelay.cjs sim/run.cjs 1500",
+    "compare": "node sim/compare.cjs"
   },
   "devDependencies": {
     "@screeps/common": "2.16.0",
