@@ -5,8 +5,12 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { ScreepsServer, TerrainMatrix } = require('screeps-server-mockup');
+const { TerrainMatrix } = require('screeps-server-mockup');
 const { HOME: ROOM, generateMap } = require('./map.cjs');
+const { InProcessServer } = require('./server.cjs');
+
+// The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
+const console = globalThis.console;
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
@@ -63,8 +67,7 @@ async function buildMap(world, map) {
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
-  const port = 21025 + Math.floor(Math.random() * 20000);
-  const server = new ScreepsServer({ path: dir, logdir: path.join(dir, 'logs'), port });
+  const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   let deadTicks = 0;
   let maxDeadTicks = 0;

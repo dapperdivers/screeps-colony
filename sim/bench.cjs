@@ -17,7 +17,7 @@ function runMap(seed, ticks, start = spawn) {
   return new Promise((resolve) => {
     const sim = start(
       process.execPath,
-      ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed],
+      [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed],
       { stdio: ['ignore', 'pipe', 'inherit'] },
     );
     let output = `map ${seed}\n`;

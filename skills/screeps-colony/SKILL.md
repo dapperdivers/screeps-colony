@@ -12,8 +12,8 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run api -- <name>` | Looks up a method or constant in the real Screeps API | Sandbox, instant |
 | `npm run check` | Type-checks `src/` against that API | Sandbox, seconds |
 | `npm test` | Unit tests | Sandbox, seconds |
-| `npm run sim` | 1,500 ticks, pass or fail | Sandbox, 1 to 2 minutes |
-| `node -r ./sim/nodelay.cjs sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, 2 to 4 minutes |
+| `npm run sim` | 1,500 ticks, pass or fail | Sandbox, under a minute |
+| `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, after every merge | GitHub Actions |
 
@@ -50,6 +50,8 @@ When an issue asks for a long run, open the pull request and use the Compare res
 
 ## Judging a result
 
+- The simulator is one process (`sim/server.cjs`). The engine's own messages go to `logs/engine.log` in its
+  `screeps-sim-*` temp folder.
 - The simulator repeats exactly: any difference in energy, level or creeps comes from the change. `cpuMax` varies from
   run to run, by up to about 5.
 - Ask where the energy went. With two sources, 20 per tick is available: what isn't in the controller was never

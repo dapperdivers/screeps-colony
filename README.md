@@ -26,9 +26,9 @@ If the install can't download Node's headers from nodejs.org, point it at the lo
 The simulator has no enemies and a 20 CPU limit. It prints one `RESULT` line and exits 1 if the colony stalls, dies
 out or logs an error. Real rooms are harder.
 
-By default it runs one closed room, the same every time. `--map <seed>` (`node -r ./sim/nodelay.cjs sim/run.cjs 1500
---map 7`) generates a world from the seed instead: the colony's room with other walls, swamps and positions, a
-mineral, and exits to two to four neighboring rooms with sources. The same seed always gives the same world.
+By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
+generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
+exits to two to four neighboring rooms with sources. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
 
 ### Compare with a git ref
