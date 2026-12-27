@@ -8,7 +8,7 @@ require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
-  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
+  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
   CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 }, tower: { 1: 0, 2: 0, 3: 1 } },
   LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
@@ -148,13 +148,23 @@ test('containers come before the extensions: both sources first, then the drop s
   r.find('sources').splice(0, 1, { pos: new RoomPosition(8, 25) }, { pos: new RoomPosition(32, 14) });
   const rounds = buildAll(r);
   assert.deepEqual(rounds.map((round) => round.map((c) => c.type).join()), [
-    'container,container,tower', 'container', new Array(10).fill('extension').join(),
+    'container,container,tower', 'rampart,container', ['rampart', ...new Array(10).fill('extension')].join(),
   ]);
-  const [[near, far], [spot]] = rounds;
+  const [[near, far], round] = rounds;
+  const spot = round.find((c) => c.type === 'container');
   assert.equal(range(spot, economy.dropSpot(r)), 0);
   assert.equal(range(near, { x: 32, y: 14 }), 1);
   assert.equal(range(far, { x: 8, y: 25 }), 1);
   assert.equal(far.x, 9); // the side facing the spawn
+});
+
+test('ramparts cover the spawn, then each tower, and only once a tower stands', () => {
+  const tower = { structureType: 'tower', pos: { x: 23, y: 23 } };
+  const early = fakeRoom(3, extensions(10), [tower]);
+  run(early);
+  assert.equal(early.created.length, 0);
+  const rounds = buildAll(fakeRoom(3, [...extensions(10), tower]));
+  assert.deepEqual(rounds, [[{ x: 25, y: 25, type: 'rampart' }], [{ x: 23, y: 23, type: 'rampart' }]]);
 });
 
 test('the container on the drop spot waits for the ones at the sources', () => {

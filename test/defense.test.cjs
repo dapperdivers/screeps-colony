@@ -5,13 +5,15 @@ Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_STRUCTURES: 'structures', FIND_MY_CREEPS: 'creeps',
   FIND_MY_SPAWNS: 'spawns', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart',
   RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10, ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
+  HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
+  TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
 });
-const { run } = require('../src/defense.js');
+const { run, towerDamage } = require('../src/defense.js');
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 // A room with a spawn at 25,25. `done` lists what the towers and the controller did.
-function setUp({ energy = [], hostiles = [], creeps = [], structures = [], spawnHits = 5000, controller = {} }) {
+function setUp({ energy = [], hostiles = [], creeps = [], structures = [], ramparts = [], spawnHits = 5000, controller = {} }) {
   const done = [];
   const found = { hostiles, creeps, structures };
   const position = (x, y) => ({
@@ -31,20 +33,55 @@ function setUp({ energy = [], hostiles = [], creeps = [], structures = [], spawn
   });
   const spawn = { structureType: 'spawn', pos: position(25, 25), hits: spawnHits, hitsMax: 5000 };
   found.spawns = [spawn];
-  found.mine = [spawn, ...energy.map(tower)];
+  found.mine = [spawn, ...energy.map(tower), ...ramparts.map((hits) => ({ id: `rampart ${hits}`, structureType: 'rampart', hits }))];
   run({
     controller: { safeModeAvailable: 1, activateSafeMode: () => done.push(['safeMode']), ...controller },
     find: (type, opts = {}) => found[type].filter(opts.filter || (() => true)),
   });
   return done;
 }
-const hostile = (id, x, y, part = 'attack') => ({ id, pos: { x, y }, getActiveBodyparts: (p) => (p === part ? 1 : 0) });
+const hostile = (id, x, y, part = 'attack', { parts = 1, hits = 1000, boost } = {}) => ({
+  id, hits, pos: { x, y }, body: new Array(parts).fill({ type: part, hits: 100, boost }),
+  getActiveBodyparts: (p) => (p === part ? parts : 0),
+});
 const wounded = { id: 'wounded', pos: { x: 24, y: 24 }, hits: 100, hitsMax: 300 };
 const damaged = { id: 'damaged', structureType: 'extension', pos: { x: 24, y: 22 }, hits: 500, hitsMax: 1000 };
 
 test('a tower attacks the nearest hostile before it heals or repairs', () => {
   const hostiles = [hostile('far', 45, 45), hostile('near', 35, 35)];
   assert.deepEqual(setUp({ energy: [1000], hostiles, creeps: [wounded], structures: [damaged] }), [['attack', 'near']]);
+});
+
+test('a tower loses damage with distance like in the engine', () => {
+  assert.deepEqual([1, 5, 10, 20, 40].map(towerDamage), [600, 600, 450, 150, 150]);
+});
+
+test('all towers shoot at the hostile that dies first, counting what healers give back', () => {
+  const strong = hostile('strong', 24, 23, 'attack', { hits: 5000 });
+  assert.deepEqual(setUp({ energy: [1000, 1000], hostiles: [strong, hostile('weak', 26, 25)] }), [['attack', 'weak'], ['attack', 'weak']]);
+  // 25 HEAL beside it give the fighter 300 per tick, so it takes 1,000 / 300 ticks. The bare one dies in 2.
+  const healer = hostile('healer', 30, 26, 'heal', { parts: 25, hits: 5000 });
+  const hostiles = [hostile('healed', 29, 25), healer, hostile('bare', 20, 20)];
+  assert.deepEqual(setUp({ energy: [1000], hostiles }), [['attack', 'bare']]);
+});
+
+test('towers save their energy on what they cannot kill, until it threatens the spawn', () => {
+  const pair = (x, boost) => [hostile('fighter', x, 25), hostile('healer', x + 1, 25, 'heal', { parts: 25, hits: 5000, boost })];
+  assert.deepEqual(setUp({ energy: [1000], hostiles: pair(45) }), []);
+  assert.deepEqual(setUp({ energy: [1000, 1000, 1000], hostiles: pair(45) }).length, 3);
+  assert.deepEqual(setUp({ energy: [1000], hostiles: pair(27, 'LO') }).length, 1);
+});
+
+test('no energy goes into repairs while a hostile is in the room', () => {
+  assert.deepEqual(setUp({ energy: [1000], hostiles: [hostile('healer', 45, 45, 'heal', { parts: 25 })], structures: [damaged], ramparts: [1] }), []);
+});
+
+test('a nearly lost rampart is repaired first, and the others after everything else', () => {
+  const repaired = (ramparts, structures) => setUp({ energy: [1000], ramparts, structures });
+  assert.deepEqual(repaired([50000, 9999], [damaged]), [['repair', 'rampart 9999']]);
+  assert.deepEqual(repaired([50000, 10000], [damaged]), [['repair', 'damaged']]);
+  assert.deepEqual(repaired([50000, 10000], []), [['repair', 'rampart 10000']]);
+  assert.deepEqual(repaired([100000], []), []);
 });
 
 test('without hostiles it heals before it repairs, and leaves healthy creeps alone', () => {

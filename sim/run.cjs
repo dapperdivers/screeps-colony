@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|siege]
 // [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
+// --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 const fs = require('fs');
 const path = require('path');
 const raids = require('./raid.cjs');
+const sieges = require('./siege.cjs');
 const { ROOM, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
@@ -22,26 +24,30 @@ if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   console.error('--map needs a seed');
   process.exit(2);
 }
+const SCENARIOS = {
+  raid: { minTicks: raids.MIN_TICKS, create: raids.createRaid },
+  siege: { minTicks: sieges.MIN_TICKS, create: sieges.createSiege },
+};
 const scenario = opt('--scenario', null);
-if (args.includes('--scenario') && scenario !== 'raid') {
-  console.error('the only scenario is: --scenario raid');
+if (args.includes('--scenario') && !Object.hasOwn(SCENARIOS, scenario)) {
+  console.error('the scenarios are: --scenario raid, --scenario siege');
   process.exit(2);
 }
-if (scenario && ticks < raids.MIN_TICKS) {
-  console.error(`--scenario raid needs at least ${raids.MIN_TICKS} ticks`);
+if (scenario && ticks < SCENARIOS[scenario].minTicks) {
+  console.error(`--scenario ${scenario} needs at least ${SCENARIOS[scenario].minTicks} ticks`);
   process.exit(2);
 }
 
 async function main() {
-  // The raid changes the colony after the bot is added and before the server starts.
+  // A scenario changes the colony after the bot is added and before the server starts.
   const prepare = scenario ? (world, spawn) => raids.prepare(world, ROOM, spawn) : null;
-  const { server, bot, errors } = await startColony({ src, seed, prepare });
+  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
   try {
-    const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
+    const raid = scenario ? SCENARIOS[scenario].create(server.world, ROOM, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();

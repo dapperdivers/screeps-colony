@@ -1,35 +1,95 @@
 // Towers fight first. Safe mode is limited, so it is the last resort.
 const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a danger
+const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repaired: a new one has 1 and soon decays
+// Hits ramparts are kept at. Raiders with 1,000 damage per tick need 100 ticks for that. A tower gives 80 per energy.
+const RAMPART_HITS = 100000;
 
 /** @param {Room} room */
 function run(room) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   /** @type {StructureTower[]} */
   const towers = room.find(FIND_MY_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_TOWER });
-  for (const tower of towers) runTower(tower, hostiles);
+  const target = pickTarget(room, towers, hostiles);
+  for (const tower of towers) runTower(room, tower, hostiles, target);
   if (needsSafeMode(room, towers, hostiles)) room.controller.activateSafeMode();
 }
 
+const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+// What a tower's shot does at this distance.
+/** @param {number} distance */
+function towerDamage(distance) {
+  const far = Math.min(Math.max(distance, TOWER_OPTIMAL_RANGE), TOWER_FALLOFF_RANGE) - TOWER_OPTIMAL_RANGE;
+  return Math.floor(TOWER_POWER_ATTACK * (1 - (TOWER_FALLOFF * far) / (TOWER_FALLOFF_RANGE - TOWER_OPTIMAL_RANGE)));
+}
+
+// The most hits all hostiles together can give this one back in a tick.
 /**
- * @param {StructureTower} tower
+ * @param {Creep} hostile
  * @param {Creep[]} hostiles
  */
-function runTower(tower, hostiles) {
+function healing(hostile, hostiles) {
+  let total = 0;
+  for (const healer of hostiles) {
+    const distance = range(healer.pos, hostile.pos);
+    if (distance > 3 || healer.getActiveBodyparts(HEAL) === 0) continue;
+    for (const { type, hits, boost } of healer.body) {
+      if (type !== HEAL || hits === 0) continue;
+      const power = boost ? BOOSTS[HEAL][boost].heal : 1;
+      total += power * (distance <= 1 ? HEAL_POWER : RANGED_HEAL_POWER);
+    }
+  }
+  return total;
+}
+
+// All towers shoot at one hostile: the one that is dead first, counting what its healers give back. One they can't
+// kill only costs energy, so they wait for it to come closer, unless it threatens the spawn already.
+/**
+ * @param {Room} room
+ * @param {StructureTower[]} towers
+ * @param {Creep[]} hostiles
+ * @returns {Creep | null}
+ */
+function pickTarget(room, towers, hostiles) {
+  const loaded = towers.filter((t) => t.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST);
+  if (loaded.length === 0 || hostiles.length === 0) return null;
+  const rated = hostiles.map((hostile) => {
+    const damage = loaded.reduce((n, t) => n + towerDamage(range(t.pos, hostile.pos)), 0);
+    return { hostile, damage, net: damage - healing(hostile, hostiles) };
+  });
+  const killable = rated.filter(({ net }) => net > 0).sort((a, b) => a.hostile.hits / a.net - b.hostile.hits / b.net);
+  if (killable.length > 0) return killable[0].hostile;
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const close = rated.filter(({ hostile }) => spawn && spawn.pos.inRangeTo(hostile, THREAT_RANGE));
+  return close.length > 0 ? close.sort((a, b) => b.net - a.net)[0].hostile : null;
+}
+
+/**
+ * @param {Room} room
+ * @param {StructureTower} tower
+ * @param {Creep[]} hostiles
+ * @param {Creep | null} target
+ */
+function runTower(room, tower, hostiles, target) {
   const energy = tower.store[RESOURCE_ENERGY];
   if (energy < TOWER_ENERGY_COST) return;
-  // A tower hits hardest up close, so the nearest one takes the most damage.
-  const hostile = tower.pos.findClosestByRange(hostiles);
-  if (hostile) return tower.attack(hostile);
+  if (target) return tower.attack(target);
   const wounded = tower.pos.findClosestByRange(FIND_MY_CREEPS, { filter: (c) => c.hits < c.hitsMax });
   if (wounded) return tower.heal(wounded);
-  // Half the energy stays in reserve for the next raid.
+  // Half the energy stays in reserve for the next raid, and all of it during one.
+  if (hostiles.length > 0) return;
   if (energy - TOWER_ENERGY_COST < tower.store.getCapacity(RESOURCE_ENERGY) / 2) return;
+  const weakest = room
+    .find(FIND_MY_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_RAMPART && s.hits < RAMPART_HITS })
+    .sort((a, b) => a.hits - b.hits)[0];
+  if (weakest && weakest.hits < RAMPART_MIN) return tower.repair(weakest);
   // Walls and ramparts can take millions of hits, so they would empty the tower for good.
   const damaged = tower.pos.findClosestByRange(FIND_STRUCTURES, {
     filter: (s) =>
       s.hits < s.hitsMax && s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
   });
   if (damaged) tower.repair(damaged);
+  else if (weakest) tower.repair(weakest);
 }
 
 // Whether the spawn is about to be lost: fighters are close, and the towers are empty or too weak to stop them.
@@ -49,4 +109,4 @@ function needsSafeMode(room, towers, hostiles) {
   return !loaded || spawn.hits < spawn.hitsMax / 2;
 }
 
-module.exports = { run };
+module.exports = { run, pickTarget, towerDamage };

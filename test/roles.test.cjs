@@ -10,6 +10,7 @@ Object.assign(globalThis, {
   ERR_NOT_IN_RANGE: -9, FIND_MY_SPAWNS: 'spawns', FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
+  STRUCTURE_RAMPART: 'rampart',
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
 });
 const economy = require('economy');
@@ -122,6 +123,11 @@ test('builders build the tower before anything nearer', () => {
   const sites = [{ id: 'near', structureType: 'extension' }, { id: 'tower', structureType: 'tower' }];
   assert.deepEqual(act('builder', true, { sites }), [['build', 'tower']]);
   assert.deepEqual(act('builder', true, { sites: sites.slice(0, 1) }), [['build', 'near']]);
+});
+
+test('builders put up ramparts, which cost one energy, before containers', () => {
+  const sites = [{ id: 'box', structureType: 'container' }, { id: 'rampart', structureType: 'rampart' }];
+  assert.deepEqual(act('builder', true, { sites }), [['build', 'rampart']]);
 });
 
 test('builders finish the site that is furthest along before they start another', () => {
