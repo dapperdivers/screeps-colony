@@ -28,7 +28,7 @@ out or logs an error. Real rooms are harder.
 
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
-exits to two to four neighboring rooms with sources. The same seed always gives the same world.
+exits to two to four neighboring rooms with sources and a mineral. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
 
 ### Compare with a git ref
@@ -49,3 +49,15 @@ energy is more than 5% below the ref, and 2 if the arguments are bad, the ref is
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
+
+### Play against another bot
+
+```
+npm run versus -- tooangel                           # map 1, 1,500 ticks
+npm run versus -- tooangel --ticks 2000 --map 7      # another length and map
+```
+
+`npm run versus` downloads an open-source bot at a pinned commit into a temp folder, plays it and `src/` on the same
+generated map, each in its own world, and prints both results side by side. Both are scored from the controller in the
+world. It exits 0 whoever wins, 1 if a side did not finish, and 2 if the arguments are bad or the download failed.
+`--json <file>` writes both results, with the errors and the progress over time.

@@ -10,6 +10,7 @@
     "sim": "node sim/run.cjs 1500",
     "compare": "node sim/compare.cjs",
     "bench": "node sim/bench.cjs",
+    "versus": "node sim/versus.cjs",
     "check": "tsc -p .",
     "api": "node tools/api.cjs"
   },

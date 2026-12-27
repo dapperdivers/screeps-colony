@@ -8,6 +8,7 @@ const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
 const { HOME: ROOM, generateMap } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
+const { buildMap, loadModules } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
@@ -23,14 +24,6 @@ if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   process.exit(2);
 }
 
-function loadModules(dir) {
-  const modules = {};
-  for (const f of fs.readdirSync(dir)) {
-    if (f.endsWith('.js')) modules[path.basename(f, '.js')] = fs.readFileSync(path.join(dir, f), 'utf8');
-  }
-  return modules;
-}
-
 // One closed room with two sources and some walls: small, fast and the same every run.
 async function buildRoom(world, room) {
   const terrain = new TerrainMatrix();
@@ -44,24 +37,6 @@ async function buildRoom(world, room) {
   await world.addRoomObject(room, 'controller', 35, 35, { level: 0 });
   for (const [x, y] of [[10, 25], [36, 12]]) {
     await world.addRoomObject(room, 'source', x, y, { energy: 3000, energyCapacity: 3000, ticksToRegeneration: 300 });
-  }
-}
-
-// The home room and its neighbors, as generated from the seed.
-async function buildMap(world, map) {
-  for (const [room, { terrain, objects }] of Object.entries(map.rooms)) {
-    await world.addRoom(room);
-    await world.setTerrain(room, TerrainMatrix.unserialize(terrain));
-    for (const { type, x, y } of objects) {
-      // A source in a room nobody owns holds half as much.
-      const energy = room === ROOM ? 3000 : 1500;
-      const attributes = {
-        source: { energy, energyCapacity: energy, ticksToRegeneration: 300 },
-        controller: { level: 0 },
-        mineral: { mineralType: 'H', density: 3, mineralAmount: 70000 },
-      }[type];
-      await world.addRoomObject(room, type, x, y, attributes);
-    }
   }
 }
 
