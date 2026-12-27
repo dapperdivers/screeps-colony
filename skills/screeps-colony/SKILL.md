@@ -19,9 +19,12 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
 ```
-gh run list --workflow compare.yaml --branch <branch> --limit 1
-gh run view <run id> --log | grep -E 'RESULT|FAIL|OK:|energy'
+sha=<full commit sha>   # the pull request's head, or a merge commit on main
+gh api "repos/dapperdivers/screeps-colony/commits/$sha/check-runs" --jq '.check_runs[] | "\(.id) \(.name): \(.status) \(.conclusion)"'
+gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[] | select(.title == "Scores") | .message'
 ```
+
+Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
