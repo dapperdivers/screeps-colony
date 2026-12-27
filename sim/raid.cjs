@@ -2,7 +2,7 @@
 // controller level 3 with energy for a tower on the ground, and has no safe mode.
 const TOWER_LEVEL = 3;
 // A tower costs 5,000. The rest makes up for what the pile loses to decay before builders have used it.
-const PILE = 8000;
+const PILE = 10000;
 const WAVES = [1000, 1050]; // ticks
 const RAIDERS = 2; // creeps per wave
 const RECOVERY = 1000; // ticks from the first wave until the colony must be upgrading again

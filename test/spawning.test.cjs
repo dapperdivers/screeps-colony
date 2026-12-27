@@ -17,6 +17,13 @@ test('builders are only made when there is something to build', () => {
   assert.equal(nextRole({ harvester: 4, upgrader: 1, builder: 0 }, true), 'builder');
 });
 
+test('builders for a tower come before the third harvester, but not before the first upgrader', () => {
+  assert.equal(nextRole({ harvester: 1, upgrader: 0, builder: 0 }, true, true), 'harvester');
+  assert.equal(nextRole({ harvester: 2, upgrader: 0, builder: 0 }, true, true), 'upgrader');
+  assert.equal(nextRole({ harvester: 2, upgrader: 1, builder: 2 }, true, true), 'builder');
+  assert.equal(nextRole({ harvester: 2, upgrader: 1, builder: 3 }, true, true), 'harvester');
+});
+
 test('nothing is built when every role is full', () => {
   assert.equal(nextRole({ harvester: 4, upgrader: 3, builder: 2 }, true), null);
 });
