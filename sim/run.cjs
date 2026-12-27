@@ -35,7 +35,7 @@ if (scenario && ticks < raids.MIN_TICKS) {
 async function main() {
   // The raid changes the colony after the bot is added and before the server starts.
   const prepare = scenario ? (world, spawn) => raids.prepare(world, ROOM, spawn) : null;
-  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare });
+  const { server, bot, errors } = await startColony({ src, seed, prepare });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -43,26 +43,9 @@ async function main() {
   try {
     const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
     const started = Date.now();
-    const { createTracker } = require('./inspect.cjs');
-    const { db, env } = server.common.storage;
-    const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
-    let objs = await read(), prev = null;
-    const tr = createTracker(objs), windows = [];
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
       if (raid) await raid.tick(i);
-      const busy = [...new Set(objs.filter((o) => o.type === 'creep').map((o) => o.room))];
-      objs = await read();
-      const logs = busy.length ? await env.hmget(env.keys.ROOM_EVENT_LOG, busy) : [];
-      tr.tick(objs, logs.flatMap((l) => JSON.parse(l || '[]')));
-      if (i % 1000 === 0) {
-        const s = tr.summary(), cur = { harv: s.harvested, ...s.used }, d = {};
-        for (const k in cur) d[k.slice(0, 4)] = +((cur[k] - (prev ? prev[k] : 0)) / 1000).toFixed(1);
-        prev = cur;
-        const h = objs.filter((o) => o.room === ROOM), of = (t) => h.filter((o) => o.type === t), cr = {};
-        of('creep').forEach((o) => { const n = o.name.split('-')[0]; cr[n] = (cr[n] || '') + ' ' + o.body.filter((p) => p.type === (n === 'hauler' ? 'carry' : 'work')).length; });
-        windows.push([i, of('controller')[0].level, of('controller')[0].progress, d, cr, 'C', of('container').map((o) => (o.store.energy || 0)).join(), 'S', of('constructionSite').map((o) => o.structureType[0] + o.progress).join(), 'E', of('extension').length, 'G', of('energy').map((o) => o.energy).join()]);
-      }
       if (i % 10 && i !== ticks) continue;
       const memory = JSON.parse((await bot.memory) || '{}');
       last = memory.stats || last;
@@ -83,7 +66,6 @@ async function main() {
       maxDeadTicks,
       errors: errors.length,
       // Hits of every container that stands at the end, to see whether repairs keep up. A new one has 250,000.
-      windows,
       containers: (await server.world.roomObjects(ROOM)).filter((o) => o.type === 'container').map((o) => o.hits),
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
