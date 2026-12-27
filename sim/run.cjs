@@ -5,13 +5,9 @@
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { TerrainMatrix } = require('screeps-server-mockup');
-const { HOME: ROOM, generateMap } = require('./map.cjs');
 const raids = require('./raid.cjs');
-const { InProcessServer } = require('./server.cjs');
-const { buildMap, loadModules } = require('./world.cjs');
+const { ROOM, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
@@ -36,42 +32,16 @@ if (scenario && ticks < raids.MIN_TICKS) {
   process.exit(2);
 }
 
-// One closed room with two sources and some walls: small, fast and the same every run.
-async function buildRoom(world, room) {
-  const terrain = new TerrainMatrix();
-  for (let i = 0; i < 50; i++) {
-    for (const [x, y] of [[i, 0], [i, 49], [0, i], [49, i]]) terrain.set(x, y, 'wall');
-  }
-  for (let y = 18; y <= 30; y++) terrain.set(18, y, 'wall');
-  for (let x = 28; x <= 38; x++) terrain.set(x, 20, 'swamp');
-  await world.addRoom(room);
-  await world.setTerrain(room, terrain);
-  await world.addRoomObject(room, 'controller', 35, 35, { level: 0 });
-  for (const [x, y] of [[10, 25], [36, 12]]) {
-    await world.addRoomObject(room, 'source', x, y, { energy: 3000, energyCapacity: 3000, ticksToRegeneration: 300 });
-  }
-}
-
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
-  const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
-  const errors = [];
+  // The raid changes the colony after the bot is added and before the server starts.
+  const prepare = scenario ? (world, spawn) => raids.prepare(world, ROOM, spawn) : null;
+  const { server, bot, errors } = await startColony({ src, seed, prepare });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
   try {
-    await server.world.reset();
-    const map = seed === null ? null : generateMap(seed);
-    if (map) await buildMap(server.world, map);
-    else await buildRoom(server.world, ROOM);
-    const spawn = map ? map.spawn : { x: 25, y: 25 };
-    // 20 CPU: what an account without a CPU unlock gets on the official server.
-    const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: loadModules(src) });
-    bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
-    if (scenario) await raids.prepare(server.world, ROOM, spawn);
     const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
-    await server.start();
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
@@ -107,8 +77,7 @@ async function main() {
     if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
     return result.pass ? 0 : 1;
   } finally {
-    server.removeAllListeners();
-    server.stop();
+    stopColony(server);
   }
 }
 

@@ -35,6 +35,17 @@ generates a world from the seed instead: the colony's room with other walls, swa
 exits to two to four neighboring rooms with sources and a mineral. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
 
+### See where the energy goes
+
+```
+npm run inspect                      # 1,500 ticks in the default room
+npm run inspect -- 2000 --map 7      # 2,000 ticks on the generated map with seed 7
+```
+
+`npm run inspect` runs the colony like the simulator and reads the rooms after every tick. It prints at most 80 lines:
+the harvest from each source, where the energy went, how each role spent its ticks, the creeps that stood still longest,
+and the room as text. It doesn't pass or fail a change.
+
 ### Compare with a git ref
 
 ```

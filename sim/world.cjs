@@ -1,8 +1,11 @@
-// What every simulation needs, whichever bot plays: a bot's code from disk, and a generated map in the server.
+// The world a simulation runs in: the server, the rooms and the bot. run.cjs and inspect.cjs start our colony here;
+// score.cjs, which also plays other bots, uses the same map and code loading.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
-const { HOME } = require('./map.cjs');
+const { HOME: ROOM, generateMap } = require('./map.cjs');
+const { InProcessServer } = require('./server.cjs');
 
 function loadModules(dir) {
   const modules = {};
@@ -12,6 +15,22 @@ function loadModules(dir) {
   return modules;
 }
 
+// One closed room with two sources and some walls: small, fast and the same every run.
+async function buildRoom(world, room) {
+  const terrain = new TerrainMatrix();
+  for (let i = 0; i < 50; i++) {
+    for (const [x, y] of [[i, 0], [i, 49], [0, i], [49, i]]) terrain.set(x, y, 'wall');
+  }
+  for (let y = 18; y <= 30; y++) terrain.set(18, y, 'wall');
+  for (let x = 28; x <= 38; x++) terrain.set(x, 20, 'swamp');
+  await world.addRoom(room);
+  await world.setTerrain(room, terrain);
+  await world.addRoomObject(room, 'controller', 35, 35, { level: 0 });
+  for (const [x, y] of [[10, 25], [36, 12]]) {
+    await world.addRoomObject(room, 'source', x, y, { energy: 3000, energyCapacity: 3000, ticksToRegeneration: 300 });
+  }
+}
+
 // The home room and its neighbors, as generated from the seed.
 async function buildMap(world, map) {
   for (const [room, { terrain, objects }] of Object.entries(map.rooms)) {
@@ -19,7 +38,7 @@ async function buildMap(world, map) {
     await world.setTerrain(room, TerrainMatrix.unserialize(terrain));
     for (const { type, x, y } of objects) {
       // A source in a room nobody owns holds half as much.
-      const energy = room === HOME ? 3000 : 1500;
+      const energy = room === ROOM ? 3000 : 1500;
       const attributes = {
         source: { energy, energyCapacity: energy, ticksToRegeneration: 300 },
         controller: { level: 0 },
@@ -30,4 +49,34 @@ async function buildMap(world, map) {
   }
 }
 
-module.exports = { buildMap, loadModules };
+// Starts a server with the colony from `src` in the default room, or in the world generated from `seed`.
+// Console lines that start with ERROR are collected in `errors`. The caller stops the server.
+// `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
+async function startColony({ src, seed = null, prepare = null }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
+  const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
+  const errors = [];
+  try {
+    await server.world.reset();
+    const map = seed === null ? null : generateMap(seed);
+    if (map) await buildMap(server.world, map);
+    else await buildRoom(server.world, ROOM);
+    const spawn = map ? map.spawn : { x: 25, y: 25 };
+    // 20 CPU: what an account without a CPU unlock gets on the official server.
+    const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: loadModules(src) });
+    bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
+    if (prepare) await prepare(server.world, spawn);
+    await server.start();
+    return { server, bot, errors, rooms: map ? Object.keys(map.rooms) : [ROOM] };
+  } catch (err) {
+    stopColony(server);
+    throw err;
+  }
+}
+
+function stopColony(server) {
+  server.removeAllListeners();
+  server.stop();
+}
+
+module.exports = { ROOM, buildMap, loadModules, startColony, stopColony };
