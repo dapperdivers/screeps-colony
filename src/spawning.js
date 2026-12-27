@@ -1,9 +1,10 @@
 // Decides which creep to build next, and how big.
 const economy = require('economy');
 
-const MAX_BUILDERS = 2;
+const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
+const SITE_UPGRADERS = 2; // upgraders at most while a site is open
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
@@ -49,9 +50,9 @@ function nextCreep(colony, capacity) {
     }
   }
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
-  // Builders without a site stand beside the upgraders and take the same places.
-  const standing = colony.upgraders + (colony.hasSites ? 0 : colony.builders);
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && standing < colony.places) {
+  // While something is being built, the builders get the energy that more upgraders would take.
+  const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;

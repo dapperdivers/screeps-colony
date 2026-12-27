@@ -60,17 +60,23 @@ async function score(src, ticks, seed) {
     });
     await server.start();
     const started = Date.now();
+    const { db } = server.common.storage;
+    const creepNames = async () => (await db['rooms.objects'].find({ type: 'creep', user: bot.id })).map((c) => c.name);
     for (tick = 1; tick <= ticks; tick++) {
+      let sample = null;
       // Taken before the tick runs: this is what the bot sees in it, and what our Memory.stats reports for it.
       if (tick % SAMPLE === 0 || tick === ticks) {
         const objects = await server.world.roomObjects(HOME);
         const { user, level, progress } = objects.find((o) => o.type === 'controller');
         const mine = user === bot.id;
-        const { db } = server.common.storage;
-        const creeps = await db['rooms.objects'].count({ type: 'creep', user: bot.id });
-        history.push({ tick, rcl: mine ? level : 0, progress: (mine && progress) || 0, creeps });
+        sample = { rcl: mine ? level : 0, progress: (mine && progress) || 0, names: await creepNames() };
       }
       await server.tick();
+      if (sample) {
+        // The bot also sees a creep it orders in this tick, so count those from before it and after it.
+        const { names, ...state } = sample;
+        history.push({ tick, ...state, creeps: new Set([...names, ...(await creepNames())]).size });
+      }
       if (tick % 10 === 0 || tick === ticks) cpuMax = Math.max(cpuMax, (await bot.lastUsedCpu) || 0);
     }
     const { rcl, progress, creeps } = history[history.length - 1];

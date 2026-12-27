@@ -4,6 +4,7 @@ interface CreepMemory {
   working?: boolean;
   source?: Id<Source>;
   waited?: number;
+  idle?: number;
   [key: string]: any;
 }
 
