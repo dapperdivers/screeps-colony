@@ -7,6 +7,7 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   WORK: 'work', RESOURCE_ENERGY: 'energy', ERR_NOT_IN_RANGE: -9,
+  FIND_MY_SPAWNS: 'spawns', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower',
 });
@@ -21,34 +22,50 @@ const position = (x, y) => ({
   isNearTo: (t) => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)) <= 1,
 });
 
-// The spot is 2 from the controller, as economy.dropSpot picks it.
-function upgraderAt(x, y) {
-  const controller = { pos: position(10, 10) };
-  economy.dropSpot = () => position(12, 10);
-  const moves = [];
-  const creep = {
-    memory: { role: 'upgrader' },
-    pos: position(x, y),
-    room: { controller },
-    store: { energy: 50 },
-    moveTo: (target, opts) => moves.push({ target, range: opts.range }),
+// The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
+function parked(role, x, y, taken = [], places = [[11, 9], [11, 10]]) {
+  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
+  economy.dropSpot = () => tile(12, 10);
+  economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: places.map(([px, py]) => tile(px, py)) });
+  economy.pilesBeside = () => [{ id: 'pile' }];
+  const did = [];
+  roles.run({
+    memory: { role, working: true },
+    pos: { ...position(x, y), findClosestByPath: () => null },
+    room: { controller: { pos: position(10, 10) }, find: (what) => (what === 'spawns' ? [{ pos: position(30, 10) }] : []) },
+    store: { energy: 50, getFreeCapacity: () => 0 },
+    moveTo: (target) => did.push(['move', (target.pos || target).x, (target.pos || target).y]),
+    drop: () => did.push(['drop']),
+    pickup: (pile) => did.push(['pickup', pile.id]),
     upgradeController: () => 0,
-    getActiveBodyparts: () => 2,
-  };
-  roles.run(creep);
-  return { moves, controller };
+    getActiveBodyparts: () => 50,
+  });
+  return did;
 }
 
-test('an upgrader standing on the drop spot moves off it', () => {
-  const { moves, controller } = upgraderAt(12, 10);
-  assert.deepEqual(moves, [{ target: controller, range: 1 }]);
+test('an upgrader on its place stays and refills from a pile beside it', () => {
+  assert.deepEqual(parked('upgrader', 11, 10), [['pickup', 'pile']]);
 });
 
-test('an upgrader beside the drop spot stays, and one farther away walks to it', () => {
-  assert.equal(upgraderAt(11, 10).moves.length, 0);
-  const { moves } = upgraderAt(20, 10);
-  assert.equal(moves.length, 1);
-  assert.equal(moves[0].target.x, 12);
+test('an upgrader on the drop spot or a hauler tile walks to the first free place', () => {
+  assert.deepEqual(parked('upgrader', 12, 10)[0], ['move', 11, 9]);
+  assert.deepEqual(parked('upgrader', 13, 10, ['11,9'])[0], ['move', 11, 10]);
+});
+
+test('without a free place upgraders and idle builders wait away from the drop spot', () => {
+  const full = ['11,9', '11,10'];
+  for (const role of ['upgrader', 'builder']) {
+    assert.deepEqual(parked(role, 13, 10, full)[0], ['move', 30, 10]);
+    assert.deepEqual(parked(role, 20, 10, full)[0], ['move', 12, 10]);
+    assert.deepEqual(parked(role, 15, 10, full), [['pickup', 'pile']]);
+  }
+});
+
+test('a hauler beside an occupied drop spot drops where it stands', () => {
+  assert.deepEqual(parked('hauler', 12, 10, ['12,10']), [['drop']]);
+  assert.deepEqual(parked('hauler', 13, 10, ['12,10']), [['drop']]);
+  assert.deepEqual(parked('hauler', 13, 10), [['move', 12, 10]]);
+  assert.deepEqual(parked('hauler', 14, 10, ['12,10']), [['move', 12, 10]]);
 });
 
 // Everything a creep can find is listed nearest first. Returns what the creep did, and to what.

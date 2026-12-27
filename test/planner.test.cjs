@@ -90,7 +90,7 @@ test('built extensions and sites both count against the level limit', () => {
   assert.ok(r.created.every((c) => c.type === 'extension'));
 });
 
-test('nothing is placed on the drop spot', () => {
+test('nothing is placed on the drop spot or the haulers\' tiles', () => {
   // The controller is 4 tiles from the spawn, so the drop spot is one of the nearest extension tiles.
   const r = fakeRoom(3, [], [], { x: 29, y: 25 });
   const spot = economy.dropSpot(r);
@@ -98,7 +98,7 @@ test('nothing is placed on the drop spot', () => {
   assert.equal((spot.x + spot.y) % 2, 0);
   run(r);
   assert.equal(r.created.length, 11); // a tower and 10 extensions
-  assert.ok(!r.created.some((c) => c.x === spot.x && c.y === spot.y));
+  for (const t of [spot, ...economy.dropRing(r).haulers]) assert.ok(!r.created.some((c) => c.x === t.x && c.y === t.y));
 });
 
 test('nothing is placed at level 1', () => {

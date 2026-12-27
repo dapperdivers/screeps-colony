@@ -35,7 +35,8 @@ function collect(creep) {
 function haul(creep) {
   if (deliver(creep)) return;
   const spot = economy.dropSpot(creep.room);
-  if (creep.pos.isEqualTo(spot)) creep.drop(RESOURCE_ENERGY);
+  const taken = () => spot.lookFor(LOOK_CREEPS).length > 0;
+  if (creep.pos.isEqualTo(spot) || (creep.pos.isNearTo(spot) && taken())) creep.drop(RESOURCE_ENERGY);
   else creep.moveTo(spot, { reusePath: 10 });
 }
 
@@ -55,18 +56,30 @@ function pickUpNearest(creep) {
   if (pile) pickUp(creep, pile);
 }
 
-// Stands beside the drop spot, never on it, and refills in the same tick as it upgrades.
+// Stands on one of the upgraders' places and refills in the same tick as it upgrades.
 /** @param {Creep} creep */
 function upgradeAtPile(creep) {
-  const spot = economy.dropSpot(creep.room);
-  // moveTo does nothing when the target is the creep's own tile, so step off the spot towards the controller.
-  if (creep.pos.isEqualTo(spot)) creep.moveTo(creep.room.controller, { range: 1 });
-  else if (creep.pos.getRangeTo(spot) !== 1) creep.moveTo(spot, { range: 1, reusePath: 10 });
+  const { places } = economy.dropRing(creep.room);
+  if (!places.some((p) => creep.pos.isEqualTo(p))) {
+    const free = places.find((p) => p.lookFor(LOOK_CREEPS).length === 0);
+    if (free) creep.moveTo(free, { reusePath: 10 });
+    else waitForPlace(creep);
+  }
   if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
-  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK) && creep.pos.isNearTo(spot)) {
-    const pile = economy.dropPile(creep.room);
+  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK)) {
+    const [pile] = economy.pilesBeside(creep.pos);
     if (pile) creep.pickup(pile);
   }
+}
+
+// Stays 3 or 4 tiles from the drop spot, out of the haulers' way.
+/** @param {Creep} creep */
+function waitForPlace(creep) {
+  const spot = economy.dropSpot(creep.room);
+  const distance = creep.pos.getRangeTo(spot);
+  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+  if (distance > 4) creep.moveTo(spot, { range: 4, reusePath: 10 });
+  else if (distance < 3 && spawn) creep.moveTo(spawn, { reusePath: 0 });
 }
 
 function harvest(creep) {

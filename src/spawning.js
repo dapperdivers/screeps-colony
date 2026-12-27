@@ -38,10 +38,15 @@ function nextCreep(colony, capacity) {
     if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
     // Without its tower the colony has no defense, so these don't wait for the second source.
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+    if (s.missingWork > 0 && s.miners < s.maxMiners) {
+      return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
+    }
   }
   if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined) {
+  // Builders without a site stand beside the upgraders and take the same places.
+  const standing = colony.upgraders + (colony.hasSites ? 0 : colony.builders);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && standing < colony.places) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;
