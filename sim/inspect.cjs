@@ -1,0 +1,241 @@
+#!/usr/bin/env node
+// Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed]
+const path = require('path');
+const { ROOM, startColony, stopColony } = require('./world.cjs');
+
+// The server replaces the global console, so the engine's messages go to a log file. Keep this one for the report.
+const console = globalThis.console;
+
+// The engine's constants this needs. test/inspect.test.cjs checks them against the engine.
+const BODY_COST = { move: 50, work: 100, carry: 50, attack: 80, ranged_attack: 150, heal: 250, claim: 600, tough: 10 };
+const SPAWN_CAPACITY = 300;
+const SPAWN_START = 300;
+const EVENT = { attack: 1, destroyed: 2, attackController: 3, build: 4, harvest: 5, heal: 6, repair: 7, reserve: 8, upgrade: 9, exit: 10, power: 11, transfer: 12 };
+const ACTIONS = [EVENT.attack, EVENT.attackController, EVENT.build, EVENT.harvest, EVENT.heal, EVENT.repair, EVENT.reserve, EVENT.upgrade, EVENT.transfer];
+
+const bodyCost = (parts) => parts.reduce((sum, type) => sum + BODY_COST[type], 0);
+const energyOf = (o) => (o.type === 'energy' ? o.energy : o.store && o.store.energy) || 0;
+const isPool = (o) => o && (o.type === 'spawn' || o.type === 'extension');
+const at = (o) => `${o.room},${o.x},${o.y}`;
+
+// A dead creep gives back part of its body's cost, less the older it was (engine: creeps/_die.js).
+function corpseEnergy(tombstone) {
+  const lifeRate = (0.2 * tombstone.creepTicksToLive) / (tombstone.creepBody.includes('claim') ? 600 : 1500);
+  return Math.floor(tombstone.creepBody.reduce((sum, type) => sum + Math.min(125, BODY_COST[type] * lifeRate), 0));
+}
+
+/**
+ * Follows a run. `objects` are the room objects before the first tick; then call `tick` with the objects and the
+ * event log entries after each tick.
+ */
+function createTracker(objects) {
+  let before = new Map(objects.map((o) => [o._id, o]));
+  const totals = { harvested: 0, controller: 0, bodies: 0, free: 0, recovered: 0, buildings: 0, decayed: 0 };
+  const sources = new Map(); // id -> { source, harvested }
+  const roles = {}; // role -> { working, moving, neither }
+  const creeps = new Map(); // id -> { name, streak, longest }
+  let ticks = 0;
+  for (const o of objects) if (o.type === 'source') sources.set(o._id, { source: o, harvested: 0 });
+
+  function tick(current, events) {
+    ticks++;
+    const now = new Map(current.map((o) => [o._id, o]));
+    const acted = new Set();
+    let poolIn = 0;
+    for (const { event, objectId, data } of events) {
+      if (ACTIONS.includes(event)) acted.add(objectId);
+      if (event === EVENT.harvest && sources.has(data.targetId)) {
+        sources.get(data.targetId).harvested += data.amount;
+        totals.harvested += data.amount;
+      } else if (event === EVENT.upgrade) totals.controller += data.energySpent;
+      else if (event === EVENT.build) totals.buildings += data.amount;
+      else if (event === EVENT.repair) totals.buildings += data.energySpent;
+      else if (event === EVENT.transfer && data.resourceType === 'energy') {
+        // A withdrawal is logged as a transfer from the structure to the creep.
+        if (isPool(before.get(data.targetId))) poolIn += data.amount;
+        if (isPool(before.get(objectId))) poolIn -= data.amount;
+      }
+    }
+
+    let spent = 0;
+    for (const o of current) {
+      if (before.has(o._id)) continue;
+      if (o.type === 'creep') spent += bodyCost(o.body.map((p) => p.type));
+      if (o.type === 'tombstone') totals.recovered += corpseEnergy(o);
+    }
+    totals.bodies += spent;
+
+    // The spawn makes 1 energy in a tick where, after all actions, spawn and extensions hold under 300.
+    const pool = [...before.values()].filter(isPool).reduce((sum, o) => sum + energyOf(o), 0);
+    if (current.some((o) => o.type === 'spawn') && pool + poolIn - spent < SPAWN_CAPACITY) totals.free++;
+
+    // A pile loses ceil(amount / 1000) a tick, which is ceil(left / 999) from what is left. A pile made by an
+    // expiring tombstone or ruin does not decay in that tick.
+    const expired = new Set([...before.values()].filter((o) => (o.type === 'tombstone' || o.type === 'ruin') && !now.has(o._id)).map(at));
+    for (const o of current) {
+      if (o.type === 'energy' && !(expired.has(at(o)) && !before.has(o._id))) totals.decayed += Math.ceil(o.energy / 999);
+    }
+    for (const o of before.values()) if (o.type === 'energy' && o.energy === 1 && !now.has(o._id)) totals.decayed += 1;
+
+    for (const o of current) {
+      if (o.type !== 'creep' || o.spawning) continue;
+      const old = before.get(o._id);
+      // The names are `<role>-<tick>`.
+      const role = String(o.name).split('-')[0];
+      const share = (roles[role] = roles[role] || { working: 0, moving: 0, neither: 0 });
+      const creep = creeps.get(o._id) || { name: o.name, streak: 0, longest: null };
+      creeps.set(o._id, creep);
+      // Picking up and dropping are not logged, but they change what the creep carries.
+      const working = acted.has(o._id) || (old !== undefined && energyOf(old) !== energyOf(o));
+      const moved = old !== undefined && (old.spawning || at(old) !== at(o));
+      share[working ? 'working' : moved ? 'moving' : 'neither']++;
+      creep.streak = working || moved ? 0 : creep.streak + 1;
+      if (creep.streak > (creep.longest ? creep.longest.ticks : 0)) {
+        creep.longest = { ticks: creep.streak, to: ticks, room: o.room, x: o.x, y: o.y };
+      }
+    }
+    before = now;
+  }
+
+  function summary() {
+    const stored = [...before.values()].filter((o) => o.type !== 'source').reduce((sum, o) => sum + energyOf(o), 0);
+    const used = {
+      controller: totals.controller,
+      // Less the energy that was never harvested, and what dead creeps gave back.
+      creeps: totals.bodies - SPAWN_START - totals.free - totals.recovered,
+      buildings: totals.buildings,
+      decayed: totals.decayed,
+      stored,
+    };
+    const imbalance = totals.harvested - Object.values(used).reduce((a, b) => a + b, 0);
+    return {
+      ticks,
+      harvested: totals.harvested,
+      free: SPAWN_START + totals.free,
+      made: totals.free,
+      bodies: totals.bodies,
+      recovered: totals.recovered,
+      used,
+      imbalance,
+      sources: [...sources.values()]
+        .filter((s) => s.source.room === ROOM || s.harvested > 0)
+        // The most a source could give: one full load for every 300 ticks begun.
+        .map((s) => ({ ...s, supply: s.source.energyCapacity * Math.ceil(ticks / 300) })),
+      roles,
+      stuck: [...creeps.values()].filter((c) => c.longest).sort((a, b) => b.longest.ticks - a.longest.ticks).slice(0, 3),
+      objects: [...before.values()],
+    };
+  }
+
+  return { tick, summary };
+}
+
+const SYMBOLS = {
+  source: 'S', controller: 'C', mineral: 'M', spawn: 'P', extension: 'E', tower: 'T', container: 'N', storage: 'O',
+  link: 'L', rampart: 'R', constructedWall: 'W', road: '=', constructionSite: 'x', ruin: 'u', tombstone: 't', energy: '*',
+};
+// Where several things share a tile, the last one here is drawn.
+const LAYERS = ['road', 'rampart', 'ruin', 'tombstone', 'energy', 'constructionSite', 'container', 'constructedWall', 'link', 'storage', 'tower', 'extension', 'spawn', 'mineral', 'controller', 'source', 'creep'];
+
+/** The room as 50 lines of text. `terrain` is the engine's string of 2,500 digits (bit 1 wall, bit 2 swamp). */
+function drawRoom(terrain, objects) {
+  const tiles = Array.from(terrain, (t) => (Number(t) & 1 ? '#' : Number(t) & 2 ? '~' : '.'));
+  const layer = (o) => LAYERS.indexOf(o.type);
+  for (const o of objects.filter((o) => layer(o) >= 0).sort((a, b) => layer(a) - layer(b))) {
+    tiles[o.y * 50 + o.x] = o.type === 'creep' ? String(o.name)[0].toLowerCase() : SYMBOLS[o.type];
+  }
+  return Array.from({ length: 50 }, (_, y) => tiles.slice(y * 50, y * 50 + 50).join(''));
+}
+
+const percent = (part, whole) => `${whole ? ((100 * part) / whole).toFixed(1) : '0.0'}%`;
+
+function report(summary, terrain, errors = []) {
+  const { ticks, harvested, free, made, bodies, recovered, used, imbalance } = summary;
+  const row = (label, value) => `  ${label.padEnd(12)}${String(value).padStart(8)}  ${percent(value, harvested).padStart(6)}`;
+  const lines = [`Ran ${ticks} ticks, ${errors.length} errors`];
+  if (errors.length) lines.push(`  first: ${errors[0].split('\n')[0]}`);
+  lines.push('Sources (harvested / could supply)');
+  // The home room's sources get a line each and the others share one, so the report stays short.
+  const gave = (label, list) => {
+    const got = list.reduce((sum, s) => sum + s.harvested, 0);
+    const supply = list.reduce((sum, s) => sum + s.supply, 0);
+    lines.push(`  ${label}: ${got} / ${supply} (${percent(got, supply)})`);
+  };
+  for (const s of summary.sources.filter((s) => s.source.room === ROOM)) gave(`${ROOM} ${s.source.x},${s.source.y}`, [s]);
+  const others = summary.sources.filter((s) => s.source.room !== ROOM);
+  if (others.length) gave(`${others.length} in other rooms`, others);
+  lines.push(
+    'Energy in',
+    row('harvested', harvested),
+    `  free from spawn: ${free} (${SPAWN_START} at the start, then ${made} made while under ${SPAWN_CAPACITY})`,
+    'Where it went (share of harvested)',
+    row('controller', used.controller),
+    row('creeps', used.creeps),
+    `    = bodies ${bodies} - free ${free}${recovered ? ` - from corpses ${recovered}` : ''}`,
+    row('buildings', used.buildings),
+    row('decayed', used.decayed),
+    row('still stored', used.stored),
+    `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})`,
+    'Creeps, share of ticks   working  moving  neither',
+  );
+  const roles = Object.entries(summary.roles);
+  if (roles.length > 6) {
+    const rest = { working: 0, moving: 0, neither: 0 };
+    for (const [, share] of roles.splice(5)) for (const key in rest) rest[key] += share[key];
+    roles.push(['(other roles)', rest]);
+  }
+  for (const [role, { working, moving, neither }] of roles) {
+    const total = working + moving + neither;
+    lines.push(`  ${role.padEnd(21)}${[working, moving, neither].map((n) => percent(n, total).padStart(8)).join('')}`);
+  }
+  lines.push('Stood still longest without working');
+  for (const { name, longest } of summary.stuck) {
+    lines.push(`  ${name}: ${longest.ticks} ticks at ${longest.room} ${longest.x},${longest.y}, ticks ${longest.to - longest.ticks + 1}-${longest.to}`);
+  }
+  lines.push(
+    `${ROOM} at the end: # wall ~ swamp S source C controller P spawn E extension x site`,
+    '  * dropped energy, t tombstone, lower case: creep by the first letter of its role',
+    ...drawRoom(terrain, summary.objects.filter((o) => o.room === ROOM)),
+  );
+  return lines.join('\n');
+}
+
+async function main(args) {
+  let ticks = 1500;
+  let seed = null;
+  for (let i = 0; i < args.length; i++) {
+    if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
+    else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
+    else {
+      console.error('Usage: npm run inspect -- [ticks] [--map seed]');
+      return 2;
+    }
+  }
+  const { server, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed });
+  try {
+    const { db, env } = server.common.storage;
+    const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
+    let objects = await read();
+    const tracker = createTracker(objects);
+    for (let i = 0; i < ticks; i++) {
+      await server.tick();
+      // A room keeps its last log while nothing happens in it, so only rooms with creeps are read.
+      const busy = [...new Set(objects.filter((o) => o.type === 'creep').map((o) => o.room))];
+      objects = await read();
+      const logs = busy.length ? await env.hmget(env.keys.ROOM_EVENT_LOG, busy) : [];
+      tracker.tick(objects, logs.flatMap((log) => JSON.parse(log || '[]')));
+    }
+    const [{ terrain }] = await db['rooms.terrain'].find({ room: ROOM });
+    console.log(report(tracker.summary(), terrain, errors));
+    return 0;
+  } finally {
+    stopColony(server);
+  }
+}
+
+module.exports = { BODY_COST, EVENT, createTracker, corpseEnergy, drawRoom, report };
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => process.exit(code), (err) => { console.error(err); process.exit(1); });
+}

@@ -13,6 +13,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run check` | Type-checks `src/` against that API | Sandbox, seconds |
 | `npm test` | Unit tests | Sandbox, seconds |
 | `npm run sim` | 1,500 ticks, pass or fail | Sandbox, under a minute |
+| `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text | Sandbox, like `sim` |
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
@@ -57,4 +58,6 @@ When an issue asks for a long run, open the pull request and use the Compare res
 - The simulator repeats exactly: any difference in energy, level or creeps comes from the change. `cpuMax` varies from
   run to run, by up to about 5.
 - Ask where the energy went. With two sources, 20 per tick is available: what isn't in the controller was never
-  harvested, was spent on creeps or buildings, or decayed.
+  harvested, was spent on creeps or buildings, or decayed. When a `RESULT` is bad or surprising, run
+  `npm run inspect` to see which. An imbalance far from 0 means it misses a way energy moved (tower attacks and heals,
+  for one; tower repairs are counted as buildings).

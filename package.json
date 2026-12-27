@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test test/*.test.cjs",
     "sim": "node sim/run.cjs 1500",
+    "inspect": "node sim/inspect.cjs",
     "compare": "node sim/compare.cjs",
     "bench": "node sim/bench.cjs",
     "check": "tsc -p .",
