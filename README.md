@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on each of four generated maps
+npm run bench   # 20,000 ticks on each of four generated maps, then the raid on each
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -33,7 +33,7 @@ the colony isn't upgrading again within 1,000 ticks. It works with `--map`.
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. The same seed always gives the same world.
-`npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map.
+`npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. Then it runs the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
 
 ### See where the energy goes
 

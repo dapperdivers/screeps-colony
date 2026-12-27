@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('crypto');
 const { EventEmitter } = require('events');
 const { HOME, generateMap } = require('../sim/map.cjs');
-const { seeds, main } = require('../sim/bench.cjs');
+const { seeds, main, RAID_TICKS } = require('../sim/bench.cjs');
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => String(i + 1));
 const NEIGHBORS = { W0N2: [0, -1], E0N1: [1, 0], W0N0: [0, 1], W1N1: [-1, 0] };
@@ -126,7 +126,49 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
-  assert.deepEqual(started, ['bad', 'good']);
-  assert.ok(write.mock.calls.some((c) => String(c.arguments[0]).includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n')));
+  assert.deepEqual(started, ['bad', 'good', 'bad', 'good']);
+  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
+  assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
   assert.equal(await main(100, ['good'], fakeSpawn), 0);
+});
+
+test('the bench runs the raid on every map after the long runs, at a fixed length', async (t) => {
+  t.mock.method(process.stdout, 'write', () => true);
+  const runs = [];
+  const fakeSpawn = (cmd, args) => {
+    runs.push(args.slice(1));
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
+    setImmediate(() => {
+      child.stdout.emit('data', 'RESULT {"pass":true}\n');
+      child.emit('close', 0);
+    });
+    return child;
+  };
+
+  assert.equal(RAID_TICKS, 2000);
+  assert.equal(await main(20000, ['1', '2'], fakeSpawn), 0);
+  assert.deepEqual(runs.slice(0, 2), [['20000', '--map', '1'], ['20000', '--map', '2']]);
+  assert.deepEqual(runs.slice(2).sort(), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
+});
+
+test('a failed raid makes the bench exit 1, after every run has finished', async (t) => {
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  let finished = 0;
+  const fakeSpawn = (cmd, args) => {
+    const raid = args.includes('raid');
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
+    setImmediate(() => {
+      child.stdout.emit('data', `RESULT {"pass":${!raid}}\n`);
+      child.emit('close', raid ? 1 : 0);
+      finished++;
+    });
+    return child;
+  };
+
+  assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn), 1);
+  assert.equal(finished, 6);
+  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(printed.match(/map \d+( raid)?\n/g).length, 6);
+  assert.ok(printed.includes('map 1 raid\n'));
 });
