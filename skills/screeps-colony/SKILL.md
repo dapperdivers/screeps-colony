@@ -59,4 +59,5 @@ When an issue asks for a long run, open the pull request and use the Compare res
   run to run, by up to about 5.
 - Ask where the energy went. With two sources, 20 per tick is available: what isn't in the controller was never
   harvested, was spent on creeps or buildings, or decayed. When a `RESULT` is bad or surprising, run
-  `npm run inspect` to see which. An imbalance far from 0 means it misses a way energy moved (towers, for one).
+  `npm run inspect` to see which. An imbalance far from 0 means it misses a way energy moved (tower attacks and heals,
+  for one; tower repairs are counted as buildings).
