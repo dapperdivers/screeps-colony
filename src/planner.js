@@ -144,8 +144,7 @@ function run(room) {
   // Containers come after the first extensions and before the others, one site at a time.
   let waiting = building;
   const extensions = structures.filter((s) => s.structureType === STRUCTURE_EXTENSION).length;
-  // Level 1 has no extensions to wait for, but it needs only 200 energy to end.
-  if (!building && room.controller.level > 1 && extensions >= FIRST_EXTENSIONS) {
+  if (!building && extensions >= FIRST_EXTENSIONS) {
     const next = spotEmpty ? spot : planSourceContainer({
       spawn: spawn.pos,
       sources: bare,

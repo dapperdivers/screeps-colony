@@ -5,7 +5,6 @@ const MAX_BUILDERS = 2;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const CONTAINER_BUILDERS = 4; // while a container is unbuilt: it pays back only once it stands, so the sooner the better
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const SITE_UPGRADERS = Infinity; // upgraders at most while a site is open
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
@@ -52,9 +51,9 @@ function nextCreep(colony, capacity) {
     }
   }
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
-  // While something is being built, the builders get the energy that more upgraders would take.
-  const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {
+  // Builders without a site stand beside the upgraders and take the same places.
+  const standing = colony.upgraders + (colony.hasSites ? 0 : colony.builders);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && standing < colony.places) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;

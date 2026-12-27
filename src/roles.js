@@ -4,8 +4,6 @@ const economy = require('economy');
 // Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
 // upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
 const MAX_WAIT = 3;
-// Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
-const MAX_IDLE = 100;
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep prefers it or walks across the room for it
 
 /** @param {Creep} creep */
@@ -17,22 +15,12 @@ function run(creep) {
 
   if (creep.memory.role === 'hauler') return creep.memory.working ? haul(creep) : collect(creep);
   if (creep.memory.role === 'builder') {
-    if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return idle(creep);
-    creep.memory.idle = 0;
+    if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return upgradeAtPile(creep);
     return creep.memory.working ? build(creep) : pickUpNearest(creep);
   }
   // The harvester restarts a colony that has no miner or no hauler, so it depends on no other creep.
   if (!creep.memory.working) return harvest(creep);
   if (!deliver(creep)) upgrade(creep);
-}
-
-// A builder without work upgrades for a while. Then it is recycled: it has one WORK and takes an upgrader's place.
-/** @param {Creep} creep */
-function idle(creep) {
-  creep.memory.idle = (creep.memory.idle || 0) + 1;
-  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
-  if (creep.memory.idle <= MAX_IDLE || !spawn) return upgradeAtPile(creep);
-  if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
 // The first miner at a source stands on its container, so what it harvests falls in. Any other one mines from
