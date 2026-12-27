@@ -1,0 +1,136 @@
+---
+# Uploads the colony to the official Screeps server, but only a version that
+# beats the one playing there now (owner decision 2026-12-27). The `live` tag
+# marks that version.
+#
+# The checks and the upload are separate jobs on purpose. The first runs code
+# from this repository and has no secret. The second has the token and runs only
+# the shell below: knights cannot edit workflow files, so nothing they merge
+# can read the token. Never call a script from this repository in `upload`.
+#
+# By hand (Actions > Deploy > Run workflow): pick a ref to upload. Skip the
+# checks to roll back, or for a defense fix that does not raise the score.
+name: Deploy
+on:
+  push:
+    branches: [main]
+    paths: [src/**]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, tag or branch to upload
+        default: main
+      skip_checks:
+        description: Upload without comparing it with the live version
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+jobs:
+  check:
+    name: Beats the live version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      deploy: ${{ inputs.skip_checks && 'true' || steps.decide.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # npm ci compiles the engine for about three minutes, so the result is kept until the lock file changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with:
+          path: node_modules
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Unit tests and raid
+        if: ${{ !inputs.skip_checks }}
+        run: |
+          npm run check
+          npm test
+          for map in 1 2 3; do
+            node sim/run.cjs 2000 --map "$map" --scenario raid | grep RESULT | tee raid.txt
+            sed 's/^RESULT //' raid.txt | jq -e '.pass' > /dev/null
+          done
+      - name: Compare with the live version
+        id: decide
+        if: ${{ !inputs.skip_checks }}
+        run: |
+          # The first upload has nothing to beat, so main is compared with itself.
+          base=HEAD
+          if git rev-parse --verify --quiet refs/tags/live > /dev/null; then base=refs/tags/live; fi
+          for map in 1 2 3; do
+            code=0
+            npm run compare -- "$base" --ticks 20000 --map "$map" --json "result-$map.json" || code=$?
+            if [ "$code" -gt 1 ]; then exit "$code"; fi
+          done
+          # Better on average, healthy on every map, and not over 5% worse on any.
+          verdict=$(jq -s --arg base "$base" '
+            { live: (map(.baseEnergy) | add / length | round),
+              new: (map(.headEnergy) | add / length | round),
+              healthy: all(.[]; .head.pass and .drop <= 0.05) }
+            | .deploy = (.healthy and ($base == "HEAD" or .new > .live))' result-*.json)
+          echo "$verdict"
+          echo "deploy=$(jq -r .deploy <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Scores::$(jq -r '"live \(.live), new \(.new), healthy on every map: \(.healthy), deploy: \(.deploy)"' <<< "$verdict")"
+  upload:
+    name: Upload to Screeps
+    needs: check
+    if: needs.check.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # moves the live tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+      - name: Upload
+        id: upload
+        env:
+          SCREEPS_TOKEN: ${{ secrets.SCREEPS_TOKEN }}
+          API: https://screeps.com/api
+        run: |
+          if [ -z "$SCREEPS_TOKEN" ]; then
+            echo "::notice title=Deploy::No SCREEPS_TOKEN secret yet, so nothing was uploaded."
+            exit 0
+          fi
+          # Module name -> source, for every .js file in src/.
+          echo '{}' > modules.json
+          for file in src/*.js; do
+            jq --arg name "$(basename "$file" .js)" --rawfile code "$file" '.[$name] = $code' modules.json > next.json
+            mv next.json modules.json
+          done
+          jq '{branch: "default", modules: .}' modules.json > body.json
+          # The token goes in through a file, so it never shows in a process list.
+          printf 'X-Token: %s\n' "$SCREEPS_TOKEN" > headers.txt
+          trap 'rm -f headers.txt' EXIT
+          curl -sS --fail-with-body --retry 3 -H @headers.txt -H 'Content-Type: application/json' --data-binary @body.json "$API/user/code" > reply.json || { echo "::error::Screeps refused the upload: $(head -c 300 reply.json)"; exit 1; }
+          jq -e '.ok == 1' reply.json > /dev/null || { echo "::error::Screeps refused the upload: $(head -c 300 reply.json)"; exit 1; }
+          # Read it back: the game must hold exactly what was tested.
+          curl -sS --fail --retry 3 -H @headers.txt "$API/user/code?branch=default" | jq -S .modules > stored.json
+          jq -S . modules.json | cmp - stored.json || { echo "::error::The code in the game differs from what was uploaded."; exit 1; }
+          echo "uploaded=true" >> "$GITHUB_OUTPUT"
+      - name: Mark it as live
+        if: steps.upload.outputs.uploaded == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/live" -f sha="$SHA" -F force=true > /dev/null 2>&1 \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/live -f sha="$SHA" > /dev/null
+          echo "::notice title=Deploy::Now live: $SHA"

@@ -20,6 +20,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, after every merge | GitHub Actions |
 | Versus workflow | 20,000 ticks against TooAngel on seeds 1, 2 and 3, after every merge | GitHub Actions |
+| Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
 
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
