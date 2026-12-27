@@ -21,7 +21,9 @@ Starting points, not rules. Test each one here before you trust it.
 | Bot | License | Copy code? |
 |---|---|---|
 | [Overmind](https://github.com/bencbartlett/Overmind) | MIT | Yes, with its notice |
-| [The International](https://github.com/The-International-Screeps-Bot/The-International-Open-Source) | MIT | Yes, with its notice |
+| [The International](https://github.com/The-International-Screeps-Bot/The-International-Open-Source) | Unclear: its LICENSE says MIT, its package.json GPLv3 | No. Read for ideas |
+| [Choreographer](https://github.com/ryanrolds/screeps-bot-choreographer) | MIT | Yes, with its notice |
+| [Hivemind](https://github.com/Mirroar/hivemind) | MIT | Yes, with its notice |
 | [screeps-quorum](https://github.com/ScreepsQuorum/screeps-quorum) | MIT | Yes, with its notice |
 | [TooAngel](https://github.com/TooAngel/screeps) | AGPL-3.0 | No. Read for ideas, run as an opponent |
 | [Traveler](https://github.com/bonzaiferroni/Traveler) | GPL-3.0 | No. Read for ideas |
