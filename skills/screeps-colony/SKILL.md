@@ -23,6 +23,9 @@ gh run list --workflow compare.yaml --branch <branch> --limit 1
 gh run view <run id> --log | grep -E 'RESULT|FAIL|OK:|energy'
 ```
 
+The log host can be unreachable from a knight's sandbox (`i/o timeout`). The job's status still reads fine through
+`gh api`, but the Compare job is green even when the score drops, so never report green as a score.
+
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
 ## The numbers that decide most designs
