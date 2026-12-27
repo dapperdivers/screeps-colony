@@ -40,6 +40,7 @@ async function main() {
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
+  const trail = [];
   try {
     const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
     const started = Date.now();
@@ -52,6 +53,7 @@ async function main() {
       if (last) cpuMax = Math.max(cpuMax, last.cpu);
       deadTicks = last && last.creeps > 0 ? 0 : deadTicks + 10;
       maxDeadTicks = Math.max(maxDeadTicks, deadTicks);
+      if (i % 1000 === 0 && last) trail.push(Object.values(last.rooms).map((r) => `${i / 1000}:${r.rcl}/${r.progress}/${r.capacity}/${last.creeps}`)[0]);
       if (i % 250 === 0) console.log(`tick ${i}: ${JSON.stringify(last)}`);
     }
     const room = last && last.rooms[ROOM];
@@ -67,6 +69,7 @@ async function main() {
       errors: errors.length,
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
+    result.trail = trail.join(' ');
     result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
     if (raid) {
       const { pass, ...raided } = raid.result();
