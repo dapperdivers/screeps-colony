@@ -8,7 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync, spawnSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
@@ -81,12 +81,22 @@ function exportRef(ref, dir) {
   return dir;
 }
 
+// Runs a command without blocking, so both sides can run at once. Never rejects: a failure shows in `status`.
+function run(command, args, options) {
+  return new Promise((resolve) => {
+    execFile(command, args, options, (err, stdout, stderr) => {
+      if (stderr) process.stderr.write(stderr);
+      resolve({ status: err ? err.code : 0, stdout });
+    });
+  });
+}
+
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
-  const sim = spawn(
+async function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
+  const sim = await spawn(
     process.execPath,
     ['-r', path.join(__dirname, 'nodelay.cjs'), path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : [])],
-    { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 },
+    { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
   if (!resultLine || !fs.existsSync(jsonFile)) {
@@ -104,7 +114,7 @@ function row(name, base, head, diff) {
   return `${name.padEnd(24)}${String(base).padStart(14)}${String(head).padStart(14)}${String(diff).padStart(14)}`;
 }
 
-function main(argv, spawn = spawnSync) {
+async function main(argv, spawn = run) {
   let opts;
   try {
     opts = parseArgs(argv);
@@ -126,9 +136,12 @@ function main(argv, spawn = spawnSync) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
-    base = runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), ticks, spawn, map);
+    [base, head] = await Promise.all([
+      runSim(`base (${ref})`, baseSrc, path.join(tmp, 'base.json'), ticks, spawn, map),
+      runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), ticks, spawn, map),
+    ]);
     if (!base) throw new Error(`cannot compare: the simulator run of ${ref} did not finish`);
-    head = runSim('head (working tree)', path.join(ROOT, 'src'), path.join(tmp, 'head.json'), ticks, spawn, map) || UNFINISHED;
+    head = head || UNFINISHED;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -155,12 +168,13 @@ function main(argv, spawn = spawnSync) {
 }
 
 if (require.main === module) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (err) {
-    console.error(err.message);
-    process.exitCode = 2;
-  }
+  main(process.argv.slice(2)).then(
+    (code) => (process.exitCode = code),
+    (err) => {
+      console.error(err.message);
+      process.exitCode = 2;
+    },
+  );
 }
 
 module.exports = { LEVEL_COST, MAX_DROP, TICKS, controllerEnergy, parseArgs, verdict, main };

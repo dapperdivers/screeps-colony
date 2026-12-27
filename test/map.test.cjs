@@ -84,8 +84,7 @@ test('the bench seeds are three fixed ones and one from the UTC date', () => {
 });
 
 test('a map that crashes still gets a RESULT line, and the others run', async (t) => {
-  const log = t.mock.method(console, 'log', () => {});
-  t.mock.method(process.stdout, 'write', () => true);
+  const write = t.mock.method(process.stdout, 'write', () => true);
   const started = [];
   const fakeSpawn = (cmd, args) => {
     const seed = args[args.indexOf('--map') + 1];
@@ -100,6 +99,6 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
   assert.deepEqual(started, ['bad', 'good']);
-  assert.ok(log.mock.calls.some((c) => c.arguments[0] === 'RESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}'));
+  assert.ok(write.mock.calls.some((c) => String(c.arguments[0]).includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n')));
   assert.equal(await main(100, ['good'], fakeSpawn), 0);
 });
