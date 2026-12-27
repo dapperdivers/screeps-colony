@@ -25,7 +25,7 @@ const { dropSpot, dropRing, survey } = require('economy');
 
 const room = (name) => ({
   name,
-  controller: { pos: new RoomPosition(10, 10) },
+  controller: { level: 2, pos: new RoomPosition(10, 10) },
   find: () => [{ pos: new RoomPosition(20, 10) }],
   getTerrain: () => ({ get: () => 0 }),
 });

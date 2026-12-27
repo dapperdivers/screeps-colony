@@ -17,13 +17,15 @@ function repeat(part, n) {
   return new Array(Math.max(0, n)).fill(part);
 }
 
-// As many WORK as fit, up to what the source still misses. One MOVE is enough for a creep that walks once.
+// A miner that empties the source alone as soon as one fits: every miner's pile decays by itself, so one beats
+// three. Until then as many WORK as fit, up to what the source misses. One MOVE is enough for a creep that walks once.
 /**
  * @param {number} energy
  * @param {number} missing
  */
 function minerBody(energy, missing = MINER_WORK) {
-  const work = Math.min(missing, Math.floor((energy - 50) / 100));
+  const fits = Math.floor((energy - 50) / 100);
+  const work = fits >= MINER_WORK ? MINER_WORK : Math.min(missing, fits);
   return work > 0 ? repeat(WORK, work).concat(MOVE) : [];
 }
 
@@ -189,6 +191,7 @@ function survey(room, spawn) {
     upgraderWork: work(upgraders),
     places: dropRing(room).places.length,
     pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, 0),
+    level: room.controller.level,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
   };

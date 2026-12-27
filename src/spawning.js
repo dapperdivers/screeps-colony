@@ -4,9 +4,11 @@ const economy = require('economy');
 const MAX_BUILDERS = 2;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const UNIT = [WORK, CARRY, MOVE]; // 200 energy
-const UNIT_COST = 200;
-const MAX_UNITS = 4;
+const HARVESTER = [WORK, CARRY, MOVE]; // 200 energy
+// 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
+const BUILDER_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
+const BUILDER_UNIT_COST = 300;
+const MAX_UNITS = 3;
 
 /** @param {Room} room */
 function run(room) {
@@ -29,7 +31,7 @@ function nextCreep(colony, capacity) {
   // No energy arrives unless one source has both a miner and a hauler. The harvester does both jobs for 200 energy,
   // which the spawn regenerates by itself, so the colony restarts from nothing.
   const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
-  if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
+  if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: HARVESTER };
 
   for (const s of colony.sources) {
     if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };
@@ -38,11 +40,14 @@ function nextCreep(colony, capacity) {
     if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
     // Without its tower the colony has no defense, so these don't wait for the second source.
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+  }
+  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+  // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
+  for (const s of colony.level > 1 ? colony.sources : []) {
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
       return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
     }
   }
-  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // Builders without a site stand beside the upgraders and take the same places.
   const standing = colony.upgraders + (colony.hasSites ? 0 : colony.builders);
@@ -53,9 +58,9 @@ function nextCreep(colony, capacity) {
 }
 
 function bodyFor(energy) {
-  const units = Math.min(Math.floor(energy / UNIT_COST), MAX_UNITS);
+  const units = Math.min(Math.floor(energy / BUILDER_UNIT_COST), MAX_UNITS);
   let body = [];
-  for (let i = 0; i < units; i++) body = body.concat(UNIT);
+  for (let i = 0; i < units; i++) body = body.concat(BUILDER_UNIT);
   return body;
 }
 

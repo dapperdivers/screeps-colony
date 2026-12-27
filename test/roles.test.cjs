@@ -110,3 +110,8 @@ test('builders build the tower before anything nearer', () => {
   assert.deepEqual(act('builder', true, { sites }), [['build', 'tower']]);
   assert.deepEqual(act('builder', true, { sites: sites.slice(0, 1) }), [['build', 'near']]);
 });
+
+test('builders finish the site that is furthest along before they start another', () => {
+  const sites = [{ id: 'near', structureType: 'extension', progress: 0 }, { id: 'begun', structureType: 'extension', progress: 50 }];
+  assert.deepEqual(act('builder', true, { sites }), [['build', 'begun']]);
+});

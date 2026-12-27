@@ -16,7 +16,7 @@ const source = (over) => ({ id: 'near', distance: 20, miners: 1, maxMiners: 3, m
 // A colony with nothing missing: 4 energy per tick over 20 tiles needs 4 CARRY per source.
 const colony = (over) => ({
   sources: [source(), source({ id: 'far' })],
-  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, pile: 0, hasSites: false,
+  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false,
   ...over,
 });
 const dead = (over) => colony({
@@ -117,10 +117,10 @@ test('builders for a tower come before the second source, but not before the fir
   assert.equal(nextCreep(dead({ hasSites: true, towerSite: true }), 300).role, 'harvester');
 });
 
-test('builder bodies fit the budget and stop growing at four units', () => {
-  assert.equal(bodyFor(199).length, 0);
-  assert.equal(bodyFor(300).length, 3);
-  assert.equal(bodyFor(5000).length, 12);
+test('builder bodies fit the budget and stop growing at three units', () => {
+  assert.equal(bodyFor(299).length, 0);
+  assert.deepEqual(bodyFor(300), ['work', 'carry', 'carry', 'move', 'move']);
+  assert.equal(bodyFor(5000).length, 15);
 });
 
 test('a source is filled to five WORK by several miners, each sized to what is missing', () => {
@@ -146,4 +146,17 @@ test('upgraders and idle builders together never outnumber the places, but one u
   assert.equal(s({ upgraders: 1, builders: 2 }), null);
   assert.equal(s({ upgraders: 1, builders: 2, hasSites: true }).role, 'upgrader');
   assert.equal(s({ upgraders: 0, builders: 3 }).role, 'upgrader');
+});
+
+test('once a miner that empties the source alone fits, a missing part brings that one', () => {
+  const s = colony({ sources: [source({ miners: 2, missingWork: 1 })] });
+  assert.equal(count(nextCreep(s, 500).body, WORK), 1);
+  assert.equal(count(nextCreep(s, 550).body, WORK), 5);
+});
+
+test('extra miners wait for level 2, and for the builders', () => {
+  const s = (over) => nextCreep(colony({ sources: [source({ missingWork: 3 })], ...over }), 300);
+  assert.equal(s({ level: 1 }), null);
+  assert.equal(s({ hasSites: true, builders: 1 }).role, 'builder');
+  assert.equal(s({ hasSites: true, builders: 2 }).role, 'miner');
 });

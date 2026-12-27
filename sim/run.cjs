@@ -33,11 +33,6 @@ if (scenario && ticks < raids.MIN_TICKS) {
 }
 
 async function main() {
-  const dirs = path.join(__dirname, '..', 'exp');
-  const extra = ticks === 20000 && !process.env.EXP && src === path.join(__dirname, '..', 'src') && Promise.all(fs.readdirSync(dirs).map((d) => new Promise((done) => {
-    const [name, map] = d.split('@');
-    require('child_process').execFile(process.execPath, [__filename, '20000', '--src', path.join(dirs, d), ...(map ? ['--map', map] : [])], { env: { ...process.env, EXP: '1' } }, (e, out) => done(d + ' ' + ((out || '').split('\n').find((l) => l.startsWith('RESULT')) || e)));
-  })));
   // The raid changes the colony after the bot is added and before the server starts.
   const prepare = scenario ? (world, spawn) => raids.prepare(world, ROOM, spawn) : null;
   const { server, bot, errors } = await startColony({ src, seed, prepare });
@@ -45,7 +40,6 @@ async function main() {
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
-  const trail = [];
   try {
     const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
     const started = Date.now();
@@ -58,7 +52,6 @@ async function main() {
       if (last) cpuMax = Math.max(cpuMax, last.cpu);
       deadTicks = last && last.creeps > 0 ? 0 : deadTicks + 10;
       maxDeadTicks = Math.max(maxDeadTicks, deadTicks);
-      if (i % 1000 === 0 && last) trail.push(Object.values(last.rooms).map((r) => `${i / 1000}:${r.rcl}/${r.progress}/${r.capacity}/${last.creeps}`)[0]);
       if (i % 250 === 0) console.log(`tick ${i}: ${JSON.stringify(last)}`);
     }
     const room = last && last.rooms[ROOM];
@@ -74,8 +67,6 @@ async function main() {
       errors: errors.length,
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
-    result.trail = trail.join(' ');
-    if (extra) result.extra = await extra;
     result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
     if (raid) {
       const { pass, ...raided } = raid.result();
