@@ -23,12 +23,17 @@ npm run bench   # 20,000 ticks on each of four generated maps, then the raid on 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
 `npm_config_nodedir=$(dirname $(dirname $(which node))) npm ci`
 
-The simulator has a 20 CPU limit, and no enemies unless you add `--scenario raid`. It prints one `RESULT` line and exits 1 if the colony stalls, dies
+The simulator has a 20 CPU limit, and no enemies unless you add a `--scenario`. It prints one `RESULT` line and exits 1 if the colony stalls, dies
 out or logs an error. Real rooms are harder.
 
 `node sim/run.cjs 2000 --scenario raid` starts the colony at controller level 3 with energy for a tower and no safe mode,
 and sends hostile creeps for its spawn at ticks 1,000 and 1,050. It also fails if the spawn is lost, a raider is left, or
 the colony isn't upgrading again within 1,000 ticks. It works with `--map`.
+
+`node sim/run.cjs 10000 --scenario siege` starts the same way and sends six raids, 1,500 ticks apart, each stronger than
+the last. They have the bodies of the game's own invaders, with healers from the second raid on. On a generated map two
+of them also hit a neighbor room. It fails if the spawn is lost, if the colony isn't rid of a raid and upgrading again before
+the next one, or if remote mining, where there was any, takes more than 500 ticks to restart.
 
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
