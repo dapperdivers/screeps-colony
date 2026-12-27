@@ -31,7 +31,8 @@ const BOTS = {
     copy: { 'settings.local.example.ts': 'src/settings.local.ts', 'relations.local.example.ts': 'src/relations.local.ts' },
     build: [
       ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
-      // This copy of tslib is too old for current Node versions. Without it, the build uses the newer one next to it.
+      // The locked tslib is too old for current Node versions, in both places.
+      ['npm', 'install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', 'tslib@2.6.2'],
       ['rm', '-rf', 'node_modules/rollup-plugin-typescript2/node_modules/tslib'],
       ['node', 'scripts/prebuild.cjs'],
       ['node', 'node_modules/rollup/dist/bin/rollup', '-c'],
