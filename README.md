@@ -56,8 +56,11 @@ npm run compare -- origin/main --map 7           # both sides on the generated m
 ```
 
 `npm run compare` runs `src/` from a git ref and from the working tree through the simulator, for the same number of
-ticks, and prints both results side by side. It exits 1 if the working tree fails the simulator or its total controller
-energy is more than 5% below the ref, and 2 if the arguments are bad, the ref is unknown or the ref's run does not finish.
+ticks, and prints both results side by side. Without `--map` it plays two maps, the default room (closed, no neighbors)
+and map 1 (with neighbor rooms), and prints one table for each. It exits 1 if the working tree fails the simulator or its
+total controller energy is more than 5% below the ref on any map played, and 2 if the arguments are bad, the ref is
+unknown or the ref's run does not finish on any map. With `--json`, the top level is the default room and map 1 is in a
+`map1` object.
 
 - `[ref]` is any commit-ish; it may come before or after the options. The default is `origin/main`.
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
