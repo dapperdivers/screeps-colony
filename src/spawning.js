@@ -5,8 +5,9 @@ const MAX_BUILDERS = 2;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
-const UNIT_COST = 200;
-const MAX_UNITS = 4;
+// 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
+const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
+const MAX_UNITS = 3;
 
 /** @param {Room} room */
 function run(room) {
@@ -36,21 +37,35 @@ function nextCreep(colony, capacity) {
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
     if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(capacity, missing) };
     if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
-    // Without its tower the colony has no defense, so these don't wait for the second source.
-    if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+    // Without its tower the colony has no defense, so these don't wait for the second source. The cheap body gets
+    // them started sooner: with the other one the raid scenario arrives before the tower is up.
+    if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
-  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
+  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
+  // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
+  for (const s of colony.level > 1 ? colony.sources : []) {
+    if (s.missingWork > 0 && s.miners < s.maxMiners) {
+      return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
+    }
+  }
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined) {
+  // Builders without a site stand beside the upgraders and take the same places.
+  const standing = colony.upgraders + (colony.hasSites ? 0 : colony.builders);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && standing < colony.places) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;
 }
 
-function bodyFor(energy) {
-  const units = Math.min(Math.floor(energy / UNIT_COST), MAX_UNITS);
+/**
+ * @param {number} energy
+ * @param {BodyPartConstant[]} unit
+ */
+function bodyFor(energy, unit) {
+  const cost = unit.reduce((n, part) => n + (part === WORK ? 100 : 50), 0);
+  const units = Math.min(Math.floor(energy / cost), MAX_UNITS);
   let body = [];
-  for (let i = 0; i < units; i++) body = body.concat(UNIT);
+  for (let i = 0; i < units; i++) body = body.concat(unit);
   return body;
 }
 

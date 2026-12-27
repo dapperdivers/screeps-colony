@@ -9,19 +9,23 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
+  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower',
+  FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
     getRangeTo(t) { return Math.max(Math.abs(t.x - this.x), Math.abs(t.y - this.y)); }
+    findPathTo(t) { return new Array(this.getRangeTo(t)); }
+    findInRange() { return []; }
     lookFor(type) { return (tiles[`${this.x},${this.y}`] || {})[type] || []; }
   },
 });
-const { dropSpot } = require('economy');
+const { dropSpot, dropRing, survey } = require('economy');
 
 const room = (name) => ({
   name,
-  controller: { pos: new RoomPosition(10, 10) },
+  controller: { level: 2, pos: new RoomPosition(10, 10) },
   find: () => [{ pos: new RoomPosition(20, 10) }],
   getTerrain: () => ({ get: () => 0 }),
 });
@@ -51,4 +55,61 @@ test('a road or container does not move the drop spot', () => {
   const first = dropSpot(room('bare'));
   put(first, 'structures', 'road');
   assert.deepEqual(dropSpot(room('road')), first);
+});
+
+// The spawn is east of the controller, so the spot is east too and the haulers' side is x = 13.
+const at = (list) => list.map((p) => `${p.x},${p.y}`).sort();
+const walled = (name, walls) => ({ ...room(name), getTerrain: () => ({ get: (x, y) => (walls.includes(`${x},${y}`) ? 1 : 0) }) });
+
+test('two tiles on the spawn side of the drop spot are kept for haulers', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('ring');
+  const spot = dropSpot(r);
+  const { haulers, places } = dropRing(r);
+  assert.equal(haulers.length, 2);
+  assert.equal(places.length, 6);
+  for (const tile of [...haulers, ...places]) assert.equal(spot.getRangeTo(tile), 1);
+  assert.ok(haulers.every((t) => t.x === spot.x + 1));
+  assert.ok(!at(places).some((p) => at(haulers).includes(p)));
+});
+
+test('walls and buildings in the ring cost the upgraders places, not the haulers', () => {
+  for (const key in tiles) delete tiles[key];
+  const spot = dropSpot(room('walls')); // cached by name, so the walls below don't move it
+  const walls = [-1, 0, 1].map((dy) => `${spot.x + 1},${spot.y + dy}`);
+  put({ x: spot.x, y: spot.y - 1 }, 'structures', 'extension');
+  const { haulers, places } = dropRing(walled('walls', walls));
+  const { x, y } = spot;
+  assert.deepEqual(at([...haulers, ...places]), at([{ x, y: y + 1 }, { x: x - 1, y: y - 1 }, { x: x - 1, y }, { x: x - 1, y: y + 1 }]));
+  assert.equal(haulers.length, 2);
+  assert.ok(at(haulers).includes(`${x},${y + 1}`)); // the open tile nearest to the spawn
+});
+
+test('with only two open tiles the upgrader stands on the spot itself', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('narrow');
+  const spot = dropSpot(r);
+  const { haulers, places } = dropRing(r);
+  for (const p of places) put(p, 'structures', 'extension');
+  assert.deepEqual(at(dropRing(r).haulers), at(haulers));
+  assert.deepEqual(at(dropRing(r).places), at([spot]));
+});
+
+test('the survey adds up the miners of a source and counts its open tiles', () => {
+  for (const key in tiles) delete tiles[key];
+  const miner = (work, ticksToLive) => ({ memory: { role: 'miner', source: 's' }, ticksToLive, body: new Array(work).fill({ type: 'work' }) });
+  const look = (creeps, walls = []) => {
+    const r = walled('survey', walls);
+    const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps, mySites: [], sources: [{ id: 's', pos: new RoomPosition(30, 30) }] };
+    r.find = (what) => found[what];
+    return survey(r, found.spawns[0]).sources[0];
+  };
+  const two = look([miner(2, 1000), miner(2, 1000)]);
+  assert.deepEqual([two.miners, two.missingWork, two.energyPerTick, two.maxMiners], [2, 1, 8, 3]);
+  // One is due for replacement: it still mines, but its WORK is ordered again.
+  const old = look([miner(2, 5), miner(3, 1000)]);
+  assert.deepEqual([old.miners, old.missingWork, old.energyPerTick], [1, 2, 10]);
+  assert.equal(look([miner(5, 5), miner(5, 1000)]).energyPerTick, 10);
+  const walls = ['29,29', '29,30', '29,31', '30,29', '30,31', '31,29'];
+  assert.equal(look([], walls).maxMiners, 2);
 });

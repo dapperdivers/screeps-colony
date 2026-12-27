@@ -1,6 +1,10 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 const economy = require('economy');
 
+// Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
+// upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
+const MAX_WAIT = 3;
+
 /** @param {Creep} creep */
 function run(creep) {
   if (creep.memory.role === 'miner') return harvest(creep);
@@ -35,7 +39,10 @@ function collect(creep) {
 function haul(creep) {
   if (deliver(creep)) return;
   const spot = economy.dropSpot(creep.room);
-  if (creep.pos.isEqualTo(spot)) creep.drop(RESOURCE_ENERGY);
+  const onSpot = creep.pos.isEqualTo(spot);
+  const blocked = !onSpot && creep.pos.isNearTo(spot) && spot.lookFor(LOOK_CREEPS).length > 0;
+  creep.memory.waited = blocked ? (creep.memory.waited || 0) + 1 : 0;
+  if (onSpot || creep.memory.waited > MAX_WAIT) creep.drop(RESOURCE_ENERGY);
   else creep.moveTo(spot, { reusePath: 10 });
 }
 
@@ -55,18 +62,30 @@ function pickUpNearest(creep) {
   if (pile) pickUp(creep, pile);
 }
 
-// Stands beside the drop spot, never on it, and refills in the same tick as it upgrades.
+// Stands on one of the upgraders' places and refills in the same tick as it upgrades.
 /** @param {Creep} creep */
 function upgradeAtPile(creep) {
-  const spot = economy.dropSpot(creep.room);
-  // moveTo does nothing when the target is the creep's own tile, so step off the spot towards the controller.
-  if (creep.pos.isEqualTo(spot)) creep.moveTo(creep.room.controller, { range: 1 });
-  else if (creep.pos.getRangeTo(spot) !== 1) creep.moveTo(spot, { range: 1, reusePath: 10 });
+  const { places } = economy.dropRing(creep.room);
+  if (!places.some((p) => creep.pos.isEqualTo(p))) {
+    const free = places.find((p) => p.lookFor(LOOK_CREEPS).length === 0);
+    if (free) creep.moveTo(free, { reusePath: 10 });
+    else waitForPlace(creep);
+  }
   if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
-  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK) && creep.pos.isNearTo(spot)) {
-    const pile = economy.dropPile(creep.room);
+  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK)) {
+    const [pile] = economy.pilesBeside(creep.pos);
     if (pile) creep.pickup(pile);
   }
+}
+
+// Stays 3 or 4 tiles from the drop spot, out of the haulers' way.
+/** @param {Creep} creep */
+function waitForPlace(creep) {
+  const spot = economy.dropSpot(creep.room);
+  const distance = creep.pos.getRangeTo(spot);
+  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+  if (distance > 4) creep.moveTo(spot, { range: 4, reusePath: 10 });
+  else if (distance < 3 && spawn) creep.moveTo(spawn, { reusePath: 0 });
 }
 
 function harvest(creep) {
@@ -112,10 +131,10 @@ function deliver(creep) {
 
 /** @param {Creep} creep */
 function build(creep) {
-  // The tower protects everything else, so it is built first.
+  // The tower protects everything else, so it is built first. Then one site at a time: only a finished one is of use.
   const site =
     creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === STRUCTURE_TOWER }) ||
-    creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES);
+    creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => b.progress - a.progress)[0];
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });
   return true;

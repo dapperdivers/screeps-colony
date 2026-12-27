@@ -3,6 +3,8 @@
 const MINER_WORK = 5; // empties a source: 10 energy per tick
 const HARVEST_PER_WORK = 2;
 const CARRY_CAPACITY = 50;
+const MAX_MINERS = 3; // per source
+const HAULER_TILES = 2; // tiles beside the drop spot that no upgrader may take: one in, one out
 const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and traffic
 
 // Paths don't change without new walls, so keep them until the next global reset.
@@ -15,10 +17,15 @@ function repeat(part, n) {
   return new Array(Math.max(0, n)).fill(part);
 }
 
-// As many WORK as fit, up to 5. One MOVE is enough for a creep that walks once.
-/** @param {number} energy */
-function minerBody(energy) {
-  const work = Math.min(MINER_WORK, Math.floor((energy - 50) / 100));
+// A miner that empties the source alone as soon as one fits: every miner's pile decays by itself, so one beats
+// three. Until then as many WORK as fit, up to what the source misses. One MOVE is enough for a creep that walks once.
+/**
+ * @param {number} energy
+ * @param {number} missing
+ */
+function minerBody(energy, missing = MINER_WORK) {
+  const fits = Math.floor((energy - 50) / 100);
+  const work = fits >= MINER_WORK ? MINER_WORK : Math.min(missing, fits);
   return work > 0 ? repeat(WORK, work).concat(MOVE) : [];
 }
 
@@ -67,13 +74,46 @@ function isBlocked(pos) {
   );
 }
 
+const isOpen = (terrain, x, y) => x > 0 && x < 49 && y > 0 && y < 49 && terrain.get(x, y) !== TERRAIN_MASK_WALL;
+
+// The tiles around a position that creeps can stand on.
+/**
+ * @param {Room} room
+ * @param {RoomPosition} pos
+ */
+function openAround(room, pos) {
+  const terrain = room.getTerrain();
+  const tiles = [];
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      if ((!dx && !dy) || !isOpen(terrain, pos.x + dx, pos.y + dy)) continue;
+      const tile = new RoomPosition(pos.x + dx, pos.y + dy, room.name);
+      if (!isBlocked(tile)) tiles.push(tile);
+    }
+  }
+  return tiles;
+}
+
+// Who stands where around the drop spot. Haulers get the tiles nearest to the spawn. The upgraders' places come
+// farthest first, so filling them in order never shuts off a free one.
+/** @param {Room} room */
+function dropRing(room) {
+  const spot = dropSpot(room);
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const far = (t) => (spawn ? (t.x - spawn.pos.x) ** 2 + (t.y - spawn.pos.y) ** 2 : 0);
+  const ring = openAround(room, spot).sort((a, b) => far(b) - far(a));
+  const places = ring.slice(0, -HAULER_TILES);
+  // In a ring this small the upgrader takes the spot itself, and haulers drop beside it.
+  return { haulers: ring.slice(-HAULER_TILES), places: places.length > 0 ? places : [spot] };
+}
+
 // The tile where haulers drop energy: 2 from the controller, so every tile around it is in upgrade range.
 /** @param {Room} room */
 function dropSpot(room) {
   // Haulers have to stand on it, so a cached spot that has been built on is picked again.
   if (spots[room.name] && !isBlocked(spots[room.name])) return spots[room.name];
   const terrain = room.getTerrain();
-  const open = (x, y) => x > 0 && x < 49 && y > 0 && y < 49 && terrain.get(x, y) !== TERRAIN_MASK_WALL;
+  const open = (x, y) => isOpen(terrain, x, y);
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   const center = room.controller.pos;
   let best = null;
@@ -92,9 +132,12 @@ function dropSpot(room) {
   return spots[room.name];
 }
 
-/** @param {Room} room */
-function dropPile(room) {
-  return dropSpot(room).lookFor(LOOK_RESOURCES).find((r) => r.resourceType === RESOURCE_ENERGY);
+// The energy piles a creep on this tile can pick up, biggest first.
+/** @param {RoomPosition} pos */
+function pilesBeside(pos) {
+  return pos
+    .findInRange(FIND_DROPPED_RESOURCES, 1, { filter: (r) => r.resourceType === RESOURCE_ENERGY })
+    .sort((a, b) => b.amount - a.amount);
 }
 
 // Steps from a source to the farther of its two destinations.
@@ -119,10 +162,10 @@ function survey(room, spawn) {
   const creeps = room.find(FIND_MY_CREEPS);
   const role = (name) => creeps.filter((c) => c.memory.role === name);
   const parts = (c, type) => c.body.filter((p) => p.type === type).length;
+  const work = (list) => list.reduce((n, c) => n + parts(c, WORK), 0);
   const miners = role('miner');
   const haulers = role('hauler');
   const upgraders = role('upgrader');
-  const pile = dropPile(room);
   const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source);
@@ -131,9 +174,12 @@ function survey(room, spawn) {
     return {
       id: source.id,
       distance,
+      // Miners due for replacement don't count here, so a source with one open tile can still order the next one.
       miners: lasting.length,
-      // Not the sum: a miner and its replacement overlap for a while.
-      energyPerTick: HARVEST_PER_WORK * Math.max(0, ...mine.map((c) => parts(c, WORK))),
+      maxMiners: Math.min(MAX_MINERS, openAround(room, source.pos).length),
+      missingWork: Math.max(0, MINER_WORK - work(lasting)),
+      // Capped, because a miner and its replacement overlap for a while.
+      energyPerTick: HARVEST_PER_WORK * Math.min(MINER_WORK, work(mine)),
       carry: haulers.filter((c) => c.memory.source === source.id).reduce((n, c) => n + parts(c, CARRY), 0),
     };
   });
@@ -142,11 +188,13 @@ function survey(room, spawn) {
     harvesters: role('harvester').length,
     builders: role('builder').length,
     upgraders: upgraders.length,
-    upgraderWork: upgraders.reduce((n, c) => n + parts(c, WORK), 0),
-    pile: pile ? pile.amount : 0,
+    upgraderWork: work(upgraders),
+    places: dropRing(room).places.length,
+    pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, 0),
+    level: room.controller.level,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
   };
 }
 
-module.exports = { minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropPile, survey };
+module.exports = { minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropRing, pilesBeside, survey };

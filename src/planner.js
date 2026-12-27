@@ -91,9 +91,8 @@ function run(room) {
   for (const o of [...structures, ...sites]) {
     (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
   }
-  // Haulers drop energy on this tile, so it has to stay walkable.
-  const drop = economy.dropSpot(room);
-  occupied.add(key(drop.x, drop.y));
+  // Haulers drop energy here and come and go beside it, so these tiles have to stay walkable.
+  for (const tile of [economy.dropSpot(room), ...economy.dropRing(room).haulers]) occupied.add(key(tile.x, tile.y));
   const terrain = room.getTerrain();
   for (const { type, count } of missing) {
     const positions = plan({

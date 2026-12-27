@@ -3,6 +3,7 @@ interface CreepMemory {
   role: string;
   working?: boolean;
   source?: Id<Source>;
+  waited?: number;
   [key: string]: any;
 }
 

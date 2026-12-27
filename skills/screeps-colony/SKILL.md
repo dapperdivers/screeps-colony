@@ -55,7 +55,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
 - A creep lives 1,500 ticks and takes 3 ticks per body part to spawn. One spawn can keep about 500 parts alive.
-- Dropped energy decays, so a hauler must visit often.
+- Dropped energy decays, so a hauler must visit often. Every pile loses at least 1 per tick, however small: three
+  miners at one source, or energy dropped in several places, cost as much as a small creep's whole output.
 - Total controller energy is the score. Energy spent on buildings lowers it at first and pays back later, so judge
   buildings at 20,000 ticks and not at 1,500.
 
