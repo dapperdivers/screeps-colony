@@ -2,7 +2,7 @@
 
 The code in `src/` runs a live Screeps colony. A bad change can kill it, and a dead colony loses its progress.
 
-- Run `npm test` and `npm run sim` before you open a pull request. Paste the `RESULT` line into it, with the one from `main`.
+- Run `npm run check`, `npm test` and `npm run sim` before you open a pull request. Paste the `RESULT` line into it, with the one from `main`.
 - `src/` is flat. Screeps modules load each other by bare name: `require('roles')`, not `./roles`.
 - Only what Screeps provides exists at runtime: no npm packages, no Node modules, no network.
 - The budget is 20 CPU per tick. Say what your change does to `cpuMax`.
@@ -13,3 +13,9 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
 - Never commit a Screeps token.
 - Read `GOALS.md` for what matters now, and `docs/PLAYBOOK.md` before you design something other bots have solved.
 - `npm run bench` is the benchmark that runs after every merge. Its output must keep one `RESULT {json}` line per map.
+- Long runs belong in CI. Every pull request that touches `src/` or `sim/` gets a 20,000-tick comparison with `main` from
+  the Compare workflow. Don't run more than 2,000 ticks in a knight's sandbox: it is about ten times slower.
+- `skills/` holds the skills these knights load. If you learn something the next task needs, add it there in the same
+  pull request, in a line or two. `screeps-lead` reviews it like code.
+- Say what a function takes, as in `/** @param {Creep} creep */`. Without it, `npm run check` can't tell a real method from
+  an invented one.
