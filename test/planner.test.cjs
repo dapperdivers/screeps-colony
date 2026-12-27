@@ -8,8 +8,8 @@ require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
-  STRUCTURE_EXTENSION: 'extension', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension'],
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 } },
+  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
+  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 }, tower: { 1: 0, 2: 0, 3: 1 } },
   LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -90,14 +90,14 @@ test('built extensions and sites both count against the level limit', () => {
   assert.ok(r.created.every((c) => c.type === 'extension'));
 });
 
-test('no extension is placed on the drop spot', () => {
+test('nothing is placed on the drop spot', () => {
   // The controller is 4 tiles from the spawn, so the drop spot is one of the nearest extension tiles.
   const r = fakeRoom(3, [], [], { x: 29, y: 25 });
   const spot = economy.dropSpot(r);
   assert.equal(range(spot, { x: 25, y: 25 }), 2);
   assert.equal((spot.x + spot.y) % 2, 0);
   run(r);
-  assert.equal(r.created.length, 10);
+  assert.equal(r.created.length, 11); // a tower and 10 extensions
   assert.ok(!r.created.some((c) => c.x === spot.x && c.y === spot.y));
 });
 
@@ -105,4 +105,22 @@ test('nothing is placed at level 1', () => {
   const r = fakeRoom(1);
   run(r);
   assert.equal(r.created.length, 0);
+});
+
+test('level 3 gets one tower, placed before the extensions and beside the spawn', () => {
+  const r = fakeRoom(3);
+  run(r);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(10).fill('extension')]);
+  assert.equal(range(r.created[0], { x: 25, y: 25 }), 2);
+  assert.equal(new Set(r.created.map(key)).size, 11);
+});
+
+test('a second tower is not placed, and a lost one is replaced', () => {
+  const extensions = Array.from({ length: 10 }, (_, i) => ({ structureType: 'extension', pos: { x: 5 + i, y: 5 } }));
+  const full = fakeRoom(3, extensions, [{ structureType: 'tower', pos: { x: 23, y: 23 } }]);
+  run(full);
+  assert.equal(full.created.length, 0);
+  const lost = fakeRoom(3, extensions);
+  run(lost);
+  assert.deepEqual(lost.created.map((c) => c.type), ['tower']);
 });

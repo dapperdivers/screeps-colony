@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--src dir] [--json file]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid]
+// [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
+// --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
 const { HOME: ROOM, generateMap } = require('./map.cjs');
+const raids = require('./raid.cjs');
 const { InProcessServer } = require('./server.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
@@ -20,6 +23,15 @@ const out = opt('--json', null);
 const seed = opt('--map', null);
 if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   console.error('--map needs a seed');
+  process.exit(2);
+}
+const scenario = opt('--scenario', null);
+if (args.includes('--scenario') && scenario !== 'raid') {
+  console.error('the only scenario is: --scenario raid');
+  process.exit(2);
+}
+if (scenario && ticks < raids.MIN_TICKS) {
+  console.error(`--scenario raid needs at least ${raids.MIN_TICKS} ticks`);
   process.exit(2);
 }
 
@@ -82,10 +94,13 @@ async function main() {
     // 20 CPU: what an account without a CPU unlock gets on the official server.
     const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: loadModules(src) });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
+    if (scenario) await raids.prepare(server.world, ROOM, spawn);
+    const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
     await server.start();
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
+      if (raid) await raid.tick(i);
       if (i % 10 && i !== ticks) continue;
       const memory = JSON.parse((await bot.memory) || '{}');
       last = memory.stats || last;
@@ -108,6 +123,10 @@ async function main() {
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
     result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
+    if (raid) {
+      const { pass, ...raided } = raid.result();
+      Object.assign(result, raided, { pass: result.pass && pass });
+    }
     console.log(`RESULT ${JSON.stringify(result)}`);
     [...new Set(errors)].slice(0, 5).forEach((e) => console.log(e));
     if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n');

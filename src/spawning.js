@@ -2,6 +2,7 @@
 const economy = require('economy');
 
 const MAX_BUILDERS = 2;
+const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 const UNIT_COST = 200;
@@ -35,6 +36,8 @@ function nextCreep(colony, capacity) {
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
     if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(capacity, missing) };
     if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
+    // Without its tower the colony has no defense, so these don't wait for the second source.
+    if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
   }
   if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity) };
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
