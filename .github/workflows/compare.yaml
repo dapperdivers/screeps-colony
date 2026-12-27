@@ -1,0 +1,36 @@
+---
+# Long comparison of a pull request with its base, for screeps-coder and
+# screeps-lead. It takes minutes here and over half an hour in a knight's
+# sandbox. A lower score does not fail the job: whether that is acceptable is
+# the reviewer's call. A comparison that could not run does.
+name: Compare
+on:
+  pull_request:
+    paths: [src/**, sim/**]
+permissions:
+  contents: read
+concurrency:
+  group: compare-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    name: Compare with main (20,000 ticks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Compare
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          code=0
+          npm run compare -- "$BASE" --ticks 20000 || code=$?
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
