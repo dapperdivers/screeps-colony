@@ -1,0 +1,17 @@
+{
+  "name": "screeps-colony",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=22.9 <23" },
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "sim": "node -r ./sim/nodelay.cjs sim/run.cjs 1500"
+  },
+  "devDependencies": {
+    "@screeps/common": "2.16.0",
+    "@screeps/driver": "5.3.0",
+    "@screeps/engine": "4.3.4",
+    "screeps": "4.3.4",
+    "screeps-server-mockup": "1.5.1"
+  }
+}

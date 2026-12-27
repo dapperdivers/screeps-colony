@@ -1,0 +1,30 @@
+// Entry point: Screeps calls loop() once per tick.
+const spawning = require('spawning');
+const roles = require('roles');
+const defense = require('defense');
+const stats = require('stats');
+
+module.exports.loop = function () {
+  for (const name in Memory.creeps) {
+    if (!Game.creeps[name]) delete Memory.creeps[name];
+  }
+  for (const name in Game.rooms) {
+    const room = Game.rooms[name];
+    if (!room.controller || !room.controller.my) continue;
+    guard('defense', () => defense.run(room));
+    guard('spawning', () => spawning.run(room));
+  }
+  for (const name in Game.creeps) {
+    guard(name, () => roles.run(Game.creeps[name]));
+  }
+  guard('stats', () => stats.run());
+};
+
+// One broken module must not stop the rest of the colony.
+function guard(label, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.log(`ERROR ${label}: ${err.stack || err}`);
+  }
+}

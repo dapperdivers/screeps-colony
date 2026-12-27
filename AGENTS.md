@@ -1,0 +1,13 @@
+# Working on this repository
+
+The code in `src/` runs a live Screeps colony. A bad change can kill it, and a dead colony loses its progress.
+
+- Run `npm test` and `npm run sim` before you open a pull request. Paste the `RESULT` line into it, with the one from `main`.
+- `src/` is flat. Screeps modules load each other by bare name: `require('roles')`, not `./roles`.
+- Only what Screeps provides exists at runtime: no npm packages, no Node modules, no network.
+- The budget is 20 CPU per tick. Say what your change does to `cpuMax`.
+- Wrap new per-tick work in `guard()` in `main.js`, so one failure doesn't stop the colony.
+- The colony must recover from zero creeps with 200 energy. Never write a spawn rule that can deadlock.
+- Keep the shape of `Memory.stats`. The simulator and the analyst read it.
+- Don't loosen a pass condition in `sim/` to make a change pass. Changing one needs its own issue.
+- Never commit a Screeps token.
