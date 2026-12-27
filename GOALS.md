@@ -9,7 +9,7 @@ The owner sets these. Knights work toward the first one that isn't met and never
 
 ## How a cycle works
 
-Once a day, screeps-lead reads the latest benchmark, checks whether merged changes delivered what they promised, and
+Every three hours, until goal 3 is met, screeps-lead reads the latest benchmarks, checks whether merged changes delivered what they promised, and
 files one or two issues for the biggest bottleneck. Each issue carries a prediction:
 
 > **Prediction:** total controller energy at 20,000 ticks goes from 41,494 to at least 50,000.

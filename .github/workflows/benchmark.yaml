@@ -1,15 +1,19 @@
 ---
-# Daily scores for screeps-lead's improvement cycle (GOALS.md). Runs here, not
+# Scores for screeps-lead's improvement cycle (GOALS.md). Runs here, not
 # in a knight's sandbox, where 20,000 ticks take about ten minutes per map.
 name: Benchmark
 on:
+  # Every merge that can change the score, so each one has its own result.
+  push:
+    branches: [main]
+    paths: [src/**, sim/**]
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: benchmark
+  group: benchmark-${{ github.sha }}
 jobs:
   benchmark:
     name: Benchmark main

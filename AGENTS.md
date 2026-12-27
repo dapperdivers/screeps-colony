@@ -12,4 +12,4 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
 - Don't loosen a pass condition in `sim/` to make a change pass. Changing one needs its own issue.
 - Never commit a Screeps token.
 - Read `GOALS.md` for what matters now, and `docs/PLAYBOOK.md` before you design something other bots have solved.
-- `npm run bench` is the daily benchmark. Its output must keep one `RESULT {json}` line per map.
+- `npm run bench` is the benchmark that runs after every merge. Its output must keep one `RESULT {json}` line per map.
