@@ -19,6 +19,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | Compare workflow | 20,000 ticks against `main`, on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, after every merge | GitHub Actions |
+| Versus workflow | 20,000 ticks against TooAngel on seeds 1, 2 and 3, after every merge | GitHub Actions |
 
 Look a method up before you use it from memory. Read a workflow's numbers with:
 

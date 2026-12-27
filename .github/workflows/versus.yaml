@@ -1,0 +1,51 @@
+---
+# Our colony against an open-source bot (goal 3 in GOALS.md), 20,000 ticks on
+# the three fixed maps. Too slow for a knight's sandbox. The other bot is
+# downloaded at a pinned commit and never committed here.
+name: Versus
+on:
+  push:
+    branches: [main]
+    paths: [src/**, sim/**]
+  pull_request:
+    paths: [sim/versus.cjs, sim/score.cjs, .github/workflows/versus.yaml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: versus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  versus:
+    name: Versus TooAngel (map ${{ matrix.map }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        map: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # npm ci compiles the engine for about three minutes, so the result is kept until the lock file changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with:
+          path: node_modules
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Versus
+        env:
+          MAP: ${{ matrix.map }}
+        run: |
+          code=0
+          npm run versus -- tooangel --ticks 20000 --map "$MAP" > out.txt 2>&1 || code=$?
+          cat out.txt
+          node tools/notice.cjs "Scores" out.txt
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
