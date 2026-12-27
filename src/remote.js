@@ -130,7 +130,9 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const parts = (c, type) => c.body.filter((p) => p.type === type).length;
+  /** @type {{ id: Id<Source>, room: string, distance: number, miners: number, carry: number, income: number }[]} */
   const sources = [];
+  /** @type {string[]} */
   const scout = [];
   for (const name in rooms) {
     if (needsScout(rooms[name]) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
@@ -141,7 +143,7 @@ function survey(room) {
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
       const carry = mine.filter((c) => c.memory.role === 'remoteHauler').reduce((n, c) => n + parts(c, CARRY), 0);
       sources.push({
-        id,
+        id: /** @type {Id<Source>} */ (id),
         room: name,
         distance,
         // As at home, a miner due for replacement doesn't count.
@@ -162,7 +164,7 @@ const replaceAhead = (distance) => 3 * MINER_BODY.length + MINER_TICKS_PER_TILE 
 /**
  * @param {ReturnType<typeof survey>} remote
  * @param {number} capacity
- * @returns {{ role: string, body: BodyPartConstant[], room: string, source?: string } | null}
+ * @returns {{ role: string, body: BodyPartConstant[], room: string, source?: Id<Source> } | null}
  */
 function nextCreep(remote, capacity) {
   if (capacity < MIN_CAPACITY) return null;
@@ -265,6 +267,7 @@ function routeOf(id, plan) {
       tiles.push(new RoomPosition(Number(digits.slice(i, i + 2)), Number(digits.slice(i + 2, i + 4)), room));
     }
   }
+  /** @type {Record<string, number>} */
   const index = {};
   tiles.forEach((tile, i) => (index[key(tile)] = i));
   routes[id] = { made: plan.made, tiles, index };
