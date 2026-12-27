@@ -1,6 +1,10 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 const economy = require('economy');
 
+// Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
+// upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
+const MAX_WAIT = 3;
+
 /** @param {Creep} creep */
 function run(creep) {
   if (creep.memory.role === 'miner') return harvest(creep);
@@ -35,8 +39,10 @@ function collect(creep) {
 function haul(creep) {
   if (deliver(creep)) return;
   const spot = economy.dropSpot(creep.room);
-  const taken = () => spot.lookFor(LOOK_CREEPS).length > 0;
-  if (creep.pos.isEqualTo(spot) || (creep.pos.isNearTo(spot) && taken())) creep.drop(RESOURCE_ENERGY);
+  const onSpot = creep.pos.isEqualTo(spot);
+  const blocked = !onSpot && creep.pos.isNearTo(spot) && spot.lookFor(LOOK_CREEPS).length > 0;
+  creep.memory.waited = blocked ? (creep.memory.waited || 0) + 1 : 0;
+  if (onSpot || creep.memory.waited > MAX_WAIT) creep.drop(RESOURCE_ENERGY);
   else creep.moveTo(spot, { reusePath: 10 });
 }
 

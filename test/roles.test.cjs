@@ -23,14 +23,14 @@ const position = (x, y) => ({
 });
 
 // The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
-function parked(role, x, y, taken = [], places = [[11, 9], [11, 10]]) {
+function parked(role, x, y, taken = [], waited = 0) {
   const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
   economy.dropSpot = () => tile(12, 10);
-  economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: places.map(([px, py]) => tile(px, py)) });
+  economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: [tile(11, 9), tile(11, 10)] });
   economy.pilesBeside = () => [{ id: 'pile' }];
   const did = [];
   roles.run({
-    memory: { role, working: true },
+    memory: { role, working: true, waited },
     pos: { ...position(x, y), findClosestByPath: () => null },
     room: { controller: { pos: position(10, 10) }, find: (what) => (what === 'spawns' ? [{ pos: position(30, 10) }] : []) },
     store: { energy: 50, getFreeCapacity: () => 0 },
@@ -61,11 +61,12 @@ test('without a free place upgraders and idle builders wait away from the drop s
   }
 });
 
-test('a hauler beside an occupied drop spot drops where it stands', () => {
+test('a hauler drops on the spot, and beside it only after waiting for it', () => {
   assert.deepEqual(parked('hauler', 12, 10, ['12,10']), [['drop']]);
-  assert.deepEqual(parked('hauler', 13, 10, ['12,10']), [['drop']]);
-  assert.deepEqual(parked('hauler', 13, 10), [['move', 12, 10]]);
-  assert.deepEqual(parked('hauler', 14, 10, ['12,10']), [['move', 12, 10]]);
+  assert.deepEqual(parked('hauler', 13, 10, ['12,10'], 2), [['move', 12, 10]]);
+  assert.deepEqual(parked('hauler', 13, 10, ['12,10'], 3), [['drop']]);
+  assert.deepEqual(parked('hauler', 13, 10, [], 3), [['move', 12, 10]]);
+  assert.deepEqual(parked('hauler', 14, 10, ['12,10'], 3), [['move', 12, 10]]);
 });
 
 // Everything a creep can find is listed nearest first. Returns what the creep did, and to what.
