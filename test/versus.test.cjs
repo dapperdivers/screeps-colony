@@ -75,6 +75,12 @@ test('only lines that report an error count as one', () => {
   assert.deepEqual(log.list()[0], { error: 'Exception a | at b', count: 2, first: 5, last: 9 });
 });
 
+test('the HTML codes the engine puts in console lines are decoded, once', () => {
+  const log = new ErrorLog();
+  log.add(1, 'TypeError: reading &#x27;spawn&#x27; of &#x3C;x&#x3E; &#x26;#x27;');
+  assert.equal(log.list()[0].error, "TypeError: reading 'spawn' of <x> &#x27;");
+});
+
 test('the arguments: a known bot, and the options of compare', () => {
   assert.deepEqual(parseArgs(['tooangel']), { bot: 'tooangel', ticks: 1500, map: '1', jsonOut: null });
   assert.deepEqual(parseArgs(['--ticks', '50', '--map', '7', 'tooangel', '--json', 'x.json']), { bot: 'tooangel', ticks: 50, map: '7', jsonOut: 'x.json' });

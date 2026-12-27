@@ -14,6 +14,9 @@ const SAMPLE = 250; // ticks between two entries in the history
 // Other bots catch their own exceptions and print them, so an error is whatever looks like one in the console.
 const isError = (line) => /^ERROR\b|\b[A-Z]?\w*Error\b|\bException\b/.test(line);
 
+// The engine writes special characters in console lines as HTML codes like &#x27;, for the web client.
+const decode = (text) => text.replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)));
+
 // Counts errors by their first two lines (the message and where it was thrown), without the tick number.
 class ErrorLog {
   constructor() {
@@ -21,7 +24,7 @@ class ErrorLog {
   }
 
   add(tick, text) {
-    const kind = text.replace(/^\d+\s+/, '').split('\n').slice(0, 2).map((l) => l.trim()).join(' | ').slice(0, 300);
+    const kind = decode(text).replace(/^\d+\s+/, '').split('\n').slice(0, 2).map((l) => l.trim()).join(' | ').slice(0, 300);
     const seen = this.kinds.get(kind) || { count: 0, first: tick };
     this.kinds.set(kind, { ...seen, count: seen.count + 1, last: tick });
   }
