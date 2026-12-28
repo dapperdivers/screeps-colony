@@ -180,7 +180,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   604,036 for `main` (starts 3 and 7: 594,869 and 599,310): 8 `WORK` with 12 extensions +0.5%, a second drop spot -1.4%
   (-0.8% with 1,000 waiting), a second row fed by `transfer` from the first -1.6% to +3%. The best row had four tiles, ordered at 1,800
   waiting (a full container). At 200 to 1,000 it came before the energy and stood idle. Early in level 4 more `WORK` pays (8 `WORK`:
-  +8% in 5,000 ticks from level 4). Then the container runs empty while 5,000 lies at the neighbor sources: the haulers are the limit.
+  +8% in 5,000 ticks from level 4, +4.7% in 12,000). Later the container runs empty while 5,000 lies at the neighbor sources: the haulers are the limit.
 - A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
   has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
   source gave +17%, and helping until level 3 lost.
