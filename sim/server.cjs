@@ -67,6 +67,9 @@ function connectStorage(storage, methods) {
 }
 
 class InProcessServer extends ScreepsServer {
+  // Runs after every tick if it is set. sim/invaders.cjs sets it.
+  afterTick = null;
+
   async connect() {
     fs.mkdirSync(this.opts.logdir, { recursive: true });
     // The forked processes wrote to log files. Keep the engine's messages out of the simulator's output.
@@ -102,6 +105,12 @@ class InProcessServer extends ScreepsServer {
     require(path.join(engine, 'processor.js'));
     await driver.updateAccessibleRoomsList();
     await driver.updateRoomStatusData();
+    return this;
+  }
+
+  async tick() {
+    await super.tick();
+    if (this.afterTick) await this.afterTick();
     return this;
   }
 }

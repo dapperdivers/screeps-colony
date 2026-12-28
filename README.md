@@ -91,6 +91,7 @@ its average is higher: what Deploy asks before it uploads. Lab branches are dele
 ```
 npm run versus -- tooangel                           # map 1, 1,500 ticks
 npm run versus -- tooangel --ticks 2000 --map 7      # another length and map
+npm run duel -- tooangel --ticks 3000 --safe 500      # both in one world, able to fight, safe mode for 500 ticks
 ```
 
 `npm run versus` downloads an open-source bot at a pinned commit into a temp folder, plays it and `src/` on the same
