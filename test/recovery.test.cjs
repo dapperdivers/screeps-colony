@@ -25,7 +25,7 @@ Object.assign(globalThis, {
     lookFor(what) { return world.find(what).filter((o) => near(this, o) === 0); }
     findInRange(what, n, { filter = () => true } = {}) { return world.find(what).filter((o) => near(this, o) <= n && filter(o)); }
     findClosestByRange(what) { return (Array.isArray(what) ? what : world.find(what)).toSorted((a, b) => near(this, a) - near(this, b))[0] || null; }
-    findClosestByPath(what) { return this.findClosestByRange(what); }
+    findClosestByPath(what, { filter = () => true } = {}) { return this.findClosestByRange((Array.isArray(what) ? what : world.find(what)).filter(filter)); }
   },
 });
 const recovery = require('recovery');

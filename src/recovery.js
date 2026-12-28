@@ -4,6 +4,8 @@ const economy = require('economy');
 const planner = require('planner');
 
 const SOURCE_WORK = 5; // empties a source
+const LEAST_WORK = 3; // at a source with this much or less a creep takes over for good. Builders on a trip fill smaller gaps.
+const LAST_TRIP = 120; // ticks to live under which a builder stays at the yard: it would die on the way
 const RETRY = 10; // ticks until the next try when no place was found: the search is heavy
 const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
 const BACKLOG = 300; // energy waiting at the yard at which building is what falls behind, not mining
@@ -93,6 +95,16 @@ function pickYard(room, site) {
   return { x, y };
 }
 
+/**
+ * @param {Room} room
+ * @param {any} home
+ * @param {Source} source
+ */
+function minersAt(room, home, source) {
+  const mines = (c) => home.mines[c.name] === source.id || (c.memory.role === 'miner' && c.memory.source === source.id);
+  return room.find(FIND_MY_CREEPS).filter(mines);
+}
+
 // Miners die and can't be replaced. Then an upgrader or builder takes over, as long as the others can build with all
 // that is mined. When energy piles up at the yard, they come back to it.
 /**
@@ -109,7 +121,7 @@ function assignMiners(room, home) {
   const creeps = room.find(FIND_MY_CREEPS);
   const sources = room.find(FIND_SOURCES);
   const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
-  const at = (source) => creeps.filter((c) => home.mines[c.name] === source.id || (c.memory.role === 'miner' && c.memory.source === source.id));
+  const at = (source) => minersAt(room, home, source);
   const income = () => sources.reduce((n, s) => n + HARVEST_POWER * Math.min(SOURCE_WORK, work(at(s))), 0);
   // Upgraders first: they carry too little to be of use as anything else.
   const free = creeps
@@ -118,7 +130,7 @@ function assignMiners(room, home) {
   while (free.length > 1) {
     const creep = free.shift();
     const [source] = sources
-      .filter((s) => work(at(s)) < SOURCE_WORK && economy.openAround(room, s.pos).length > at(s).length)
+      .filter((s) => work(at(s)) <= LEAST_WORK && economy.openAround(room, s.pos).length > at(s).length)
       .sort((a, b) => work(at(a)) - work(at(b)) || range(a.pos, creep.pos) - range(b.pos, creep.pos));
     if (!source) return;
     home.mines[creep.name] = source.id;
@@ -144,7 +156,7 @@ function act(creep) {
   }
   const source = Game.getObjectById(/** @type {Id<Source>} */ (home.mines[creep.name]));
   if (source) mine(creep, source);
-  else build(creep, site, yard);
+  else build(creep, home, site, yard);
   return true;
 }
 
@@ -205,10 +217,11 @@ function haul(creep, home, yard) {
 // Stands beside the yard, and refills in the same tick as it builds.
 /**
  * @param {Creep} creep
+ * @param {any} home
  * @param {ConstructionSite} site
  * @param {RoomPosition} yard
  */
-function build(creep, site, yard) {
+function build(creep, home, site, yard) {
   const carried = creep.store[RESOURCE_ENERGY];
   if (carried > 0) creep.build(site);
   const [pile] = economy.pilesBeside(creep.pos);
@@ -216,9 +229,9 @@ function build(creep, site, yard) {
   if (creep.memory.working && carried === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
   const waiting = economy.pilesBeside(yard).reduce((n, r) => n + r.amount, 0);
-  if (creep.memory.working || waiting > BACKLOG) creep.memory.fetching = false;
+  if (creep.memory.working || waiting > BACKLOG || creep.ticksToLive < LAST_TRIP) creep.memory.fetching = false;
   else if (carried === 0 && waiting === 0) creep.memory.fetching = true;
-  if (creep.memory.fetching && fetch(creep, yard)) return;
+  if (creep.memory.fetching && fetch(creep, home, yard)) return;
   const arrived = range(creep.pos, yard) === 1 && range(creep.pos, site.pos) > 0;
   if (arrived) return;
   const open = economy.openAround(creep.room, yard).filter((t) => t.lookFor(LOOK_CREEPS).length === 0);
@@ -231,13 +244,16 @@ function build(creep, site, yard) {
 // Upgraders are slow, so they only do it when nobody else is left who can. False when there is nothing to do but wait.
 /**
  * @param {Creep} creep
+ * @param {any} home
  * @param {RoomPosition} yard
  */
-function fetch(creep, yard) {
+function fetch(creep, home, yard) {
   const others = (roles) => creep.room.find(FIND_MY_CREEPS).some((c) => roles.includes(c.memory.role));
   if (creep.memory.role === 'upgrader' && others(['hauler', 'builder', 'harvester'])) return false;
   const stock = creep.pos.findClosestByPath(stocks(creep.room, yard, WORTH_A_TRIP));
-  const source = !stock && creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
+  const work = (source) => minersAt(creep.room, home, source).reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
+  const understaffed = { filter: (s) => work(s) < SOURCE_WORK };
+  const source = !stock && (creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE, understaffed) || creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE));
   if (stock) take(creep, stock);
   else if (source) mine(creep, source);
   return Boolean(stock || source);
