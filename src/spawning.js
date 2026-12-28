@@ -11,7 +11,7 @@ const harvester = require('role.harvester');
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
-const SPLIT_CAPACITY = 800; // energy capacity from which this is done
+const SPLIT_CAPACITY = 650; // energy capacity from which this is done
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
 /** @param {Room} room */

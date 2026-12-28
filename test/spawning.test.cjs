@@ -196,7 +196,7 @@ const short = (over, carry = 8, distance = 20) =>
   colony({ sources: [source({ distance, energyPerTick: 10, carry }), source({ id: 'far', energyPerTick: 10, carry: 9 })], ...over });
 const ordered = (next) => [next.role, next.source, count(next.body, CARRY), count(next.body, MOVE)];
 
-test('once the income runs and capacity is 800, the need is split evenly over as few haulers as can be paid for', () => {
+test('once the income runs and capacity is big enough, the need is split evenly over as few haulers as can be paid for', () => {
   assert.deepEqual(ordered(nextCreep(short({}, 0, 23), 800)), ['hauler', 'near', 5, 5]);
   assert.deepEqual(ordered(nextCreep(short({}, 0, 18), 800)), ['hauler', 'near', 8, 8]);
   assert.deepEqual(ordered(nextCreep(short({}, 0, 40), 800)), ['hauler', 'near', 6, 6]);
@@ -208,8 +208,14 @@ test('a small shortage orders a hauler of the full even size', () => {
   assert.deepEqual(ordered(nextCreep(short({}, 9, 23), 800)), ['hauler', 'near', 5, 5]);
 });
 
-test('below 800 capacity and during the opening a hauler has only the missing CARRY', () => {
-  assert.equal(count(nextCreep(short(), 750).body, CARRY), 1);
+test('the need is split evenly from 650 capacity on: just below it, a hauler has only the missing CARRY', () => {
+  // 9 CARRY are needed and 8 are there; a full spawn of 649 or 650 pays for 6.
+  assert.equal(count(nextCreep(short(), 649).body, CARRY), 1);
+  assert.equal(count(nextCreep(short(), 650).body, CARRY), 5);
+  assert.equal(count(nextCreep(short(), 800).body, CARRY), 5);
+});
+
+test('during the opening a hauler has only the missing CARRY', () => {
   const opening = colony({ energy: 800, sources: [source({ carry: 3 })] });
   assert.equal(count(nextCreep(opening, 800).body, CARRY), 1);
 });
