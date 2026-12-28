@@ -5,7 +5,6 @@
 // is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route.
-// A hauler whose room is lost works as a home hauler when the home would order one, until the room is open again.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
 const defense = require('defense');
@@ -189,60 +188,6 @@ function poorNeighbors(home) {
   return near.length > 0 && farLevel(roomsOf(home), near) === POOR_FAR_LEVEL;
 }
 
-// Whether another player has the room, or the neighbor on the way to it. A room of ours is not lost: see handOver().
-/**
- * @param {Record<string, any>} rooms Memory.remote of the home
- * @param {string} name
- */
-function gone(rooms, name) {
-  const record = rooms[name];
-  return (Boolean(record.taken) && !owned(name)) || Boolean(record.via && lost(record.via, rooms[record.via]));
-}
-
-// Instead of a new home hauler: a remote hauler that stands at home because its room is lost takes the job. Its old one
-// is kept in memory.lent. True when one did.
-/**
- * @param {Room} room
- * @param {Id<Source>} source
- */
-function lend(room, source) {
-  const rooms = roomsOf(room.name);
-  const creep = Object.values(Game.creeps).find(
-    ({ memory, room: at, pos }) =>
-      memory.role === 'remoteHauler' &&
-      memory.home === room.name &&
-      // On or beside an exit the game may still move it out of the room.
-      at.name === room.name &&
-      !nearExit(pos) &&
-      Boolean(rooms[memory.room]) &&
-      gone(rooms, memory.room),
-  );
-  if (!creep) return false;
-  const { memory } = creep;
-  memory.lent = { home: memory.home, room: memory.room, source: memory.source };
-  for (const name of ['home', 'room', 'last', 'stuck', 'detour', 'target']) delete memory[name];
-  Object.assign(memory, { role: 'hauler', source });
-  return true;
-}
-
-// Once its room is open again, a lent hauler gets its old job back. Not one too old for a trip there, and none while the
-// home has no spawn: rebuilding it needs them.
-/** @param {Room} room */
-function giveBack(room) {
-  const lent = room.find(FIND_MY_CREEPS).filter((c) => c.memory.lent && c.memory.lent.home === room.name);
-  if (lent.length === 0 || room.find(FIND_MY_SPAWNS).length === 0) return;
-  const rooms = roomsOf(room.name);
-  for (const creep of lent) {
-    const { memory } = creep;
-    const record = rooms[memory.lent.room];
-    if (!record || closed(rooms, record)) continue;
-    const plan = record.sources[memory.lent.source];
-    if (!plan || creep.ticksToLive < 2 * plan.distance) continue;
-    Object.assign(memory, memory.lent, { role: 'remoteHauler' });
-    delete memory.lent;
-  }
-}
-
 // Keeps the records of the remote rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
@@ -262,7 +207,6 @@ function run(room) {
     }
   }
   for (const name in rooms) if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
-  giveBack(room);
   // The planner has its own heavy tick.
   if (lastSearch === Game.time || Game.time % 50 === 0) return;
   for (const name in rooms) {
@@ -804,5 +748,5 @@ function follow(creep, { tiles, index }, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, ordered, lend, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors,
+  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors,
 };

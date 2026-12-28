@@ -5,7 +5,6 @@ interface CreepMemory {
   source?: Id<Source>;
   waited?: number;
   idle?: number;
-  lent?: { home: string; room: string; source: Id<Source> };
   [key: string]: any;
 }
 
