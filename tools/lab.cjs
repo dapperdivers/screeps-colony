@@ -60,15 +60,15 @@ const signed = (value) => (typeof value === 'number' ? `${value > 0 ? '+' : ''}$
 // some of the maps would look like the others.
 function numberCells({ lab, numbers = [] }) {
   const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
-  const cell = (key, combine) => {
+  const cell = (key, combine, show = n) => {
     const [variant, main] = ['variant', 'main'].map((side) => all.map((m) => m && m[side][key]));
     if (!all.length || ![...variant, ...main].every(Number.isFinite)) return '-';
-    return `${n(combine(variant))} (${n(combine(main))})`;
+    return `${show(combine(variant))} (${show(combine(main))})`;
   };
   const sum = (values) => values.reduce((a, b) => a + b, 0);
   const mean = (values) => Number((sum(values) / values.length).toFixed(2));
   const energy = (values) => Math.round(sum(values) / values.length);
-  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum), cell('storageGain', energy), cell('decayPerTick', mean)];
+  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum), cell('storageGain', energy), cell('decayPerTick', mean), cell('lateMinerTicks', (values) => values.join('/'), String)];
 }
 
 // One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has
@@ -76,7 +76,7 @@ function numberCells({ lab, numbers = [] }) {
 function table(rows) {
   const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
-  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'raids', 'closed ticks', 'storage', 'decay/tick'];
+  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks'];
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const body = done.map((variant) => {
     const { name, lab } = variant;
@@ -87,7 +87,7 @@ function table(rows) {
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = done.length ? [line(head), ...body.map(line)] : [];
-  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means.');
+  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map.');
   if (done.some((r) => r.lab.maps.some((m) => !(m.pass && m.raid)))) out.push('! = the simulator or the raid failed on that map');
   for (const r of done.filter(siege)) {
     const failed = r.numbers.filter((m) => m && m.main.pass === false).map((m) => m.map);

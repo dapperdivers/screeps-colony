@@ -778,7 +778,7 @@ function handOver(creep, route) {
   if (!role || (!there && creep.store[RESOURCE_ENERGY] > 0) || !passable(roomsOf(memory.home), memory.room)) return false;
   if (there && !nearExit(creep.pos)) {
     memory.role = role;
-    for (const name of ['home', 'room', 'last', 'stuck', 'detour', 'at']) delete memory[name];
+    for (const name of ['home', 'room', 'last', 'before', 'stuck', 'detour', 'at', 'pushed']) delete memory[name];
   } else follow(creep, route, 1);
   return true;
 }
@@ -897,7 +897,9 @@ function follow(creep, { tiles, index, twice }, way) {
   if (creep.fatigue > 0) return;
   const { memory } = creep;
   const here = key(creep.pos);
-  memory.stuck = memory.last === here ? (memory.stuck || 0) + 1 : 0;
+  // Either of the last two places: a creep on an exit tile is moved to the other room and back, on a new one every tick.
+  memory.stuck = memory.last === here || memory.before === here ? (memory.stuck || 0) + 1 : 0;
+  memory.before = memory.last;
   memory.last = here;
   if (memory.stuck > MAX_STUCK) {
     memory.detour = Game.time + DETOUR;

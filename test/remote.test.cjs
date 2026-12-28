@@ -343,6 +343,36 @@ test('a creep that is stuck leaves the route for a while', () => {
   assert.deepEqual(did, ['step', 'step', 'step', 'walk', 'walk']);
 });
 
+test('a creep that changes rooms every tick counts as stuck and starts its detour, on either side', () => {
+  world();
+  const did = [];
+  const creep = {
+    memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, fatigue: 0, store: { energy: 0 },
+    move: () => did.push('step'), moveTo: (to) => did.push(`walk ${to.roomName} ${to.x},${to.y}`),
+  };
+  // The game moves it from an exit tile to the other room, as long as something is in its way there.
+  const sides = [new Pos(0, 10, 'EAST'), new Pos(49, 10, 'HOME')];
+  for (let i = 0; i < 7; i++, Game.time++) {
+    creep.pos = sides[i % 2];
+    creep.room = { name: creep.pos.roomName };
+    remote.act(creep);
+  }
+  // At home the route's next tile is in the other room, so nothing moves there. The fifth tick counts three.
+  assert.deepEqual(did, ['step', 'step', 'walk EAST 8,10', 'walk HOME 49,10', 'walk EAST 8,10']);
+});
+
+test('a creep that turns around once is not stuck', () => {
+  world();
+  const creep = { memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 }, move: () => 0, moveTo: () => 0 };
+  const seen = [3, 4, 3, 2].map((x) => {
+    creep.pos = new Pos(x, 10, 'EAST');
+    Game.time++;
+    remote.act(creep);
+    return creep.memory.stuck;
+  });
+  assert.deepEqual(seen, [0, 0, 1, 0]);
+});
+
 // The neighbor with a way to its controller, and what a reserved source needs: 5 WORK, and 25 CARRY for 60 steps.
 const claimable = (over = {}) => ({
   seen: 990, scouts: 0, taken: false, sources: { s: plan() },

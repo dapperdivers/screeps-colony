@@ -133,7 +133,7 @@ async function main() {
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const meter = await startMeter(bot);
+    const meter = await startMeter(bot, server);
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       if (i === ticks) energyScored = await levels.energySpent(server, bot);
