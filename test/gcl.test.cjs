@@ -1,14 +1,13 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { run } = require('./child.cjs');
 const { parseGcl } = require('../sim/level.cjs');
 
-const node = (...args) => new Promise((resolve) => {
-  execFile(process.execPath, args, { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
-    resolve({ code: err ? err.code : 0, stdout, stderr });
-  });
-});
+const node = async (...args) => {
+  const { err, stdout, stderr } = await run(args, { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 });
+  return { code: err ? err.code : 0, stdout, stderr };
+};
 
 test('--gcl takes whole numbers from 2 to 8 only', () => {
   assert.deepEqual(['2', '5', '8'].map(parseGcl), [2, 5, 8]);

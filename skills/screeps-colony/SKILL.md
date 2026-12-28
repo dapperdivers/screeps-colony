@@ -41,6 +41,9 @@ gh api "repos/dapperdivers/screeps-colony/commits/$sha/check-runs" --jq '.check_
 gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[] | select(.title == "Scores") | .message'
 ```
 
+A red CI or Deploy run names what failed in error annotations titled `Test` and `Simulator`, and the notice `Test times` has
+the slowest tests: the same `gh api` call with `--jq '.[] | select(.title == "Test" or .title == "Simulator") | .message'`.
+
 Versus and Duel don't run for your pull request or your merge. Use the latest results on `main`, and say which commit
 they are from, since it can be older than the last merge:
 

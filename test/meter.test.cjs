@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { run } = require('./child.cjs');
 const { countActions, lateSources, watchRemote } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
@@ -74,17 +74,20 @@ test('a miner of a room that was closed has its whole way again from the tick th
   assert.equal(lateSources(open, slow, 5171, seen), 1);
 });
 
-test('--wide without a map exits 2', () => {
+// Runs a simulator that must refuse its arguments. run() rejects when it crashes, so that the signal is named.
+async function refuses(script, args, message) {
+  const { err, stderr } = await run([path.join(root, 'sim', script), '100', ...args], { cwd: root });
+  assert.equal(err && err.code, 2, script);
+  assert.match(stderr, message, script);
+}
+
+test('--wide without a map exits 2', async () => {
   for (const script of ['run.cjs', 'inspect.cjs']) {
-    assert.throws(
-      () => execFileSync(process.execPath, [path.join(root, 'sim', script), '100', '--wide'], { cwd: root, stdio: 'pipe', encoding: 'utf8' }),
-      (err) => err.status === 2 && /--wide needs --map/.test(err.stderr),
-      script,
-    );
+    await refuses(script, ['--wide'], /--wide needs --map/);
   }
 });
 
-test('--poor without a map, or with --wide or a scenario, exits 2', () => {
+test('--poor without a map, or with --wide or a scenario, exits 2', async () => {
   for (const [script, args, message] of [
     ['run.cjs', ['--poor'], /--poor needs --map/],
     ['run.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
@@ -103,9 +106,6 @@ test('--poor without a map, or with --wide or a scenario, exits 2', () => {
     ['inspect.cjs', ['--map', '1', '--poor', '--lapse', '--contest', '5'], /--contest cannot be combined/],
     ['inspect.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
   ]) {
-    assert.throws(
-      () => execFileSync(process.execPath, [path.join(root, 'sim', script), '100', ...args], { cwd: root, stdio: 'pipe', encoding: 'utf8' }),
-      (err) => err.status === 2 && message.test(err.stderr),
-    );
+    await refuses(script, args, message);
   }
 });

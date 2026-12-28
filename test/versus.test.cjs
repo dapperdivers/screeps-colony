@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile, execFileSync } = require('child_process');
+const { execFileSync } = require('child_process');
+const { run } = require('./child.cjs');
 const { BOTS, download, main, parseArgs, report } = require('../sim/versus.cjs');
 const { notice } = require('../tools/notice.cjs');
 const { ErrorLog, isError, ownedState } = require('../sim/score.cjs');
@@ -17,10 +18,10 @@ function tempDir(t) {
   return dir;
 }
 
-function node(...args) {
-  return new Promise((resolve, reject) => {
-    execFile(process.execPath, args, { timeout: 120000 }, (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
-  });
+async function node(...args) {
+  const { err, stdout, stderr } = await run(args);
+  if (err) throw new Error(stderr || err.message);
+  return stdout;
 }
 
 // Plays this main.js through sim/score.cjs.
