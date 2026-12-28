@@ -49,10 +49,20 @@ function pace(body) {
 }
 
 /**
- * The mined, open neighbor sources that wait for a miner that should be there: one has a living `remoteMiner`, none of
- * its miners is beside it, and one of them has been alive for longer than its way takes. `creeps` are the world's.
+ * Ticks a body needs for the way to a source. `distance` is the mean of the way out and back, and a `WORK` is slow in
+ * swamp on the way out too, so this goes by the cost of the path: `2 * distance` less its tiles.
  */
-function lateSources(memory, creeps, time) {
+function wayTicks({ distance, path }, body) {
+  const tiles = (path || []).reduce((n, [, digits]) => n + digits.length / 4, 0);
+  return (tiles ? 2 * distance - tiles : distance) * pace(body);
+}
+
+/**
+ * The mined, open neighbor sources that wait for a miner that should be there: one has a living `remoteMiner`, none of
+ * its miners is beside it, and one of them has had longer than its way takes. `creeps` are the world's. A miner of a
+ * room that was closed went home, so its time starts when the room opens again: `seen` keeps that between calls.
+ */
+function lateSources(memory, creeps, time, seen = { shut: new Set(), opened: {} }) {
   const byName = new Map(creeps.map((c) => [c.name, c]));
   const miners = {};
   for (const [name, { role, home, room, source }] of Object.entries(memory.creeps || {})) {
@@ -68,9 +78,16 @@ function lateSources(memory, creeps, time) {
     const record = rooms[room];
     const source = record?.sources?.[id];
     const via = record?.via && rooms[record.via];
-    if (!source?.distance || record.taken || record.hostile || via?.hostile) continue;
+    const name = `${home}/${room}`;
+    if (!record || record.taken || record.hostile || via?.hostile || (via?.taken && via.claimed !== false)) {
+      seen.shut.add(name);
+      continue;
+    }
+    if (seen.shut.delete(name)) seen.opened[name] = time;
+    if (!source?.distance) continue;
     if (own.some((c) => c.room === room && Math.max(Math.abs(c.x - source.x), Math.abs(c.y - source.y)) <= 1)) continue;
-    if (own.some((c) => 1500 - (c.ageTime - time) > source.distance * pace(c.body) + LATE_MARGIN)) late++;
+    const since = (c) => Math.max(c.ageTime - 1500, seen.opened[name] || 0);
+    if (own.some((c) => time - since(c) > wayTicks(source, c.body) + LATE_MARGIN)) late++;
   }
   return late;
 }
@@ -87,6 +104,7 @@ async function startMeter(bot, server) {
   let actions = 0;
   let ticks = 0;
   let lateMinerTicks = 0;
+  const miners = { shut: new Set(), opened: {} };
   let bucketMin = await bot.cpuAvailable;
   config.on('runnerLoopStage', (stage, result) => {
     if (stage === 'saveResultStart') actions += countActions(result && result.intentsList);
@@ -98,7 +116,7 @@ async function startMeter(bot, server) {
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
         const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
-        lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime);
+        lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
       }
       bucketMin = Math.min(bucketMin, await bot.cpuAvailable);
       if (sample && memory.stats) cpu.push(memory.stats.cpu);

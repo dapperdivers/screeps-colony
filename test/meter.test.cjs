@@ -51,6 +51,29 @@ test('a source waits for a late miner: one older than its way, with none beside 
   assert.equal(late([]), 0, 'nobody lives');
 });
 
+const waiting = (record) => ({
+  creeps: { a: { role: 'remoteMiner', home: 'H', room: 'E', source: 's' } },
+  remote: { H: { E: { sources: { s: { x: 10, y: 10, distance: 60, ...record.source } }, ...record.room } } },
+});
+// Born at tick 4000, with 3 WORK on 2 MOVE, far from its source.
+const slow = [{ name: 'a', x: 0, y: 10, room: 'E', ageTime: 5500, body: ['work', 'work', 'work', 'move', 'move'].map((type) => ({ type })) }];
+
+test('the way of a miner goes by the cost of the path, not by the mean of the way out and back', () => {
+  // 40 tiles at a distance of 60 cost 80: swamp. 2 ticks each, and 50 to spare.
+  const memory = waiting({ source: { path: [['H', '0000'.repeat(10)], ['E', '0000'.repeat(30)]] } });
+  assert.equal(lateSources(memory, slow, 4210), 0);
+  assert.equal(lateSources(memory, slow, 4211), 1);
+});
+
+test('a miner of a room that was closed has its whole way again from the tick the room opens', () => {
+  const seen = { shut: new Set(), opened: {} };
+  assert.equal(lateSources(waiting({ room: { hostile: 4500 } }), slow, 4500, seen), 0);
+  const open = waiting({});
+  assert.equal(lateSources(open, slow, 5000, seen), 0);
+  assert.equal(lateSources(open, slow, 5170, seen), 0);
+  assert.equal(lateSources(open, slow, 5171, seen), 1);
+});
+
 test('--wide without a map exits 2', () => {
   for (const script of ['run.cjs', 'inspect.cjs']) {
     assert.throws(
