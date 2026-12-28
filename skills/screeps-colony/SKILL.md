@@ -149,7 +149,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   and their reservations first, or stopping while 1,000 waits at the controller, lost in the lab. A limit of 8 sources
   in all won at 5,000 ticks and lost at 20,000 (-0.4%): judge stop rules on the long run.
 - On the poor maps (#99) the rooms behind the neighbors opening at level 3 gave +12.9%. Reserving from 650 capacity gave
-  +1.7% on maps 1 to 3. Limits on extension sites and even haulers from 550 did not pay once the far rooms were open.
+  +1.7% on maps 1 to 3. Seven extensions beside poor neighbors gave +13.7% on the poor maps (everywhere: -4.8% on 1 to
+  3). Behind a reserved neighbor the rooms can be mined; behind an owned one they can't (`--reserved`). Limits on extension sites and even haulers from 550 did not pay once the far rooms were open.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).
