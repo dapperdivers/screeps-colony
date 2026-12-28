@@ -174,13 +174,13 @@ test('one route is searched per tick, and stored', () => {
   // One swamp tile: 6 ticks there and back, and 2 for each of the others.
   Game.map.getRoomTerrain = (name) => ({ get: () => (name === 'HOME' ? 2 : 0) });
   globalThis.PathFinder = {
-    search: () => (searches++, { path: [new Pos(49, 9, 'HOME'), new Pos(0, 9, 'EAST'), new Pos(1, 9, 'EAST')], incomplete: false }),
+    search: () => (searches++, { path: [new Pos(48, 9, 'HOME'), new Pos(0, 9, 'EAST'), new Pos(1, 9, 'EAST')], incomplete: false }),
   };
   try {
     remote.run(home());
     remote.run(home());
     assert.equal(searches, 1);
-    assert.deepEqual(rooms.EAST.sources.a, { x: 9, y: 10, made: 1001, perMove: 1, distance: 5, path: [['HOME', '4909'], ['EAST', '00090109']] });
+    assert.deepEqual(rooms.EAST.sources.a, { x: 9, y: 10, made: 1001, perMove: 1, distance: 5, path: [['HOME', '4809'], ['EAST', '00090109']] });
     Game.time++;
     remote.run(home());
     Game.time++;

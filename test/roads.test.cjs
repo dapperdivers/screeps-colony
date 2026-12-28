@@ -11,7 +11,7 @@ class Pos {
   getRangeTo(x, y) { return Math.max(Math.abs(x - this.x), Math.abs(y - this.y)); }
   inRangeTo(t, n) { return this.roomName === t.roomName && this.getRangeTo(t.x, t.y) <= n; }
   getDirectionTo(t) { return `${t.x},${t.y}`; }
-  findClosestByPath(list) { return list[0] || null; }
+  findClosestByPath(what, { filter }) { return Game.rooms.HOME.find(what, { filter })[0] || null; }
   lookFor() { return []; }
   createConstructionSite(type) { return placed.push([type, this.roomName, this.x, this.y]), 0; }
 }
@@ -30,7 +30,7 @@ const road = (pos, hits = 5000) => ({ id: `road-${pos.x}`, structureType: 'road'
 let placed;
 let swamps;
 // A home room with a network of `tiles` that was planned a moment ago.
-function world({ tiles = line(5), structures = [], sites = [], energy = 2000, level = 4, dropped = [] } = {}) {
+function world({ tiles = line(5), structures = [], sites = [], energy = 2500, level = 4, dropped = [] } = {}) {
   placed = [];
   swamps = new Set();
   const found = { spawns: [{ pos: new Pos(30, 30, 'HOME') }], sources: [], dropped, structures, sites };
@@ -42,6 +42,7 @@ function world({ tiles = line(5), structures = [], sites = [], energy = 2000, le
     map: { getRoomTerrain: (name) => ({ get: (x, y) => (swamps.has(`${name},${x},${y}`) ? 2 : 0) }) },
   };
   globalThis.Memory = { roads: { HOME: { made: 1000, path: roads.pack(tiles), home: {} } } };
+  economy.dropSpot = () => new Pos(4, 10, 'HOME');
   economy.controllerContainer = () => ({ pos: new Pos(4, 10, 'HOME'), store: { energy } });
   economy.pilesBeside = () => [];
   economy.openAround = (r, { x, y }) => [new Pos(x + 1, y, 'HOME'), new Pos(x, y + 1, 'HOME')];
@@ -53,15 +54,15 @@ test('tiles survive being packed into Memory', () => {
   assert.deepEqual(roads.unpack(roads.pack(tiles)), tiles);
 });
 
-test('two CARRY for each MOVE once enough of the way is road, never on plain ground or swamp', () => {
+test('two CARRY for each MOVE once the way is practically finished, never on plain ground or swamp', () => {
   const tiles = (road, plain, swamp = 0) => [
     ...new Array(road).fill({ road: true, swamp: false }), ...new Array(plain).fill({ road: false, swamp: false }),
     ...new Array(swamp).fill({ road: false, swamp: true }),
   ];
   assert.deepEqual(roads.travel(tiles(0, 20)), { perMove: 1, distance: 20 });
   assert.deepEqual(roads.travel(tiles(20, 0)), { perMove: 2, distance: 20 });
-  assert.equal(roads.travel(tiles(2, 18)).perMove, 1);
-  assert.deepEqual(roads.travel(tiles(10, 10)), { perMove: 2, distance: 25 }); // full, it needs 2 ticks on plain ground
+  assert.equal(roads.travel(tiles(17, 3)).perMove, 1);
+  assert.deepEqual(roads.travel(tiles(18, 2)), { perMove: 2, distance: 21 }); // full, it needs 2 ticks on plain ground
   assert.deepEqual(roads.travel(tiles(0, 0, 10)), { perMove: 1, distance: 30 });
 });
 
@@ -92,7 +93,7 @@ test('a few sites at a time are placed, in the order of the network, and only fr
   const site = { id: 'site', structureType: 'road', pos: tiles[0], progress: 0 };
   roads.run(world({ tiles, sites: [site] }));
   assert.equal(placed.length, 2);
-  roads.run(world({ tiles, energy: 900 }));
+  roads.run(world({ tiles, energy: 2000 }));
   assert.equal(placed.length, 0);
   roads.run(world({ tiles, sites: [{ ...site, structureType: 'extension' }] }));
   assert.equal(placed.length, 0);
@@ -108,9 +109,9 @@ test('a worker is ordered to build from a surplus, and without one only for a ro
     roads.run(room);
     return roads.nextCreep(room, pile);
   };
-  assert.equal(order({}, 2000), null);
-  assert.equal(order({ sites: [site] }, 900), null);
-  assert.equal(order({ sites: [site] }, 1000).role, 'roadWorker');
+  assert.equal(order({}, 3000), null);
+  assert.equal(order({ sites: [site] }, 2000), null);
+  assert.equal(order({ sites: [site] }, 2500).role, 'roadWorker');
   assert.equal(order({ structures: [road(tile, 3000)] }, 0), null);
   assert.equal(order({ structures: [road(tile, 2400)] }, 0).role, 'roadWorker');
   const room = Game.rooms.HOME;
@@ -139,14 +140,18 @@ test('a worker builds and repairs what is nearest, from beside the route', () =>
   assert.deepEqual(act([14, 11], { memory: { job: 'site' } }).did, ['to 5,10']);
 });
 
-test('a worker fills up from a pile or container where it is', () => {
+test('a worker fills up at the controller, never from a source\'s container, and abroad from what lies there', () => {
   const tiles = line(1);
   const site = { id: 'site', structureType: 'road', pos: tiles[0], progress: 0 };
-  roads.run(world({ tiles, sites: [site], dropped: [{ id: 'pile', resourceType: 'energy', amount: 60 }] }));
+  const pile = { id: 'pile', resourceType: 'energy', amount: 60 };
+  const income = { id: 'income', structureType: 'container', pos: new Pos(6, 11, 'HOME'), store: { energy: 2000 } };
+  roads.run(world({ tiles, sites: [site], structures: [income], dropped: [pile] }));
+  economy.controllerContainer = () => ({ id: 'stock', store: { energy: 60 } });
+  assert.deepEqual(act([6, 11], { energy: 0 }).did, ['withdraw stock']);
+  economy.pilesBeside = () => [{ id: 'beside', amount: 60 }];
+  assert.deepEqual(act([6, 11], { energy: 0 }).did, ['pickup beside']);
+  Game.rooms.HOME.name = 'EAST';
   assert.deepEqual(act([6, 11], { energy: 0 }).did, ['pickup pile']);
-  const full = { id: 'full', structureType: 'container', pos: new Pos(4, 10, 'HOME'), store: { energy: 60 } };
-  roads.run(world({ tiles, sites: [site], structures: [full] }));
-  assert.deepEqual(act([6, 11], { energy: 0 }).did, ['withdraw full']);
 });
 
 test('a worker without work is recycled, after the next check has had time to find some', () => {

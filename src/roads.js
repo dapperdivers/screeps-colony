@@ -3,7 +3,9 @@
 // Memory.roads[home] holds the network: the planned tiles in building order, and what each home route means for haulers.
 const economy = require('economy');
 
-const SURPLUS = 1000; // energy waiting at the controller from which roads are built: more than the upgraders use
+// Energy waiting at the controller from which roads are built. The container there holds 2,000: only what lies beside it is
+// more than the upgraders can use. Building from 1,000 on cost 6% of the controller's energy by tick 20,000 (#57).
+const SURPLUS = 2500;
 const MAX_SITES = 3; // road sites open at a time. Finished tiles are of use at once, half-built ones aren't.
 const MAX_WORKERS = 1;
 const MAX_IDLE = 100; // ticks a worker stays without work before it is recycled. More than the 50 between two checks.
@@ -11,8 +13,8 @@ const REPLAN = 500; // ticks between two plans. New neighbor rooms and buildings
 const HOME_FLOW = 10; // energy per tick a home source sends down its route, and about what the spawn takes
 const WORN = 0.5; // share of its hits at which a road needs a repair
 const TOP_UP = 0.8; // and at which it gets one from a worker that is there anyway
+const FINISHED = 0.9; // share of a route that is road from which its haulers are built for roads: slow ones jam the others
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a worker takes it
-const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading and unloading, as in economy.js
 // Costs for PathFinder. A plain tile takes a hauler with one MOVE for two CARRY 3 ticks there and back, and a road 2.
 // The difference is kept smaller, because a detour to a road costs the other creeps time.
 const PATH_COSTS = { plainCost: 4, swampCost: 20, heuristicWeight: 3 };
@@ -73,8 +75,7 @@ function keysOf(home) {
   return planned[home].keys;
 }
 
-// Ticks a hauler needs on these tiles there and back, and the CARRY for each MOVE that costs the least energy for it.
-// Two are cheaper once about a third of the way is road.
+// How far these tiles are for a hauler, in ticks one way, and how many CARRY it should have for each MOVE.
 /** @param {{ road: boolean, swamp: boolean }[]} tiles */
 function travel(tiles) {
   const time = [0, 0];
@@ -83,13 +84,11 @@ function travel(tiles) {
     time[0] += ticks[0];
     time[1] += ticks[1];
   }
-  const pair = 2 * BODYPART_COST[CARRY] + BODYPART_COST[MOVE];
-  const single = 2 * (BODYPART_COST[CARRY] + BODYPART_COST[MOVE]);
-  const perMove = pair * (time[1] + TRIP_OVERHEAD) < single * (time[0] + TRIP_OVERHEAD) ? 2 : 1;
+  const perMove = tiles.length > 0 && tiles.filter((t) => t.road).length >= FINISHED * tiles.length ? 2 : 1;
   return { perMove, distance: Math.ceil(time[perMove - 1] / 2) };
 }
 
-// What the ground on these tiles is. A room we can't see shows no roads.
+// What the ground on these tiles is. A room we can't see shows no roads. Exits can't have one, so they don't count as gaps.
 /** @param {RoomPosition[]} tiles */
 function survey(tiles) {
   /** @type {Record<string, { terrain: RoomTerrain, roads: Set<string> }>} */
@@ -102,7 +101,7 @@ function survey(tiles) {
       rooms[roomName] = { terrain: Game.map.getRoomTerrain(roomName), roads: new Set(roads) };
     }
     const { terrain, roads } = rooms[roomName];
-    return { road: roads.has(key(tile)), swamp: terrain.get(x, y) === TERRAIN_MASK_SWAMP };
+    return { road: onExit(tile) || roads.has(key(tile)), swamp: terrain.get(x, y) === TERRAIN_MASK_SWAMP };
   });
 }
 
@@ -265,7 +264,7 @@ function haulage(home, source) {
   return (network && network.home[source]) || { perMove: 1, slower: 1 };
 }
 
-// What a worker does each tick. It fills up where it is, so abroad it lives on what the miners there drop.
+// What a worker does each tick.
 /** @param {Creep} creep */
 function act(creep) {
   const { memory } = creep;
@@ -314,26 +313,36 @@ function retire(creep) {
   if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
+// At home it takes what waits at the controller: the sources' containers hold the colony's income. Abroad it takes what the
+// miner there dropped, because the way home and back is long.
 /** @param {Creep} creep */
 function refill(creep) {
-  /** @type {(Resource | StructureContainer)[]} */
-  const from = [
-    ...creep.room.find(FIND_DROPPED_RESOURCES, {
-      filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= WORTH_A_TRIP,
-    }),
-    ...creep.room.find(FIND_STRUCTURES).filter(
-      /** @returns {s is StructureContainer} */
-      (s) => s.structureType === STRUCTURE_CONTAINER && s.store[RESOURCE_ENERGY] >= WORTH_A_TRIP,
-    ),
-  ];
-  const nearest = creep.pos.findClosestByPath(from);
-  if (nearest) {
-    const result = 'store' in nearest ? creep.withdraw(nearest, RESOURCE_ENERGY) : creep.pickup(nearest);
-    if (result === ERR_NOT_IN_RANGE) creep.moveTo(nearest, { reusePath: 10 });
-  } else if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true;
-  else if (creep.room.name !== creep.memory.home) {
-    creep.moveTo(new RoomPosition(25, 25, creep.memory.home), { range: 20, reusePath: 20 });
-  }
+  if (creep.room.name === creep.memory.home) return refillAtController(creep);
+  const nearest = creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
+    filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= WORTH_A_TRIP,
+  });
+  if (nearest) take(creep, nearest);
+  else if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true;
+  else creep.moveTo(new RoomPosition(25, 25, creep.memory.home), { range: 20, reusePath: 20 });
+}
+
+/** @param {Creep} creep */
+function refillAtController(creep) {
+  const spot = economy.dropSpot(creep.room);
+  const [pile] = economy.pilesBeside(spot);
+  const container = economy.controllerContainer(creep.room);
+  if (pile && pile.amount >= WORTH_A_TRIP) take(creep, pile);
+  else if (container && container.store[RESOURCE_ENERGY] >= WORTH_A_TRIP) take(creep, container);
+  else if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true;
+}
+
+/**
+ * @param {Creep} creep
+ * @param {Resource | StructureContainer} from
+ */
+function take(creep, from) {
+  const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
+  if (result === ERR_NOT_IN_RANGE) creep.moveTo(from, { reusePath: 10 });
 }
 
 // Off the route, or every hauler that passes has to walk around the worker.
