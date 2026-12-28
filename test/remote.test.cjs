@@ -1393,7 +1393,7 @@ test('a room behind a neighbor with more sources does not get its reserver befor
 });
 
 // An empty hauler waiting at (1,10) of EAST, on the route, and another creep beside the exit or wherever `at` says.
-function yields(role, at, { working = false, ticksToLive = 1000, sourceAt = plan() } = {}) {
+function yields(role, at, { working = false, ticksToLive = 1000, sourceAt = plan(), idleAt = 1 } = {}) {
   world({ seen: 990, scouts: 0, taken: false, sources: { s: sourceAt }, controller: { ...plan(), x: 9, y: 20 } });
   const did = [];
   const [x, y] = at;
@@ -1407,7 +1407,7 @@ function yields(role, at, { working = false, ticksToLive = 1000, sourceAt = plan
     suicide: () => did.push(`${name} suicide`),
   });
   const other = creature(role, new Pos(x, y, 'EAST'), { role, working, ...(role !== 'reserver' && { source: 's' }) });
-  const hauler = creature('idle', new Pos(1, 10, 'EAST'), { role: 'remoteHauler', source: 's' });
+  const hauler = creature('idle', new Pos(idleAt, 10, 'EAST'), { role: 'remoteHauler', source: 's' });
   hauler.pos.findInRange = (what, range, { filter }) => [hauler, other].filter(filter);
   Game.getObjectById = () => ({ pos: new Pos(sourceAt.x, sourceAt.y, 'EAST') });
   const { pilesBeside } = economy;
@@ -1426,6 +1426,13 @@ test('a waiting hauler on the route swaps with the miner on the exit tile, which
   const { did, hauler } = yields('remoteMiner', [0, 10]);
   assert.deepEqual(did, ['idle 0,10', 'remoteMiner 1,10']);
   assert.equal(hauler.memory.pushed, true);
+  // And from the tile it got, the next step is the one towards its source.
+  assert.deepEqual(yields('remoteMiner', [1, 10], { idleAt: 9 }).did, ['remoteMiner 2,10']);
+});
+
+test('only a hauler within 2 tiles of an exit makes way', () => {
+  assert.deepEqual(yields('remoteMiner', [1, 10], { idleAt: 2 }).did, ['idle 1,10', 'remoteMiner 2,10']);
+  assert.deepEqual(yields('remoteMiner', [2, 10], { idleAt: 3 }).did, ['remoteMiner 3,10']);
 });
 
 test('it makes way for a loaded hauler going home, and for a reserver on its way', () => {

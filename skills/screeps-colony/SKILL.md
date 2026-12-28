@@ -186,6 +186,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
   lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps.
 
+- A waiting remote hauler just inside an exit can lock the room (#130). Swapping with the creep whose route crosses its
+  tile, only within 2 tiles of an exit, gave +0.3% on the normal and +1.6% on the poor maps. Swapping anywhere gave
+  +0.1% and -0.5%, haulers standing off the route -1.1% and +1.5%. `lateMinerTicks` in `RESULT` counts the ticks a mined,
+  open neighbor source had a miner older than its walk and none beside it. It did not reach 0 with any of them.
+
 ## Rebuilding a spawn
 
 - The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses

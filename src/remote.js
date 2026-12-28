@@ -862,10 +862,12 @@ function collect(creep, route, plan, atHome) {
   makeWay(creep);
 }
 
-// A hauler with nothing to fetch may stand on somebody's way, and just inside an exit that locks the room: the new miner
+// A hauler with nothing to fetch may stand on somebody's way. Within 2 tiles of an exit it makes way: just inside an exit that locks the room: the new miner
 // comes no further than the exit tile. It swaps tiles with a creep beside it whose route goes on through its own.
 /** @param {Creep} creep */
 function makeWay(creep) {
+  const { x, y } = creep.pos;
+  if (Math.min(x, y, 49 - x, 49 - y) > 2) return;
   const [other] = creep.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => wantsTile(c, creep.pos) });
   if (!other) return;
   creep.move(creep.pos.getDirectionTo(other.pos));

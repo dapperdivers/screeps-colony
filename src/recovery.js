@@ -62,7 +62,7 @@ function enlist(room) {
     if (!source || count(source) >= HAULERS_PER_SOURCE) return;
     Object.assign(memory, { role: 'hauler', source: source.id, working: store[RESOURCE_ENERGY] > 0 });
     // What remote.js and delivery.js keep about the way and the target.
-    for (const name of ['home', 'room', 'last', 'stuck', 'detour', 'target']) delete memory[name];
+    for (const name of ['home', 'room', 'last', 'before', 'stuck', 'detour', 'target']) delete memory[name];
   }
 }
 
