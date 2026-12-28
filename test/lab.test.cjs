@@ -115,3 +115,11 @@ test('storage and decay are means with main in brackets, and older notices witho
   assert.match(table([row]).split('\n')[1], /0 \(3,000\)\s+1,000 \(0\)\s+4\.5 \(6\)$/);
   assert.match(table([{ ...row, numbers: [with101(1, 3000, 4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /0 \(3,000\)\s+-\s+-$/);
 });
+
+test('a duel names the bot in the ticks column, and the maps where main lost its spawn too', () => {
+  const duel = (map, pass) => ({ map, scenario: 'duel', bot: 'hivemind', main: { pass, closedTicks: 5, remoteRaids: 1 }, variant: { closedTicks: 2, remoteRaids: 1 } });
+  const out = table([{ name: 'a', lab: lab(200, 1), numbers: [duel(1, false), duel(2, true)] }]);
+  assert.match(out, /duel hivemind/);
+  assert.match(out, /a: main lost its spawn too on map 1$/m);
+  assert.doesNotMatch(out, /NaN|undefined/);
+});
