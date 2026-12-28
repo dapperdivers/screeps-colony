@@ -127,3 +127,10 @@ test('safe mode is not spent on distant or unarmed hostiles, or when it is not a
     assert.deepEqual(setUp({ hostiles, controller }), []);
   }
 });
+
+test('during a raid healing stops at half a tower\'s energy, and in peace it does not', () => {
+  const hostiles = [hostile('healer', 45, 45, 'heal', { parts: 25, hits: 5000 })];
+  assert.deepEqual(setUp({ energy: [500], hostiles, creeps: [wounded] }), []);
+  assert.deepEqual(setUp({ energy: [510], hostiles: [hostile('far', 45, 45, 'move')], creeps: [wounded] }).length, 1);
+  assert.deepEqual(setUp({ energy: [500], creeps: [wounded] }), [['heal', 'wounded']]);
+});

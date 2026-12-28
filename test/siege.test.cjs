@@ -34,7 +34,9 @@ async function play({ home = () => ({}), abroad = () => ({}) }) {
   const woken = [];
   const collection = { insert: async () => ({ _id: 'raider' }), update: async () => {} };
   const users = { ...collection, update: async (query, { $set }) => $set.active > 0 && woken.push(now) };
-  const db = { users, 'users.code': collection, 'rooms.objects': collection };
+  const removed = [];
+  const objects = { ...collection, removeWhere: async (query) => removed.push({ tick: now, ...query }) };
+  const db = { users, 'users.code': collection, 'rooms.objects': objects };
   const raided = (t) => t >= 1000 && t < MIN_TICKS && (t - 1000) % 1500 < 100;
   const world = {
     load: async () => ({ db, env: { keys: { MEMORY: 'm' }, set: async () => {} } }),
@@ -49,7 +51,7 @@ async function play({ home = () => ({}), abroad = () => ({}) }) {
   };
   const siege = createSiege(world, HOME, { rooms: [HOME, 'W0N2'], bot: 'us' });
   for (now = 1; now <= MIN_TICKS; now++) await siege.tick(now);
-  return { ...siege.result(), added, woken };
+  return { ...siege.result(), added, woken, removed };
 }
 
 test('a colony that clears every wave and upgrades after it passes', async () => {
@@ -80,4 +82,10 @@ test('remote mining has to restart within 500 ticks after its room is clear, whe
   const mining = (restart) => (t) => ({ mining: t < 4000 || t >= 4100 + restart });
   assert.ok((await play({ abroad: mining(500) })).pass);
   assert.equal((await play({ abroad: mining(501) })).pass, false);
+});
+
+test('raiders in a neighbor room are gone after a creep\'s life, also where the engine never ages them', async () => {
+  const { removed, remotes } = await play({ abroad: () => ({ hostile: true }) });
+  assert.deepEqual(removed, [5500, 8500].map((tick) => ({ tick, room: 'W0N2', type: 'creep', user: 'raider' })));
+  assert.deepEqual(remotes.map((r) => r.clearedAt), [5500, 8500]);
 });

@@ -3,6 +3,7 @@
 const { addCreeps, addRaider, entrances } = require('./raid.cjs');
 
 const RESTART = 500; // ticks after its room is clear until remote mining must run again
+const NEIGHBOR_LIFE = 1500; // ticks a raider stays in a neighbor room: a creep's life
 
 const parts = (counts) => counts.flatMap(([type, n]) => new Array(n).fill(type));
 // The real invaders' bodies: createCreep in @screeps/backend/lib/cronjobs.js. There, small ones come to rooms below
@@ -121,8 +122,14 @@ function createSiege(world, room, { rooms = [room], bot = null, log = () => {} }
       const creeps = (await world.roomObjects(name)).filter((o) => o.type === 'creep');
       const harvesting = creeps.some((c) => c.user === bot && c.actionLog && c.actionLog.harvest);
       if (harvesting) mined = name;
-      for (const raid of remotes.filter((r) => r.room === name)) {
-        const left = creeps.some((c) => user && c.user === user._id);
+      const raids = remotes.filter((r) => r.room === name);
+      // The engine doesn't age creeps in a room where nothing happens, so the siege removes these raiders itself.
+      if (raids.some((r) => i === r.tick + NEIGHBOR_LIFE)) {
+        const { db } = await world.load();
+        await db['rooms.objects'].removeWhere({ room: name, type: 'creep', user: user._id });
+      }
+      for (const raid of raids) {
+        const left = creeps.some((c) => user && c.user === user._id) && i < raid.tick + NEIGHBOR_LIFE;
         if (raid.clearedAt === null && !left && i > raid.tick) raid.clearedAt = i;
         if (raid.clearedAt !== null && raid.restartedAt === null && harvesting) raid.restartedAt = i;
       }

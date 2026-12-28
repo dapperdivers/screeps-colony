@@ -8,7 +8,9 @@ const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobod
 /** @type {BodyPartConstant[]} */
 const MINER_BODY = [WORK, WORK, WORK, MOVE, MOVE];
 const MINER_TICKS_PER_TILE = 2; // with 3 WORK on 2 MOVE
-const AVOID_TICKS = 1000; // how long a room is left alone after a hostile was seen there
+// How long a room is left alone after a hostile was seen there, before a scout looks again. Remote mining has to run
+// again within 500 ticks after the room is clear, and the scout, the miner and its way there need the rest.
+const AVOID_TICKS = 200;
 const RECHECK_TICKS = 5000; // when a room somebody else held is looked at again
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is given up
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks

@@ -77,9 +77,11 @@ function runTower(room, tower, hostiles, target) {
   const energy = tower.store[RESOURCE_ENERGY];
   if (energy < TOWER_ENERGY_COST) return;
   if (target) return tower.attack(target);
+  // Half the energy stays in reserve while a hostile is in the room, also from healing.
+  if (hostiles.length > 0 && energy <= tower.store.getCapacity(RESOURCE_ENERGY) / 2) return;
   const wounded = tower.pos.findClosestByRange(FIND_MY_CREEPS, { filter: (c) => c.hits < c.hitsMax });
   if (wounded) return tower.heal(wounded);
-  // Half the energy stays in reserve for the next raid, and all of it during one.
+  // Half the energy stays in reserve for the next raid, and during one nothing is repaired.
   if (hostiles.length > 0) return;
   if (energy - TOWER_ENERGY_COST < tower.store.getCapacity(RESOURCE_ENERGY) / 2) return;
   const weakest = room
