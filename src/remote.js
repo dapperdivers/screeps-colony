@@ -4,6 +4,7 @@
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
 const defense = require('defense');
+const fighter = require('fighter');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
@@ -32,13 +33,14 @@ const MAX_RESERVERS = 3; // reservers in a row that never arrived before a room 
 // How long a room is left alone after an armed hostile was seen there, before a scout looks again. Remote mining has to run
 // again within 500 ticks after the room is clear, and the scout, the miner and its way there need the rest.
 const AVOID_TICKS = 200;
+const FIGHT_TICKS = 200; // how long after an armed hostile was last seen a fighter is still ordered
 const RECHECK_TICKS = 5000; // when a room somebody else held is looked at again
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is given up
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
 
-const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver'];
+const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter'];
 
 // Routes from Memory, unpacked. Only a cache: they are rebuilt after a global reset.
 /** @type {Record<string, { made: number, tiles: RoomPosition[], index: Record<string, number> }>} */
@@ -114,8 +116,17 @@ function look(room, record) {
   record.scouts = 0;
   record.taken = Boolean(controller && (controller.owner || (controller.reservation && !isMe(controller.reservation.username))));
   // Unarmed creeps of other players pass through all the time and hurt nobody.
-  if (room.find(FIND_HOSTILE_CREEPS).some(defense.armed)) record.hostile = Game.time;
-  else if (Game.time > record.hostile + AVOID_TICKS) delete record.hostile;
+  const hostiles = room.find(FIND_HOSTILE_CREEPS);
+  if (hostiles.some(defense.armed)) {
+    record.hostile = Game.time;
+    record.threat = fighter.assess(room, hostiles, record.threat);
+  } else if (record.hostile) {
+    delete record.threat;
+    delete record.fighters;
+    // With a fighter there the room is safe at once.
+    const guarded = room.find(FIND_MY_CREEPS).some((c) => c.memory.role === 'fighter');
+    if (guarded || Game.time > record.hostile + AVOID_TICKS) delete record.hostile;
+  }
   // The last tick of our reservation. Nobody may be there to see it end.
   const reservation = controller && controller.reservation;
   if (reservation && isMe(reservation.username)) {
@@ -196,8 +207,20 @@ function survey(room) {
   const scout = [];
   /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, starting: boolean, allowed: boolean }[]} */
   const reservations = [];
+  /** @type {{ room: string, body: BodyPartConstant[] }[]} */
+  const fights = [];
   for (const name in rooms) {
     const record = rooms[name];
+    // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
+    if (
+      Game.time <= record.hostile + FIGHT_TICKS &&
+      !record.taken &&
+      Object.values(record.sources).some((s) => s.distance) &&
+      !creeps.some((c) => c.memory.role === 'fighter')
+    ) {
+      const body = fighter.wanted(record, room.energyCapacityAvailable);
+      if (body) fights.push({ room: name, body });
+    }
     if (needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
     if (!mineable(record)) continue;
     const reservers = creeps.filter((c) => c.memory.role === 'reserver' && c.memory.room === name);
@@ -241,7 +264,13 @@ function survey(room) {
         gain(Object.values(record.sources), controller.distance) >= MIN_GAIN,
     });
   }
-  return { open: open(room) && !awaitsTower(room), scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
+  return {
+    open: open(room) && !awaitsTower(room),
+    scout,
+    fights,
+    sources: sources.sort((a, b) => a.distance - b.distance),
+    reservations,
+  };
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
@@ -279,6 +308,7 @@ const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TI
 function nextCreep(remote, capacity) {
   if (!remote.open) return null;
   if (remote.scout.length > 0) return { role: 'scout', room: remote.scout[0], body: [MOVE] };
+  if (remote.fights.length > 0) return { role: 'fighter', ...remote.fights[0] };
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there.
   const renew = remote.reservations.find(
@@ -318,6 +348,7 @@ function nextCreep(remote, capacity) {
 function ordered(home, next) {
   const record = roomsOf(home)[next.room];
   if (next.role === 'scout') record.scouts++;
+  if (next.role === 'fighter') record.fighters = (record.fighters || 0) + 1;
   if (next.role === 'reserver') {
     record.reservers = (record.reservers || 0) + 1;
     record.reserverAt = Game.time;
@@ -335,6 +366,10 @@ function act(creep) {
     // The room is on record from the first tick in it.
     if (creep.room.name === room) creep.suicide();
     else creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 50 });
+    return true;
+  }
+  if (role === 'fighter') {
+    fighter.act(creep, roomsOf(home));
     return true;
   }
   const plan = role === 'reserver' ? record.controller : record.sources[source];
