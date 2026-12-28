@@ -195,7 +195,7 @@ test('while the tower is a site there are at most 2 upgraders, so it stands befo
 });
 
 test('while a site is open, remote energy that piles up brings more upgraders than 4', () => {
-  const s = (over) => nextCreep(colony({ upgraders: 4, upgraderWork: 4, hasSites: true, builders: 4, ...over }), 300);
+  const s = (over) => nextCreep(colony({ upgraders: 4, upgraderWork: 4, hasSites: true, builders: 8, ...over }), 300);
   assert.equal(s({ pile: 1000 }), null);
   assert.equal(s({ pile: 999, remoteIncome: 5 }), null);
   assert.equal(s({ pile: 1000, remoteIncome: 5 }).role, 'upgrader');
@@ -203,7 +203,7 @@ test('while a site is open, remote energy that piles up brings more upgraders th
 });
 
 test('a tower site still limits upgraders to 2 when remote energy piles up', () => {
-  const s = (over) => nextCreep(colony({ pile: 1000, remoteIncome: 5, upgraderWork: 4, hasSites: true, towerSite: true, builders: 4, ...over }), 300);
+  const s = (over) => nextCreep(colony({ pile: 1000, remoteIncome: 5, upgraderWork: 4, hasSites: true, towerSite: true, builders: 8, ...over }), 300);
   assert.equal(s({ upgraders: 1 }).role, 'upgrader');
   assert.equal(s({ upgraders: 2 }), null);
 });
@@ -240,3 +240,22 @@ test('a source whose only hauler died gets a new one, fed by the other source', 
   // With no other hauler left to fill the spawn, the harvester comes first.
   assert.equal(nextCreep(colony({ sources: [source({ energyPerTick: 10, carry: 0 })] }), 800).role, 'harvester');
 });
+
+test('with remote income and 1000 waiting at the controller, up to 8 builders are ordered', () => {
+  const s = (over) => nextCreep(colony({ hasSites: true, builders: 4, upgraders: 6, pile: 1000, remoteIncome: 5, ...over }), 300);
+  assert.equal(s({}).role, 'builder');
+  assert.equal(s({ builders: 7 }).role, 'builder');
+  assert.equal(s({ builders: 8 }), null);
+  assert.equal(s({ pile: 999 }), null);
+  assert.equal(s({ remoteIncome: 0 }), null);
+  assert.equal(s({ hasSites: false }), null);
+  // Also when the site is the tower.
+  assert.equal(s({ towerSite: true }).role, 'builder');
+  assert.equal(s({ towerSite: true, pile: 999 }), null);
+});
+
+test('plenty of waiting energy and remote income do not stop a restart from zero creeps', () => {
+  const next = nextCreep(dead({ energy: 200, pile: 1000, remoteIncome: 5, hasSites: true }), 300);
+  assert.deepEqual(next, { role: 'harvester', body: [WORK, CARRY, MOVE] });
+});
+
