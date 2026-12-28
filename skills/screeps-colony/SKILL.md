@@ -73,6 +73,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Reading the room for the spawn | `survey.js` |
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters | `remote.js`; `fighter.js` |
+| A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | Postures; stats | `situation.js`; `stats.js` |
 
