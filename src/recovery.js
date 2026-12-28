@@ -4,6 +4,7 @@ const economy = require('economy');
 const planner = require('planner');
 
 const SOURCE_WORK = 5; // empties a source
+const MINE_WORK = 10; // wanted at a source: the faster it is empty, the fewer ticks the miners' piles decay
 const RETRY = 10; // ticks until the next try when no place was found: the search is heavy
 const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
 const BACKLOG = 300; // energy waiting at the yard at which building is what falls behind, not mining
@@ -93,18 +94,18 @@ function pickYard(room, site) {
 }
 
 // Miners die and can't be replaced. Then an upgrader or builder takes over, as long as the others can build with all
-// that is mined. When energy piles up at the yard, builders come back to it.
+// that is mined. When energy piles up at the yard, they come back to it.
 /**
  * @param {Room} room
  * @param {any} home
  */
 function assignMiners(room, home) {
-  for (const name in home.mines) if (!Game.creeps[name]) delete home.mines[name];
   const yard = new RoomPosition(home.yard.x, home.yard.y, room.name);
   if (economy.pilesBeside(yard).reduce((n, r) => n + r.amount, 0) > BACKLOG) {
-    for (const name in home.mines) if (Game.creeps[name].memory.role === 'builder') delete home.mines[name];
+    home.mines = {};
     return;
   }
+  for (const name in home.mines) if (!Game.creeps[name]) delete home.mines[name];
   const creeps = room.find(FIND_MY_CREEPS);
   const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
   const free = creeps.filter((c) => ['upgrader', 'builder'].includes(c.memory.role) && !home.mines[c.name]);
@@ -114,7 +115,7 @@ function assignMiners(room, home) {
   for (const source of sources) {
     const elsewhere = sources.filter((s) => s !== source).reduce((n, s) => n + income(s), 0);
     const there = creeps.filter((c) => mines(c) === source.id);
-    let missing = SOURCE_WORK - work(there);
+    let missing = MINE_WORK - work(there);
     let tiles = economy.openAround(room, source.pos).length - there.length;
     // Upgraders first: they carry too little to be of use as anything else.
     free.sort((a, b) => Number(a.memory.role === 'builder') - Number(b.memory.role === 'builder') || range(a.pos, source.pos) - range(b.pos, source.pos));
@@ -155,13 +156,18 @@ function isSaver(creep) {
   return Boolean(nearest) && nearest.name === creep.name;
 }
 
-// What doesn't fit falls on the ground, or into the container the creep stands on.
+// Hands what it has to a hauler beside it, so that never lies on the ground.
 /**
  * @param {Creep} creep
  * @param {Source} source
  */
 function mine(creep, source) {
   if (creep.harvest(source) === ERR_NOT_IN_RANGE) creep.moveTo(source, { reusePath: 10 });
+  if (creep.memory.role !== 'upgrader' || creep.store.getFreeCapacity() > 0) return;
+  const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'hauler' && !c.memory.working && c.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
+  });
+  if (hauler) creep.transfer(hauler, RESOURCE_ENERGY);
 }
 
 /**
@@ -258,28 +264,30 @@ function collect(creep, yard) {
 // What creeps have taken from each stock in this tick, so the next one looks for another.
 const claims = { tick: -1, taken: /** @type {Record<string, number>} */ ({}) };
 
-/** @param {Resource | StructureContainer} from */
+/** @param {Resource | StructureContainer | StructureTower} from */
 function unclaimed(from) {
   return energyIn(from) - ((claims.tick === Game.time && claims.taken[from.id]) || 0);
 }
 
-// Energy lying around or in containers, except at the yard.
+// Energy lying around, in containers or in towers, except at the yard.
 /**
  * @param {Room} room
  * @param {RoomPosition} yard
  * @param {number} least
- * @returns {(Resource | StructureContainer)[]}
+ * @returns {(Resource | StructureContainer | StructureTower)[]}
  */
 function stocks(room, yard, least) {
   const useful = (o) => unclaimed(o) >= least && range(o.pos, yard) > 1;
-  /** @type {StructureContainer[]} */
-  const containers = room.find(FIND_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_CONTAINER && useful(s) });
+  // Without a spawn the colony ends, so the tower gives up its energy too, unless there is something to shoot at.
+  const types = room.find(FIND_HOSTILE_CREEPS).length > 0 ? [STRUCTURE_CONTAINER] : [STRUCTURE_CONTAINER, STRUCTURE_TOWER];
+  /** @type {(StructureContainer | StructureTower)[]} */
+  const containers = room.find(FIND_STRUCTURES, { filter: (s) => types.includes(s.structureType) && useful(s) });
   return [...room.find(FIND_DROPPED_RESOURCES, { filter: (r) => r.resourceType === RESOURCE_ENERGY && useful(r) }), ...containers];
 }
 
 /**
  * @param {Creep} creep
- * @param {Resource | StructureContainer} from
+ * @param {Resource | StructureContainer | StructureTower} from
  */
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
