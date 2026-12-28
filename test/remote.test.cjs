@@ -15,8 +15,10 @@ class Pos {
   findInRange() { return []; }
 }
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', MOVE: 'move', OK: 0, RESOURCE_ENERGY: 'energy',
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
+  FIND_MY_CREEPS: 'creeps', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600 },
   RoomPosition: Pos,
 });
 const economy = require('economy');
@@ -37,12 +39,12 @@ const home = (capacity = 550) => ({ name: 'HOME', energyCapacityAvailable: capac
 const body = (...parts) => parts.flatMap(([type, n]) => new Array(n).fill({ type }));
 const add = (role, over = {}) => (creeps[`${role}-${Object.keys(creeps).length}`] = {
   memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1400,
-  body: role === 'remoteMiner' ? body(['work', 3], ['move', 2]) : body(['carry', 13], ['move', 13]), ...over,
+  body: { remoteMiner: body(['work', 3], ['move', 2]), reserver: body(['claim', 1], ['move', 1]) }[role] || body(['carry', 13], ['move', 13]), ...over,
 });
-const next = (capacity = 550) => remote.nextCreep(remote.survey(home()), capacity);
+const next = (capacity = 550) => remote.nextCreep(remote.survey(home(capacity)), capacity);
 const visible = (over = {}) => {
   const found = { hostiles: [], sources: [{ id: 's', pos: { x: 9, y: 10 } }], ...over };
-  Game.rooms.EAST = { name: 'EAST', controller: over.controller, find: (what) => found[what] };
+  Game.rooms.EAST = { name: 'EAST', controller: over.controller && { pos: { x: 9, y: 20 }, ...over.controller }, find: (what) => found[what] };
 };
 
 test('home creeps come first, and a remote one is ordered only when home wants nothing', () => {
@@ -245,4 +247,169 @@ test('a creep that is stuck leaves the route for a while', () => {
   };
   for (let i = 0; i < 5; i++, Game.time++) remote.act(creep);
   assert.deepEqual(did, ['step', 'step', 'step', 'walk', 'walk']);
+});
+
+// The neighbor with a way to its controller, and what a reserved source needs: 5 WORK, and 25 CARRY for 60 steps.
+const claimable = (over = {}) => ({
+  seen: 990, scouts: 0, taken: false, sources: { s: plan() },
+  controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] }, ...over,
+});
+const staff = (carry, work = 3) => {
+  add('remoteMiner', { body: body(['work', work], ['move', 3]) });
+  add('remoteHauler', { body: body(['carry', carry], ['move', carry]) });
+};
+
+test('a room gets its reserver only after its miner and haulers', () => {
+  world(claimable());
+  assert.equal(next(800).role, 'remoteMiner');
+  add('remoteMiner');
+  assert.equal(next(800).role, 'remoteHauler');
+  add('remoteHauler');
+  assert.equal(next(750), null);
+  assert.deepEqual(next(800), { role: 'reserver', room: 'EAST', body: ['claim', 'move'] });
+  assert.deepEqual(next(1300).body, ['claim', 'claim', 'move', 'move']);
+  add('reserver', { ticksToLive: undefined });
+  assert.equal(next(800), null);
+});
+
+test('one room is reserved at a time, nearest first, and only when all are staffed', () => {
+  world(claimable());
+  rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 40 } } });
+  staff(13);
+  assert.equal(next(800).source, 'w');
+  add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'WEST', source: 'w' } });
+  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'WEST', source: 'w' } });
+  assert.equal(next(800).room, 'WEST');
+  const reserver = add('reserver', { memory: { role: 'reserver', home: 'HOME', room: 'WEST' }, ticksToLive: 500 });
+  assert.equal(next(800), null);
+  rooms.WEST.reserved = 1002;
+  assert.equal(next(800).role, 'remoteMiner'); // the reserved room is staffed for its new income first
+  reserver.memory.room = 'EAST';
+  rooms.WEST.reserved = 990;
+  assert.equal(next(800), null);
+});
+
+test('no reserver for a taken or hostile room, one without a way, or one too far to pay back', () => {
+  for (const over of [{ taken: true }, { hostile: 900 }, { controller: undefined }, { controller: { x: 9, y: 20 } }]) {
+    world(claimable(over));
+    staff(13);
+    assert.equal(next(800), null);
+  }
+  world(claimable());
+  staff(50);
+  rooms.EAST.sources.s.distance = 200;
+  assert.equal(next(800), null);
+});
+
+test('a reserver is replaced once, in time for the walk', () => {
+  world(claimable({ reserved: 1002 }));
+  staff(25, 5);
+  // 6 ticks to spawn, 70 to walk and 100 to spare: 176, of which the reservation itself still lasts 2.
+  const old = add('reserver', { ticksToLive: 175 });
+  assert.equal(next(800), null);
+  old.ticksToLive = 174;
+  assert.equal(next(800).role, 'reserver');
+  add('reserver', { ticksToLive: undefined });
+  assert.equal(next(800), null);
+  // A reserve that was built up needs nobody there.
+  creeps = Game.creeps = {};
+  staff(25, 5);
+  rooms.EAST.reserved = 1177;
+  assert.equal(next(800), null);
+  rooms.EAST.reserved = 1176;
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('reservers that never arrive are given up for a while', () => {
+  world(claimable());
+  staff(13);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(next(800).role, 'reserver');
+    remote.ordered('HOME', { role: 'reserver', room: 'EAST' });
+  }
+  assert.equal(next(800), null);
+  Game.time = 6000;
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('a reserved source is planned with 10 energy per tick, and with 5 again when the reservation ends', () => {
+  world(claimable({ reserved: 5000 }));
+  staff(13);
+  assert.equal(remote.survey(home(800)).sources[0].income, 5.2); // 13 of 25 CARRY
+  assert.deepEqual(next(800).body, [...new Array(5).fill('work'), 'move', 'move', 'move']);
+  add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
+  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 12);
+  add('remoteHauler', { body: body(['carry', 11], ['move', 11]) });
+  assert.equal(next(800).body.length, 10); // one CARRY is missing, but no creep is that small
+  assert.equal(next(550), null); // cannot pay for the bigger miner
+  add('remoteHauler', { body: body(['carry', 1], ['move', 1]) });
+  assert.equal(remote.survey(home(800)).sources[0].income, 10);
+  rooms.EAST.reserved = 1000;
+  assert.equal(remote.survey(home(800)).sources[0].rate, 5);
+  assert.equal(remote.survey(home(800)).sources[0].income, 5);
+  // A short gap while the next reserver is there or on its way changes nothing.
+  add('reserver');
+  assert.equal(remote.survey(home(800)).sources[0].rate, 10);
+  Game.time = 1050;
+  assert.equal(remote.survey(home(800)).sources[0].rate, 5);
+});
+
+test('the end of our reservation is written down, also in a room that was on record before', () => {
+  world();
+  const controller = { pos: { x: 9, y: 20 }, reservation: { username: 'me', ticksToEnd: 300 } };
+  visible({ controller });
+  rooms.EAST.reservers = 2;
+  remote.run(home());
+  assert.deepEqual([rooms.EAST.reserved, rooms.EAST.reservers, rooms.EAST.controller], [1300, 0, { x: 9, y: 20 }]);
+  Game.rooms = {};
+  Game.time = 1100;
+  remote.run(home());
+  assert.equal(rooms.EAST.reserved, 1300);
+  visible({ controller: { pos: controller.pos } });
+  remote.run(home());
+  assert.equal(rooms.EAST.reserved, 1100);
+});
+
+test('a room we reserved stays ours when the spawn is lost', () => {
+  world(claimable());
+  visible({ controller: { reservation: { username: 'me', ticksToEnd: 300 } } });
+  Game.spawns = {};
+  add('remoteMiner', { owner: { username: 'me' } });
+  remote.run(home());
+  assert.deepEqual([rooms.EAST.taken, rooms.EAST.reserved], [false, 1300]);
+});
+
+test('a reserver walks to the controller, reserves it, and goes home from a hostile', () => {
+  world(claimable());
+  const did = [];
+  const at = (x, y) => {
+    did.length = 0;
+    const controller = { pos: new Pos(9, 20, 'EAST'), x: 9, y: 20, roomName: 'EAST' };
+    remote.act({
+      memory: { role: 'reserver', home: 'HOME', room: 'EAST' }, pos: new Pos(x, y, 'EAST'), room: { name: 'EAST', controller }, fatigue: 0,
+      move: (to) => did.push(`step ${to}`), moveTo: (to) => did.push(`walk ${to.x},${to.y}`), reserveController: () => did.push('reserve'),
+    });
+    return did;
+  };
+  assert.deepEqual(at(0, 10), ['step 1,10']);
+  assert.deepEqual(at(8, 18), ['walk 9,20']);
+  assert.deepEqual(at(8, 19), ['reserve']);
+  rooms.EAST.hostile = 1000;
+  assert.deepEqual(at(1, 10), ['step 0,10']);
+});
+
+test('the small miner leaves when the bigger one for the reserved source is there', () => {
+  world(claimable({ reserved: 1100 }));
+  const small = { memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, body: body(['work', 3], ['move', 2]) };
+  const big = { memory: small.memory, body: body(['work', 5], ['move', 3]) };
+  const run = (creep, near) => {
+    const did = [];
+    const source = { id: 's', pos: { findInRange: (what, range, { filter }) => near.filter(filter) } };
+    Game.getObjectById = () => source;
+    remote.act({ ...creep, pos: { isNearTo: () => true }, room: { name: 'EAST' }, harvest: () => did.push('harvest'), suicide: () => did.push('suicide') });
+    return did;
+  };
+  assert.deepEqual(run(small, [small]), ['harvest']);
+  assert.deepEqual(run(small, [small, big]), ['suicide']);
+  assert.deepEqual(run(big, [small, big]), ['harvest']);
 });
