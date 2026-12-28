@@ -17,10 +17,12 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
+| `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
 | Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
+| Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
@@ -32,6 +34,11 @@ gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[]
 
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 The Compare job is green even when the score drops, so never report green as a score.
+
+The real colony is in issue #48 (`gh issue view 48 --repo dapperdivers/screeps-colony`): one row per hour with level,
+energy, creeps, hostiles, CPU and bucket. Nothing else about the live game is in your reach. The real server differs
+from the simulator: other players, invaders, and a tick that takes about 3 seconds. A CPU near 20, a falling bucket,
+hostiles, or a state other than "ok" matters more than a benchmark score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
@@ -73,6 +80,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
+
+## Rebuilding a spawn
+
+- The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses
+  1 of its 4 energy per tick; what a creep with `CARRY` mines into its own store loses nothing.
+- Only creeps with both `WORK` and `CARRY` can build. When the last one dies, energy at the site is worth nothing.
 
 ## Traps
 

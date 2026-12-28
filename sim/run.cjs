@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|wipe|wipe-creeps]
 // [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
+// --scenario wipe removes the spawn and extensions, wipe-creeps all creeps (sim/wipe.cjs). Both also fail if the
+// colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
 const raids = require('./raid.cjs');
+const wipes = require('./wipe.cjs');
 const { ROOM, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
@@ -23,29 +26,36 @@ if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   process.exit(2);
 }
 const scenario = opt('--scenario', null);
-if (args.includes('--scenario') && scenario !== 'raid') {
-  console.error('the only scenario is: --scenario raid');
+const wipe = (name) => ({ minTicks: wipes.TICKS, prepare: wipes.prepare, create: (world) => wipes.createWipe(world, ROOM, name) });
+const SCENARIOS = {
+  raid: { minTicks: raids.MIN_TICKS, prepare: raids.prepare, create: (world) => raids.createRaid(world, ROOM) },
+  wipe: wipe('wipe'),
+  'wipe-creeps': wipe('wipe-creeps'),
+};
+if (args.includes('--scenario') && !Object.hasOwn(SCENARIOS, scenario || '')) {
+  console.error(`the scenarios are: ${Object.keys(SCENARIOS).map((name) => `--scenario ${name}`).join(', ')}`);
   process.exit(2);
 }
-if (scenario && ticks < raids.MIN_TICKS) {
-  console.error(`--scenario raid needs at least ${raids.MIN_TICKS} ticks`);
+const chosen = scenario ? SCENARIOS[scenario] : null;
+if (chosen && ticks < chosen.minTicks) {
+  console.error(`--scenario ${scenario} needs at least ${chosen.minTicks} ticks`);
   process.exit(2);
 }
 
 async function main() {
-  // The raid changes the colony after the bot is added and before the server starts.
-  const prepare = scenario ? (world, spawn) => raids.prepare(world, ROOM, spawn) : null;
+  // A scenario changes the colony after the bot is added and before the server starts.
+  const prepare = chosen ? (world, spawn) => chosen.prepare(world, ROOM, spawn) : null;
   const { server, bot, errors } = await startColony({ src, seed, prepare });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
   try {
-    const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
+    const played = chosen ? chosen.create(server.world) : null;
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
-      if (raid) await raid.tick(i);
+      if (played) await played.tick(i);
       if (i % 10 && i !== ticks) continue;
       const memory = JSON.parse((await bot.memory) || '{}');
       last = memory.stats || last;
@@ -70,9 +80,9 @@ async function main() {
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
     result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
-    if (raid) {
-      const { pass, ...raided } = raid.result();
-      Object.assign(result, raided, { pass: result.pass && pass });
+    if (played) {
+      const { pass, ...outcome } = played.result();
+      Object.assign(result, outcome, { pass: result.pass && pass });
     }
     console.log(`RESULT ${JSON.stringify(result)}`);
     [...new Set(errors)].slice(0, 5).forEach((e) => console.log(e));
