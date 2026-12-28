@@ -10,6 +10,7 @@ const TICKS = 4000; // long enough that every creep from before the loss has die
 function createWipe(world, room, scenario) {
   let lost = null;
   let spawnAt = null;
+  let built = 0; // energy in the site of the new spawn, of the 15,000 it takes
   let recoveredAt = null;
   let progress = 0;
   let creeps = 0;
@@ -39,6 +40,8 @@ function createWipe(world, room, scenario) {
     else {
       if (spawnAt === null && objects.some((o) => o.type === 'spawn')) spawnAt = i;
       if (spawnAt !== null && spawnAt < i && recoveredAt === null && controller.progress > progress) recoveredAt = i;
+      const site = objects.find((o) => o.type === 'constructionSite' && o.structureType === 'spawn');
+      if (site) built = site.progress;
       creeps = objects.filter((o) => o.type === 'creep' && o.user === controller.user).length;
     }
     progress = controller.progress;
@@ -48,7 +51,7 @@ function createWipe(world, room, scenario) {
     return {
       scenario,
       lost: lost ? lost.length : 0,
-      ...(scenario === 'wipe' && { spawnAt }),
+      ...(scenario === 'wipe' && { built, spawnAt }),
       recoveredAt,
       pass: creeps > 0 && recoveredAt !== null && recoveredAt - LOSS <= RECOVERY[scenario],
     };

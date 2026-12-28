@@ -33,12 +33,12 @@ test('wipe takes the spawn, the creep in it and the extensions', async () => {
   const { result, objects } = await play('wipe', upgrading(LOSS));
   assert.deepEqual(objects.map((o) => o._id), ['c', 't', 'a']);
   // Creeps that go on upgrading without a spawn have not recovered.
-  assert.deepEqual(result, { scenario: 'wipe', lost: 3, spawnAt: null, recoveredAt: null, pass: false });
+  assert.deepEqual(result, { scenario: 'wipe', lost: 3, built: 0, spawnAt: null, recoveredAt: null, pass: false });
 });
 
 test('wipe passes when the controller gains progress after a new spawn stands, in time and with creeps left', async () => {
   const rebuilt = (spawnAt, from) => (t, objects) => [...upgrading(from)(t, objects), ...(t >= spawnAt ? [{ type: 'spawn', user: 'us' }] : [])];
-  assert.deepEqual((await play('wipe', rebuilt(2500, 2600))).result, { scenario: 'wipe', lost: 3, spawnAt: 2500, recoveredAt: 2601, pass: true });
+  assert.deepEqual((await play('wipe', rebuilt(2500, 2600))).result, { scenario: 'wipe', lost: 3, built: 0, spawnAt: 2500, recoveredAt: 2601, pass: true });
   assert.equal((await play('wipe', rebuilt(2500, 9999))).result.pass, false);
   const dead = (t, objects) => rebuilt(2500, 2600)(t, objects).filter((o) => o.type !== 'creep');
   assert.equal((await play('wipe', dead)).result.pass, false);
