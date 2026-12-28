@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps and three poor ones, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
+npm run bench   # 20,000 ticks on four generated maps, three poor ones and one contest, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -52,7 +52,8 @@ Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"
 `map <seed> level 4 wide` heading.
 Right after the long runs of the maps comes one more: map 1 `--wide --level 4 --gcl 2` for as many ticks, with `"gcl":2`.
 Last of all come seeds 1, 2 and 3 with `--poor` from level 1, as many ticks as the first runs, with `"poor":true` in their
-`RESULT` lines and a `map <seed> poor` heading.
+`RESULT` lines and a `map <seed> poor` heading. After them, map 1 `--poor` once more with `--contest 6700`, with
+`"contest":6700` and `"rivalFrom"` in its `RESULT` line.
 An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl` or `poor`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
@@ -64,6 +65,9 @@ The seed still picks the terrain. It goes with neither `--wide` nor a scenario. 
 in `lab.json`), the other player also reserves the free neighbor, so only the rooms behind it are left to mine.
 With `--lapse` instead (`"lapse": true`), it owns the room behind the free neighbor, and reserves the free neighbor from
 tick 5,000: the time left grows for 800 ticks and then runs down, so the room is free again from tick 6,600.
+With `--contest <tick>` (`"contest": <tick>`) instead, it owns that room behind, and from that tick on it reserves the free
+neighbor whenever nobody holds a reservation there, and keeps it. `RESULT` then has `rivalFrom`, the tick it got the room,
+or `null`.
 With `--split` (`"split": true`), walls cut the free neighbor in two: the usual entrance ends in a pocket, and a second
 one leads to the rest of the room (#120).
 
@@ -172,7 +176,7 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `split`, `gcl` and `scenario`; the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario`; the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -188,7 +192,7 @@ Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays e
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
-for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"` or `"split"`, see "A poor map"). The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"). The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and

@@ -342,7 +342,7 @@ test('the CPU and raid numbers have rows, and the Scores notice keeps them', asy
 });
 
 test('one map prints a notice for the lab, several maps print none', async (t) => {
-  const numbers = { actionsPerTick: 20.5, cpuMean: 4.5, remoteRaids: 1, closedTicks: 200 };
+  const numbers = { actionsPerTick: 20.5, cpuMean: 4.5, cpuMax: 5, remoteRaids: 1, closedTicks: 200 };
   const notices = (lines) => lines.filter((l) => l.startsWith('::')).map((l) => l.split(`::notice title=${LAB_TITLE}::`));
   const one = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]));
   assert.equal(one.length, 1);
@@ -497,4 +497,20 @@ test('--reserved and "reserved" in lab.json need the poor map', () => {
   assert.equal(parseArgs(['--map', '1'], '{"poor":true,"reserved":true}').reserved, true);
   assert.throws(() => parseArgs(['--map', '1', '--reserved']), /--reserved needs --poor/);
   assert.throws(() => parseArgs(['--map', '1'], '{"reserved":1}'), /reserved in lab\.json/);
+});
+
+test('--contest and "contest" in lab.json take a tick, need the poor map, and go without reserved and lapse', () => {
+  assert.equal(parseArgs(['--map', '1', '--poor', '--contest', '6700']).contest, 6700);
+  assert.equal(parseArgs(['--map', '1'], '{"poor":true,"contest":7500}').contest, 7500);
+  assert.throws(() => parseArgs(['--map', '1', '--contest', '6700']), /--contest needs --poor/);
+  assert.throws(() => parseArgs(['--map', '1', '--poor', '--contest', '0']), /--contest must be a tick/);
+  assert.throws(() => parseArgs(['--map', '1', '--poor', '--lapse', '--contest', '1']), /cannot be combined/);
+  assert.throws(() => parseArgs(['--map', '1', '--poor', '--reserved', '--contest', '1']), /cannot be combined/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"contest":true}'), /contest in lab\.json/);
+});
+
+test('the lab notice of a contest map says when the rival got the room', async (t) => {
+  const lines = await printed(t, ['HEAD', '--map', '1', '--poor', '--contest', '6700'], [result(2, 100, { rivalFrom: 6700 }), result(2, 100, { rivalFrom: null })]);
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([main.rivalFrom, variant.rivalFrom], [6700, null]);
 });

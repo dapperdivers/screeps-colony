@@ -38,6 +38,7 @@ const RESERVE_CAPACITY = 650; // what a reserver costs, and the bigger miner for
 const BIG_RESERVER_CAPACITY = 1300;
 const RESERVE_MARGIN = 100; // ticks a reservation should have left when the next reserver arrives
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
+const RACE_SAFE = 2000; // ticks of safe mode that must be left for the tower to wait
 const MIN_GAIN = 1; // energy per tick a reservation must bring beyond what its creeps cost
 const MAX_RESERVERS = 3; // reservers in a row that never arrived before a room is left unreserved for RECHECK_TICKS
 // How long a room is left alone after an armed hostile was seen there, before a scout looks again. Remote mining has to run
@@ -59,6 +60,9 @@ const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter'];
 /** @type {Record<string, { made: number, tiles: RoomPosition[], index: Record<string, number>, twice: boolean }>} */
 const routes = {};
 let lastSearch = -1;
+let raceTick = -1;
+/** @type {Record<string, boolean>} */
+let races = {}; // racing() of each room, for this tick
 
 const key = (pos) => `${pos.roomName},${pos.x},${pos.y}`;
 
@@ -198,6 +202,34 @@ function farLevel(rooms, near) {
 function poorNeighbors(home) {
   const near = Object.values(Game.map.describeExits(home) || {});
   return near.length > 0 && farLevel(roomsOf(home), near) === POOR_FAR_LEVEL;
+}
+
+// Whether the extensions a reserver needs should come first: a neighbor we mine is free to be reserved by anybody, and
+// whoever does it first keeps it. The tower waits only while safe mode lasts. The way to a controller is not searched
+// below RESERVE_CAPACITY, so a known way to a source tells that the room is mined.
+/** @param {Room} room */
+function racing(room) {
+  if (raceTick !== Game.time) {
+    raceTick = Game.time;
+    races = {};
+  }
+  return races[room.name] ?? (races[room.name] = race(room));
+}
+
+/** @param {Room} room */
+function race(room) {
+  const { controller } = room;
+  if (!controller || controller.level < 3 || room.energyCapacityAvailable >= RESERVE_CAPACITY) return false;
+  if (!(controller.safeMode > RACE_SAFE)) return false;
+  return Object.entries(roomsOf(room.name)).some(
+    ([name, record]) =>
+      !record.via &&
+      mineable(record) &&
+      !(record.reserved > Game.time) &&
+      Boolean(record.controller) &&
+      Object.values(record.sources || {}).some((source) => source.distance) &&
+      !ceded(room.name, name),
+  );
 }
 
 // Keeps the records of the remote rooms up to date. Searches at most one route per tick, in all rooms together.
@@ -905,5 +937,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors,
+  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing,
 };

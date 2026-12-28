@@ -1303,3 +1303,24 @@ test('the miner takes as much CARRY as is left, and every body is affordable at 
     assert.equal(count('carry'), Math.min(HOLD, Math.floor((capacity - fixed) / 50)), `CARRY at ${capacity}`);
   }
 });
+
+test('a neighbor is raced for only while nobody has it reserved, below 650 capacity and with safe mode left', () => {
+  const racing = (record, { capacity = 550, level = 3, safeMode = 10000 } = {}) => {
+    world(record);
+    Game.time += ++raceTests; // worked out once a tick
+    const room = home(capacity, level);
+    room.controller.safeMode = safeMode;
+    return remote.racing(room);
+  };
+  // Below 650 the way to a controller is not searched.
+  const free = claimable({ controller: { x: 9, y: 20 } });
+  assert.equal(racing(free), true);
+  assert.equal(racing(free, { level: 2 }), false);
+  assert.equal(racing(free, { capacity: 650 }), false);
+  assert.equal(racing(free, { safeMode: 2000 }), false);
+  assert.equal(racing(claimable({ taken: true, claimed: false })), false);
+  assert.equal(racing(claimable({ reserved: 1e9 })), false);
+  assert.equal(racing(claimable({ controller: undefined })), false);
+  assert.equal(racing(claimable({ sources: { s: { x: 1, y: 1 } } })), false);
+});
+let raceTests = 0;

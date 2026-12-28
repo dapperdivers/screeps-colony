@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('crypto');
 const { EventEmitter } = require('events');
 const { HOME, generateMap } = require('../sim/map.cjs');
-const { addLapse, lapseLeft } = require('../sim/world.cjs');
+const { addContest, addLapse, lapseLeft, rivalTakes } = require('../sim/world.cjs');
 const { seeds, main, RAID_TICKS } = require('../sim/bench.cjs');
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => String(i + 1));
@@ -299,7 +299,8 @@ test('the bench runs the raid on every map after the long runs, at a fixed lengt
   assert.deepEqual(runs.slice(4, 9), ['4', '5', '6', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]));
   // The wide maps are the fixed seeds, whatever maps the other runs got.
   assert.deepEqual(runs.slice(9, 12), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
-  assert.deepEqual(runs.slice(12), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
+  assert.deepEqual(runs.slice(12, 15), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
+  assert.deepEqual(runs.slice(15), [['20000', '--map', '1', '--poor', '--contest', '6700']]);
 });
 
 test('the run with GCL has its own heading, and says so when it crashes', async (t) => {
@@ -332,9 +333,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn), 1);
-  assert.equal(finished, 18);
+  assert.equal(finished, 19);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( raid| poor| level \d( wide)?( gcl \d)?)?\n/g).length, 18);
+  assert.equal(printed.match(/map \d+( raid| poor( contest \d+)?| level \d( wide)?( gcl \d)?)?\n/g).length, 19);
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
@@ -402,6 +403,35 @@ test('the rival reserves the free neighbor of a lapse map from tick 5,000 until 
   for (let tick = 1; tick <= 6000; tick++, time++) await server.afterTick();
   assert.equal(others, 6000);
   assert.deepEqual([set.length, set[0], set.at(-1)], [800, 1, 800]);
+});
+
+test('a contest map is the poor map with the far room taken, and names the free neighbor', () => {
+  for (const seed of SEEDS) {
+    const { contest, ...map } = generateMap(seed, { poor: true, contest: 6700 });
+    const { lapse, ...lapsed } = generateMap(seed, { poor: true, lapse: true });
+    assert.equal(contest, lapse, seed);
+    assert.deepEqual(map, lapsed, seed);
+  }
+});
+
+test('the rival takes a room nobody holds, renews its own, and leaves ours', () => {
+  assert.equal(rivalTakes(undefined, 100), true);
+  assert.equal(rivalTakes({ user: 'us', endTime: 100 }, 100), true);
+  assert.equal(rivalTakes({ user: 'us', endTime: 101 }, 100), false);
+  assert.equal(rivalTakes({ user: 'rival', endTime: 5000 }, 100), true);
+});
+
+test('the rival of a contest map looks every tick from its start, and tells when it got the room', async () => {
+  let time = 100;
+  const controller = { reservation: { user: 'us', endTime: 115 } };
+  const db = { find: async () => [controller], update: async (query, { $set }) => Object.assign(controller, $set) };
+  const server = { common: { storage: { db: { 'rooms.objects': db } } }, world: { get gameTime() { return Promise.resolve(time); } } };
+  const contest = addContest(server, 'W0N2', 10);
+  for (let tick = 1; tick <= 14; tick++, time++) await server.afterTick();
+  assert.equal(contest.rivalFrom, null); // ours runs until time 115, which is tick 16
+  for (let tick = 15; tick <= 20; tick++, time++) await server.afterTick();
+  assert.equal(contest.rivalFrom, 16);
+  assert.deepEqual(controller.reservation, { user: 'rival', endTime: time - 1 + 5000 });
 });
 
 test('a reserved poor map is the poor map with the free neighbor reserved', () => {
