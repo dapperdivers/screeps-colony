@@ -1,10 +1,10 @@
 // Roads on the routes that carry the most energy. A hauler on a road needs half the MOVE parts. A road tile takes tens of
-// thousands of ticks to pay back, so roads are built from what the upgraders can't use, the busiest tiles first.
+// thousands of ticks to pay back, so roads are built late, from what waits at the controller, the busiest tiles first.
 // Memory.roads[home] holds the network: the planned tiles in building order, and what each home route means for haulers.
 const economy = require('economy');
 
-// Energy waiting at the controller from which roads are built. The container there holds 2,000: only what lies beside it is
-// more than the upgraders can use. Building from 1,000 on cost 6% of the controller's energy by tick 20,000 (#57).
+// Energy waiting at the controller from which roads are built. The container there holds 2,000, so this takes a pile beside
+// it as well: what fits in the container is left to the upgraders.
 const SURPLUS = 2500;
 const MAX_SITES = 3; // road sites open at a time. Finished tiles are of use at once, half-built ones aren't.
 const MAX_WORKERS = 1;
@@ -15,7 +15,9 @@ const WORN = 0.5; // share of its hits at which a road needs a repair
 const TOP_UP = 0.8; // and at which it gets one from a worker that is there anyway
 const FINISHED = 0.9; // share of a route that is road from which its haulers are built for roads: slow ones jam the others
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a worker takes it
-const MIN_LEVEL = 2; // controller level from which the routes are planned and roads are built
+// Controller level from which the routes are planned and roads are built. From level 2 on, the first road stood at tick
+// 10,000 to 13,000, and maps 1 and 2 were still behind at tick 20,000, also with shared tiles or the home room only (#57).
+const MIN_LEVEL = 5;
 // Costs for PathFinder once roads stand. Until then routes are searched as if there were no roads. A plain tile takes a hauler with one MOVE for two CARRY 3 ticks there and back, and a road 2.
 // The difference is kept smaller, because a detour to a road costs the other creeps time.
 const PATH_COSTS = { plainCost: 4, swampCost: 20, heuristicWeight: 3 };

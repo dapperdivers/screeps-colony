@@ -122,8 +122,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
 - A plain road tile costs 300 and saves a route with 10 energy per tick about 0.007 per tick: 45,000 ticks to pay back. So
-  roads are built from what waits at the controller beyond the upgraders' use (`src/roads.js`), and `Memory.roads` holds the
-  plan. Routes on maps 1, 2 and 3 cross no swamp, so those maps can't judge a rule about swamps (#57).
+  roads start at level 5 (`src/roads.js`), after what the 20,000-tick maps reach. Starting at level 2 lost up to 2% by tick
+  20,000, and the road workers cost more than the tiles. Routes on maps 1, 2 and 3 cross no swamp (#57).
+- Other `PathFinder` costs change routes, and so the whole game, before any road stands. Changing them for roads that did
+  not exist yet cost up to 10% on a map; `src/roads.js` uses them only once a road stands (#57).
 
 ## Rebuilding a spawn
 

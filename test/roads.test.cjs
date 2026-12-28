@@ -30,7 +30,7 @@ const road = (pos, hits = 5000) => ({ id: `road-${pos.x}`, structureType: 'road'
 let placed;
 let swamps;
 // A home room with a network of `tiles` that was planned a moment ago.
-function world({ tiles = line(5), structures = [], sites = [], energy = 2500, level = 4, dropped = [] } = {}) {
+function world({ tiles = line(5), structures = [], sites = [], energy = 2500, level = 5, dropped = [] } = {}) {
   placed = [];
   swamps = new Set();
   const found = { spawns: [{ pos: new Pos(30, 30, 'HOME') }], sources: [], dropped, structures, sites };
@@ -97,7 +97,7 @@ test('a few sites at a time are placed, in the order of the network, and only fr
   assert.equal(placed.length, 0);
   roads.run(world({ tiles, sites: [{ ...site, structureType: 'extension' }] }));
   assert.equal(placed.length, 0);
-  roads.run(world({ tiles, level: 1 }));
+  roads.run(world({ tiles, level: 4 }));
   assert.equal(placed.length, 0);
 });
 
