@@ -62,10 +62,11 @@ function survey(room, spawn) {
       carry: haulers.filter((c) => c.memory.source === source.id).reduce((n, c) => n + parts(c, CARRY), 0),
     };
   });
-  // The miners build their own source's container, so it needs no builder unless none of them can carry.
+  // Small miners build their own source's container, so it needs no builder unless none of them can carry. A full one
+  // carries to repair, and builds too, but alone it is slow: it only does while the spawn is full.
   const own = room
     .find(FIND_SOURCES)
-    .filter((source) => miners.some((c) => c.memory.source === source.id && parts(c, CARRY) > 0))
+    .filter((source) => miners.some((c) => c.memory.source === source.id && parts(c, CARRY) > 0 && parts(c, WORK) < economy.MINER_WORK))
     .map(economy.sourceSite);
   const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !own.some((o) => o && o.id === s.id));
   return {
