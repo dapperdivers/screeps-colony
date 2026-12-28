@@ -447,4 +447,4 @@ function follow(creep, { tiles, index }, way) {
   else creep.moveTo(new RoomPosition(25, 25, memory.home), { range: 20, reusePath: 20 });
 }
 
-module.exports = { ROLES, run, survey, nextCreep, ordered, act, replaceAhead };
+module.exports = { search, ROLES, run, survey, nextCreep, ordered, act, replaceAhead };

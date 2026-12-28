@@ -20,7 +20,7 @@ module.exports.loop = function () {
     guard('remote', () => remote.run(room));
     guard('spawning', () => spawning.run(room));
     if (Game.time % 50 === 0) guard('planner', () => planner.run(room));
-    if (Game.time % 50 === 25) guard('roads', () => roads.run(room));
+    if (Game.time % 50 === 25) guard('roads', () => roads.run(room, remote.search));
   }
   for (const name in Game.creeps) {
     guard(name, () => recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));

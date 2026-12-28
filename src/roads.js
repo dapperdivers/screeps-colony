@@ -17,9 +17,17 @@ const FINISHED = 0.9; // share of a route that is road from which its haulers ar
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a worker takes it
 // Controller level from which the routes are planned and roads are built. From level 2 on, the first road stood at tick
 // 10,000 to 13,000, and maps 1 and 2 were still behind at tick 20,000, also with shared tiles or the home room only (#57).
-const MIN_LEVEL = 5;
+const MIN_LEVEL = 3;
 // Costs for PathFinder once roads stand. Until then routes are searched as if there were no roads. A plain tile takes a hauler with one MOVE for two CARRY 3 ticks there and back, and a road 2.
 // The difference is kept smaller, because a detour to a road costs the other creeps time.
+// Whether all routes are planned together, so that they share tiles.
+const JOINT = true;
+// Whether haulers get the road body as soon as it is the cheaper one, instead of from FINISHED on.
+const BY_COST = true;
+// Costs for that: a new road tile has to be paid for, one that another route uses as well doesn't.
+const SHARED_COST = 2;
+const JOINT_COSTS = { plainCost: 3, swampCost: 8, heuristicWeight: 2 };
+const PASSES = 2; // the first routes were searched before the others were known
 const PATH_COSTS = { plainCost: 4, swampCost: 20, heuristicWeight: 3 };
 const ROAD_COST = 3;
 // Ticks a hauler needs on a tile there and back, empty one way, with one and with two CARRY for each MOVE.
@@ -36,6 +44,9 @@ const WORKER_COST = 700;
 const jobs = {};
 /** @type {Record<string, { made: number, keys: Set<string> }>} */
 const planned = {};
+// The tiles of all other routes while a plan is made.
+/** @type {Set<string> | null} */
+let sketch = null;
 
 const key = ({ roomName, x, y }) => `${roomName},${x},${y}`;
 const onExit = ({ x, y }) => x === 0 || x === 49 || y === 0 || y === 49;
@@ -87,7 +98,9 @@ function travel(tiles) {
     time[0] += ticks[0];
     time[1] += ticks[1];
   }
-  const perMove = tiles.length > 0 && tiles.filter((t) => t.road).length >= FINISHED * tiles.length ? 2 : 1;
+  // Two CARRY and a MOVE cost 150 for 100 energy, two pairs of CARRY and MOVE 200. The rest is how long the trip takes.
+  const enough = BY_COST ? 150 * time[1] < 200 * time[0] : tiles.filter((t) => t.road).length >= FINISHED * tiles.length;
+  const perMove = tiles.length > 0 && enough ? 2 : 1;
   return { perMove, distance: Math.ceil(time[perMove - 1] / 2) };
 }
 
@@ -115,7 +128,10 @@ const built = (home) => Boolean(networkOf(home) && networkOf(home).built);
 // What a route search costs. Without a standing road it is the plain search: these costs search much longer, and they
 // bend routes for roads that may never come.
 /** @param {string} home */
-const searchCosts = (home) => (built(home) ? PATH_COSTS : { plainCost: 1, swampCost: 5 });
+const searchCosts = (home) => {
+  if (JOINT && (sketch || networkOf(home))) return JOINT_COSTS;
+  return built(home) ? PATH_COSTS : { plainCost: 1, swampCost: 5 };
+};
 
 // Draws routes to the roads that stand or are planned, once some stand. Call it before the tiles nobody may use are set.
 /**
@@ -124,13 +140,14 @@ const searchCosts = (home) => (built(home) ? PATH_COSTS : { plainCost: 1, swampC
  * @param {string} name
  */
 function attract(matrix, home, name) {
-  if (!built(home)) return;
-  for (const id of keysOf(home)) {
+  if (JOINT ? !sketch && !networkOf(home) : !built(home)) return;
+  const cost = JOINT ? SHARED_COST : ROAD_COST;
+  for (const id of sketch || keysOf(home)) {
     const [room, x, y] = id.split(',');
-    if (room === name) matrix.set(Number(x), Number(y), ROAD_COST);
+    if (room === name) matrix.set(Number(x), Number(y), cost);
   }
   if (!Game.rooms[name]) return;
-  for (const { pos } of Game.rooms[name].find(FIND_STRUCTURES, { filter: isRoad })) matrix.set(pos.x, pos.y, ROAD_COST);
+  for (const { pos } of Game.rooms[name].find(FIND_STRUCTURES, { filter: isRoad })) matrix.set(pos.x, pos.y, cost);
 }
 
 // A route inside the home room, from the drop spot. Not through the places where miners and upgraders stand.
@@ -183,30 +200,65 @@ function rank(routes) {
 const abroad = (home) =>
   Object.entries((Memory.remote && Memory.remote[home]) || {}).filter(([, r]) => r.seen && !r.taken && !r.hostile && r.sources);
 
+// Searches every route again with the tiles of all the others at hand, the busiest routes first.
+/** @param {{ flow: number, tiles: RoomPosition[] | null, find: (() => RoomPosition[] | null) | null }[]} routes */
+function join(routes) {
+  const order = routes.filter((route) => route.find).sort((a, b) => b.flow - a.flow);
+  for (let pass = 0; pass < PASSES; pass++) {
+    for (const route of order) {
+      sketch = new Set();
+      for (const other of routes) if (other !== route) for (const tile of other.tiles || []) sketch.add(key(tile));
+      try {
+        route.tiles = /** @type {() => RoomPosition[] | null} */ (route.find)() || route.tiles;
+      } finally {
+        sketch = null;
+      }
+    }
+  }
+}
+
 /**
  * @param {Room} room
  * @param {StructureSpawn} spawn
  * @param {StructureContainer[]} containers one per source
+ * @param {(room: Room, target: string, plan: any, from: RoomPosition) => void} reroute searches a remote route again
  */
-function makePlan(room, spawn, containers) {
-  const toSpawn = homeRoute(room, spawn.pos) || [];
-  const home = {};
-  const routes = [{ flow: HOME_FLOW, tiles: toSpawn }];
-  room.find(FIND_SOURCES).forEach((source, i) => {
-    const tiles = homeRoute(room, containers[i].pos);
-    if (!tiles) return;
-    routes.push({ flow: HOME_FLOW, tiles });
-    // Haulers go to the spawn as well, so its way counts for their size.
-    const length = tiles.length + toSpawn.length;
-    const { perMove, distance } = travel(survey([...tiles, ...toSpawn]));
-    home[source.id] = { perMove, slower: distance / Math.max(1, length) };
-  });
-  for (const [, record] of abroad(room.name)) {
+function makePlan(room, spawn, containers, reroute) {
+  /** @type {{ flow: number, tiles: RoomPosition[] | null, find: (() => RoomPosition[] | null) | null }[]} */
+  const routes = [];
+  const local = (to) => {
+    const route = { flow: HOME_FLOW, tiles: null, find: () => homeRoute(room, to) };
+    if (!JOINT) route.tiles = route.find();
+    routes.push(route);
+    return route;
+  };
+  const spawnRoute = local(spawn.pos);
+  const sourceRoutes = room.find(FIND_SOURCES).map((source, i) => ({ id: source.id, route: local(containers[i].pos) }));
+  for (const [name, record] of abroad(room.name)) {
     const flow = record.reserved > Game.time ? 10 : 5;
-    for (const plan of Object.values(record.sources)) if (plan.path) routes.push({ flow, tiles: unpack(plan.path) });
+    for (const plan of Object.values(record.sources)) {
+      if (!plan.path) continue;
+      const find = () => {
+        reroute(room, name, plan, economy.dropSpot(room));
+        return unpack(plan.path);
+      };
+      // A room we can't see hides its roads and buildings, so its route stays.
+      routes.push({ flow, tiles: unpack(plan.path), find: Game.rooms[name] ? find : null });
+    }
+  }
+  if (JOINT) join(routes);
+  const home = {};
+  const toSpawn = spawnRoute.tiles || [];
+  for (const { id, route } of sourceRoutes) {
+    if (!route.tiles) continue;
+    // Haulers go to the spawn as well, so its way counts for their size.
+    const length = route.tiles.length + toSpawn.length;
+    const { perMove, distance } = travel(survey([...route.tiles, ...toSpawn]));
+    home[id] = { perMove, slower: distance / Math.max(1, length) };
   }
   Memory.roads = Memory.roads || {};
-  Memory.roads[room.name] = { made: Game.time, path: pack(rank(routes)), home, built: built(room.name) };
+  const done = routes.map(({ flow, tiles }) => ({ flow, tiles: tiles || [] }));
+  Memory.roads[room.name] = { made: Game.time, path: pack(rank(done)), home, built: built(room.name) };
 }
 
 /**
@@ -219,15 +271,18 @@ function surplus(room) {
 }
 
 // Every 50 ticks: looks at the planned tiles, lists the work, and places the next sites.
-/** @param {Room} room */
-function run(room) {
+/**
+ * @param {Room} room
+ * @param {(room: Room, target: string, plan: any, from: RoomPosition) => void} reroute
+ */
+function run(room, reroute) {
   jobs[room.name] = [];
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   if (!spawn || room.controller.level < MIN_LEVEL) return;
   if (!networkOf(room.name) || Game.time >= networkOf(room.name).made + REPLAN) {
     // Containers stop decay and roads don't, so they come first.
     const containers = room.find(FIND_SOURCES).map(economy.sourceContainer);
-    if (containers.every(Boolean) && economy.controllerContainer(room)) makePlan(room, spawn, containers);
+    if (containers.every(Boolean) && economy.controllerContainer(room)) makePlan(room, spawn, containers, reroute);
   }
   if (!networkOf(room.name)) return;
 
