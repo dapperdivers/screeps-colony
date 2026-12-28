@@ -40,6 +40,7 @@ async function main() {
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
+  const lab = { n: 0, cpu: 0, over: 0, lines: [] };
   try {
     const raid = scenario ? raids.createRaid(server.world, ROOM) : null;
     const started = Date.now();
@@ -50,6 +51,20 @@ async function main() {
       const memory = JSON.parse((await bot.memory) || '{}');
       last = memory.stats || last;
       if (last) cpuMax = Math.max(cpuMax, last.cpu);
+      if (last) { lab.n++; lab.cpu += last.cpu; if (last.cpu > 15) lab.over++; }
+      if (i % 2000 === 0 && last) {
+        const { rcl, progress } = last.rooms[ROOM];
+        const near = (await server.common.storage.db['rooms.objects'].find({ type: 'energy' }));
+        const sum = (f) => near.filter(f).reduce((n, o) => n + (o.energy || 0), 0);
+        const roles = {};
+        for (const c of Object.values(memory.creeps || {})) roles[c.role] = (roles[c.role] || 0) + 1;
+        const recs = Object.values((memory.remote || {})[ROOM] || {});
+        const total = progress + [0, 200, 45000, 135000, 405000].slice(1, rcl).reduce((a, b) => a + b, 0);
+        lab.lines.push([i / 1000, rcl, total, (lab.cpu / lab.n).toFixed(1), lab.over, last.bucket, 'g' + sum((o) => o.room !== ROOM) + '/' + sum((o) => o.room === ROOM),
+          recs.map((r) => (r.reserved > i ? 'R' : r.hostile ? 'h' : '-') + Object.values(r.sources || {}).map((s) => s.distance).join(',')).join(' '),
+          Object.entries(roles).map(([r, n]) => r.replace('remote', 'r').slice(0, 5) + n).join(' ')].join(' '));
+        lab.n = lab.cpu = lab.over = 0;
+      }
       deadTicks = last && last.creeps > 0 ? 0 : deadTicks + 10;
       maxDeadTicks = Math.max(maxDeadTicks, deadTicks);
       if (i % 250 === 0) console.log(`tick ${i}: ${JSON.stringify(last)}`);
@@ -69,6 +84,7 @@ async function main() {
       containers: (await server.world.roomObjects(ROOM)).filter((o) => o.type === 'container').map((o) => o.hits),
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
+    result.lab = lab.lines;
     result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
     if (raid) {
       const { pass, ...raided } = raid.result();
