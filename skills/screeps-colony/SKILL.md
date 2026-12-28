@@ -165,6 +165,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
   has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
   source gave +17%, and helping until level 3 lost.
+  That was claiming a one-source room on the wide maps instead of a two-source one. Where no room has two (normal maps,
+  level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
+  2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
