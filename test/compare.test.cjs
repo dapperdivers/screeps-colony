@@ -458,3 +458,13 @@ test('a siege that is too short, has a level or gcl, or another scenario exits 2
     assert.match(error.mock.calls.at(-1).arguments[0], /siege/, text);
   }
 });
+
+test('--poor and "poor" in lab.json need a map, and go with neither wide nor the siege', () => {
+  assert.equal(parseArgs(['--map', '1', '--poor']).poor, true);
+  assert.equal(parseArgs(['--map', '1'], '{"poor":true}').poor, true);
+  assert.throws(() => parseArgs(['--poor']), /--poor needs --map/);
+  assert.throws(() => parseArgs([], '{"poor":true}'), /--poor needs --map/);
+  assert.throws(() => parseArgs(['--map', '1', '--poor', '--wide']), /cannot be combined with wide/);
+  assert.throws(() => parseArgs(['--map', '1', '--ticks', '10000'], '{"poor":true,"scenario":"siege"}'), /cannot be combined with the siege/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"poor":1}'), /poor in lab\.json/);
+});

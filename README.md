@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
+npm run bench   # 20,000 ticks on four generated maps and three poor ones, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -45,11 +45,23 @@ exits to two to four neighboring rooms with sources and a mineral. Each of those
 it, so the game's invaders can come there too. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. Then it runs the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
 Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
-Last come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
+Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading.
 Right after the long runs of the maps comes one more: map 1 `--wide --level 4 --gcl 2` for as many ticks, with `"gcl":2`.
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide` or `gcl`.
+Last of all come seeds 1, 2 and 3 with `--poor` from level 1, as many ticks as the first runs, with `"poor":true` in their
+`RESULT` lines and a `map <seed> poor` heading.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl` or `poor`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
+
+### A poor map
+
+`--poor` (`run`, `compare` and `inspect`, with `--map`) builds a map as poor as the live colony's room (#99): one neighbor
+with two sources that another player owns, and one with a single free source. Behind the free one lies a room to mine.
+The seed still picks the terrain. It goes with neither `--wide` nor a scenario.
+
+```
+node sim/run.cjs 1500 --map 1 --poor
+```
 
 ### Rooms beyond the neighbors
 
@@ -148,8 +160,9 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
+- `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `gcl` and `scenario`; the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `gcl` and `scenario`; the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -165,7 +178,7 @@ Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays e
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
-for a second room. The raid ignores these three. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+for a second room. `"poor": true` plays the poor maps. The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and

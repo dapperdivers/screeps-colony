@@ -718,11 +718,11 @@ const EXITS = { HOME: { 3: 'EAST', 1: 'NORTH' }, EAST: { 1: 'NORTH', 3: 'FAR', 7
 const farRecord = (over = {}) => ({
   seen: 990, scouts: 0, taken: false, via: 'EAST', sources: { f: { ...plan(), distance: 110 } }, controller: { x: 9, y: 20 }, ...over,
 });
-// EAST is staffed, with one source. NORTH has been seen and has none.
+// EAST is staffed, with one source. NORTH has been seen and has one that has no way to it: enough for level 4 to hold.
 function rings(far = farRecord(), near = {}) {
   world({ seen: 990, scouts: 0, taken: false, sources: { s: plan() }, ...near });
   Game.map.describeExits = (name) => EXITS[name] || {};
-  rooms.NORTH = { seen: 990, scouts: 0, taken: false, sources: {} };
+  rooms.NORTH = { seen: 990, scouts: 0, taken: false, sources: { n: { x: 1, y: 1, made: 990 } } };
   if (far) rooms.FAR = far;
   staff(13);
 }
@@ -881,4 +881,48 @@ test('creeps short of the room behind a neighbor turn back when the neighbor clo
       assert.deepEqual(did, ['step 6,10'], role); // 8,10 would be on toward the far room
     }
   }
+});
+
+// The level 3 colony beside NORTH, as `north` describes it: whether it looks behind EAST.
+function farAt3(north, east = {}) {
+  rings(null, east);
+  rooms.NORTH = north;
+  remote.run(at4(550, 3));
+  return 'FAR' in rooms;
+}
+const two = { a: { x: 1, y: 1, made: 990 }, b: { x: 2, y: 2, made: 990 } };
+const north = (over = {}) => ({ seen: 990, scouts: 0, taken: false, sources: {}, ...over });
+
+test('with fewer than 2 free neighbor sources the rooms behind are mined from level 3', () => {
+  assert.equal(farAt3(north()), true);
+  rooms.FAR = farRecord();
+  assert.deepEqual([nextAt(550, 3).role, nextAt(550, 3).room], ['remoteMiner', 'FAR']);
+  // Below level 3 they stay closed.
+  assert.equal(nextAt(550, 2), null);
+});
+
+test('with 2 free neighbor sources the rooms behind wait for level 4', () => {
+  assert.equal(farAt3(north({ sources: two })), false);
+  assert.equal(farAt3(north({ sources: { n: two.a } })), false);
+  rooms.FAR = farRecord();
+  assert.equal(nextAt(550, 3), null);
+  assert.equal(nextAt(550, 4).room, 'FAR');
+});
+
+test('the sources of a taken neighbor are not free', () => {
+  assert.equal(farAt3(north({ taken: true, sources: two })), true);
+});
+
+test('until every neighbor has been seen the usual level holds', () => {
+  assert.equal(farAt3({ scouts: 1 }), false);
+});
+
+test('a neighbor closed by hostiles still counts as free, so the rule does not flip with every raid', () => {
+  assert.equal(farAt3(north({ hostile: 990, sources: two })), false);
+  assert.equal(farAt3(north(), { hostile: 990 }), true);
+});
+
+test('records from before the rule, without taken or hostile, count too', () => {
+  assert.equal(farAt3({ seen: 990, scouts: 0, sources: two }), false);
+  assert.equal(farAt3({ seen: 990, scouts: 0, sources: {} }), true);
 });

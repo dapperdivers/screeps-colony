@@ -18,13 +18,14 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 2000 --level 6 --map 1` | Starts at controller level 6 (2 to 8), after a warm-up of 1,500 ticks in which the planner's sites are finished for free. Read `controllerPerTick`, `storage` and `buildings`; `compare` and `inspect` take `--level` too | Sandbox, a minute or two |
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --gcl 2` | May own two rooms (`--gcl` 2 to 8; `compare`, `inspect` and `"gcl"` in `lab.json` too). `RESULT` has `controllerEnergy` (all rooms) and `rooms` | Sandbox, about a minute |
+| `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, then 5,000 ticks from levels 4 to 8 on map 1 and from level 4 on the wide maps 1, 2 and 3, after every merge. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, then 5,000 ticks from levels 4 to 8 on map 1 and from level 4 on the wide maps 1, 2 and 3, then 20,000 ticks on the poor maps 1, 2 and 3, after every merge. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -95,7 +96,7 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 - Variants run side by side. Push every idea you have before you wait: five cost the same seven minutes as one.
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
-  the wide maps. `"gcl": 2` allows a second room. The raid ignores all three, and its energy is the `raid energy` column.
+  the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
 - The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
   (each costs 0.2 CPU); the mean CPU also moves with the machine. `-` means that a map didn't publish them.
