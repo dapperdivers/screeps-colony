@@ -359,7 +359,8 @@ test('a room gets its reserver only after its miner and haulers', () => {
   add('remoteMiner');
   assert.equal(next(800).role, 'remoteHauler');
   add('remoteHauler');
-  assert.equal(next(750), null);
+  assert.equal(next(600), null);
+  assert.equal(next(650).role, 'reserver');
   assert.deepEqual(next(800), { role: 'reserver', room: 'EAST', body: ['claim', 'move'] });
   assert.deepEqual(next(1300).body, ['claim', 'claim', 'move', 'move']);
   add('reserver', { ticksToLive: undefined });

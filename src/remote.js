@@ -31,7 +31,7 @@ const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source:
 const RESERVER_BODY = [CLAIM, MOVE];
 /** @type {BodyPartConstant[]} */
 const BIG_RESERVER_BODY = [CLAIM, CLAIM, MOVE, MOVE];
-const RESERVE_CAPACITY = 800; // all ten extensions of level 3
+const RESERVE_CAPACITY = 650; // what a reserver costs, and the bigger miner for a reserved source
 const BIG_RESERVER_CAPACITY = 1300;
 const RESERVE_MARGIN = 100; // ticks a reservation should have left when the next reserver arrives
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
