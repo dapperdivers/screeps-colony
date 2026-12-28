@@ -5,6 +5,7 @@ const { choose, take } = require('energy');
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
+const REPAIR_MISSING = 2000; // hits the container at the controller lacks before the upgraders repair it
 
 // Stands on one of the upgraders' places and refills in the same tick as it upgrades.
 /** @param {Creep} creep */
@@ -16,11 +17,25 @@ function upgradeAtPile(creep) {
     else waitForPlace(creep);
   }
   if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
-  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK)) {
+  const work = creep.getActiveBodyparts(WORK);
+  // A repairing tick uses twice the energy, so the refill comes that much sooner.
+  if (creep.store[RESOURCE_ENERGY] <= (mend(creep, work) ? 2 * work : work)) {
     const [pile] = economy.pilesBeside(creep.pos);
     const from = choose(pile, economy.controllerContainer(creep.room));
     if (from) take(creep, from);
   }
+}
+
+// Repairs the container on the drop spot. That fits into the same tick as upgrading, and 100 hits cost a creep 1 energy
+// but a far tower up to 5. Only with enough for both, so upgrading never waits. True when it did.
+/**
+ * @param {Creep} creep
+ * @param {number} work
+ */
+function mend(creep, work) {
+  const container = economy.controllerContainer(creep.room);
+  if (!container || !(container.hits <= container.hitsMax - REPAIR_MISSING)) return false;
+  return creep.store[RESOURCE_ENERGY] >= 2 * work && creep.repair(container) === OK;
 }
 
 // Stays 3 or 4 tiles from the drop spot, out of the haulers' way.
