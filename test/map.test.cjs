@@ -415,3 +415,41 @@ test('a reserved poor map is the poor map with the free neighbor reserved', () =
     assert.deepEqual(reserved, poor, seed);
   }
 });
+
+// The parts of a room's edge towards `side` that a creep can walk between without leaving the room: one set of the
+// edge's positions per part.
+function entrances(room, side) {
+  const edge = { W0N2: (i) => [i, 49], E0N1: (i) => [0, i], W0N0: (i) => [i, 0], W1N1: (i) => [49, i] }[side];
+  const parts = [];
+  for (let i = 0; i < 50; i++) {
+    const [x, y] = edge(i);
+    if (wall(room, x, y) || parts.some((part) => part.seen.has(`${x},${y}`))) continue;
+    parts.push({ seen: walkable(room, { x, y }) });
+  }
+  return parts;
+}
+
+test('a split map cuts the free neighbor in two, and changes nothing else', () => {
+  for (const seed of SEEDS.slice(0, 30)) {
+    const plain = generateMap(seed, { poor: true });
+    const split = generateMap(seed, { poor: true, split: true });
+    const near = Object.keys(NEIGHBORS).find((n) => plain.rooms[n] && !plain.rooms[n].objects.some((o) => o.taken));
+    assert.equal(entrances(plain.rooms[near], near).length, 1, seed);
+    assert.equal(entrances(split.rooms[near], near).length, 2, seed);
+    for (const [name, room] of Object.entries(split.rooms)) {
+      assert.deepEqual(room.objects, plain.rooms[name].objects, seed);
+      if (name !== HOME && name !== near) assert.equal(room.terrain, plain.rooms[name].terrain, `${seed} ${name}`);
+    }
+  }
+});
+
+test('maps without split are the same as before it, tile for tile', () => {
+  const all = [];
+  for (const seed of SEEDS.slice(0, 7)) {
+    for (const opts of [{}, { wide: true }, { poor: true }, { poor: true, reserved: true }, { poor: true, lapse: true }]) {
+      all.push(generateMap(seed, opts));
+    }
+  }
+  // Taken from main at 8d5b00b.
+  assert.equal(createHash('sha256').update(JSON.stringify(all)).digest('hex'), '386c3e76617a7c472558c5755f7e19a8c20b2c1ecaa0d3d6a615987f920aa7ac');
+});

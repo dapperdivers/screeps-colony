@@ -47,7 +47,8 @@ const FIGHT_TICKS = 200; // how long after an armed hostile was last seen a figh
 const RECHECK_TICKS = 5000; // when a room another player owns is looked at again
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
-const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is given up
+const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
+const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
@@ -55,7 +56,7 @@ const DETOUR = 5; // ticks it then stays off the route
 const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter'];
 
 // Routes from Memory, unpacked. Only a cache: they are rebuilt after a global reset.
-/** @type {Record<string, { made: number, tiles: RoomPosition[], index: Record<string, number> }>} */
+/** @type {Record<string, { made: number, tiles: RoomPosition[], index: Record<string, number>, twice: boolean }>} */
 const routes = {};
 let lastSearch = -1;
 
@@ -107,12 +108,22 @@ const closed = (rooms, record) => !mineable(record) || shut(rooms, record);
  */
 const passable = (rooms, name) => !rooms[name].hostile && !shut(rooms, rooms[name]);
 
-// A room that no scout has reached yet, and one still may. None is sent past a neighbor that is closed.
+// Whether too many scouts in a row never arrived. Only for a while: the way may have been closed for a reason that
+// passes. After that, one more is sent every RECHECK_TICKS. A record from before `scoutAt` gets its try at once.
+/** @param {any} record */
+const givenUp = (record) => record.scouts >= MAX_SCOUTS && Game.time < record.scoutAt + RECHECK_TICKS;
+
+// Whether the last search found no way through any neighbor to a room behind one.
+/** @param {any} record */
+const noWay = (record) => Boolean(record.way) && record.way.via === record.via && !record.way.path;
+
+// A room that no scout has reached yet, and one still may. None is sent past a neighbor that is closed, or without a
+// way, and the later tries for a room that was given up are not waited for.
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {any} record
  */
-const unseen = (rooms, record) => !record.seen && !(record.scouts >= MAX_SCOUTS) && !shut(rooms, record);
+const unseen = (rooms, record) => !record.seen && !(record.scouts >= MAX_SCOUTS) && !shut(rooms, record) && !noWay(record);
 
 // Steps to the nearest source of a room, once the way to each has been searched. Kept as it was then: new buildings
 // change a route a little, and the room must not go back and forth between two homes.
@@ -146,7 +157,7 @@ function ceded(home, name) {
 
 /** @param {any} record */
 function needsScout(record) {
-  if (record.scouts >= MAX_SCOUTS) return false;
+  if (givenUp(record)) return false;
   if (record.hostile) return Game.time > record.hostile + AVOID_TICKS;
   if (!record.seen) return true;
   if (!record.taken) return false;
@@ -210,6 +221,14 @@ function run(room) {
   for (const name in rooms) if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
   // The planner has its own heavy tick.
   if (lastSearch === Game.time || Game.time % 50 === 0) return;
+  // The ways of the scouts come first: none is ordered without one.
+  if (room.controller.level >= farLevel(rooms, near) && room.find(FIND_MY_SPAWNS).length > 0) {
+    for (const name in rooms) {
+      if (!wantsWay(room.name, rooms, name)) continue;
+      lastSearch = Game.time;
+      return findWay(room, rooms, name);
+    }
+  }
   for (const name in rooms) {
     if (closed(rooms, rooms[name])) continue;
     const { sources, controller, via } = rooms[name];
@@ -225,6 +244,54 @@ function run(room) {
       return search(room, name, controller, spawn.pos, via);
     }
   }
+}
+
+// Whether to search the way of a scout: for a room behind a neighbor that needs one. An old way is searched again, but
+// not while a scout walks it, and no way at all only after RECHECK_TICKS.
+/**
+ * @param {string} home
+ * @param {Record<string, any>} rooms
+ * @param {string} name
+ */
+function wantsWay(home, rooms, name) {
+  const record = rooms[name];
+  if (!record.via || shut(rooms, record) || !needsScout(record)) return false;
+  const { way } = record;
+  if (!way || way.via !== record.via) return true;
+  if (Game.time < way.made + (way.path ? ROUTE_AGE : RECHECK_TICKS)) return false;
+  const walked = (c) => c.memory.role === 'scout' && c.memory.home === home && c.memory.room === name;
+  return !way.path || !Object.values(Game.creeps).some(walked);
+}
+
+// The way from the spawn into a room behind a neighbor, for its scout. The game knows the terrain of rooms we can't see.
+// If there is none through that neighbor, the next search tries another one that borders the room.
+/**
+ * @param {Room} home
+ * @param {Record<string, any>} rooms
+ * @param {string} name
+ */
+function findWay(home, rooms, name) {
+  const record = rooms[name];
+  // Nothing was found the last time, a while ago: every neighbor gets a new try.
+  if (noWay(record)) delete record.failed;
+  record.way = { x: 25, y: 25, via: record.via };
+  search(home, name, record.way, home.find(FIND_MY_SPAWNS)[0].pos, record.via, 24);
+  if (record.way.path) {
+    delete record.failed;
+    return;
+  }
+  // Remembered, or two neighbors without a way would take turns, with a search on every tick.
+  record.failed = [...(record.failed || []), record.via];
+  const exits = (room) => Object.values(Game.map.describeExits(room) || {});
+  const other = exits(home.name).find(
+    (via) => !record.failed.includes(via) && rooms[via]?.seen && !lost(via, rooms[via]) && exits(via).includes(name),
+  );
+  if (!other) return;
+  // The lost scouts still count, or two neighbors that players walled off would take turns for good: a way is found
+  // through the one nobody is in, and none of the scouts arrives.
+  const { scouts } = record;
+  reroute(record, other);
+  record.scouts = scouts;
 }
 
 // The old routes cross the old neighbor, so they are searched again.
@@ -306,10 +373,11 @@ const isMe = (username) => {
  * @param {any} plan
  * @param {RoomPosition} from
  * @param {string} [via] the neighbor the way may cross
+ * @param {number} [range] how close to the target it has to end
  */
-function search(room, target, plan, from, via) {
+function search(room, target, plan, from, via, range = 1) {
   plan.made = Game.time;
-  const goal = { pos: new RoomPosition(plan.x, plan.y, target), range: 1 };
+  const goal = { pos: new RoomPosition(plan.x, plan.y, target), range };
   const { path, cost, incomplete } = PathFinder.search(from, goal, {
     plainCost: 1,
     swampCost: 5,
@@ -385,7 +453,8 @@ function survey(room) {
       const body = fighter.wanted(record, room.energyCapacityAvailable);
       if (body) fights.push({ room: name, body });
     }
-    if (needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
+    const way = !record.via || Boolean(record.way?.via === record.via && record.way.path);
+    if (way && needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
     if (theirs || !mineable(record)) continue;
     const reservers = creeps.filter((c) => c.memory.role === 'reserver' && c.memory.room === name);
     const active =
@@ -531,7 +600,10 @@ function holding(body, capacity) {
  */
 function ordered(home, next) {
   const record = roomsOf(home)[next.room];
-  if (next.role === 'scout') record.scouts++;
+  if (next.role === 'scout') {
+    record.scouts++;
+    record.scoutAt = Game.time;
+  }
   if (next.role === 'fighter') record.fighters = (record.fighters || 0) + 1;
   if (next.role === 'reserver') {
     record.reservers = (record.reservers || 0) + 1;
@@ -550,11 +622,10 @@ function act(creep) {
   if (role === 'scout') {
     // The room is on record from the first tick in it.
     if (creep.room.name === room) creep.suicide();
-    // To a room behind a neighbor by way of that one: the game's own path may cross a room with towers.
-    else {
-      const goal = record.via && creep.room.name === home ? record.via : room;
-      creep.moveTo(new RoomPosition(25, 25, goal), { range: 20, reusePath: 50 });
-    }
+    // To a room behind a neighbor along a route of its own. The game's path may cross a room with towers, and where a
+    // neighbor is split by walls it leads back through home, from where the scout would be sent the same way again.
+    else if (record.via) scout(creep, rooms);
+    else creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 50 });
     return true;
   }
   if (role === 'fighter') {
@@ -607,6 +678,40 @@ function act(creep) {
   return true;
 }
 
+// Walks the way to a room behind a neighbor. Walls that players built there can't be seen before somebody is in the
+// room: a scout that gets no further has the way searched once more, and dies if that doesn't help. It counts as lost.
+/**
+ * @param {Creep} creep
+ * @param {Record<string, any>} rooms
+ */
+function scout(creep, rooms) {
+  const { memory } = creep;
+  const { home, room } = memory;
+  const record = rooms[room];
+  // run() searches it on the next tick.
+  if (record.way?.via !== record.via) return;
+  if (!record.way.path) return creep.suicide();
+  const route = routeOf(home, `${room} scout`, record.way);
+  if (memory.made !== record.way.made) {
+    Object.assign(memory, { made: record.way.made, best: -1, since: Game.time });
+    delete memory.at;
+  }
+  const i = route.index[key(creep.pos)];
+  if (i > memory.best) Object.assign(memory, { best: i, since: Game.time });
+  else if (Game.time > memory.since + SCOUT_STUCK) {
+    const from = Game.rooms[home];
+    if (memory.searched || !from || from.find(FIND_MY_SPAWNS).length === 0) return creep.suicide();
+    if (lastSearch === Game.time) return;
+    lastSearch = Game.time;
+    memory.searched = true;
+    findWay(from, rooms, room);
+    // No way at all, even if the next search tries another neighbor: this one is lost.
+    if (!record.way.path) creep.suicide();
+    return;
+  }
+  follow(creep, route, 1);
+}
+
 // A hauler that just unloaded starts back along its route in the same tick. Not one that collect() is about to recycle
 // or that has no room to go to: those stay until the next tick, when their store reads empty.
 /** @param {Creep} creep */
@@ -633,7 +738,7 @@ function handOver(creep, route) {
   if (!role || (!there && creep.store[RESOURCE_ENERGY] > 0) || !passable(roomsOf(memory.home), memory.room)) return false;
   if (there && !nearExit(creep.pos)) {
     memory.role = role;
-    for (const name of ['home', 'room', 'last', 'stuck', 'detour']) delete memory[name];
+    for (const name of ['home', 'room', 'last', 'stuck', 'detour', 'at']) delete memory[name];
   } else follow(creep, route, 1);
   return true;
 }
@@ -735,7 +840,9 @@ function routeOf(home, target, plan) {
   /** @type {Record<string, number>} */
   const index = {};
   tiles.forEach((tile, i) => (index[key(tile)] = i));
-  routes[id] = { made: plan.made, tiles, index };
+  // Whether it crosses a room twice: only then does follow() have to remember how far the creep got.
+  const twice = new Set(plan.path.map(([room]) => room)).size < plan.path.length;
+  routes[id] = { made: plan.made, tiles, index, twice };
   return routes[id];
 }
 
@@ -743,10 +850,10 @@ function routeOf(home, target, plan) {
 // around a creep that doesn't move. Two creeps that meet swap tiles.
 /**
  * @param {Creep} creep
- * @param {{ tiles: RoomPosition[], index: Record<string, number> }} route
+ * @param {{ tiles: RoomPosition[], index: Record<string, number>, twice?: boolean }} route
  * @param {1 | -1} way
  */
-function follow(creep, { tiles, index }, way) {
+function follow(creep, { tiles, index, twice }, way) {
   if (creep.fatigue > 0) return;
   const { memory } = creep;
   const here = key(creep.pos);
@@ -757,17 +864,44 @@ function follow(creep, { tiles, index }, way) {
     memory.stuck = 0;
   }
   const i = index[here];
+  if (twice && i !== undefined) memory.at = i;
   if (i !== undefined && !(memory.detour > Game.time)) {
     const next = tiles[i + way];
     // On an exit tile the game itself moves the creep to the next room.
     if (next && next.roomName === creep.pos.roomName) creep.move(creep.pos.getDirectionTo(next));
     return;
   }
-  // The last tile of the route in this room. Coming closer to it, the creep gets back on the route by itself.
-  const inRoom = tiles.filter((t) => t.roomName === creep.pos.roomName);
-  const target = way > 0 ? inRoom[inRoom.length - 1] : inRoom[0];
+  const target = ahead(tiles, creep.pos.roomName, memory.at, way);
   if (target) creep.moveTo(target, { reusePath: DETOUR, maxRooms: 1 });
   else creep.moveTo(new RoomPosition(25, 25, memory.home), { range: 20, reusePath: 20 });
+}
+
+// The last tile, the way the creep is going, of the route's current stretch in a room. Coming closer to it, the creep
+// gets back on the route by itself. A route may cross a room twice, in parts that don't join there: the current stretch
+// is the one not passed yet, going by the last place on the route, and the first one before the creep has been on it.
+/**
+ * @param {RoomPosition[]} tiles
+ * @param {string} roomName
+ * @param {number | undefined} at
+ * @param {1 | -1} way
+ */
+function ahead(tiles, roomName, at, way) {
+  /** @type {number[][]} */
+  const stretches = [];
+  tiles.forEach((tile, i) => {
+    if (tile.roomName !== roomName) return;
+    const last = stretches[stretches.length - 1];
+    if (last && last[1] === i - 1) last[1] = i;
+    else stretches.push([i, i]);
+  });
+  let stretch = stretches[0];
+  if (at !== undefined) {
+    stretch =
+      way > 0
+        ? stretches.find(([, end]) => end >= at) || stretches[stretches.length - 1]
+        : [...stretches].reverse().find(([start]) => start <= at) || stretch;
+  }
+  return stretch && tiles[way > 0 ? stretch[1] : stretch[0]];
 }
 
 module.exports = {
