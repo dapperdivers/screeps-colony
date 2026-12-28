@@ -109,6 +109,16 @@ jobs:
                     + (if ($r.reserved | type) == "number" and $r.reserved > $tick then ", reserved" else "" end)
                 else empty end'
             } >> detail.txt || true
+            # Who holds the neighbors: the game's invaders or a player. Names of players stay out of this public issue.
+            memory remote "$shard" | jq -c '{ statName: "owner0", rooms: [(objects | .[] | objects | keys[]) | select(test("^[EW][0-9]+[NS][0-9]+$"))] | unique }' > ask.json || continue
+            jq -e '.rooms | length > 0' ask.json > /dev/null || continue
+            jq --arg shard "$shard" '. + { shard: $shard }' ask.json > ask2.json
+            curl -sS --fail --retry 2 -H @headers.txt -H 'Content-Type: application/json' --data-binary @ask2.json "$API/game/map-stats" > owners.json || { echo "owners: the game did not answer" >> detail.txt; continue; }
+            jq -r --slurpfile ask ask2.json '
+              . as $all | $ask[0].rooms[] | . as $room | $all.stats[$room].own as $own
+              | "\($room) is " + (if ($own | type) != "object" then "free"
+                  else (if ($own.level | numbers // 0) > 0 then "owned at level \($own.level)" else "reserved" end)
+                    + " by " + (if $all.users[$own.user | tostring].username == "Invader" then "the invaders" else "a player" end) end)' owners.json >> detail.txt || true
           done
 
           state=ok
