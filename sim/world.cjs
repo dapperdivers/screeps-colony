@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
+const { addInvaders } = require('./invaders.cjs');
 const { HOME: ROOM, generateMap } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
 
@@ -31,14 +32,15 @@ async function buildRoom(world, room) {
   }
 }
 
-// The home room and its neighbors, as generated from the seed.
+// The rooms of a generated map or arena.
 async function buildMap(world, map) {
+  const homes = map.homes ? map.homes.map((h) => h.room) : [ROOM];
   for (const [room, { terrain, objects }] of Object.entries(map.rooms)) {
     await world.addRoom(room);
     await world.setTerrain(room, TerrainMatrix.unserialize(terrain));
     for (const { type, x, y } of objects) {
       // A source in a room nobody owns holds half as much.
-      const energy = room === ROOM ? 3000 : 1500;
+      const energy = homes.includes(room) ? 3000 : 1500;
       const attributes = {
         source: { energy, energyCapacity: energy, ticksToRegeneration: 300 },
         controller: { level: 0 },
@@ -51,6 +53,7 @@ async function buildMap(world, map) {
 
 // Starts a server with the colony from `src` in the default room, or in the world generated from `seed`.
 // Console lines that start with ERROR are collected in `errors`. The caller stops the server.
+// Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
 async function startColony({ src, seed = null, prepare = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
@@ -66,6 +69,7 @@ async function startColony({ src, seed = null, prepare = null }) {
     const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: loadModules(src) });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
     if (prepare) await prepare(server.world, spawn);
+    if (map) await addInvaders(server, seed);
     await server.start();
     return { server, bot, errors, rooms: map ? Object.keys(map.rooms) : [ROOM] };
   } catch (err) {

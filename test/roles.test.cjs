@@ -6,13 +6,15 @@ const assert = require('node:assert/strict');
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, OK: 0,
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, OK: 0,
   ERR_NOT_IN_RANGE: -9, FIND_MY_SPAWNS: 'spawns', FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
+  STRUCTURE_RAMPART: 'rampart',
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
 });
 const economy = require('economy');
+const remote = require('remote');
 const roles = require('roles');
 
 const position = (x, y) => ({
@@ -124,6 +126,11 @@ test('builders build the tower before anything nearer', () => {
   assert.deepEqual(act('builder', true, { sites: sites.slice(0, 1) }), [['build', 'near']]);
 });
 
+test('builders put up ramparts, which cost one energy, before containers', () => {
+  const sites = [{ id: 'box', structureType: 'container' }, { id: 'rampart', structureType: 'rampart' }];
+  assert.deepEqual(act('builder', true, { sites }), [['build', 'rampart']]);
+});
+
 test('builders finish the site that is furthest along before they start another', () => {
   const sites = [{ id: 'near', structureType: 'extension', progress: 0 }, { id: 'begun', structureType: 'extension', progress: 50 }];
   assert.deepEqual(act('builder', true, { sites }), [['build', 'begun']]);
@@ -138,6 +145,43 @@ test('a hauler fills the container from beside it, and drops only when it stays 
   assert.deepEqual(haul(13, 2, 2000), [['transfer', 'container']]);
   assert.deepEqual(haul(13, 3, 2000), [['drop']]);
   assert.deepEqual(haul(13, 3, 1000), [['transfer', 'container']]);
+});
+
+// A loaded hauler at (x, 10) beside the drop spot at 12,10, with a hungry extension in the home room.
+function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container = true } = {}) {
+  const did = [];
+  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => [] });
+  const extension = { id: 'extension', structureType: 'extension', pos: position(20, 10), store: { getFreeCapacity: () => 50 } };
+  economy.dropSpot = () => tile(12, 10);
+  economy.dropRing = () => ({ haulers: [], places: [] });
+  economy.pilesBeside = () => [];
+  economy.controllerContainer = () => container && { ...box(0), pos: tile(12, 10) };
+  remote.act = () => false;
+  roles.run({
+    memory: { role, working: true, waited: 0 },
+    pos: { ...position(x, 10), findClosestByPath: (list) => list[0] || null },
+    room: {
+      energyAvailable: energy,
+      energyCapacityAvailable: capacity,
+      find: (what, { filter = () => true } = {}) =>
+        what === 'structures' ? [extension].filter(filter) : what === 'hostiles' ? new Array(hostiles).fill({}) : [],
+    },
+    store: { energy: 50, getFreeCapacity: () => 0 },
+    moveTo: (target) => did.push(['move', (target.pos || target).x, (target.pos || target).y]),
+    drop: () => did.push(['drop']),
+    transfer: (to) => did.push(['transfer', to.id]),
+  });
+  return did;
+}
+
+test('a loaded remote hauler skips the spawn for its container once the spawn is at least half full, in peace', () => {
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 150 }), [['transfer', 'container']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 300 }), [['transfer', 'container']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 149 }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 150, hostiles: 1 }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 150, container: false }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 0, capacity: 0 }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('hauler', 13, { energy: 300 }), [['transfer', 'extension']]);
 });
 
 test('an upgrader takes a real pile first, then the container, then crumbs', () => {
@@ -267,4 +311,10 @@ test('a builder that gets a site again starts its wait anew', () => {
   roles.run({ memory, store: { energy: 50, getFreeCapacity: () => 0 }, pos: { findClosestByPath: () => ({ id: 's' }) },
     room: { find: () => [{ id: 's' }] }, build: () => 0 });
   assert.equal(memory.idle, 0);
+});
+
+test('in peace a tower short of less than a load draws no hauler, and under attack it does', () => {
+  const structures = [store('tower', 990, 1000)];
+  assert.deepEqual(act('harvester', true, { structures }), [['upgradeController', 'controller']]);
+  assert.deepEqual(act('harvester', true, { structures, hostiles: [{}] }), [['transfer', 'tower']]);
 });

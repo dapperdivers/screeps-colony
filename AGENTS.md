@@ -20,5 +20,9 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
   the Compare workflow. Don't run more than 2,000 ticks in a knight's sandbox: it is about ten times slower.
 - `skills/` holds the skills these knights load. If you learn something the next task needs, add it there in the same
   pull request, in a line or two. `screeps-lead` reviews it like code.
+- `npm run versus` compares two colonies that never meet. `npm run duel` puts both into one world, where they can fight.
+  Both homes have safe mode for 20,000 ticks, as on the official server, so give `--safe` a small number to see combat.
+- Never log text that another player chose (creep names, signs, messages) with `console.logUnsafe`: it can run as code in
+  the game client. Use `console.log`, which escapes it.
 - Say what a function takes, as in `/** @param {Creep} creep */`. Without it, `npm run check` can't tell a real method from
   an invented one.

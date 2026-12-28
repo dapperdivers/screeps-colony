@@ -1,4 +1,4 @@
-// Places tower, extension and container sites near the spawn whenever the controller level allows more.
+// Places tower, rampart, extension and container sites near the spawn whenever the controller level allows more.
 const economy = require('economy');
 
 const MAX_RANGE = 10;
@@ -125,6 +125,20 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
 // The tower comes first, so it gets the best tile and is never kept waiting by extensions.
 const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
 
+// Ramparts over the spawn and the towers, one site at a time. Only a tower can keep them up, so it comes first.
+/**
+ * @param {Room} room
+ * @param {Structure[]} structures
+ */
+function shield(room, structures) {
+  const towers = structures.filter((s) => s.structureType === STRUCTURE_TOWER);
+  if (towers.length === 0) return;
+  const bare = [...room.find(FIND_MY_SPAWNS), ...towers].find(
+    ({ pos }) => !structures.some((s) => s.structureType === STRUCTURE_RAMPART && range(s.pos, pos) === 0),
+  );
+  if (bare) room.createConstructionSite(bare.pos.x, bare.pos.y, STRUCTURE_RAMPART);
+}
+
 // Level 4 keeps the level 3 extension limit. The ten extra extensions cost 30,000 energy that the controller needs more.
 /** @param {string} type @param {number} level */
 const limit = (type, level) => (type === STRUCTURE_EXTENSION && level === 4
@@ -136,6 +150,7 @@ function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   if (!spawn) return;
   const structures = room.find(FIND_STRUCTURES);
+  shield(room, structures);
   const sites = room.find(FIND_CONSTRUCTION_SITES);
   const containers = [...structures, ...sites].filter((s) => s.structureType === STRUCTURE_CONTAINER);
   const spot = economy.dropSpot(room);

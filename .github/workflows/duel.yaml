@@ -1,0 +1,89 @@
+# Our colony and an open-source bot in one world, where they can fight (GOALS.md).
+#
+# Every two hours, when main has changed: 20,000 ticks, with safe mode for only 5,000 of them, so that there is
+# time to fight. Every night: 60,000 ticks with the official 20,000 of safe mode. Not after every merge, like Versus.
+name: Duel
+on:
+  pull_request:
+    paths: [sim/duel.cjs, .github/workflows/duel.yaml]
+  schedule:
+    - cron: "53 1-23/2 * * *"
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+    inputs:
+      ticks:
+        description: Ticks per duel
+        default: "20000"
+      safe:
+        description: Ticks of safe mode at the start
+        default: "5000"
+permissions:
+  contents: read
+concurrency:
+  group: duel-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # The two-hourly run is skipped when main has not changed since the last one.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: seen
+        if: github.event.schedule == '53 1-23/2 * * *'
+        with:
+          path: seen.txt
+          key: duel-seen-${{ github.sha }}
+      - id: decide
+        env:
+          SEEN: ${{ steps.seen.outputs.cache-hit }}
+        run: |
+          if [ "$SEEN" = true ]; then
+            echo "::notice title=Duel::main has not changed since the last run, so nothing was played."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            date -u > seen.txt
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+  duel:
+    name: Duel ${{ matrix.bot }} (map ${{ matrix.map }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        bot: [hivemind, tooangel, choreographer, quorum, kasamibot, overmind]
+        map: [1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # npm ci compiles the engine for about three minutes, so the result is kept until the lock file changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with:
+          path: node_modules
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Duel
+        env:
+          MAP: ${{ matrix.map }}
+          BOT: ${{ matrix.bot }}
+          TICKS: ${{ github.event.schedule == '23 8 * * *' && '60000' || inputs.ticks || '20000' }}
+          SAFE: ${{ github.event.schedule == '23 8 * * *' && '20000' || inputs.safe || '5000' }}
+        run: |
+          code=0
+          npm run duel -- "$BOT" --ticks "$TICKS" --map "$MAP" --safe "$SAFE" > out.txt 2>&1 || code=$?
+          cat out.txt
+          node tools/notice.cjs "Duel" out.txt
+          exit "$code"
