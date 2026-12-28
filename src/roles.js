@@ -1,5 +1,6 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 const economy = require('economy');
+const remote = require('remote');
 
 // Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
 // upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
@@ -15,6 +16,7 @@ function run(creep) {
   if (creep.memory.working && creep.store[RESOURCE_ENERGY] === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
 
+  if (remote.ROLES.includes(creep.memory.role)) return remote.act(creep) || haul(creep);
   if (creep.memory.role === 'hauler') return creep.memory.working ? haul(creep) : collect(creep);
   if (creep.memory.role === 'builder') {
     if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return idle(creep);
@@ -181,11 +183,15 @@ function deliver(creep) {
     (s) => s.structureType !== STRUCTURE_TOWER || s.store[RESOURCE_ENERGY] < s.store.getCapacity(RESOURCE_ENERGY) / 2,
   );
   const attacked = towers.length > 0 && creep.room.find(FIND_HOSTILE_CREEPS).length > 0;
+  // A remote hauler keeps its target while that is hungry: there are many, and each search for the closest is costly.
+  const kept = !attacked && creep.memory.role === 'remoteHauler' && urgent.find((s) => s.id === creep.memory.target);
   const target =
+    kept ||
     (attacked && creep.pos.findClosestByPath(towers)) ||
     creep.pos.findClosestByPath(urgent) ||
     creep.pos.findClosestByPath(towers);
   if (!target) return false;
+  if (creep.memory.role === 'remoteHauler') creep.memory.target = target.id;
   if (creep.transfer(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) creep.moveTo(target, { reusePath: 10 });
   return true;
 }
