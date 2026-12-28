@@ -8,11 +8,14 @@ const remote = require('remote');
 const settle = require('settle');
 const stats = require('stats');
 const situation = require('situation');
+const forget = require('forget');
 
 module.exports.loop = function () {
   for (const name in Memory.creeps) {
     if (!Game.creeps[name]) delete Memory.creeps[name];
   }
+  // Before the rooms, and also when none is owned: that is when a respawn must clear what the old colony left.
+  guard('forget', () => forget.run());
   for (const name in Game.rooms) {
     const room = Game.rooms[name];
     if (!room.controller || !room.controller.my) continue;
