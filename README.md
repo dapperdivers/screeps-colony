@@ -67,7 +67,7 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
 
 - `actionsPerTick`: actions per tick, counted as the engine does. It charges 0.2 CPU for each, so 20 actions cost 4 CPU.
   It is the same in every run of the same code, on any machine, so compare this one. The one exception is a colony whose
-  bucket runs empty (`bucketMin` below 0): the engine then skips ticks, and which ones depends on the machine.
+  bucket runs empty (`bucketMin` near 0): the engine then cuts ticks short or skips them, and which ones depends on the machine.
 - `cpuMean`: the mean of `Memory.stats.cpu`, read every tenth tick. `cpuMax` is the highest of the same samples. Both
   depend on the machine and its load.
 - `bucketMin`: the lowest CPU bucket after any tick. It starts at 10,000, and depends on the machine too.
