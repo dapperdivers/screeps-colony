@@ -74,8 +74,9 @@ function run(room) {
   for (const name in rooms) {
     if (!mineable(rooms[name])) continue;
     const { sources, controller } = rooms[name];
-    // A room we can't see hides its roads, so what we know about a route there stays until we see it again.
-    const old = (plan) => !plan.made || (Game.time >= plan.made + ROUTE_AGE && (Boolean(Game.rooms[name]) || !plan.path));
+    // A room we can't see hides its roads. Once some stand, a route there stays until we see it again.
+    const hidden = (plan) => roads.built(room.name) && !Game.rooms[name] && Boolean(plan.path);
+    const old = (plan) => !plan.made || (Game.time >= plan.made + ROUTE_AGE && !hidden(plan));
     const source = Object.values(sources).find(old);
     if (source) {
       lastSearch = Game.time;
@@ -131,7 +132,7 @@ function search(room, target, plan, from) {
   plan.made = Game.time;
   const goal = { pos: new RoomPosition(plan.x, plan.y, target), range: 1 };
   const { path, incomplete } = PathFinder.search(from, goal, {
-    ...roads.PATH_COSTS,
+    ...roads.searchCosts(room.name),
     maxOps: 6000,
     roomCallback: (name) => (name === room.name || name === target ? costs(room, name) : false),
   });

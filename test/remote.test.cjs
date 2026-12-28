@@ -194,6 +194,7 @@ test('one route is searched per tick, and stored', () => {
 test('a known route is only searched again while its room can be seen, because roads there are hidden otherwise', () => {
   world();
   rooms.EAST.sources.s.made = 100;
+  Memory.roads = { HOME: { made: 1, path: [], home: {}, built: true } };
   let searches = 0;
   const { dropSpot } = economy;
   economy.dropSpot = () => new Pos(40, 10, 'HOME');

@@ -163,3 +163,32 @@ test('a worker without work is recycled, after the next check has had time to fi
   Game.rooms.HOME.name = 'EAST'; // abroad it doesn't wait: hostiles may be why the work is gone
   assert.deepEqual(act([6, 11]).did, ['to 25,25']);
 });
+
+test('until a road stands, routes are searched and haulers sized as if there were none', () => {
+  const tiles = line(3);
+  const room = world({ tiles });
+  Memory.roads.HOME.home = { s: { perMove: 2, slower: 1.5 } };
+  const drawn = () => {
+    const set = [];
+    roads.attract({ set: (...a) => set.push(a) }, 'HOME', 'HOME');
+    return set.length;
+  };
+  roads.run(room);
+  assert.deepEqual(roads.searchCosts('HOME'), { plainCost: 1, swampCost: 5 });
+  assert.equal(drawn(), 0);
+  assert.deepEqual(roads.haulage('HOME', 's'), { perMove: 1, slower: 1 });
+  roads.run(world({ tiles, structures: [road(tiles[0])] }));
+  assert.equal(roads.searchCosts('HOME').plainCost, 4);
+  assert.ok(drawn() > 0);
+});
+
+test('roads in a room we can no longer see are remembered', () => {
+  world();
+  Memory.remote = { HOME: { EAST: { seen: 1, sources: {} } } };
+  Memory.roads.HOME.built = true;
+  roads.run(Game.rooms.HOME);
+  assert.equal(roads.built('HOME'), true);
+  delete Memory.remote;
+  roads.run(Game.rooms.HOME);
+  assert.equal(roads.built('HOME'), false);
+});

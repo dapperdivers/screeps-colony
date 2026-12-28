@@ -15,7 +15,8 @@ const WORN = 0.5; // share of its hits at which a road needs a repair
 const TOP_UP = 0.8; // and at which it gets one from a worker that is there anyway
 const FINISHED = 0.9; // share of a route that is road from which its haulers are built for roads: slow ones jam the others
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a worker takes it
-// Costs for PathFinder. A plain tile takes a hauler with one MOVE for two CARRY 3 ticks there and back, and a road 2.
+const MIN_LEVEL = 2; // controller level from which the routes are planned and roads are built
+// Costs for PathFinder once roads stand. Until then routes are searched as if there were no roads. A plain tile takes a hauler with one MOVE for two CARRY 3 ticks there and back, and a road 2.
 // The difference is kept smaller, because a detour to a road costs the other creeps time.
 const PATH_COSTS = { plainCost: 4, swampCost: 20, heuristicWeight: 3 };
 const ROAD_COST = 3;
@@ -105,13 +106,23 @@ function survey(tiles) {
   });
 }
 
-// Draws routes to the roads that stand or are planned. Call it before the tiles nobody may use are set.
+// Whether any road of this home's network stands.
+/** @param {string} home */
+const built = (home) => Boolean(networkOf(home) && networkOf(home).built);
+
+// What a route search costs. Without a standing road it is the plain search: these costs search much longer, and they
+// bend routes for roads that may never come.
+/** @param {string} home */
+const searchCosts = (home) => (built(home) ? PATH_COSTS : { plainCost: 1, swampCost: 5 });
+
+// Draws routes to the roads that stand or are planned, once some stand. Call it before the tiles nobody may use are set.
 /**
  * @param {CostMatrix} matrix
  * @param {string} home
  * @param {string} name
  */
 function attract(matrix, home, name) {
+  if (!built(home)) return;
   for (const id of keysOf(home)) {
     const [room, x, y] = id.split(',');
     if (room === name) matrix.set(Number(x), Number(y), ROAD_COST);
@@ -127,7 +138,7 @@ function attract(matrix, home, name) {
  */
 function homeRoute(room, to) {
   const { path, incomplete } = PathFinder.search(economy.dropSpot(room), { pos: to, range: 1 }, {
-    ...PATH_COSTS,
+    ...searchCosts(room.name),
     maxRooms: 1,
     roomCallback: () => {
       const matrix = new PathFinder.CostMatrix();
@@ -193,7 +204,7 @@ function makePlan(room, spawn, containers) {
     for (const plan of Object.values(record.sources)) if (plan.path) routes.push({ flow, tiles: unpack(plan.path) });
   }
   Memory.roads = Memory.roads || {};
-  Memory.roads[room.name] = { made: Game.time, path: pack(rank(routes)), home };
+  Memory.roads[room.name] = { made: Game.time, path: pack(rank(routes)), home, built: built(room.name) };
 }
 
 /**
@@ -210,9 +221,8 @@ function surplus(room) {
 function run(room) {
   jobs[room.name] = [];
   const spawn = room.find(FIND_MY_SPAWNS)[0];
-  if (!spawn || room.controller.level < 2) return;
-  const network = networkOf(room.name);
-  if (!network || Game.time >= network.made + REPLAN) {
+  if (!spawn || room.controller.level < MIN_LEVEL) return;
+  if (!networkOf(room.name) || Game.time >= networkOf(room.name).made + REPLAN) {
     // Containers stop decay and roads don't, so they come first.
     const containers = room.find(FIND_SOURCES).map(economy.sourceContainer);
     if (containers.every(Boolean) && economy.controllerContainer(room)) makePlan(room, spawn, containers);
@@ -226,6 +236,10 @@ function run(room) {
     for (const s of Game.rooms[name].find(FIND_STRUCTURES, { filter: isRoad })) standing[key(s.pos)] = s;
     for (const s of Game.rooms[name].find(FIND_MY_CONSTRUCTION_SITES, { filter: isRoad })) sites[key(s.pos)] = s;
   }
+  // A room we can't see may still have its roads.
+  const unseen = abroad(room.name).some(([name]) => !Game.rooms[name]);
+  const network = networkOf(room.name);
+  network.built = Object.keys(standing).length > 0 || (unseen && Boolean(network.built));
   const add = ({ id, pos }, urgent) => jobs[room.name].push({ id, x: pos.x, y: pos.y, room: pos.roomName, urgent });
   for (const site of Object.values(sites)) add(site, false);
   // Other sites are worth more, so their builders get the energy.
@@ -260,8 +274,7 @@ function nextCreep(room, pile) {
  * @returns {{ perMove: number, slower: number }}
  */
 function haulage(home, source) {
-  const network = networkOf(home);
-  return (network && network.home[source]) || { perMove: 1, slower: 1 };
+  return (built(home) && networkOf(home).home[source]) || { perMove: 1, slower: 1 };
 }
 
 // What a worker does each tick.
@@ -360,5 +373,5 @@ function stepAside(creep, pos) {
 }
 
 module.exports = {
-  PATH_COSTS, WORN, act, attract, haulage, isRoad, nextCreep, pack, rank, run, survey, travel, unpack,
+  act, attract, built, haulage, isRoad, nextCreep, pack, rank, run, searchCosts, survey, travel, unpack,
 };
