@@ -207,3 +207,36 @@ test('a tower site still limits upgraders to 2 when remote energy piles up', () 
   assert.equal(s({ upgraders: 1 }).role, 'upgrader');
   assert.equal(s({ upgraders: 2 }), null);
 });
+
+// Two filled sources. A source 20 tiles away needs 9 CARRY, 23 tiles away 10, 18 tiles away 8 and 40 tiles away 17.
+const short = (over, carry = 8, distance = 20) =>
+  colony({ sources: [source({ distance, energyPerTick: 10, carry }), source({ id: 'far', energyPerTick: 10, carry: 9 })], ...over });
+const ordered = (next) => [next.role, next.source, count(next.body, CARRY), count(next.body, MOVE)];
+
+test('once the income runs and capacity is 800, the need is split evenly over as few haulers as can be paid for', () => {
+  assert.deepEqual(ordered(nextCreep(short({}, 0, 23), 800)), ['hauler', 'near', 5, 5]);
+  assert.deepEqual(ordered(nextCreep(short({}, 0, 18), 800)), ['hauler', 'near', 8, 8]);
+  assert.deepEqual(ordered(nextCreep(short({}, 0, 40), 800)), ['hauler', 'near', 6, 6]);
+  assert.deepEqual(ordered(nextCreep(short({}, 0, 23), 1300)), ['hauler', 'near', 10, 10]);
+});
+
+test('a small shortage orders a hauler of the full even size', () => {
+  assert.deepEqual(ordered(nextCreep(short(), 800)), ['hauler', 'near', 5, 5]);
+  assert.deepEqual(ordered(nextCreep(short({}, 9, 23), 800)), ['hauler', 'near', 5, 5]);
+});
+
+test('below 800 capacity and during the opening a hauler has only the missing CARRY', () => {
+  assert.equal(count(nextCreep(short(), 750).body, CARRY), 1);
+  const opening = colony({ energy: 800, sources: [source({ carry: 3 })] });
+  assert.equal(count(nextCreep(opening, 800).body, CARRY), 1);
+});
+
+test('no hauler is ordered once the need is covered', () => {
+  assert.equal(nextCreep(short({}, 9), 800), null);
+});
+
+test('a source whose only hauler died gets a new one, fed by the other source', () => {
+  assert.deepEqual(ordered(nextCreep(short({}, 0), 800)), ['hauler', 'near', 5, 5]);
+  // With no other hauler left to fill the spawn, the harvester comes first.
+  assert.equal(nextCreep(colony({ sources: [source({ energyPerTick: 10, carry: 0 })] }), 800).role, 'harvester');
+});
