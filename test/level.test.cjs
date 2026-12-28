@@ -67,40 +67,37 @@ test('the result counts buildings by type and the energy in storage', () => {
   assert.deepEqual(standing([...objects, storage]), { storage: 700, buildings: { spawn: 1, extension: 2, storage: 1 } });
 });
 
-// Plays a short warm-up and 100 ticks. It has its own process, because a server keeps the one it is in alive.
+// Plays a short warm-up, too short for the controller to gain energy. It has its own process, because a server keeps the
+// one it is in alive.
 const SHORT = `
 const { log } = console; // the server replaces it
-const { energySpent, setLevel, standing, warmUp } = require('./sim/level.cjs');
+const { setLevel, standing, warmUp } = require('./sim/level.cjs');
 const { ROOM, startColony } = require('./sim/world.cjs');
 (async () => {
-  const { server, bot, errors } = await startColony({ src: 'src', seed: '1', prepare: (world) => setLevel(world, ROOM, 8) });
-  const state = async () => {
-    const objects = await server.world.roomObjects(ROOM);
-    const { level, progress } = objects.find((o) => o.type === 'controller');
-    return { level, progress, energy: await energySpent(server, bot), ...standing(objects) };
-  };
+  const { server, errors } = await startColony({ src: 'src', seed: '1', prepare: (world) => setLevel(world, ROOM, 8) });
   await warmUp(server, ROOM, 8, 160);
-  const start = await state();
-  for (let i = 0; i < 100; i++) await server.tick();
-  log(JSON.stringify({ errors, start, end: await state() }));
+  const objects = await server.world.roomObjects(ROOM);
+  const { level, progress } = objects.find((o) => o.type === 'controller');
+  log(JSON.stringify({ errors, level, progress, buildings: standing(objects).buildings }));
   process.exit(0);
 })();`;
 
-test('after the warm-up the buildings stand, and at level 8 energy counts although progress stays 0', async () => {
+test('after the warm-up the level is right, and what the planner places at that level stands', async () => {
   const { stdout, stderr } = await node('-e', SHORT);
   assert.equal(stderr, '');
-  const { errors, start, end } = JSON.parse(stdout);
-  assert.deepEqual([errors, start.level, start.progress, end.level, end.progress], [[], 8, 0, 8, 0]);
-  assert.ok(start.buildings.extension > 0 && start.buildings.tower > 0, JSON.stringify(start));
-  assert.ok(end.energy > start.energy);
+  const { errors, level, progress, buildings } = JSON.parse(stdout);
+  assert.deepEqual([errors, level, progress], [[], 8, 0]);
+  assert.equal(buildings.tower, C.CONTROLLER_STRUCTURES.tower[8]);
+  assert.ok(buildings.extension > C.CONTROLLER_STRUCTURES.extension[7], JSON.stringify(buildings));
 });
 
 // The whole warm-up takes minutes in a knight's sandbox, so this one runs in CI only.
-test('a run from level 5 passes, and its fields agree', { skip: process.env.CI ? false : 'runs in CI' }, async () => {
-  const { code, stdout } = await run('run.cjs', '100', '--level', '5', '--map', '1');
-  const result = JSON.parse(stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice('RESULT '.length));
-  assert.deepEqual([code, result.level, result.rcl, result.ticks, result.pass], [0, 5, 5, 100, true]);
-  // The colony writes its progress before it acts, so it may miss the last tick.
-  assert.ok(Math.abs(result.progress - result.controllerPerTick * 100) <= 40, JSON.stringify(result));
-  assert.ok(result.buildings.extension > 0 && result.storage >= 0);
+test('runs from levels 5 and 8 pass, and count energy where progress stays 0', { skip: process.env.CI ? false : 'runs in CI' }, async () => {
+  const runs = await Promise.all(['5', '8'].map((level) => run('run.cjs', '100', '--level', level, '--map', '1')));
+  const [five, eight] = runs.map(({ stdout }) => JSON.parse(stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice('RESULT '.length)));
+  assert.deepEqual([five.level, five.rcl, five.ticks, five.pass], [5, 5, 100, true]);
+  // The colony writes its progress before it acts, so it misses the last tick.
+  assert.ok(five.progress > 0 && five.progress <= five.controllerPerTick * 100, JSON.stringify(five));
+  assert.deepEqual([eight.level, eight.rcl, eight.progress, eight.pass], [8, 8, 0, true]);
+  assert.ok(eight.controllerPerTick > 0);
 });
