@@ -217,7 +217,7 @@ test('only when the controller is about to lose a level does the creep nearest t
 
 const drop = (x, y, amount) => at(x, y, { id: `${x},${y}`, resourceType: 'energy', amount });
 
-test('haulers at a source take different piles, and wait there until they are full', () => {
+test('haulers at a source take different piles, and wait there for more', () => {
   const miner = creep('miner', 9, 26, { work: 5, source: 'west' });
   const haulers = [creep('hauler', 11, 25, { work: 0, source: 'west' }), creep('hauler', 12, 25, { work: 0, source: 'west', energy: 20 })];
   rebuilding({ creeps: [miner, ...haulers], dropped: [drop(11, 24, 6), drop(11, 26, 4)] });

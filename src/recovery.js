@@ -261,8 +261,8 @@ function fetch(creep, home, yard) {
   return Boolean(stock || source);
 }
 
-// Fills a hauler at its source. Each miner's pile loses at least 1 of the 4 energy it gets per tick, unless it is picked
-// up at once, so haulers share the piles out among them and wait there until they are full.
+// Fills a hauler at its source. Every pile loses at least 1 energy per tick, so haulers there take different ones. They
+// leave when they are full, or half full with nothing beside them.
 /**
  * @param {Creep} creep
  * @param {RoomPosition} yard
