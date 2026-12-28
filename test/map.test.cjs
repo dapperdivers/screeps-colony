@@ -237,8 +237,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
-  // The run with GCL follows the long runs. Five start at a level, always on map 1, then three on the wide fixed maps and three on the poor ones.
-  assert.deepEqual(started, ['bad', 'good', '1', 'bad', 'good', '1', '1', '1', '1', '1', '1', '2', '3', '1', '2', '3']);
+  // The run with GCL follows the long runs. Five start at a level, always on map 1, then three on the wide fixed maps, three on the poor ones and the contest.
+  assert.deepEqual(started, ['bad', 'good', '1', 'bad', 'good', '1', '1', '1', '1', '1', '1', '2', '3', '1', '2', '3', '1']);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
