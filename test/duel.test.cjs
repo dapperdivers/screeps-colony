@@ -88,12 +88,14 @@ test('the report says when each side had what, how long our rooms were closed an
   const side = { energy: 1, rooms: 1, rcl: 1, spawns: 1, spawnLostAt: null, creeps: 1, lost: 0, damage: 0, cpuMax: 1, errors: 0, errorKinds: [], history };
   const rooms = control(
     [
-      { room: 'W2N1', reservation: { user: 'b' } },
+      { room: 'W2N1', reservation: { user: 'b', endTime: 101 } },
       { room: 'W1N1', user: 'a', level: 3 },
       { room: 'W3N1' },
-      { room: 'W4N1', reservation: { user: '2' } },
+      { room: 'W4N1', reservation: { user: '2', endTime: 5000 } },
+      { room: 'W5N1', reservation: { user: 'b', endTime: 100 } }, // run out
     ],
     ['a', 'b'],
+    100,
   );
   const lines = report('hivemind', { ticks: 5000, seed: '1', safe: 0, closedTicks: 1500, control: rooms, sides: [side, side] });
   const text = lines.join('\n');
@@ -105,6 +107,7 @@ test('the report says when each side had what, how long our rooms were closed an
     'room W2N1 at the end: reserved by hivemind',
     'room W3N1 at the end: reserved by nobody',
     'room W4N1 at the end: reserved by invaders',
+    'room W5N1 at the end: reserved by nobody',
   ]);
   const published = notice('Duel', text);
   for (const line of lines.filter((l) => /^(tick|neighbor|room) /.test(l))) assert.ok(published.includes(line), line);

@@ -193,7 +193,6 @@ function run(command, args, options) {
   });
 }
 
-// Returns null if the run did not finish, for example because the colony code made run.cjs throw.
 // One side of the duel, in the shape of a sim/run.cjs result: only what a duel measures.
 function duelResult({ ticks, closedTicks, remoteRaids, sides: [ours] }) {
   const { energy, spawns, rooms, rcl, creeps, cpuMax } = ours;
@@ -212,6 +211,7 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
   return duelResult(played);
 }
 
+// Returns null if the run did not finish, for example because the colony code made run.cjs throw.
 async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,

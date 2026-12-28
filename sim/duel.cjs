@@ -27,13 +27,14 @@ const INVADER_USER = '2'; // the game's own id for its invaders
  * Who owns or has reserved each room that has a controller: 'ours', 'theirs', 'invaders' or null.
  * @param {Array<Record<string, any>>} controllers
  * @param {string[]} ids the user ids of our colony and of the bot
+ * @param {number} now the game time: the engine leaves a reservation that has run out in a room it no longer processes
  */
-function control(controllers, [ours, theirs]) {
+function control(controllers, [ours, theirs], now) {
   const who = (id) => (id === ours ? 'ours' : id === theirs ? 'theirs' : id === INVADER_USER ? 'invaders' : null);
   return controllers
     .map(({ room, user, level, reservation }) => {
       if (user && level > 0) return { room, owner: who(user) };
-      return { room, reserver: reservation ? who(reservation.user) : null };
+      return { room, reserver: reservation && reservation.endTime > now ? who(reservation.user) : null };
     })
     .sort((a, b) => a.room.localeCompare(b.room));
 }
@@ -115,7 +116,7 @@ async function duel(dirs, { ticks, seed, safe }) {
     return {
       seed, ticks, safe,
       ...remote.seen,
-      control: control(await db['rooms.objects'].find({ type: 'controller' }), sides.map((s) => s.bot.id)),
+      control: control(await db['rooms.objects'].find({ type: 'controller' }), sides.map((s) => s.bot.id), await server.world.gameTime),
       seconds: Math.round((Date.now() - started) / 1000),
       sides: sides.map(({ home, errors, lost, damage, spawnLostAt, cpuMax, history }) => ({
         home, ...history[history.length - 1], lost, damage, spawnLostAt, cpuMax: Number(cpuMax.toFixed(2)),
