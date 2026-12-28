@@ -59,6 +59,8 @@ GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as sev
 with two sources that another player owns, and one with a single free source. Behind the free one lies a room to mine.
 The seed still picks the terrain. It goes with neither `--wide` nor a scenario. With `--reserved` too (`"reserved": true`
 in `lab.json`), the other player also reserves the free neighbor, so only the rooms behind it are left to mine.
+With `--lapse` instead (`"lapse": true`), it owns the room behind the free neighbor, and reserves the free neighbor from
+tick 5,000: the time left grows for 800 ticks and then runs down, so the room is free again from tick 6,600.
 
 ```
 node sim/run.cjs 1500 --map 1 --poor
@@ -163,7 +165,7 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `gcl` and `scenario`; the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `gcl` and `scenario`; the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -179,7 +181,7 @@ Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays e
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
-for a second room. `"poor": true` plays the poor maps. The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+for a second room. `"poor": true` plays the poor maps (with `"reserved"` or `"lapse"`, see "A poor map"). The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and

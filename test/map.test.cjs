@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('crypto');
 const { EventEmitter } = require('events');
 const { HOME, generateMap } = require('../sim/map.cjs');
+const { addLapse, lapseLeft } = require('../sim/world.cjs');
 const { seeds, main, RAID_TICKS } = require('../sim/bench.cjs');
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => String(i + 1));
@@ -373,6 +374,34 @@ test("on a poor map every source and controller outside the rival's room can be 
       }
     }
   }
+});
+
+test('a lapse map is the poor map with the far room taken, and names the free neighbor', () => {
+  for (const seed of SEEDS) {
+    const poor = generateMap(seed, { poor: true });
+    const { lapse, ...map } = generateMap(seed, { poor: true, lapse: true });
+    assert.equal(map.rooms[lapse].objects.filter((o) => o.type === 'source').length, 1, seed);
+    const far = map.rooms[OUTER[lapse]].objects.find((o) => o.type === 'controller');
+    assert.equal(far.taken, true, seed);
+    delete far.taken;
+    assert.deepEqual(map, poor, seed);
+  }
+});
+
+test('the rival reserves the free neighbor of a lapse map from tick 5,000 until tick 6,600', async () => {
+  assert.deepEqual([4999, 5000, 5799, 5800].map(lapseLeft), [null, 1, 800, null]);
+  let time = 100;
+  const set = [];
+  let others = 0;
+  const server = {
+    afterTick: async () => others++,
+    common: { storage: { db: { 'rooms.objects': { update: async (query, { $set }) => set.push($set.reservation.endTime - time) } } } },
+    world: { get gameTime() { return Promise.resolve(time); } },
+  };
+  addLapse(server, 'W0N2');
+  for (let tick = 1; tick <= 6000; tick++, time++) await server.afterTick();
+  assert.equal(others, 6000);
+  assert.deepEqual([set.length, set[0], set.at(-1)], [800, 1, 800]);
 });
 
 test('a reserved poor map is the poor map with the free neighbor reserved', () => {
