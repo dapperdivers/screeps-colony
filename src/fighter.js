@@ -1,0 +1,185 @@
+// Clears invaders out of a neighbor room we mine. They never leave a room by themselves, so without it the room stays
+// closed for the rest of their life. remote.js orders it and calls it.
+// One with ATTACK comes first and kills the melee invader: with the same energy RANGED_ATTACK loses to a boosted one. An
+// invader that only shoots runs from everything closer than 3 tiles, so nobody catches it. But it stands still at 3, where
+// one with RANGED_ATTACK beats it. So a pair takes one of each, one after the other.
+const { armed } = require('defense');
+
+const INVADER = 'Invader'; // the game's own creeps. A player's creep is only fought after it has hurt one of ours.
+const PAIR = 130; // energy for one ATTACK and the MOVE that carries it
+const PAIRS = 6; // of these in a fighter: what the ten extensions of level 3 can pay for. More only when that would lose.
+// Against one that shoots. It is slow, but the enemy comes to it, and TOUGH is the cheapest way to outlast 30 damage per
+// tick. Four RANGED_ATTACK with four MOVE cost the same and lose.
+/** @type {BodyPartConstant[]} */
+const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_ATTACK, RANGED_ATTACK, RANGED_ATTACK, MOVE];
+const SHOOTER_COST = 800;
+const MARGIN = 1.5; // how many times longer than its enemies a fighter must last
+const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy before the room is left to the scouts
+const MAX_ENEMIES = 2; // armed creeps in a room it goes to
+const SHOOTING_RANGE = 3;
+
+// What one creep does to another per tick in melee range, with the parts that still work.
+/** @param {Creep} creep */
+function damage(creep) {
+  let total = 0;
+  for (const { type, hits, boost } of creep.body) {
+    if (hits === 0) continue;
+    if (type === ATTACK) total += ATTACK_POWER * (boost ? BOOSTS[ATTACK][boost].attack : 1);
+    if (type === RANGED_ATTACK) total += RANGED_ATTACK_POWER * (boost ? BOOSTS[RANGED_ATTACK][boost].rangedAttack : 1);
+  }
+  return total;
+}
+
+// Hits it takes to kill a creep. Boosted TOUGH parts take less damage each.
+/** @param {Creep} creep */
+function toughness(creep) {
+  return creep.body.reduce((n, { type, hits, boost }) => {
+    return n + hits / (type === TOUGH && boost ? BOOSTS[TOUGH][boost].damage : 1);
+  }, 0);
+}
+
+// Hits all these creeps together can heal per tick, side by side.
+/** @param {Creep[]} creeps */
+function healing(creeps) {
+  const heals = creeps.flatMap((c) => c.body.filter((p) => p.type === HEAL && p.hits > 0));
+  return heals.reduce((n, { boost }) => n + HEAL_POWER * (boost ? BOOSTS[HEAL][boost].heal : 1), 0);
+}
+
+// The enemies in a room, as Memory keeps them after our creeps have fled, or null when nothing should fight them:
+// the melee one, the one that only shoots, or both. `hits` and `heal` are the one to kill, `damage` is what all do.
+/**
+ * @param {Room} room
+ * @param {Creep[]} hostiles
+ * @param {any} before what was written down the last time
+ */
+function assess(room, hostiles, before) {
+  const fighting = hostiles.filter(armed);
+  if (fighting.length > MAX_ENEMIES) return null;
+  const known = (c) => Boolean(before && before.id === c.id);
+  // One that has lost its ATTACK in a fight is finished off.
+  const melee = fighting.filter((c) => c.getActiveBodyparts(ATTACK) > 0 || (known(c) && before.melee));
+  if (melee.length > 1) return null;
+  const [shooter] = fighting.filter((c) => !melee.includes(c));
+  const [first] = [...melee, shooter];
+  const hurt = fighting.every((c) => c.owner.username === INVADER) || (fighting.length === 1 && ((known(first) && before.hurt) || hasHurt(room, first)));
+  const all = fighting.reduce((n, c) => n + damage(c), 0);
+  const heal = healing(hostiles);
+  return {
+    id: first.id,
+    hurt,
+    ...(melee[0] && { melee: { hits: Math.ceil(toughness(melee[0])), damage: all, heal } }),
+    ...(shooter && { shooter: { hits: Math.ceil(toughness(shooter)), damage: damage(shooter), heal } }),
+  };
+}
+
+// Whether this creep hit one of ours in the last tick. A dead one has left a tombstone.
+/**
+ * @param {Room} room
+ * @param {Creep} enemy
+ */
+function hasHurt(room, enemy) {
+  const targets = room
+    .getEventLog()
+    .flatMap((e) => (e.event === EVENT_ATTACK && e.objectId === enemy.id ? [e.data.targetId] : []));
+  if (targets.length === 0) return false;
+  const ours = [
+    ...room.find(FIND_MY_CREEPS),
+    ...room.find(FIND_TOMBSTONES).flatMap((t) => (t.creep.my ? [t.creep] : [])),
+  ];
+  return ours.some(({ id }) => targets.includes(id));
+}
+
+// Whether a fighter clearly wins against one enemy.
+/**
+ * @param {{ hits: number, damage: number, heal: number }} enemy
+ * @param {number} power what the fighter does per tick
+ * @param {number} size its body parts
+ */
+function wins(enemy, power, size) {
+  const net = power - enemy.heal;
+  return net > 0 && (size * 100) / enemy.damage >= (MARGIN * enemy.hits) / net;
+}
+
+// The body against a melee enemy, or null if none we can pay for clearly wins.
+/**
+ * @param {{ hits: number, damage: number, heal: number }} enemy
+ * @param {number} capacity
+ * @returns {BodyPartConstant[] | null}
+ */
+function meleeBody(enemy, capacity) {
+  const most = Math.min(Math.floor(capacity / PAIR), MAX_CREEP_SIZE / 2);
+  for (let pairs = Math.min(most, PAIRS); pairs > 0 && pairs <= most; pairs++) {
+    // The parts in front break first. The last MOVE keeps it walking.
+    if (wins(enemy, pairs * ATTACK_POWER, 2 * pairs)) return [...new Array(pairs - 1).fill(MOVE), ...new Array(pairs).fill(ATTACK), MOVE];
+  }
+  return null;
+}
+
+// The same against one that only shoots.
+/**
+ * @param {{ hits: number, damage: number, heal: number }} enemy
+ * @param {number} capacity
+ * @returns {BodyPartConstant[] | null}
+ */
+function shooterBody(enemy, capacity) {
+  const power = SHOOTER.filter((part) => part === RANGED_ATTACK).length * RANGED_ATTACK_POWER;
+  return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length) ? SHOOTER : null;
+}
+
+// The body to order next for a closed room, or null. Half a victory opens no room, so it must win against all of them.
+/**
+ * @param {any} record
+ * @param {number} capacity
+ */
+function wanted({ threat, fighters = 0 }, capacity) {
+  if (!threat || !threat.hurt || fighters >= MAX_FIGHTERS) return null;
+  const bodies = [];
+  if (threat.melee) bodies.push(meleeBody(threat.melee, capacity));
+  if (threat.shooter) bodies.push(shooterBody(threat.shooter, capacity));
+  return bodies.every(Boolean) ? bodies[0] : null;
+}
+
+const weaponAgainst = (threat) => (threat.melee ? ATTACK : RANGED_ATTACK);
+
+// Whether this fighter can do something about the enemies on record. One that has lost its weapons can't: it goes home,
+// where the tower heals it.
+/**
+ * @param {Creep} creep
+ * @param {any} threat
+ */
+const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst(threat) && p.hits > 0);
+
+// Goes to its room and attacks the enemy there that it is made for. With none left it stays as a guard, until another
+// room needs it. From an enemy it must not fight it goes home.
+/**
+ * @param {Creep} creep
+ * @param {Record<string, any>} rooms Memory.remote of its home
+ */
+function act(creep, rooms) {
+  const { memory } = creep;
+  const worth = ({ hostile, threat }) => Boolean(hostile && threat && threat.hurt && suits(creep, threat));
+  if (!worth(rooms[memory.room])) memory.room = Object.keys(rooms).find((name) => worth(rooms[name])) || memory.room;
+  const record = rooms[memory.room];
+  const flees = record.hostile && !worth(record);
+  const room = flees ? memory.home : memory.room;
+  if (creep.room.name !== room || flees) return void creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 20 });
+  // It also finishes one that has just lost its last weapon.
+  const [last] = creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy });
+  const melee = (c) => c.getActiveBodyparts(ATTACK) > 0;
+  const enemy =
+    last ||
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: melee }) ||
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: armed });
+  if (!enemy) return void creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 20, maxRooms: 1 });
+  memory.enemy = enemy.id;
+  if (creep.getActiveBodyparts(RANGED_ATTACK) > 0) {
+    creep.rangedAttack(enemy);
+    if (!creep.pos.inRangeTo(enemy, SHOOTING_RANGE)) creep.moveTo(enemy, { range: SHOOTING_RANGE, reusePath: 0, maxRooms: 1 });
+    return;
+  }
+  creep.attack(enemy);
+  // Also when it is beside the enemy, so that one that walks away doesn't escape.
+  creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
+}
+
+module.exports = { act, assess, suits, wanted };

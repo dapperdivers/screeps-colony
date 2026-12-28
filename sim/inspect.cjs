@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed] [--level 2-8]
 const path = require('path');
+const { parseLevel, setLevel, warmUp } = require('./level.cjs');
 const { ROOM, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. Keep this one for the report.
@@ -19,6 +20,9 @@ const energyOf = (o) => (o.type === 'energy' ? o.energy : o.store && o.store.ene
 const isPool = (o) => o && (o.type === 'spawn' || o.type === 'extension');
 const at = (o) => `${o.room},${o.x},${o.y}`;
 
+// All energy outside the sources.
+const storedIn = (objects) => objects.filter((o) => o.type !== 'source').reduce((sum, o) => sum + energyOf(o), 0);
+
 // A dead creep gives back part of its body's cost, less the older it was (engine: creeps/_die.js).
 function corpseEnergy(tombstone) {
   const lifeRate = (0.2 * tombstone.creepTicksToLive) / (tombstone.creepBody.includes('claim') ? 600 : 1500);
@@ -27,9 +31,12 @@ function corpseEnergy(tombstone) {
 
 /**
  * Follows a run. `objects` are the room objects before the first tick; then call `tick` with the objects and the
- * event log entries after each tick.
+ * event log entries after each tick. With `running`, the colony already has creeps and stores: `stored` is then what it
+ * holds more than at the start.
  */
-function createTracker(objects) {
+function createTracker(objects, running = false) {
+  const start = running ? storedIn(objects) : 0;
+  const freeAtStart = running ? 0 : SPAWN_START;
   let before = new Map(objects.map((o) => [o._id, o]));
   const totals = { harvested: 0, controller: 0, bodies: 0, free: 0, recovered: 0, buildings: 0, decayed: 0 };
   const sources = new Map(); // id -> { source, harvested }
@@ -99,11 +106,11 @@ function createTracker(objects) {
   }
 
   function summary() {
-    const stored = [...before.values()].filter((o) => o.type !== 'source').reduce((sum, o) => sum + energyOf(o), 0);
+    const stored = storedIn([...before.values()]) - start;
     const used = {
       controller: totals.controller,
       // Less the energy that was never harvested, and what dead creeps gave back.
-      creeps: totals.bodies - SPAWN_START - totals.free - totals.recovered,
+      creeps: totals.bodies - freeAtStart - totals.free - totals.recovered,
       buildings: totals.buildings,
       decayed: totals.decayed,
       stored,
@@ -111,8 +118,9 @@ function createTracker(objects) {
     const imbalance = totals.harvested - Object.values(used).reduce((a, b) => a + b, 0);
     return {
       ticks,
+      running,
       harvested: totals.harvested,
-      free: SPAWN_START + totals.free,
+      free: freeAtStart + totals.free,
       made: totals.free,
       bodies: totals.bodies,
       recovered: totals.recovered,
@@ -151,7 +159,7 @@ function drawRoom(terrain, objects) {
 const percent = (part, whole) => `${whole ? ((100 * part) / whole).toFixed(1) : '0.0'}%`;
 
 function report(summary, terrain, errors = []) {
-  const { ticks, harvested, free, made, bodies, recovered, used, imbalance } = summary;
+  const { ticks, running, harvested, free, made, bodies, recovered, used, imbalance } = summary;
   const row = (label, value) => `  ${label.padEnd(12)}${String(value).padStart(8)}  ${percent(value, harvested).padStart(6)}`;
   const lines = [`Ran ${ticks} ticks, ${errors.length} errors`];
   if (errors.length) lines.push(`  first: ${errors[0].split('\n')[0]}`);
@@ -168,14 +176,14 @@ function report(summary, terrain, errors = []) {
   lines.push(
     'Energy in',
     row('harvested', harvested),
-    `  free from spawn: ${free} (${SPAWN_START} at the start, then ${made} made while under ${SPAWN_CAPACITY})`,
+    `  free from spawn: ${free} (${running ? '' : `${SPAWN_START} at the start, then `}${made} made while under ${SPAWN_CAPACITY})`,
     'Where it went (share of harvested)',
     row('controller', used.controller),
     row('creeps', used.creeps),
     `    = bodies ${bodies} - free ${free}${recovered ? ` - from corpses ${recovered}` : ''}`,
     row('buildings', used.buildings),
     row('decayed', used.decayed),
-    row('still stored', used.stored),
+    row(running ? 'stored more' : 'still stored', used.stored),
     `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})`,
     'Creeps, share of ticks   working  moving  neither',
   );
@@ -204,20 +212,25 @@ function report(summary, terrain, errors = []) {
 async function main(args) {
   let ticks = 1500;
   let seed = null;
-  for (let i = 0; i < args.length; i++) {
-    if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
-    else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
-    else {
-      console.error('Usage: npm run inspect -- [ticks] [--map seed]');
-      return 2;
-    }
-  }
-  const { server, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed });
+  let level = null;
   try {
+    for (let i = 0; i < args.length; i++) {
+      if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
+      else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
+      else if (args[i] === '--level') level = parseLevel(args[++i]);
+      else throw new Error(`can't use ${args[i]}`);
+    }
+  } catch (err) {
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed] [--level 2-8]`);
+    return 2;
+  }
+  const { server, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  try {
+    if (level) await warmUp(server, ROOM, level);
     const { db, env } = server.common.storage;
     const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
     let objects = await read();
-    const tracker = createTracker(objects);
+    const tracker = createTracker(objects, level !== null);
     for (let i = 0; i < ticks; i++) {
       await server.tick();
       // A room keeps its last log while nothing happens in it, so only rooms with creeps are read.

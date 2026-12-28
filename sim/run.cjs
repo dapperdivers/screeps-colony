@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|siege|wipe|wipe-creeps]
-// [--src dir] [--json file]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--level 2-8]
+// [--scenario raid|siege|wipe|wipe-creeps] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
+// --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps (sim/wipe.cjs). Both also fail if the
 // colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
+const levels = require('./level.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -26,6 +28,16 @@ const seed = opt('--map', null);
 if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   console.error('--map needs a seed');
   process.exit(2);
+}
+let level = null;
+if (args.includes('--level')) {
+  try {
+    level = levels.parseLevel(opt('--level'));
+    if (args.includes('--scenario')) throw new Error('--level and --scenario cannot be combined: a scenario sets its own level');
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
 }
 const scenario = opt('--scenario', null);
 const wipe = (name) => ({ minTicks: wipes.TICKS, prepare: wipes.prepare, create: (world) => wipes.createWipe(world, ROOM, name) });
@@ -47,19 +59,26 @@ if (chosen && ticks < chosen.minTicks) {
 }
 
 async function main() {
-  // A scenario changes the colony after the bot is added and before the server starts.
-  const prepare = chosen ? (world, spawn) => chosen.prepare(world, ROOM, spawn) : null;
+  // A scenario or a level changes the colony after the bot is added and before the server starts.
+  let prepare = null;
+  if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
+  if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
   const { server, bot, errors, rooms } = await startColony({ src, seed, prepare });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
   try {
+    if (level) await levels.warmUp(server, ROOM, level);
+    const before = level ? levels.WARM_UP : 0; // ticks the game has played when the run starts
+    const energyAtStart = await levels.energySpent(server, bot);
+    let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
       if (played) await played.tick(i);
+      if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
       if (i % 10 && i !== ticks) continue;
       const memory = JSON.parse((await bot.memory) || '{}');
       last = memory.stats || last;
@@ -69,8 +88,11 @@ async function main() {
       if (i % 250 === 0) console.log(`tick ${i}: ${JSON.stringify(last)}`);
     }
     const room = last && last.rooms[ROOM];
+    const energyAtEnd = await levels.energySpent(server, bot);
+    const objects = await server.world.roomObjects(ROOM);
     const result = {
       ...(seed !== null && { seed }),
+      ...(level && { level }),
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
       rcl: room ? room.rcl : 0,
@@ -80,10 +102,14 @@ async function main() {
       maxDeadTicks,
       errors: errors.length,
       // Hits of every container that stands at the end, to see whether repairs keep up. A new one has 250,000.
-      containers: (await server.world.roomObjects(ROOM)).filter((o) => o.type === 'container').map((o) => o.hits),
+      containers: objects.filter((o) => o.type === 'container').map((o) => o.hits),
+      controllerPerTick: Number(((energyAtEnd - energyAtStart) / ticks).toFixed(3)),
+      ...levels.standing(objects),
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
-    result.pass = Boolean(room) && last.tick >= ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
+    result.pass = Boolean(room) && last.tick >= before + ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
+    // A colony that starts above level 1 has not proved anything by its level.
+    if (level) result.pass = result.pass && energyAtEnd > energyBeforeLast;
     if (played) {
       const { pass, ...outcome } = played.result();
       Object.assign(result, outcome, { pass: result.pass && pass });
