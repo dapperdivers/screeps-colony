@@ -175,8 +175,8 @@ function addOuterExit(rng, room, { side, from }) {
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
 // With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
 // behind it. The home room and the neighbors are the same either way.
-function generateMap(seed, { wide = false, poor = false, reserved = false } = {}) {
-  if (poor) return generatePoor(seed, reserved);
+function generateMap(seed, { wide = false, poor = false, reserved = false, lapse = false } = {}) {
+  if (poor) return generatePoor(seed, { reserved, lapse });
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -215,7 +215,9 @@ function generateMap(seed, { wide = false, poor = false, reserved = false } = {}
 
 // Two neighbors: one with two sources that another player owns, one with one free source. Behind the free one lies a
 // room to mine, as on a wide map. With `reserved` the rival reserves the free neighbor too, and the terrain is the same.
-function generatePoor(seed, reserved = false) {
+// With `lapse` the rival owns that far room, and `lapse` in the result names the free neighbor, which it reserves for a
+// while during the run (sim/world.cjs).
+function generatePoor(seed, { reserved = false, lapse = false } = {}) {
   const rng = random(`${seed}/poor`);
   const mineralRng = random(`${seed}/poor/minerals`);
   const sides = Object.keys(SIDES);
@@ -246,8 +248,9 @@ function generatePoor(seed, reserved = false) {
   const { exit: next } = addOuterExit(rng, near, free);
   const outer = mineable(next, between(rng, 1, 2));
   rooms[SIDES[free.side].outer] = outer;
+  if (lapse) outer.objects.find((o) => o.type === 'controller').taken = true;
   rooms[SIDES[free.side].far] = addOuterExit(rng, outer, next).behind;
-  return { spawn: { x: spawn.x, y: spawn.y }, rooms };
+  return { spawn: { x: spawn.x, y: spawn.y }, rooms, ...(lapse && { lapse: SIDES[free.side].room }) };
 }
 
 // The same room seen in a mirror: left becomes right.

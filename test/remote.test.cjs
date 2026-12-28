@@ -1005,3 +1005,59 @@ test('a scout for a far room leaves home by way of the neighbor, not by a path o
   at('WEST');
   assert.deepEqual(goals, ['WEST', 'CORNER']);
 });
+
+// EAST as a scout finds it at tick 1000 with this controller, then nobody there.
+function seenHeld(controller) {
+  world();
+  visible({ controller });
+  remote.run(home());
+  Game.rooms = {};
+}
+const scoutedAt = (time) => {
+  Game.time = time;
+  return next()?.role === 'scout';
+};
+const held = (ticksToEnd) => ({ reservation: { username: 'other', ticksToEnd } });
+
+test('a reserved room is not scouted before the reservation can have ended, and is after it', () => {
+  seenHeld(held(2000));
+  assert.equal(rooms.EAST.until, 3000);
+  assert.deepEqual([scoutedAt(1301), scoutedAt(3000), scoutedAt(3001)], [false, false, true]);
+});
+
+test('a reserved room is scouted after 300 ticks when its end is earlier or unknown', () => {
+  for (const controller of [held(10), { reservation: { username: 'other' } }]) {
+    seenHeld(controller);
+    assert.equal(rooms.EAST.taken, true);
+    assert.deepEqual([scoutedAt(1300), scoutedAt(1301)], [false, true]);
+  }
+});
+
+test('a room with an owner is not scouted again before 5,000 ticks', () => {
+  seenHeld({ owner: { username: 'other' } });
+  assert.deepEqual([scoutedAt(1301), scoutedAt(6000), scoutedAt(6001)], [false, false, true]);
+});
+
+test('a room seen free again orders its miner at once, without another scout', () => {
+  seenHeld(held(100));
+  Game.time = 1301;
+  visible({ controller: {} });
+  remote.run(home());
+  assert.deepEqual([rooms.EAST.taken, rooms.EAST.until], [false, undefined]);
+  assert.equal(next().role, 'remoteMiner');
+});
+
+test('a reservation that has run out counts as none', () => {
+  for (const [ticksToEnd, taken] of [[0, false], [1, false], [2, true]]) {
+    seenHeld(held(ticksToEnd));
+    assert.equal(rooms.EAST.taken, taken, `${ticksToEnd}`);
+  }
+});
+
+test('a room reserved again gets the new end', () => {
+  seenHeld(held(100));
+  Game.time = 1400;
+  visible({ controller: held(900) });
+  remote.run(home());
+  assert.equal(rooms.EAST.until, 2300);
+});

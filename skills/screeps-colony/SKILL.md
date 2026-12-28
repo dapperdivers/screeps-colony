@@ -18,7 +18,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 2000 --level 6 --map 1` | Starts at controller level 6 (2 to 8), after a warm-up of 1,500 ticks in which the planner's sites are finished for free. Read `controllerPerTick`, `storage` and `buildings`; `compare` and `inspect` take `--level` too | Sandbox, a minute or two |
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --gcl 2` | May own two rooms (`--gcl` 2 to 8; `compare`, `inspect` and `"gcl"` in `lab.json` too). `RESULT` has `controllerEnergy` (all rooms) and `rooms` | Sandbox, about a minute |
-| `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too; `--reserved` with it has the free neighbor reserved by that player | Sandbox, about a minute |
+| `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too; `--reserved` with it has the free neighbor reserved by that player, `--lapse` only from tick 5,000 to 6,600, with the far room owned | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
@@ -151,6 +151,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - On the poor maps (#99) the rooms behind the neighbors opening at level 3 gave +12.9%. Reserving from 650 capacity gave
   +1.7% on maps 1 to 3. Seven extensions beside poor neighbors gave +13.7% on the poor maps (everywhere: -4.8% on 1 to
   3). Behind a reserved neighbor the rooms can be mined; behind an owned one they can't (`--reserved`). Limits on extension sites and even haulers from 550 did not pay once the far rooms were open.
+- A neighbor somebody only reserved is looked at again after 300 ticks, or when its reservation can end (#106): +6.1% on
+  `--lapse`. Waiting there with the scout, or reserving it first, added nothing. `lab.json` takes `maps` as numbers only.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).

@@ -43,7 +43,9 @@ const MAX_RESERVERS = 3; // reservers in a row that never arrived before a room 
 // again within 500 ticks after the room is clear, and the scout, the miner and its way there need the rest.
 const AVOID_TICKS = 200;
 const FIGHT_TICKS = 200; // how long after an armed hostile was last seen a fighter is still ordered
-const RECHECK_TICKS = 5000; // when a room somebody else held is looked at again
+const RECHECK_TICKS = 5000; // when a room another player owns is looked at again
+// And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
+const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is given up
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
@@ -146,7 +148,11 @@ function needsScout(record) {
   if (record.scouts >= MAX_SCOUTS) return false;
   if (record.hostile) return Game.time > record.hostile + AVOID_TICKS;
   if (!record.seen) return true;
-  return Boolean(record.taken) && (record.claimed === undefined || Game.time > record.seen + RECHECK_TICKS);
+  if (!record.taken) return false;
+  if (record.claimed === undefined) return true;
+  if (record.claimed) return Game.time > record.seen + RECHECK_TICKS;
+  // A reservation can't end before the time it had left when it was last seen.
+  return Game.time > Math.max(record.seen + RESERVED_RECHECK_TICKS, record.until || 0);
 }
 
 /** @param {Room} room */
@@ -251,7 +257,12 @@ function look(room, record) {
     record.sources = {};
     return;
   }
-  record.taken = Boolean(controller && (controller.owner || (controller.reservation && !isMe(controller.reservation.username))));
+  // The engine leaves a reservation that has run out in place until it processes the room again.
+  const held = controller && controller.reservation;
+  const foreign = held && !(held.ticksToEnd <= 1) && !isMe(held.username) ? held : null;
+  record.taken = Boolean(controller && (controller.owner || foreign));
+  if (foreign) record.until = Game.time + foreign.ticksToEnd;
+  else delete record.until;
   record.claimed = Boolean(controller && controller.owner);
   // Unarmed creeps of other players pass through all the time and hurt nobody.
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
