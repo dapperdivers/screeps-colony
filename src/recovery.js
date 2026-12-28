@@ -18,7 +18,7 @@ const SAVED_ABOVE = 2000; // and at which it stops. One upgrade adds 100.
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const energyIn = (o) => ('store' in o ? o.store[RESOURCE_ENERGY] : o.amount);
-const isBuilder = (creep) => ['builder', 'upgrader', 'harvester'].includes(creep.memory.role);
+const isBuilder = (creep) => ['builder', 'upgrader', 'harvester', 'roadWorker'].includes(creep.memory.role);
 
 /** @param {Room} room */
 function run(room) {

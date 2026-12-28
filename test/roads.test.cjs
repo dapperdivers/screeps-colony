@@ -155,4 +155,6 @@ test('a worker without work is recycled, after the next check has had time to fi
   Game.spawns.s = { room: { name: 'HOME' }, pos: new Pos(30, 30, 'HOME'), recycleCreep: () => -9 };
   assert.deepEqual(act([6, 11], { memory: { idle: 50 } }).did, []);
   assert.deepEqual(act([6, 11], { memory: { idle: 100 } }).did, ['to 30,30']);
+  Game.rooms.HOME.name = 'EAST'; // abroad it doesn't wait: hostiles may be why the work is gone
+  assert.deepEqual(act([6, 11]).did, ['to 25,25']);
 });

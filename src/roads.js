@@ -307,6 +307,8 @@ function pick(creep, open) {
 /** @param {Creep} creep */
 function retire(creep) {
   creep.memory.idle = (creep.memory.idle || 0) + 1;
+  // A neighbor room without work may be one that hostiles came into.
+  if (creep.room.name !== creep.memory.home) return void creep.moveTo(new RoomPosition(25, 25, creep.memory.home), { range: 20, reusePath: 20 });
   const spawn = Object.values(Game.spawns).find((s) => s.room.name === creep.memory.home);
   if (creep.memory.idle <= MAX_IDLE || !spawn) return;
   if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
