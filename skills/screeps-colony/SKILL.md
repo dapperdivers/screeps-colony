@@ -172,6 +172,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
 - The simulator stops processing a room with nothing of ours in it, so an invader left there doesn't age. Count closed
   rooms from `hostile` in `Memory.remote`, never from the invader.
+- The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
+  lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps.
 
 ## Rebuilding a spawn
 

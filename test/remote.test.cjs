@@ -115,7 +115,7 @@ test('at 300 capacity a scout, a small miner and then haulers are ordered, each 
   assert.ok(cost(scout.body) <= 300);
   world();
   const miner = next(300);
-  assert.deepEqual(miner, { role: 'remoteMiner', room: 'EAST', source: 's', body: ['work', 'work', 'move'] });
+  assert.deepEqual(miner, { role: 'remoteMiner', room: 'EAST', source: 's', body: ['work', 'work', 'move', 'carry'] });
   assert.ok(cost(miner.body) <= 300);
   add('remoteMiner', { body: body(['work', 2], ['move', 1]) });
   const hauler = next(300);
@@ -210,7 +210,7 @@ test('unarmed foreign creeps neither close a room nor keep it closed', () => {
 
 test('the miner comes first, then haulers for 5 energy per tick over the round trip', () => {
   world();
-  assert.deepEqual(next(), { role: 'remoteMiner', room: 'EAST', source: 's', body: ['work', 'work', 'work', 'move', 'move'] });
+  assert.deepEqual(next(), { role: 'remoteMiner', room: 'EAST', source: 's', body: ['work', 'work', 'work', 'move', 'move', 'carry', 'carry', 'carry'] });
   add('remoteMiner');
   // 5 * (2 * 60 + 4) / 50 = 12.4, so 13 CARRY.
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 13);
@@ -431,7 +431,7 @@ test('a reserved source is planned with 10 energy per tick, and with 5 again whe
   world(claimable({ reserved: 5000 }));
   staff(13);
   assert.equal(remote.survey(home(800)).sources[0].income, 5.2); // 13 of 25 CARRY
-  assert.deepEqual(next(800).body, [...new Array(5).fill('work'), 'move', 'move', 'move']);
+  assert.deepEqual(next(800).body, [...new Array(5).fill('work'), 'move', 'move', 'move', 'carry', 'carry', 'carry']);
   add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 12);
   add('remoteHauler', { body: body(['carry', 11], ['move', 11]) });
@@ -501,7 +501,7 @@ test('the small miner leaves when the bigger one for the reserved source is ther
     const did = [];
     const source = { id: 's', pos: { findInRange: (what, range, { filter }) => near.filter(filter) } };
     Game.getObjectById = () => source;
-    remote.act({ ...creep, pos: { isNearTo: () => true }, room: { name: 'EAST' }, harvest: () => did.push('harvest'), suicide: () => did.push('suicide') });
+    remote.act({ ...creep, pos: { isNearTo: () => true }, room: { name: 'EAST' }, harvest: () => did.push('harvest'), suicide: () => did.push('suicide'), store: { energy: 0 } });
     return did;
   };
   assert.deepEqual(run(small, [small]), ['harvest']);
@@ -1248,4 +1248,58 @@ test('a room reserved again gets the new end', () => {
   visible({ controller: held(900) });
   remote.run(home());
   assert.equal(rooms.EAST.until, 2300);
+});
+
+const HOLD = 8;
+
+test('the miner harvests and, in the same tick, hands what it holds to an empty remote hauler beside it', () => {
+  const run = (energy, others) => {
+    world();
+    const did = [];
+    const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ memory: { role, working }, store: { getFreeCapacity: () => free } });
+    const near = others.map(hauler);
+    Game.getObjectById = () => ({ id: 's', pos: { x: 9, y: 10 } });
+    remote.act({
+      memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy }, body: body(['work', 3], ['move', 2]),
+      pos: { isNearTo: () => true, findInRange: (what, range, { filter }) => (range === 1 ? near.filter(filter) : []) },
+      harvest: () => did.push('harvest'),
+      transfer: (to) => did.push(`transfer ${near.indexOf(to)}`),
+    });
+    return did;
+  };
+  assert.deepEqual(run(50, [{}]), ['harvest', 'transfer 0']);
+  assert.deepEqual(run(50, [{ working: true }, { free: 0 }, { role: 'remoteMiner' }, {}]), ['harvest', 'transfer 3']);
+  assert.deepEqual(run(50, [{ working: true }, { free: 0 }]), ['harvest']);
+  assert.deepEqual(run(0, [{}]), ['harvest']);
+});
+
+test('a hauler that finds no pile walks up to the miner that holds energy', () => {
+  const run = (at, held) => {
+    world();
+    const miner = { memory: { role: 'remoteMiner' }, store: { energy: held }, x: 9, y: 11, pos: new Pos(9, 11, 'EAST') };
+    const { findInRange } = Pos.prototype;
+    Pos.prototype.findInRange = (what, range, opts) => (what === 'creeps' ? [miner].filter(opts.filter) : []);
+    try {
+      return act('remoteHauler', at);
+    } finally {
+      Pos.prototype.findInRange = findInRange;
+    }
+  };
+  assert.deepEqual(run([7, 10, 'EAST'], 50), ['walk 9,11', true]);
+  assert.deepEqual(run([7, 10, 'EAST'], 0), [true]);
+  assert.deepEqual(run([8, 10, 'EAST'], 50), [true]); // beside it already: it waits to be handed the energy
+});
+
+test('the miner takes as much CARRY as is left, and every body is affordable at its capacity', () => {
+  for (const [capacity, reserved, work] of [[300, false, 2], [400, false, 3], [550, false, 3], [650, false, 3], [800, false, 3], [650, true, 5], [800, true, 5]]) {
+    world();
+    if (reserved) rooms.EAST.reserved = Game.time + 1000;
+    const miner = next(capacity);
+    assert.equal(miner.role, 'remoteMiner');
+    const count = (type) => miner.body.filter((p) => p === type).length;
+    assert.equal(count('work'), work, `WORK at ${capacity}`);
+    assert.ok(cost(miner.body) <= capacity, `${cost(miner.body)} at ${capacity}`);
+    const fixed = cost(miner.body.filter((p) => p !== 'carry'));
+    assert.equal(count('carry'), Math.min(HOLD, Math.floor((capacity - fixed) / 50)), `CARRY at ${capacity}`);
+  }
 });

@@ -26,6 +26,7 @@ const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
 // Below 400 capacity: 4 of the 5 energy per tick of an unreserved source.
 /** @type {BodyPartConstant[]} */
 const SMALL_MINER_BODY = [WORK, WORK, MOVE];
+const HOLD = 8; // CARRY parts at most with which a miner keeps energy off the ground until a hauler comes
 const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
 // One CLAIM holds a reservation level. Two build up a reserve, so one creep is enough for twice its life.
@@ -565,7 +566,7 @@ function nextCreep(remote, capacity) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
       const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-      return { role: 'remoteMiner', room, source: id, body: reserved ? RESERVED_MINER_BODY : small };
+      return { role: 'remoteMiner', room, source: id, body: holding(reserved ? RESERVED_MINER_BODY : small, capacity) };
     }
     const missing = economy.carryNeeded(distance, rate) - carry;
     if (missing > 0) {
@@ -580,6 +581,16 @@ function nextCreep(remote, capacity) {
     if (start) return { role: 'reserver', room, body: reserver };
   }
   return null;
+}
+
+// The miner's body with as many CARRY as the capacity still allows. Empty ones weigh nothing on the way.
+/**
+ * @param {BodyPartConstant[]} body
+ * @param {number} capacity
+ */
+function holding(body, capacity) {
+  const spare = capacity - body.reduce((n, part) => n + BODYPART_COST[part], 0);
+  return body.concat(economy.repeat(CARRY, Math.min(HOLD, Math.floor(spare / BODYPART_COST[CARRY]))));
 }
 
 // Called when a creep has been ordered.
@@ -646,7 +657,15 @@ function act(creep) {
     const target = Game.getObjectById(/** @type {Id<Source>} */ (source));
     if (target && creep.pos.isNearTo(target)) {
       if (replaced(creep, target, record)) creep.suicide();
-      else creep.harvest(target);
+      else {
+        creep.harvest(target);
+        if (creep.store[RESOURCE_ENERGY] > 0) {
+          const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+            filter: (c) => c.memory.role === 'remoteHauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
+          });
+          if (hauler) creep.transfer(hauler, RESOURCE_ENERGY);
+        }
+      }
     } else follow(creep, route, 1);
     return true;
   }
@@ -794,7 +813,11 @@ function collect(creep, route, plan, atHome) {
   const [far] = target
     .findInRange(FIND_DROPPED_RESOURCES, 1, { filter: (r) => r.resourceType === RESOURCE_ENERGY })
     .sort((a, b) => b.amount - a.amount);
-  if (far) creep.moveTo(far, { range: 1, reusePath: 3, maxRooms: 1 });
+  if (far) return void creep.moveTo(far, { range: 1, reusePath: 3, maxRooms: 1 });
+  const [miner] = target.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'remoteMiner' && c.store[RESOURCE_ENERGY] > 0,
+  });
+  if (miner && !creep.pos.isNearTo(miner)) creep.moveTo(miner, { range: 1, reusePath: 3, maxRooms: 1 });
 }
 
 const nearExit = ({ x, y }) => x < 2 || x > 47 || y < 2 || y > 47;
