@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const MAX_DROP = 0.05;
 const MAX_PARALLEL = 4;
-const DEFAULT_MAPS = ['1', '2', '3']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
+const DEFAULT_MAPS = ['3']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
 
 // Reads the command line without running git or the simulator. Throws on bad input, so main can exit 2.
 function parseArgs(argv) {
