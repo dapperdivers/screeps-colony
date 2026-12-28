@@ -31,7 +31,7 @@ const position = (x, y) => ({
 let tick = 0;
 
 // The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
-function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }) {
+function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }, { energy = 50, work = 50 } = {}) {
   const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
   economy.dropSpot = () => tile(12, 10);
   economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: [tile(11, 9), tile(11, 10)] });
@@ -43,14 +43,15 @@ function parked(role, x, y, taken = [], waited = 0, container = undefined, pile 
     memory: { role, working: true, waited },
     pos: { ...position(x, y), findClosestByPath: () => null },
     room: { controller: { pos: position(10, 10) }, find: (what) => (what === 'spawns' ? [{ pos: position(30, 10) }] : []) },
-    store: { energy: 50, getFreeCapacity: () => 0 },
+    store: { energy, getFreeCapacity: () => 50 - energy },
     moveTo: (target) => did.push(['move', (target.pos || target).x, (target.pos || target).y]),
     drop: () => (did.push(['drop']), 0),
+    repair: (target) => (did.push(['repair', target.id]), 0),
     pickup: (pile) => (did.push(['pickup', pile.id]), 0),
     withdraw: (from) => (did.push(['withdraw', from.id]), 0),
     transfer: (to) => (did.push(['transfer', to.id]), 0),
-    upgradeController: () => 0,
-    getActiveBodyparts: () => 50,
+    upgradeController: () => (work < 50 && did.push(['upgrade']), 0),
+    getActiveBodyparts: () => work,
   });
   return did;
 }
@@ -107,9 +108,9 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
 }
 
 // A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container, or the site of one, at 9,10.
-function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false } = {}) {
+function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000 } = {}) {
   const did = [];
-  const source = { id: 'source', pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
+  const source = { id: 'source', energy: left, pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
   globalThis.Game = { getObjectById: () => source, time: ++tick };
   const holder = { id: 'holder' };
   const placed = (o) => o && { ...o, pos: { ...o.pos, lookFor: () => (taken ? [holder] : []) } };
@@ -126,8 +127,8 @@ function atSource(role, x, { container, site, pile, taken = false, energy = 0, h
       find: (what) => (what === 'spawns' && !spawnLost ? [{}] : []),
     },
     store: { energy, getFreeCapacity: () => 50 - energy, getCapacity: () => 50 },
-    getActiveBodyparts: () => 2,
-    ...Object.fromEntries(['harvest', 'moveTo', 'pickup', 'withdraw', 'transfer', 'build', 'drop'].map((name) => [name, record(name)])),
+    getActiveBodyparts: (part) => (part in parts ? parts[part] : 2),
+    ...Object.fromEntries(['repair', 'harvest', 'moveTo', 'pickup', 'withdraw', 'transfer', 'build', 'drop'].map((name) => [name, record(name)])),
   });
   return did;
 }

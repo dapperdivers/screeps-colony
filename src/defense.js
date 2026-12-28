@@ -6,6 +6,15 @@ const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repair
 const RAMPART_HITS = 100000;
 // Above RAMPART_MIN they rise by one repair in this many ticks. Faster starves the upgraders after a raid.
 const RAMPART_EVERY = 25;
+// Creeps repair the containers for a fraction of the energy, so a tower only does below this share of their hits.
+const CONTAINER_WORN = 0.5;
+
+// Walls and ramparts can take millions of hits, so they would empty the tower for good.
+/** @param {Structure} s */
+function worn(s) {
+  if (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) return false;
+  return s.hits < s.hitsMax * (s.structureType === STRUCTURE_CONTAINER ? CONTAINER_WORN : 1);
+}
 
 /** @param {Room} room */
 function run(room) {
@@ -91,11 +100,7 @@ function runTower(room, tower, hostiles, target) {
     .find(FIND_MY_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_RAMPART && s.hits < RAMPART_HITS })
     .sort((a, b) => a.hits - b.hits)[0];
   if (weakest && weakest.hits < RAMPART_MIN) return tower.repair(weakest);
-  // Walls and ramparts can take millions of hits, so they would empty the tower for good.
-  const damaged = tower.pos.findClosestByRange(FIND_STRUCTURES, {
-    filter: (s) =>
-      s.hits < s.hitsMax && s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
-  });
+  const damaged = tower.pos.findClosestByRange(FIND_STRUCTURES, { filter: worn });
   if (damaged) tower.repair(damaged);
   else if (weakest && Game.time % RAMPART_EVERY === 0) tower.repair(weakest);
 }

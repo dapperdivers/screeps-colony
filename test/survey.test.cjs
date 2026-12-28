@@ -78,6 +78,8 @@ test('a site at a source asks for builders only when no miner there can build it
   };
   assert.equal(hasSites(['work', 'carry', 'move']), false);
   assert.equal(hasSites(['work', 'move']), true);
+  // A miner that empties the source carries to repair: builders still help it.
+  assert.equal(hasSites(['work', 'work', 'work', 'work', 'work', 'carry', 'move']), true);
 });
 
 test('haulers are sized for the way to the spawn until upgraders wait at the controller', () => {
