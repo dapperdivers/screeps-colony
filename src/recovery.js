@@ -4,11 +4,11 @@ const economy = require('economy');
 const planner = require('planner');
 
 const SOURCE_WORK = 5; // empties a source
-const MINE_WORK = 10; // wanted at a source: the faster it is empty, the fewer ticks the miners' piles decay
 const RETRY = 10; // ticks until the next try when no place was found: the search is heavy
 const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
 const BACKLOG = 300; // energy waiting at the yard at which building is what falls behind, not mining
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep walks there
+const WORTH_HANDING = 25; // free capacity a builder must have before a hauler hands it energy
 const MAX_WAIT = 5; // ticks a hauler tries to get on the yard before it drops where it is
 const YARD_RANGE = 3; // from here a creep reaches the site, and a hauler counts as arrived
 const SAVE_BELOW = 1000; // ticks to the loss of a controller level at which a creep upgrades
@@ -118,7 +118,7 @@ function assignMiners(room, home) {
   while (free.length > 1) {
     const creep = free.shift();
     const [source] = sources
-      .filter((s) => work(at(s)) < MINE_WORK && economy.openAround(room, s.pos).length > at(s).length)
+      .filter((s) => work(at(s)) < SOURCE_WORK && economy.openAround(room, s.pos).length > at(s).length)
       .sort((a, b) => work(at(a)) - work(at(b)) || range(a.pos, creep.pos) - range(b.pos, creep.pos));
     if (!source) return;
     home.mines[creep.name] = source.id;
@@ -136,7 +136,7 @@ function act(creep) {
   const site = home && home.site && Game.getObjectById(/** @type {Id<ConstructionSite>} */ (home.site));
   if (!site) return false;
   const yard = new RoomPosition(home.yard.x, home.yard.y, room.name);
-  if (memory.role === 'hauler') return haul(creep, yard);
+  if (memory.role === 'hauler') return haul(creep, home, yard);
   if (!isBuilder(creep)) return false;
   if (home.saving && isSaver(creep)) {
     if (creep.upgradeController(room.controller) === ERR_NOT_IN_RANGE) creep.moveTo(room.controller, { range: 3, reusePath: 10 });
@@ -172,9 +172,10 @@ function mine(creep, source) {
 
 /**
  * @param {Creep} creep
+ * @param {any} home
  * @param {RoomPosition} yard
  */
-function haul(creep, yard) {
+function haul(creep, home, yard) {
   const { memory } = creep;
   if (creep.store[RESOURCE_ENERGY] === 0) memory.working = false;
   if (creep.store.getFreeCapacity() === 0) memory.working = true;
@@ -185,6 +186,14 @@ function haul(creep, yard) {
   // A tower under attack still gets its energy.
   const hungry = (s) => s.structureType === STRUCTURE_TOWER && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0;
   if (creep.room.find(FIND_HOSTILE_CREEPS).length > 0 && creep.room.find(FIND_MY_STRUCTURES, { filter: hungry }).length > 0) return false;
+  // What a builder takes over directly doesn't decay.
+  const [builder] = range(creep.pos, yard) > YARD_RANGE ? [] : creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => isBuilder(c) && !home.mines[c.name] && range(c.pos, yard) <= YARD_RANGE && c.store.getFreeCapacity(RESOURCE_ENERGY) >= WORTH_HANDING,
+  });
+  if (builder) {
+    creep.transfer(builder, RESOURCE_ENERGY);
+    return true;
+  }
   memory.waited = range(creep.pos, yard) <= YARD_RANGE ? (memory.waited || 0) + 1 : 0;
   if (range(creep.pos, yard) === 0 || memory.waited > MAX_WAIT) {
     creep.drop(RESOURCE_ENERGY);
