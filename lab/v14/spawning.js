@@ -4,7 +4,7 @@ const economy = require('economy');
 const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const SITE_UPGRADERS = 2; // upgraders at most while a site is open
+const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
@@ -38,7 +38,7 @@ function nextCreep(colony, capacity) {
   // Until there is a real income, waiting for a full spawn costs more than small haulers do.
   const budget = mined < STARTED ? Math.min(capacity, Math.max(100, colony.energy)) : capacity;
   for (const s of colony.sources) {
-    if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };
+    if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(supplied ? capacity : Math.max(200, budget)) };
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
     if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, missing) };
     if (s.missingWork > 0 && s.miners < s.maxMiners) {

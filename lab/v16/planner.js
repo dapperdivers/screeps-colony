@@ -124,7 +124,7 @@ function run(room) {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
     return { type, count: CONTROLLER_STRUCTURES[type][room.controller.level] - placed };
   }).filter(({ count }) => count > 0);
-  if (missing.length === 0 && ((building && bare.length === 0 && !spotEmpty) || (!spotEmpty && bare.length === 0))) return;
+  if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 
   const blocked = new Set();
   const occupied = new Set();
@@ -142,6 +142,7 @@ function run(room) {
 
   // Containers come before the extensions: they stop decay, and extensions don't. The sources' own come first, because
   // the miners build them where the energy already is. The one on the drop spot follows.
+  let waiting = building;
   for (let left = bare; left.length > 0; left = left.filter((s) => !parked.some((p) => range(p, s) <= 1))) {
       const next = planSourceContainer({
         spawn: spawn.pos,
@@ -153,13 +154,15 @@ function run(room) {
       });
       // A container that can't be placed must not hold up the others or the extensions.
       if (!next || room.createConstructionSite(next.x, next.y, STRUCTURE_CONTAINER) !== OK) break;
+      waiting = true;
       occupied.add(key(next.x, next.y));
       parked.push(next);
     }
   // Level 1 needs only 200 energy to end, so nobody builds for it.
-  if (missing.length === 0 && !sites.some((s) => s.structureType === STRUCTURE_EXTENSION) && room.controller.level > 1 && spotEmpty && room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK) return;
+  if (!waiting && room.controller.level > 1 && spotEmpty && room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK) waiting = true;
 
   for (const { type, count } of missing) {
+    if (type === STRUCTURE_EXTENSION && waiting) continue;
     const positions = plan({
       spawn: spawn.pos,
       sources,
