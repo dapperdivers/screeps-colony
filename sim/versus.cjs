@@ -9,7 +9,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const { controllerEnergy } = require('./compare.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
@@ -142,13 +141,14 @@ const n = (x) => Number(x).toLocaleString('en-US');
 // The lines to print for two finished sides.
 function report(bot, theirs, ours) {
   const row = (label, a, b, diff = '') => `${label.padEnd(24)}${String(a).padStart(14)}${String(b).padStart(14)}${String(diff).padStart(14)}`.trimEnd();
-  const [theirEnergy, ourEnergy] = [theirs, ours].map(controllerEnergy);
+  const [theirEnergy, ourEnergy] = [theirs.energy, ours.energy];
   const lines = [
     `each side ran for ${ours.ticks} ticks on map ${ours.seed}`,
     row('', bot, 'our colony', 'difference'),
     row('level (rcl)', theirs.rcl, ours.rcl, ours.rcl - theirs.rcl),
     row('controller progress', n(theirs.progress), n(ours.progress), n(ours.progress - theirs.progress)),
     row('total controller energy', n(theirEnergy), n(ourEnergy), n(ourEnergy - theirEnergy)),
+    row('rooms', theirs.rooms, ours.rooms, ours.rooms - theirs.rooms),
     row('creeps', theirs.creeps, ours.creeps, ours.creeps - theirs.creeps),
     row('max CPU', theirs.cpuMax, ours.cpuMax, (ours.cpuMax - theirs.cpuMax).toFixed(2)),
     row('errors', theirs.errors, ours.errors, ours.errors - theirs.errors),
@@ -159,7 +159,7 @@ function report(bot, theirs, ours) {
   const step = Math.ceil(ours.history.length / 10);
   ours.history.forEach((h, i) => {
     const last = i === ours.history.length - 1;
-    if (last || (i + 1) % step === 0) lines.push(row(`tick ${h.tick}`, n(controllerEnergy(theirs.history[i])), n(controllerEnergy(h))));
+    if (last || (i + 1) % step === 0) lines.push(row(`tick ${h.tick}`, n(theirs.history[i].energy), n(h.energy)));
   });
   for (const [name, side] of [[bot, theirs], ['our colony', ours]]) {
     if (!side.errors) continue;
