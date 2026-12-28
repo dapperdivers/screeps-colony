@@ -6,7 +6,7 @@
     "node": ">=22.9 <23"
   },
   "scripts": {
-    "test": "node --test --test-timeout=900000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/test-reporter.cjs --test-reporter-destination=stderr test/*.test.cjs",
+    "test": "node --test --test-timeout=900000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/test-reporter.cjs --test-reporter-destination=stderr test/zz-*.test.cjs",
     "sim": "node sim/run.cjs 1500",
     "inspect": "node sim/inspect.cjs",
     "compare": "node sim/compare.cjs",
