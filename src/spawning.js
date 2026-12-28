@@ -1,5 +1,6 @@
 // Decides which creep to build next, and how big. The order is here; what a role wants is in its role.<name>.js.
 const remote = require('remote');
+const settle = require('settle');
 const survey = require('survey');
 const miner = require('role.miner');
 const hauler = require('role.hauler');
@@ -22,7 +23,8 @@ function run(room) {
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
   const home = nextCreep({ ...survey.survey(room, spawn), remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet.
-  const away = home ? null : remote.nextCreep(abroad, capacity);
+  const settling = home ? null : settle.nextCreep(room);
+  const away = home ? null : settling || remote.nextCreep(abroad, capacity);
   const next = home || away;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
@@ -30,9 +32,10 @@ function run(room) {
     { role: next.role, working: false },
     next.source && { source: next.source },
     away && { home: room.name, room: away.room },
+    settling && settling.settles && { settles: settling.settles },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
-  if (away && result === OK) remote.ordered(room.name, away);
+  if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);
 }
 
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
