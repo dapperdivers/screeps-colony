@@ -1,5 +1,6 @@
 // Builds a world from a seed: the colony's room and its neighbors. The same seed always gives the same world.
 // Pure: it needs no server, and it never uses Math.random.
+const { random } = require('./random.cjs');
 
 const SIZE = 50;
 const PLAIN = 0;
@@ -14,18 +15,6 @@ const SIDES = {
   bottom: { room: 'W0N0', opposite: 'top', tile: (i, depth) => [i, SIZE - 1 - depth] },
   left: { room: 'W1N1', opposite: 'right', tile: (i, depth) => [depth, i] },
 };
-
-// mulberry32, seeded with an FNV-1a hash of the seed's text.
-function random(seed) {
-  let state = 2166136261;
-  for (const c of String(seed)) state = Math.imul(state ^ c.charCodeAt(0), 16777619);
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const between = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
 const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -184,4 +173,44 @@ function generateMap(seed) {
   return { spawn: { x: spawn.x, y: spawn.y }, rooms };
 }
 
-module.exports = { HOME, generateMap };
+// The same room seen in a mirror: left becomes right.
+function mirror({ terrain, objects }) {
+  const rows = Array.from({ length: SIZE }, (_, y) => [...terrain.slice(y * SIZE, (y + 1) * SIZE)].reverse().join(''));
+  return { terrain: rows.join(''), objects: objects.map((o) => ({ ...o, x: SIZE - 1 - o.x })) };
+}
+
+// The two sides of an arena.
+const HOMES = ['W2N1', 'W0N1'];
+
+// A world for two colonies: three rooms wide and two high. The homes are at the ends of the lower row and mirror each
+// other, like the rooms above them, so neither side has the better start. The two rooms between them belong to nobody.
+// Returns { homes: [{ room, spawn }], rooms }, with rooms as in generateMap.
+function generateArena(seed) {
+  const rng = random(`${seed}/arena`);
+  const mineralRng = random(`${seed}/arena/minerals`);
+  const gap = (side) => {
+    const from = between(rng, 5, 33);
+    return { side, from, to: from + between(rng, 4, 11) };
+  };
+  const facing = (exit) => ({ ...exit, side: SIDES[exit.side].opposite });
+  const middle = ['source', 'source', 'controller'];
+  const [lower, upper, outer, inner] = [gap('right'), gap('right'), gap('top'), gap('top')];
+
+  const home = buildRoom(rng, [lower, outer], ['source', 'source', 'controller', 'mineral'], true);
+  const above = buildRoom(rng, [upper, facing(outer)], ['source', 'controller']);
+  addMineral(mineralRng, above, [upper]);
+  const between1 = buildRoom(rng, [facing(lower), lower, inner], middle);
+  addMineral(mineralRng, between1, [lower]);
+  const between2 = buildRoom(rng, [facing(upper), upper, facing(inner)], middle);
+  addMineral(mineralRng, between2, [upper]);
+
+  const rooms = { W2N1: home, W2N2: above, W1N1: between1, W1N2: between2, W0N1: mirror(home), W0N2: mirror(above) };
+  const homes = HOMES.map((room) => {
+    const [{ x, y }, ...objects] = rooms[room].objects;
+    rooms[room] = { terrain: rooms[room].terrain, objects };
+    return { room, spawn: { x, y } };
+  });
+  return { homes, rooms };
+}
+
+module.exports = { HOME, generateArena, generateMap };

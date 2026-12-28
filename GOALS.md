@@ -11,15 +11,29 @@ The owner sets these. Knights never edit this file.
 ## Now
 
 4. **Go live:** run on the official server. The owner starts this one: skip it when you choose work.
-5. **Beat every rival:** out-score Hivemind, TooAngel, Choreographer and Quorum at 20,000 ticks on maps 1, 2 and 3 by at least 25%.
-   Hivemind is the one to catch: on 2026-12-27 it scored 215,704 on map 1, against our 182,412. One match can be luck, because some bots play at random: judge by the average of the last three Versus runs.
+5. **Beat every rival:** out-score every bot in the Versus workflow at 20,000 ticks on maps 1, 2 and 3 by at least 25%.
+   Hivemind is the one to catch. One match can be luck, because some bots play at random: judge by the average of the
+   last three Versus runs. A bot that prints errors all the time or never gets past level 2 doesn't count as beaten.
 6. **Recover:** rebuild after losing the spawn, and after losing every creep, without help.
 7. **Hold out:** survive raids that come back, grow and bring healers.
 8. **Win the long game:** out-score every rival at 100,000 ticks on map 1. That takes more than one room: mine the
    neighbors, reserve them, then claim one.
 
-Goals 5 to 8 can run side by side. Take the one where the next change gains most, but don't leave any of them without
+9. **Hold our ground:** in the Duel workflow, both colonies share one world. Never lose the spawn, and out-score every bot
+   there too. Clear invaders and raiders out of the rooms we mine.
+10. **Take what we need:** drive a rival out of a room we want, with a squad that heals itself. Fight only for rooms and
+    in self-defense: never attack a player just because we can. Start this one when goal 9 is met.
+
+Goals 5 to 9 can run side by side. Take the one where the next change gains most, but don't leave any of them without
 progress for more than four cycles.
+
+## What the simulator has, and what it lacks
+
+Like the official server: the engine, 20 CPU, 20,000 ticks of safe mode at the start, and the game's own invaders, which
+come after about 100,000 energy was harvested in a room. Every score from before invaders were added is a little too high.
+
+Not there: more than two players in one world, players who change their code or hold a grudge, power banks, strongholds
+inside our rooms, the market, and the walls of a novice area. A good result here is a reason to try, not a promise.
 
 ## How far there is to go
 

@@ -12,6 +12,7 @@
     "compare": "node sim/compare.cjs",
     "bench": "node sim/bench.cjs",
     "versus": "node sim/versus.cjs",
+    "duel": "node sim/duel.cjs",
     "check": "tsc -p .",
     "api": "node tools/api.cjs"
   },
@@ -23,5 +24,8 @@
     "screeps": "4.3.4",
     "screeps-server-mockup": "1.5.1",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "isolated-vm": "6.2.0"
   }
 }

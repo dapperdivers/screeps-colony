@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths: [src/**, sim/**]
   pull_request:
-    paths: [sim/versus.cjs, sim/score.cjs, .github/workflows/versus.yaml]
+    paths: [sim/versus.cjs, sim/score.cjs, sim/invaders.cjs, .github/workflows/versus.yaml]
   schedule:
     - cron: "23 6 * * *"
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bot: [hivemind, tooangel, choreographer, quorum]
+        bot: [hivemind, tooangel, choreographer, quorum, kasamibot, overmind]
         map: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1, 2, 3]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
