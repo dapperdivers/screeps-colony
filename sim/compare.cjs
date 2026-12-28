@@ -242,7 +242,7 @@ async function runPool(jobs, ticks, spawn) {
 }
 
 // Stands in for a working-tree run that did not finish, so it is reported as a failure.
-const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, remoteRaids: 0, closedTicks: 0, pass: false };
+const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false };
 
 const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 
@@ -251,13 +251,14 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // `raid` is the two raid results, where they were played, and a side that did not finish has no number for it. A siege
 // notice also says which scenario it was and whether main passed it.
 function labNotice({ map, base, head, raid = {}, scenario, bot }) {
-  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, remoteRaids, closedTicks, storage, storageStart, decayPerTick }, raided) => ({
+  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, remoteRaids, closedTicks, lateMinerTicks, storage, storageStart, decayPerTick }, raided) => ({
     actionsPerTick,
     cpuMean,
     cpuMax,
     ...(rivalFrom !== undefined && { rivalFrom }),
     remoteRaids,
     closedTicks,
+    lateMinerTicks,
     // What the run itself put into the storage: a warm-up gives a new one a reserve.
     ...(Number.isFinite(storageStart) && { storageGain: storage - storageStart }),
     decayPerTick,
@@ -356,6 +357,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(row('lowest bucket', n(base.bucketMin), n(head.bucketMin), count(head.bucketMin, base.bucketMin)));
     console.log(row('neighbor raids', base.remoteRaids, head.remoteRaids, head.remoteRaids - base.remoteRaids));
     console.log(row('neighbor ticks closed', n(base.closedTicks), n(head.closedTicks), n(head.closedTicks - base.closedTicks)));
+    console.log(row('late miner ticks', n(base.lateMinerTicks), n(head.lateMinerTicks), count(head.lateMinerTicks, base.lateMinerTicks)));
     console.log(row('simulator pass', base.pass, head.pass, ''));
   }
   if (!multi) console.log(labNotice(sides[0]));

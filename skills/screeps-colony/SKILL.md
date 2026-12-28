@@ -193,6 +193,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   rooms from `hostile` in `Memory.remote`, never from the invader.
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
   lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps.
+- A waiting remote hauler just inside an exit can lock the room, and one on the route's last tile keeps the miner 2 tiles
+  from its source (#130). Shipped: hauler swaps near exits, also with an empty one bound for another source, and a miner
+  takes any free tile at its source only when the route's last tile is taken. Means of starts 0, 3 and 7 ticks late:
+  normal -0.4%, poor +2.6% (the miner rule on every arrival: -1.1%, +3.1%). One start alone swings 1 to 3%. Single-start
+  tries were worse: swapping anywhere, haulers standing aside, swapping beside the source, and letting a blocked empty
+  hauler make way. `lateMinerTicks` in `RESULT` counts the ticks a mined, open neighbor source had a miner older than its
+  walk and none beside it. A miner without a working `MOVE` part counts too (#143).
 
 ## Rebuilding a spawn
 

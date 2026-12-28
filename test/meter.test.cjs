@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { countActions, watchRemote } = require('../sim/meter.cjs');
+const { countActions, lateSources, watchRemote } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 
@@ -27,6 +27,51 @@ test('a colony without Memory.remote has no raids', () => {
   const watch = watchRemote({});
   watch.read({ stats: {} });
   assert.deepEqual(watch.seen, { remoteRaids: 0, closedTicks: 0 });
+});
+
+test('a source waits for a late miner: one older than its way, with none beside it', () => {
+  const memory = (extra = {}) => ({
+    creeps: { a: { role: 'remoteMiner', home: 'H', room: 'E', source: 's' }, b: { role: 'remoteMiner', home: 'H', room: 'E', source: 's' } },
+    remote: { H: { E: { sources: { s: { x: 10, y: 10, distance: 60 } }, ...extra } } },
+  });
+  const body = (work, move, carry = 0) => [['work', work], ['move', move], ['carry', carry]].flatMap(([type, n]) => new Array(n).fill({ type }));
+  // Alive for `age` ticks at tick 5000.
+  const miner = (name, x, room, age, parts = body(3, 2, 8)) => ({ name, x, y: 10, room, ageTime: 5000 + 1500 - age, body: parts });
+  const late = (creeps, extra) => lateSources(memory(extra), creeps, 5000);
+  // 2 ticks a tile for 3 WORK on 2 MOVE, and 50 to spare.
+  assert.equal(late([miner('a', 0, 'E', 170)]), 0);
+  assert.equal(late([miner('a', 0, 'E', 171)]), 1);
+  assert.equal(late([miner('a', 9, 'H', 171)]), 1, 'at the same place in another room');
+  assert.equal(late([miner('a', 9, 'E', 900)]), 0, 'beside it');
+  assert.equal(late([miner('a', 9, 'E', 900), miner('b', 0, 'E', 900)]), 0, 'a relief miner waits');
+  assert.equal(late([miner('a', 0, 'E', 300, body(5, 1))]), 0, 'few MOVE is slow, not late');
+  assert.equal(late([miner('a', 0, 'E', 900)], { hostile: 1 }), 0, 'closed');
+  assert.equal(late([miner('a', 0, 'E', 900)], { taken: true }), 0, 'closed');
+  assert.equal(late([{ ...miner('a', 0, 'E', 900), spawning: true }]), 0);
+  assert.equal(late([]), 0, 'nobody lives');
+});
+
+const waiting = (record) => ({
+  creeps: { a: { role: 'remoteMiner', home: 'H', room: 'E', source: 's' } },
+  remote: { H: { E: { sources: { s: { x: 10, y: 10, distance: 60, ...record.source } }, ...record.room } } },
+});
+// Born at tick 4000, with 3 WORK on 2 MOVE, far from its source.
+const slow = [{ name: 'a', x: 0, y: 10, room: 'E', ageTime: 5500, body: ['work', 'work', 'work', 'move', 'move'].map((type) => ({ type })) }];
+
+test('the way of a miner goes by the cost of the path, not by the mean of the way out and back', () => {
+  // 40 tiles at a distance of 60 cost 80: swamp. 2 ticks each, and 50 to spare.
+  const memory = waiting({ source: { path: [['H', '0000'.repeat(10)], ['E', '0000'.repeat(30)]] } });
+  assert.equal(lateSources(memory, slow, 4210), 0);
+  assert.equal(lateSources(memory, slow, 4211), 1);
+});
+
+test('a miner of a room that was closed has its whole way again from the tick the room opens', () => {
+  const seen = { shut: new Set(), opened: {} };
+  assert.equal(lateSources(waiting({ room: { hostile: 4500 } }), slow, 4500, seen), 0);
+  const open = waiting({});
+  assert.equal(lateSources(open, slow, 5000, seen), 0);
+  assert.equal(lateSources(open, slow, 5170, seen), 0);
+  assert.equal(lateSources(open, slow, 5171, seen), 1);
 });
 
 test('--wide without a map exits 2', () => {
