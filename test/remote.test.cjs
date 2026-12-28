@@ -52,7 +52,7 @@ test('home creeps come first, and a remote one is ordered only when home wants n
   const room = { ...home(), find: () => [spawn] };
   const colony = (carry) => ({
     sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry }],
-    harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false, towerSite: false,
+    harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, energy: 550, pile: 0, hasSites: false, towerSite: false,
   });
   const { survey } = economy;
   try {

@@ -136,3 +136,32 @@ test('the container on the drop spot is never taken for the one of a source besi
   assert.equal(sourceContainer(source([at(spot.x, spot.y)])), undefined);
   assert.equal(sourceContainer(source([at(spot.x, spot.y), own])), own);
 });
+
+test('a site at a source asks for builders only when no miner there can build it', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('own-site');
+  const site = { id: 'site', structureType: 'container', pos: { isEqualTo: () => false } };
+  const source = { id: 's', room: r, pos: Object.assign(new RoomPosition(30, 30), { findInRange: () => [site] }) };
+  const spawn = { pos: new RoomPosition(20, 10) };
+  const hasSites = (body) => {
+    const creeps = [{ memory: { role: 'miner', source: 's' }, ticksToLive: 1000, body: body.map((type) => ({ type })) }];
+    const found = { spawns: [spawn], creeps, mySites: [site], sources: [source] };
+    r.find = (what) => found[what];
+    return survey(r, spawn).hasSites;
+  };
+  assert.equal(hasSites(['work', 'carry', 'move']), false);
+  assert.equal(hasSites(['work', 'move']), true);
+});
+
+test('haulers are sized for the way to the spawn until upgraders wait at the controller', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('trips');
+  const spawn = { pos: new RoomPosition(28, 30) };
+  const distance = (creeps) => {
+    const found = { spawns: [spawn], creeps, mySites: [], sources: [{ id: 'trips', room: r, pos: new RoomPosition(30, 30) }] };
+    r.find = (what) => found[what];
+    return survey(r, spawn).sources[0].distance;
+  };
+  assert.equal(distance([]), 2);
+  assert.ok(distance([{ memory: { role: 'upgrader' }, body: [] }]) > 15);
+});
