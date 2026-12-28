@@ -681,6 +681,8 @@ function scout(creep, rooms) {
     lastSearch = Game.time;
     memory.searched = true;
     findWay(from, rooms, room);
+    // No way at all, even if the next search tries another neighbor: this one is lost.
+    if (!record.way.path) creep.suicide();
     return;
   }
   follow(creep, route, 1);
