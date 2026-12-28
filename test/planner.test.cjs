@@ -265,19 +265,21 @@ test('while a neighbor is free to reserve, extensions do not wait for the contai
   assert.deepEqual(placed({ record: { reserved: 1e9 } }, 5), ['tower']);
 });
 
-test('at level 2 with safe mode, extensions are sited beside the source containers, with a free neighbor or without', () => {
+test('at level 2 with safe mode, extensions are sited beside the source containers if the neighbors have two sources', () => {
   const rounds = (level, { safeMode = 10000, record = {} }, time) => {
     const r = fakeRoom(level, [], [], { x: 36, y: 32 }, true);
     Object.assign(r.controller, { safeMode });
     r.energyCapacityAvailable = 300;
     Game.time = time;
-    Memory.remote = { [r.name]: { W1N1: { seen: 1, controller: { x: 1, y: 1 }, sources: { a: { distance: 40 } }, ...record } } };
+    Memory.remote = { [r.name]: { W1N1: { seen: 1, controller: { x: 1, y: 1 }, sources: { a: { distance: 40 }, b: { distance: 45 } }, ...record } } };
     run(r);
     return r.created.map((c) => c.type);
   };
   const first = ['container', ...new Array(5).fill('extension')];
   assert.deepEqual(rounds(2, {}, 11), first);
-  assert.deepEqual(rounds(2, { record: { taken: true } }, 12), first);
+  assert.deepEqual(rounds(2, { record: { reserved: 1e9 } }, 12), first);
+  assert.deepEqual(rounds(2, { record: { sources: { a: { distance: 40 } } } }, 17), ['container']);
+  assert.deepEqual(rounds(2, { record: { taken: true } }, 18), ['container']);
   assert.deepEqual(rounds(2, { safeMode: 0 }, 13), ['container']);
   // At level 3 the source containers are placed still, and only a free neighbor puts the extensions beside the tower.
   assert.deepEqual(rounds(3, {}, 14), ['container', 'tower', ...new Array(10).fill('extension')]);

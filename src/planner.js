@@ -216,7 +216,7 @@ function run(room) {
     waiting = room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK;
   }
 
-  // At level 2, and while there is a neighbor to race for, extensions don't wait for the containers (remote.racing).
+  // At level 2 beside good neighbors, and while there is a neighbor to race for, extensions don't wait for the containers (remote.racing).
   const held = waiting && !remote.racing(room) && economy.controllerPile(room) < EXTENSIONS_BESIDE;
   for (const { type, count } of missing) {
     if (type === STRUCTURE_EXTENSION && held) continue;
