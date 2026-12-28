@@ -352,3 +352,109 @@ test('one map prints a notice for the lab, several maps print none', async (t) =
   assert.equal(JSON.parse(crashed[0][1]).variant, null);
   assert.deepEqual(notices(await printed(t, ['HEAD'], [1, 2, 3, 4].map(() => result(2, 100)))), []);
 });
+
+test('the energy of a run with two rooms counts both, and one room gives the same total as level and progress', () => {
+  // Two rooms: the home room's level and progress say less than all the energy.
+  assert.equal(controllerEnergy(result(3, 0, { controllerEnergy: 90000, rooms: 2 })), 90000);
+  assert.equal(controllerEnergy(result(3, 1000)), 46200);
+  assert.equal(controllerEnergy(result(3, 1000, { controllerEnergy: 46200 })), 46200);
+  const v = verdict(result(3, 1000, { controllerEnergy: 46200 }), result(3, 0, { controllerEnergy: 60000, rooms: 2 }));
+  assert.deepEqual([v.ok, v.headEnergy], [true, 60000]);
+});
+
+// What the simulator was asked to run, and what was printed.
+async function asked(t, argv, results, lab, env = {}) {
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'lab.json');
+  if (lab !== null) fs.writeFileSync(file, lab);
+  const runs = [];
+  const sim = fakeSim(results, []);
+  const code = await main(argv, (cmd, args) => {
+    const jsonAt = args.indexOf('--json');
+    const rest = args.slice(1).filter((_, i) => i + 1 !== jsonAt && i + 1 !== jsonAt + 1);
+    runs.push(rest.filter((a, i) => a !== '--src' && rest[i - 1] !== '--src').join(' '));
+    return sim(cmd, args);
+  }, file, env);
+  const text = log.mock.calls.map((c) => c.arguments[0]).join('\n');
+  log.mock.restore();
+  const found = text.split('\n').find((l) => l.startsWith('::'));
+  return { code, runs, text, notice: found && JSON.parse(found.split(`::notice title=${LAB_TITLE}::`)[1]) };
+}
+
+const energy = (n, extra = {}) => result(3, 0, { controllerEnergy: n, ...extra });
+
+test('on a lab branch or with a lab.json, one map also plays the raid for both sides, only as a number', async (t) => {
+  for (const [lab, env] of [['{}', {}], [null, { GITHUB_REF_NAME: 'lab/90/a' }]]) {
+    // The head's raid is far worse and fails: the verdict and the exit code stay.
+    const out = await asked(t, ['HEAD', '--map', '2', '--ticks', '20000'], [energy(100), energy(100), energy(9000), energy(10, { pass: false })], lab, env);
+    assert.equal(out.code, 0);
+    assert.deepEqual(out.runs.slice(2), ['2000 --map 2 --scenario raid', '2000 --map 2 --scenario raid']);
+    assert.deepEqual([out.notice.main.raidEnergy, out.notice.variant.raidEnergy], [9000, 10]);
+  }
+  const crashed = await asked(t, ['HEAD', '--map', '2'], [energy(100), energy(100), energy(9000), null], '{}');
+  assert.equal(crashed.code, 0);
+  assert.deepEqual([crashed.notice.main.raidEnergy, 'raidEnergy' in crashed.notice.variant], [9000, false]);
+});
+
+test('Compare and Deploy play no raid', async (t) => {
+  const two = () => [energy(100), energy(100)];
+  assert.equal((await asked(t, ['HEAD', '--map', '2'], two(), null, { GITHUB_REF_NAME: '93/merge' })).runs.length, 2);
+  assert.equal((await asked(t, ['HEAD'], [...two(), ...two()], '{}')).runs.length, 4);
+});
+
+test('"gcl" in lab.json and --gcl reach both sides, and the command line wins', async (t) => {
+  const out = await asked(t, ['HEAD', '--map', '1'], [1, 2, 3, 4].map(() => energy(100, { rooms: 2 })), '{"gcl":3,"level":4,"wide":true}');
+  assert.deepEqual(out.runs.slice(0, 2), ['1500 --map 1 --wide --level 4 --gcl 3', '1500 --map 1 --wide --level 4 --gcl 3']);
+  // The raid ignores all three.
+  assert.deepEqual(out.runs.slice(2), ['2000 --map 1 --scenario raid', '2000 --map 1 --scenario raid']);
+  assert.match(out.text, /from level 4, with gcl 3\n/);
+  assert.match(out.text, /^rooms owned +2 +2 +0$/m);
+  assert.equal(parseArgs(['--gcl', '5'], '{"gcl":3}').gcl, 5);
+  assert.equal(parseArgs(['--gcl', '8']).gcl, 8);
+});
+
+test('a bad --gcl or "gcl" exits 2 with the usage line and runs nothing', async (t) => {
+  const error = t.mock.method(console, 'error', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'lab.json');
+  const none = () => assert.fail('the simulator ran');
+  for (const bad of ['1', '9', '2.5', 'abc']) {
+    assert.equal(await main(['HEAD', '--gcl', bad], none, file), 2, bad);
+    assert.match(error.mock.calls.at(-1).arguments[0], /--gcl needs.*\nusage: /, bad);
+  }
+  for (const bad of ['1', '9', '2.5', '"abc"', '"2"', 'null']) {
+    fs.writeFileSync(file, `{"gcl":${bad}}`);
+    assert.equal(await main(['HEAD'], none, file), 2, bad);
+    assert.match(error.mock.calls.at(-1).arguments[0], /gcl in lab\.json.*\nusage: /, bad);
+  }
+});
+
+test('"scenario": "siege" plays the siege for both sides and no raid, and the notice says how main did', async (t) => {
+  const out = await asked(t, ['HEAD', '--map', '1', '--ticks', '10000'], [energy(100, { pass: false }), energy(100, { pass: false })], '{"scenario":"siege","wide":true}');
+  assert.deepEqual(out.runs, ['10000 --map 1 --wide --scenario siege', '10000 --map 1 --wide --scenario siege']);
+  assert.equal(out.code, 1);
+  assert.deepEqual([out.notice.scenario, out.notice.main.pass], ['siege', false]);
+});
+
+test('a siege that is too short, has a level or gcl, or another scenario exits 2 and runs nothing', async (t) => {
+  const error = t.mock.method(console, 'error', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'lab.json');
+  const cases = [
+    ['{"scenario":"siege"}', '9999'],
+    ['{"scenario":"siege","level":4}', '10000'],
+    ['{"scenario":"siege","gcl":2}', '10000'],
+    ['{"scenario":"raid"}', '10000'],
+    ['{"scenario":null}', '10000'],
+  ];
+  for (const [text, ticks] of cases) {
+    fs.writeFileSync(file, text);
+    assert.equal(await main(['HEAD', '--ticks', ticks], () => assert.fail('the simulator ran'), file), 2, text);
+    assert.match(error.mock.calls.at(-1).arguments[0], /siege/, text);
+  }
+});
