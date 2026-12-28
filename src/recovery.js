@@ -9,6 +9,7 @@ const LAST_TRIP = 160; // ticks to live under which a builder stays at the yard:
 const RETRY = 10; // ticks until the next try when no place was found: the search is heavy
 const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
 const BACKLOG = 150; // energy waiting at the yard at which building is what falls behind, not mining
+const HAULERS_PER_SOURCE = 2; // with fewer than this at a home source, a remote hauler at home takes over
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep walks there
 const WORTH_HANDING = 25; // free capacity a builder must have before a hauler hands it energy
 const MAX_WAIT = 10; // ticks a hauler holds its load at the yard for the builders before it drops where it is
@@ -40,7 +41,55 @@ function run(room) {
   const left = room.controller.ticksToDowngrade;
   if (left < SAVE_BELOW) home.saving = true;
   else if (!(left < SAVED_ABOVE)) delete home.saving;
-  if (Game.time % ASSIGN_EVERY === 0) assignMiners(room, home);
+  if (Game.time % ASSIGN_EVERY !== 0) return;
+  // Only where a spawn once stood: a claimed room that waits for its first one is left to its settlers.
+  if (home.at) {
+    enlist(room);
+    promote(room, home, site);
+  }
+  assignMiners(room, home);
+}
+
+// No home hauler can be spawned, so this room's remote haulers that are at home replace those that died.
+/** @param {Room} room */
+function enlist(room) {
+  const creeps = room.find(FIND_MY_CREEPS);
+  const sources = room.find(FIND_SOURCES);
+  const count = (source) => creeps.filter((c) => c.memory.role === 'hauler' && c.memory.source === source.id).length;
+  for (const { memory, store } of creeps) {
+    if (memory.role !== 'remoteHauler' || memory.home !== room.name) continue;
+    const [source] = sources.sort((a, b) => count(a) - count(b));
+    if (!source || count(source) >= HAULERS_PER_SOURCE) return;
+    Object.assign(memory, { role: 'hauler', source: source.id, working: store[RESOURCE_ENERGY] > 0 });
+    // What remote.js and delivery.js keep about the way and the target.
+    for (const name of ['home', 'room', 'last', 'stuck', 'detour', 'target']) delete memory[name];
+  }
+}
+
+// When no creep is left that builds, a builder at a source comes back to the site. Without one of those either, the
+// miner with a CARRY and the longest life builds.
+/**
+ * @param {Room} room
+ * @param {any} home
+ * @param {ConstructionSite} site
+ */
+function promote(room, home, site) {
+  const creeps = room.find(FIND_MY_CREEPS);
+  const builders = creeps.filter(isBuilder);
+  if (builders.some((c) => !home.mines[c.name])) return;
+  if (builders.length > 0) return void delete home.mines[builders[0].name];
+  const miners = creeps.filter((c) => c.memory.role === 'miner');
+  const [next] = miners.filter((c) => c.getActiveBodyparts(CARRY) > 0).sort((a, b) => b.ticksToLive - a.ticksToLive);
+  // The last miner only when what lies in the room finishes the spawn.
+  if (next && (miners.length > 1 || lying(room) >= site.progressTotal - site.progress)) next.memory.role = 'builder';
+}
+
+// Energy on the ground, in containers and in towers.
+/** @param {Room} room */
+function lying(room) {
+  const stored = room.find(FIND_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_CONTAINER || s.structureType === STRUCTURE_TOWER });
+  const dropped = room.find(FIND_DROPPED_RESOURCES, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
+  return [...stored, ...dropped].reduce((n, o) => n + energyIn(o), 0);
 }
 
 // On the old place if the game allows it, else as near to it as the planner finds a tile that cuts nothing off.
@@ -149,6 +198,11 @@ function act(creep) {
   if (!site) return false;
   const yard = new RoomPosition(home.yard.x, home.yard.y, room.name);
   if (memory.role === 'hauler') return haul(creep, home, yard);
+  // This room's remote haulers bring their load to the yard too. Empty, they go on as ever.
+  if (memory.role === 'remoteHauler' && memory.home === room.name && creep.store[RESOURCE_ENERGY] > 0) {
+    memory.working = true;
+    return haul(creep, home, yard);
+  }
   if (!isBuilder(creep)) return false;
   if (home.saving && isSaver(creep)) {
     if (creep.upgradeController(room.controller) === ERR_NOT_IN_RANGE) creep.moveTo(room.controller, { range: 3, reusePath: 10 });
