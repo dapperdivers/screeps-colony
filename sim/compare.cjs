@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--level 2-8] [--gcl 2-8] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--level 2-8] [--gcl 2-8] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
@@ -10,7 +10,7 @@
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
 // neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
 // --split, with it, cuts the free neighbor in two with walls.
-// A lab.json in the repository root, which only a lab branch has, can set `level`, `wide`, `poor`, `reserved`, `lapse`, `split`, `gcl` and `scenario`
+// A lab.json in the repository root, which only a lab branch has, can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
@@ -35,7 +35,7 @@ const LAB_FILE = path.join(ROOT, 'lab.json');
 const LAB_TITLE = 'Lab numbers'; // tools/lab.cjs finds the notice of a single map by it
 const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
 
-// `level`, `wide`, `poor`, `reserved`, `lapse`, `split`, `gcl` and `scenario` from the text of a lab.json. The Lab workflow reads its other keys, `ticks` and `maps`.
+// `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario` from the text of a lab.json. The Lab workflow reads its other keys, `ticks` and `maps`.
 function parseLab(text) {
   let lab;
   try {
@@ -44,7 +44,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, wide, gcl, scenario, poor, reserved, lapse, split } = lab;
+  const { level, wide, gcl, scenario, poor, reserved, lapse, contest, split } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -55,8 +55,9 @@ function parseLab(text) {
   if (poor !== undefined && typeof poor !== 'boolean') throw new Error(`poor in lab.json must be true or false, got ${JSON.stringify(poor)}`);
   if (reserved !== undefined && typeof reserved !== 'boolean') throw new Error(`reserved in lab.json must be true or false, got ${JSON.stringify(reserved)}`);
   if (lapse !== undefined && typeof lapse !== 'boolean') throw new Error(`lapse in lab.json must be true or false, got ${JSON.stringify(lapse)}`);
+  if (contest !== undefined && !(Number.isInteger(contest) && contest >= 1)) throw new Error(`contest in lab.json must be a whole number from 1 up, got ${JSON.stringify(contest)}`);
   if (split !== undefined && typeof split !== 'boolean') throw new Error(`split in lab.json must be true or false, got ${JSON.stringify(split)}`);
-  return Object.fromEntries(Object.entries({ level, wide, gcl, scenario, poor, reserved, lapse, split }).filter(([, value]) => value !== undefined));
+  return Object.fromEntries(Object.entries({ level, wide, gcl, scenario, poor, reserved, lapse, contest, split }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -90,6 +91,11 @@ function parseArgs(argv, labText = null) {
       opts.reserved = true;
     } else if (a === '--lapse') {
       opts.lapse = true;
+    } else if (a === '--contest') {
+      const v = value(i, '--contest');
+      if (!/^[1-9]\d*$/.test(v)) throw new Error(`--contest must be a tick, a whole number from 1 up, got "${v}"`);
+      opts.contest = Number(v);
+      i++;
     } else if (a === '--split') {
       opts.split = true;
     } else if (a === '--ticks') {
@@ -98,7 +104,7 @@ function parseArgs(argv, labText = null) {
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --poor, --reserved, --lapse, --split, --level <n>, --gcl <n> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --poor, --reserved, --lapse, --contest <tick>, --split, --level <n>, --gcl <n> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -110,6 +116,8 @@ function parseArgs(argv, labText = null) {
   if (opts.split && !opts.poor) throw new Error('--split needs --poor');
   if (opts.lapse && !opts.poor) throw new Error('--lapse needs --poor');
   if (opts.lapse && opts.reserved) throw new Error('--lapse cannot be combined with --reserved');
+  if (opts.contest && !opts.poor) throw new Error('--contest needs --poor');
+  if (opts.contest && (opts.reserved || opts.lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   if (opts.poor) {
     if (!opts.map) throw new Error('--poor needs --map: the default room has no neighbors');
     if (opts.wide || opts.scenario) throw new Error(`the poor map cannot be combined with ${opts.wide ? 'wide' : `the ${opts.scenario}`}`);
@@ -170,10 +178,10 @@ function run(command, args, options) {
 }
 
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, split, gcl, scenario, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && split ? ['--split'] : []), ...(level ? ['--level', String(level)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : [])],
+    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(level ? ['--level', String(level)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -209,9 +217,11 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // `raid` is the two raid results, where they were played, and a side that did not finish has no number for it. A siege
 // notice also says which scenario it was and whether main passed it.
 function labNotice({ map, base, head, raid = {}, scenario }) {
-  const numbers = ({ actionsPerTick, cpuMean, remoteRaids, closedTicks, storage, storageStart, decayPerTick }, raided) => ({
+  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, remoteRaids, closedTicks, storage, storageStart, decayPerTick }, raided) => ({
     actionsPerTick,
     cpuMean,
+    cpuMax,
+    ...(rivalFrom !== undefined && { rivalFrom }),
     remoteRaids,
     closedTicks,
     // What the run itself put into the storage: a warm-up gives a new one a reserve.
@@ -234,10 +244,10 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--level 2-8] [--gcl 2-8] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--level 2-8] [--gcl 2-8] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, wide, poor, reserved, lapse, split, gcl, scenario } = opts;
+  const { ref, ticks, jsonOut, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -257,8 +267,8 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
     const headSrc = path.join(ROOT, 'src');
     const jobs = maps.flatMap((m, i) => [
-      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m, level, wide, poor, reserved, lapse, split, gcl, scenario },
-      { label: `head (working tree)${tag(m)}`, srcDir: headSrc, jsonFile: path.join(tmp, `head-${i}.json`), map: m, level, wide, poor, reserved, lapse, split, gcl, scenario },
+      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m, level, wide, poor, reserved, lapse, contest, split, gcl, scenario },
+      { label: `head (working tree)${tag(m)}`, srcDir: headSrc, jsonFile: path.join(tmp, `head-${i}.json`), map: m, level, wide, poor, reserved, lapse, contest, split, gcl, scenario },
     ]);
     // Like the Lab workflow's own raid, these ignore level, wide and gcl.
     if (raided) {
@@ -284,7 +294,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && split ? ', split' : ''}${level ? `, from level ${level}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${scenario ? `, the ${scenario}` : ''}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${level ? `, from level ${level}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
     console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
@@ -322,6 +332,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
       ...(s.map && poor && { poor }),
       ...(s.map && reserved && { reserved }),
       ...(s.map && lapse && { lapse }),
+      ...(s.map && contest && { contest }),
       ...(s.map && split && { split }),
       ...(level && { level }),
       ...(gcl && { gcl }),

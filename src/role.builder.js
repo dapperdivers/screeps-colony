@@ -2,6 +2,7 @@
 const { pickUpNearest } = require('energy');
 const upgrader = require('role.upgrader');
 const { UNIT } = require('role.harvester');
+const remote = require('remote');
 
 // Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
 const MAX_IDLE = 100;
@@ -33,12 +34,18 @@ function build(creep) {
   // The tower protects everything else, so it is built first. A rampart takes one energy. Then containers, also when
   // one has to be replaced while extensions are waiting. Of the rest the site that is furthest along: only a finished
   // one is of use.
+  // While a neighbor is there to be reserved by anybody, the extensions for the reserver come before all of these.
   const first = (type) => creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === type });
+  const furthest = (sites) => sites.sort((a, b) => b.progress - a.progress)[0];
+  const extension =
+    remote.racing(creep.room) &&
+    furthest(creep.room.find(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === STRUCTURE_EXTENSION }));
   const site =
+    extension ||
     first(STRUCTURE_TOWER) ||
     first(STRUCTURE_RAMPART) ||
     first(STRUCTURE_CONTAINER) ||
-    creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => b.progress - a.progress)[0];
+    furthest(creep.room.find(FIND_MY_CONSTRUCTION_SITES));
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });
   return true;

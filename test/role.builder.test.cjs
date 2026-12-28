@@ -5,6 +5,15 @@ const economy = require('economy');
 const roles = require('roles');
 const { bodyFor } = require('role.builder');
 
+// Controller level 3 below 650 capacity, safe mode running, and a neighbor nobody has reserved.
+let tick = 1000;
+function racing({ safeMode = 10000, capacity = 550, record = {} } = {}) {
+  const rooms = { W0N1: { seen: 1, sources: { a: { distance: 40 } }, controller: { x: 1, y: 1 }, ...record } };
+  Object.assign(global.Game, { time: ++tick });
+  global.Memory.remote = { W1N1: rooms };
+  return { name: 'W1N1', controller: { level: 3, safeMode }, energyCapacityAvailable: capacity };
+}
+
 test('builders build the tower before anything nearer', () => {
   const sites = [{ id: 'near', structureType: 'extension' }, { id: 'tower', structureType: 'tower' }];
   assert.deepEqual(act('builder', true, { sites }), [['build', 'tower']]);
@@ -73,4 +82,22 @@ test('builder bodies fit the budget and stop growing at three units', () => {
   assert.equal(bodyFor(299, unit).length, 0);
   assert.deepEqual(bodyFor(300, unit), unit);
   assert.equal(bodyFor(5000, unit).length, 15);
+});
+
+test('while a neighbor is free to reserve, extensions come before tower, ramparts and containers', () => {
+  const sites = ['tower', 'rampart', 'container', 'extension'].map((type) => ({ id: type, structureType: type, progress: 0 }));
+  const built = (options) => {
+    const done = [];
+    act('builder', true, { sites }); // sets up the fake game
+    const room = { ...racing(options), find: (what, opts) => (opts ? sites.filter(opts.filter) : [...sites]) };
+    const pos = { findClosestByPath: (what, opts) => sites.filter(opts.filter)[0] };
+    roles.run({ memory: { role: 'builder', working: true }, store: { energy: 50, getFreeCapacity: () => 0 }, pos, room, build: (s) => (done.push(s.id), 0) });
+    return done[0];
+  };
+  assert.equal(built(), 'extension');
+  assert.equal(built({ safeMode: 2000 }), 'tower'); // without safe mode for long, the tower is first again
+  assert.equal(built({ safeMode: 0 }), 'tower');
+  assert.equal(built({ capacity: 650 }), 'tower');
+  assert.equal(built({ record: { taken: true } }), 'tower');
+  assert.equal(built({ record: { reserved: 1e9 } }), 'tower');
 });

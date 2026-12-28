@@ -216,7 +216,8 @@ function run(room) {
     waiting = room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK;
   }
 
-  const held = waiting && economy.controllerPile(room) < EXTENSIONS_BESIDE;
+  // While a neighbor is there to be reserved by anybody, extensions don't wait for the containers.
+  const held = waiting && !remote.racing(room) && economy.controllerPile(room) < EXTENSIONS_BESIDE;
   for (const { type, count } of missing) {
     if (type === STRUCTURE_EXTENSION && held) continue;
     const positions = plan({

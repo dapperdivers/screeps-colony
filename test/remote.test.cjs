@@ -1303,3 +1303,51 @@ test('the miner takes as much CARRY as is left, and every body is affordable at 
     assert.equal(count('carry'), Math.min(HOLD, Math.floor((capacity - fixed) / 50)), `CARRY at ${capacity}`);
   }
 });
+
+test('a neighbor is raced for only while nobody has it reserved, below 650 capacity and with safe mode left', () => {
+  const racing = (record, { capacity = 550, level = 3, safeMode = 10000 } = {}) => {
+    world(record);
+    Game.time += ++raceTests; // worked out once a tick
+    const room = home(capacity, level);
+    room.controller.safeMode = safeMode;
+    return remote.racing(room);
+  };
+  // Below 650 the way to a controller is not searched.
+  const free = claimable({ controller: { x: 9, y: 20 } });
+  assert.equal(racing(free), true);
+  assert.equal(racing(free, { level: 2 }), false);
+  assert.equal(racing(free, { capacity: 650 }), false);
+  assert.equal(racing(free, { safeMode: 2000 }), false);
+  assert.equal(racing(claimable({ taken: true, claimed: false })), false);
+  assert.equal(racing(claimable({ reserved: 1e9 })), false);
+  assert.equal(racing(claimable({ controller: undefined })), false);
+  assert.equal(racing(claimable({ sources: { s: { x: 1, y: 1 } } })), false);
+});
+let raceTests = 0;
+
+test('of several free neighbors the one with the most sources gets the first reserver', () => {
+  const two = { s: plan(), t: plan() };
+  world(claimable({ sources: two }));
+  rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 40 } } });
+  for (const [room, source] of [['EAST', 's'], ['EAST', 't'], ['WEST', 'w']]) {
+    add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source } });
+    add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source } });
+  }
+  assert.equal(next(800).room, 'EAST'); // though WEST is nearer
+});
+
+test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
+  const controller = claimable().controller;
+  const far = farRecord({ sources: { f: { ...plan(), distance: 110 }, g: { ...plan(), distance: 110 } }, controller: { ...controller, distance: 120 } });
+  rings(far, { controller });
+  staff(13);
+  for (const source of ['f', 'g']) {
+    add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source } });
+    add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source }, body: body(['carry', 50]) });
+  }
+  const abroad = remote.survey(at4(800));
+  assert.ok(abroad.further && abroad.far.has('FAR'));
+  assert.ok(abroad.reservations.some((r) => r.room === 'FAR' && r.allowed));
+  const next = remote.nextCreep(abroad, 800);
+  assert.deepEqual([next.role, next.room], ['reserver', 'EAST']);
+});

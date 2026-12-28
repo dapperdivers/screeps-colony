@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]]] [--level 2-8]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const { parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
@@ -282,6 +282,7 @@ async function main(args) {
   let poor = false;
   let reserved = false;
   let lapse = false;
+  let contest = null;
   let split = false;
   let gcl = null;
   let every = null;
@@ -294,6 +295,10 @@ async function main(args) {
       else if (args[i] === '--poor') poor = true;
       else if (args[i] === '--reserved') reserved = true;
       else if (args[i] === '--lapse') lapse = true;
+      else if (args[i] === '--contest') {
+        if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--contest needs a tick, a whole number from 1 up');
+        contest = Number(args[i]);
+      }
       else if (args[i] === '--split') split = true;
       else if (args[i] === '--gcl') gcl = parseGcl(args[++i]);
       else if (args[i] === '--every') {
@@ -309,11 +314,13 @@ async function main(args) {
     if (split && !poor) throw new Error('--split needs --poor');
     if (lapse && !poor) throw new Error('--lapse needs --poor');
     if (lapse && reserved) throw new Error('--lapse cannot be combined with --reserved');
+    if (contest && !poor) throw new Error('--contest needs --poor');
+    if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]]] [--level 2-8] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8] [--gcl 2-8] [--every n]`);
     return 2;
   }
-  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, reserved, lapse, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, reserved, lapse, contest, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (level) await warmUp(server, ROOM, level);
     if (gcl) await setGcl(server, bot, gcl);
