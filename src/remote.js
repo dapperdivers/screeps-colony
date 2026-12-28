@@ -608,7 +608,9 @@ function nextCreep(remote, capacity) {
   }
   // Everything is staffed. One more room at a time, because its bigger creeps have to be paid for before they pay back.
   if (capacity < RESERVE_CAPACITY || reservations.some((r) => r.starting)) return null;
-  for (const { room } of sources) {
+  // The room with the most sources first, then the nearest.
+  const offers = (room) => sources.filter((s) => s.room === room).length;
+  for (const { room } of [...sources].sort((a, b) => offers(b.room) - offers(a.room))) {
     const start = reservations.find((r) => r.room === room && !r.active && r.allowed);
     if (start) return { role: 'reserver', room, body: reserver };
   }

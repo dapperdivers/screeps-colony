@@ -1324,3 +1324,14 @@ test('a neighbor is raced for only while nobody has it reserved, below 650 capac
   assert.equal(racing(claimable({ sources: { s: { x: 1, y: 1 } } })), false);
 });
 let raceTests = 0;
+
+test('of several free neighbors the one with the most sources gets the first reserver', () => {
+  const two = { s: plan(), t: plan() };
+  world(claimable({ sources: two }));
+  rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 40 } } });
+  for (const [room, source] of [['EAST', 's'], ['EAST', 't'], ['WEST', 'w']]) {
+    add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source } });
+    add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source } });
+  }
+  assert.equal(next(800).room, 'EAST'); // though WEST is nearer
+});
