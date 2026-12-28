@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor]] [--level 2-8]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved]]] [--level 2-8]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const { parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
@@ -17,7 +17,9 @@ const EVENT = { attack: 1, destroyed: 2, attackController: 3, build: 4, harvest:
 const ACTIONS = [EVENT.attack, EVENT.attackController, EVENT.build, EVENT.harvest, EVENT.heal, EVENT.repair, EVENT.reserve, EVENT.upgrade, EVENT.transfer];
 
 const bodyCost = (parts) => parts.reduce((sum, type) => sum + BODY_COST[type], 0);
-const energyOf = (o) => (o.type === 'energy' ? o.energy : o.store && o.store.energy) || 0;
+// Dead invaders drop other resources, which have the same type and no `energy`.
+const isEnergyDrop = (o) => o.type === 'energy' && o.resourceType === 'energy';
+const energyOf = (o) => (isEnergyDrop(o) ? o.energy : o.store && o.store.energy) || 0;
 const isPool = (o) => o && (o.type === 'spawn' || o.type === 'extension');
 const at = (o) => `${o.room},${o.x},${o.y}`;
 // The names are `<role>-<tick>`.
@@ -87,9 +89,9 @@ function createTracker(objects, running = false) {
     // expiring tombstone or ruin does not decay in that tick.
     const expired = new Set([...before.values()].filter((o) => (o.type === 'tombstone' || o.type === 'ruin') && !now.has(o._id)).map(at));
     for (const o of current) {
-      if (o.type === 'energy' && !(expired.has(at(o)) && !before.has(o._id))) totals.decayed += Math.ceil(o.energy / 999);
+      if (isEnergyDrop(o) && !(expired.has(at(o)) && !before.has(o._id))) totals.decayed += Math.ceil(o.energy / 999);
     }
-    for (const o of before.values()) if (o.type === 'energy' && o.energy === 1 && !now.has(o._id)) totals.decayed += 1;
+    for (const o of before.values()) if (isEnergyDrop(o) && o.energy === 1 && !now.has(o._id)) totals.decayed += 1;
 
     const spawns = current.filter((o) => o.type === 'spawn' && o.room === ROOM);
     if (spawns.length) busy += spawns.filter((o) => o.spawning).length / spawns.length;
@@ -278,6 +280,7 @@ async function main(args) {
   let level = null;
   let wide = false;
   let poor = false;
+  let reserved = false;
   let gcl = null;
   let every = null;
   try {
@@ -287,6 +290,7 @@ async function main(args) {
       else if (args[i] === '--level') level = parseLevel(args[++i]);
       else if (args[i] === '--wide') wide = true;
       else if (args[i] === '--poor') poor = true;
+      else if (args[i] === '--reserved') reserved = true;
       else if (args[i] === '--gcl') gcl = parseGcl(args[++i]);
       else if (args[i] === '--every') {
         if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--every needs a whole number of ticks, 1 or more');
@@ -297,11 +301,12 @@ async function main(args) {
     if (wide && seed === null) throw new Error('--wide needs --map: the default room has no neighbors');
     if (poor && seed === null) throw new Error('--poor needs --map: the default room has no neighbors');
     if (poor && wide) throw new Error('--poor cannot be combined with --wide');
+    if (reserved && !poor) throw new Error('--reserved needs --poor');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor]] [--level 2-8] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved]]] [--level 2-8] [--gcl 2-8] [--every n]`);
     return 2;
   }
-  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, reserved, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (level) await warmUp(server, ROOM, level);
     if (gcl) await setGcl(server, bot, gcl);
