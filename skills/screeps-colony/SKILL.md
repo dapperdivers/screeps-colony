@@ -29,6 +29,8 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
 | Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
+Long scores are split into several notices titled "Scores" (at most 10); read them all.
+
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
 ```

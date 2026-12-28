@@ -48,6 +48,7 @@ Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to
 Last come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading.
 An average over the benchmark leaves out the lines with `scenario`, `level` or `wide`.
+GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### Rooms beyond the neighbors
 
