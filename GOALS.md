@@ -30,6 +30,8 @@ The owner sets these. Knights never edit this file.
     sends its energy where it pays most there. `docs/PLAYBOOK.md` has the table to start from. The benchmark starts
     at level 1 and ends near level 4, so it says nothing about the levels above: this goal needs runs that start at
     a level (#62). The live colony gets there in days, with whatever plan it has then.
+    Level 6 deserves an early look: it brings minerals (the extractor), the terminal that moves resources between
+    rooms and trades on the market, and labs. Know what the colony will do with them before it arrives.
 
 Goals 5 to 9 and 11 can run side by side. Take the one where the next change gains most, but don't leave any of them
 without progress for more than four cycles.
