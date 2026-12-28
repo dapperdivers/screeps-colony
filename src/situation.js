@@ -1,0 +1,172 @@
+// What state the colony is in. read() gives the facts, posture() picks what to do from them, and assess() holds on to
+// that for a while, so it doesn't flap. A rule that depends on the situation reads it from here.
+// Loads economy, but not defense, remote or spawning: they load this.
+const economy = require('economy');
+
+const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a danger
+const SPARE_PILE = 200; // as in spawning.js: less than this at the controller is short of energy
+const PLENTY = 1000; // as in spawning.js: this much waiting there is more than is being used
+const WAIT = 50; // ticks without a reason before the posture goes down to a less safe one
+
+/**
+ * @typedef {{ level: number, protection: { ticks: number, charges: number, cooldown: number },
+ *   defense: 'ready' | 'empty' | 'building' | 'none', threat: 'spawn' | 'armed' | 'unarmed' | 'none',
+ *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced' }} Facts
+ * @typedef {{ name: string, why: string }} Posture
+ */
+
+// Safest first; the first row that matches counts. `why` is fixed text: names in the game are chosen by other players.
+/** @type {{ name: string, why: string, when: (facts: Facts) => boolean }[]} */
+const POSTURES = [
+  { name: 'rebuild', why: 'the spawn is lost', when: (f) => f.economy === 'lost' },
+  {
+    name: 'defend',
+    why: 'armed hostiles and no safe mode',
+    when: (f) => !(f.protection.ticks > 0) && (f.threat === 'armed' || f.threat === 'spawn'),
+  },
+  {
+    name: 'fortify',
+    why: 'no safe mode and no ready tower',
+    when: (f) => !(f.protection.ticks > 0) && f.level >= 3 && f.defense !== 'ready',
+  },
+  { name: 'grow', why: 'nothing speaks against it', when: () => true },
+];
+
+// Both only for this tick. Keyed by the room object, which the game makes anew every tick.
+/** @type {WeakMap<Room, { tick: number, facts: Facts }>} */
+const known = new WeakMap();
+/** @type {WeakMap<Room, { tick: number, posture: Posture }>} */
+const assessed = new WeakMap();
+
+// Whether this creep can hurt others now. Scouts, miners and haulers can't.
+/** @param {Creep} creep */
+const armed = (creep) => creep.getActiveBodyparts(ATTACK) + creep.getActiveBodyparts(RANGED_ATTACK) > 0;
+
+// Whether creeps that can dismantle are at the spawn. Any miner has WORK too, so one that is only near it counts once
+// the spawn has lost hits or its rampart is under attack. Ramparts are rarely at full hits, so those say nothing.
+/**
+ * @param {Room} room
+ * @param {StructureSpawn} spawn
+ * @param {Creep[]} close
+ */
+function dismantled(room, spawn, close) {
+  const workers = close.filter((h) => h.getActiveBodyparts(WORK) > 0);
+  if (workers.length === 0) return false;
+  if (spawn.hits < spawn.hitsMax || workers.some((h) => spawn.pos.inRangeTo(h, 1))) return true;
+  const ramparts = room.find(FIND_MY_STRUCTURES, {
+    filter: (s) => s.structureType === STRUCTURE_RAMPART && spawn.pos.isEqualTo(s.pos),
+  });
+  return ramparts.some(({ id }) => room.getEventLog().some((e) => e.event === EVENT_ATTACK && e.data.targetId === id));
+}
+
+/**
+ * @param {Room} room
+ * @returns {Facts['defense']}
+ */
+function defenseOf(room) {
+  const tower = (s) => s.structureType === STRUCTURE_TOWER;
+  /** @type {StructureTower[]} */
+  const towers = room.find(FIND_MY_STRUCTURES, { filter: tower });
+  if (towers.some((t) => t.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST)) return 'ready';
+  if (towers.length > 0) return 'empty';
+  return room.find(FIND_MY_CONSTRUCTION_SITES, { filter: tower }).length > 0 ? 'building' : 'none';
+}
+
+/**
+ * @param {Room} room
+ * @param {StructureSpawn | undefined} spawn
+ * @returns {Facts['threat']}
+ */
+function threatOf(room, spawn) {
+  const hostiles = room.find(FIND_HOSTILE_CREEPS);
+  if (hostiles.length === 0) return 'none';
+  if (spawn) {
+    const close = hostiles.filter((h) => spawn.pos.inRangeTo(h, THREAT_RANGE));
+    if (close.some(armed) || dismantled(room, spawn, close)) return 'spawn';
+  }
+  return hostiles.some(armed) ? 'armed' : 'unarmed';
+}
+
+// Without economy.survey(): that costs too much for this.
+/**
+ * @param {Room} room
+ * @param {StructureSpawn | undefined} spawn
+ * @returns {Facts['economy']}
+ */
+function economyOf(room, spawn) {
+  if (!spawn) return 'lost';
+  const creeps = room.find(FIND_MY_CREEPS);
+  const sources = (role) => creeps.filter((c) => c.memory.role === role).map((c) => c.memory.source);
+  const hauled = sources('hauler');
+  if (!sources('miner').some((source) => hauled.includes(source))) return 'starting';
+  const container = economy.controllerContainer(room);
+  const pile = economy
+    .pilesBeside(economy.dropSpot(room))
+    .reduce((n, r) => n + r.amount, container ? container.store[RESOURCE_ENERGY] : 0);
+  if (pile >= PLENTY) return 'surplus';
+  return pile < SPARE_PILE ? 'short' : 'balanced';
+}
+
+// The facts about an owned room, worked out once per tick.
+/**
+ * @param {Room} room
+ * @returns {Facts}
+ */
+function read(room) {
+  const cached = known.get(room);
+  if (cached && cached.tick === Game.time) return cached.facts;
+  const { level, safeMode, safeModeAvailable, safeModeCooldown } = room.controller;
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  /** @type {Facts} */
+  const facts = {
+    level,
+    protection: { ticks: safeMode || 0, charges: safeModeAvailable || 0, cooldown: safeModeCooldown || 0 },
+    defense: defenseOf(room),
+    threat: threatOf(room, spawn),
+    economy: economyOf(room, spawn),
+  };
+  known.set(room, { tick: Game.time, facts });
+  return facts;
+}
+
+// What the facts of this tick ask for.
+/**
+ * @param {Facts} facts
+ * @returns {Posture}
+ */
+function posture(facts) {
+  const { name, why } = POSTURES.find((row) => row.when(facts));
+  return { name, why };
+}
+
+const rank = (name) => POSTURES.findIndex((row) => row.name === name);
+
+// The posture the colony holds. A safer one counts at once, a less safe one only after WAIT ticks in which the facts
+// never asked for the held one. In Memory, so a new upload keeps it.
+/**
+ * @param {Room} room
+ * @returns {Posture}
+ */
+function assess(room) {
+  const done = assessed.get(room);
+  if (done && done.tick === Game.time) return done.posture;
+  const now = posture(module.exports.read(room));
+  Memory.situation = Memory.situation || {};
+  let held = Memory.situation[room.name];
+  // A name that is no longer in the table holds nothing.
+  if (!held || rank(held.name) < 0 || rank(now.name) <= rank(held.name) || Game.time >= held.last + WAIT) {
+    held = Memory.situation[room.name] = { ...now, last: Game.time };
+  }
+  const result = { name: held.name, why: held.why };
+  assessed.set(room, { tick: Game.time, posture: result });
+  return result;
+}
+
+// What assess() gave this tick. Nothing if it didn't, or failed.
+/** @param {Room} room */
+function current(room) {
+  const done = assessed.get(room);
+  return done && done.tick === Game.time ? done.posture : undefined;
+}
+
+module.exports = { THREAT_RANGE, armed, read, posture, assess, current };

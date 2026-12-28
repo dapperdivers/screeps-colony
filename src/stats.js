@@ -1,3 +1,5 @@
+const situation = require('situation');
+
 // The numbers the simulator and the analyst knight read. Keep the shape stable.
 
 // The energy counts are the slow part, so they are taken every COUNT_EVERY ticks and
@@ -51,6 +53,9 @@ function run() {
       capacity: room.energyCapacityAvailable,
       hostiles: room.find(FIND_HOSTILE_CREEPS).length,
     };
+    // Missing when situation.js failed this tick.
+    const posture = situation.current(room);
+    if (posture) Object.assign(row, { posture: posture.name, why: posture.why });
     const last = previous[name] || {};
     const counted = typeof last.ground === 'number' && typeof last.decay === 'number' && typeof last.stored === 'number';
     if (Game.time % COUNT_EVERY === 0 || !counted) {

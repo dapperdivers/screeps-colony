@@ -6,6 +6,8 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
 - `src/` is flat. Screeps modules load each other by bare name: `require('roles')`, not `./roles`.
 - Only what Screeps provides exists at runtime: no npm packages, no Node modules, no network.
 - The budget is 20 CPU per tick. Say what your change does to `cpuMax`.
+- A rule that depends on the situation (safe mode, defense, threat, economy) reads it from `src/situation.js`. New facts
+  and postures go there.
 - Wrap new per-tick work in `guard()` in `main.js`, so one failure doesn't stop the colony.
 - The colony must recover from zero creeps with 200 energy. Never write a spawn rule that can deadlock.
 - Keep the shape of `Memory.stats`. The simulator and the analyst read it.

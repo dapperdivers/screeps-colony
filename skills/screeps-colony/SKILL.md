@@ -120,8 +120,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   `RESULT` line lists the hits of each at the end.
 - Builders only get energy the upgraders leave. Building the containers first with 4 builders and at most 2 upgraders
   beat building extensions first on seeds 1, 2 and 3 (#27). Judge such trades on those seeds, not only the default room.
-- Remote mining (`src/remote.js`) starts at level 2 with 300 capacity, but waits while the first tower is a site:
-  without that the raid takes the spawn on maps 1 and 2 (#68). Starting it while
+- Remote mining (`src/remote.js`) starts at level 2 with 300 capacity, but is ordered only in the `grow` posture
+  (`src/situation.js`): without safe mode, not before the first tower is ready at level 3, or the raid takes the spawn on
+  maps 1 and 2 (#68). Safe mode covers all of a lab run, so measure no-safe-mode rules with the raid and the siege. Starting it while
   extensions are still being built beat waiting for them on map 1 (#33).
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
