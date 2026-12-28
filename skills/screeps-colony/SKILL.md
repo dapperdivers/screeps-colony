@@ -21,6 +21,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
 | Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
+| Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
@@ -32,6 +33,11 @@ gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[]
 
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 The Compare job is green even when the score drops, so never report green as a score.
+
+The real colony is in issue #48 (`gh issue view 48 --repo dapperdivers/screeps-colony`): one row per hour with level,
+energy, creeps, hostiles, CPU and bucket. Nothing else about the live game is in your reach. The real server differs
+from the simulator: other players, invaders, and a tick that takes about 3 seconds. A CPU near 20, a falling bucket,
+hostiles, or a state other than "ok" matters more than a benchmark score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
