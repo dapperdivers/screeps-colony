@@ -8,6 +8,7 @@ Object.assign(globalThis, {
   HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
 });
+globalThis.Game = { time: 0 };
 const { run, towerDamage } = require('../src/defense.js');
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -126,6 +127,16 @@ test('safe mode is not spent on distant or unarmed hostiles, or when it is not a
   for (const controller of [{ safeModeAvailable: 0 }, { safeMode: 100 }, { safeModeCooldown: 100 }]) {
     assert.deepEqual(setUp({ hostiles, controller }), []);
   }
+});
+
+test('above the minimum, ramparts are raised one repair in 25 ticks', () => {
+  for (const [time, expected] of [[1, []], [25, [['repair', 'rampart 50000']]]]) {
+    Game.time = time;
+    assert.deepEqual(setUp({ energy: [1000], ramparts: [50000] }), expected);
+  }
+  Game.time = 1;
+  assert.deepEqual(setUp({ energy: [1000], ramparts: [9999] }), [['repair', 'rampart 9999']]);
+  Game.time = 0;
 });
 
 test('during a raid healing stops at half a tower\'s energy, and in peace it does not', () => {

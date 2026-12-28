@@ -261,3 +261,9 @@ test('a builder that gets a site again starts its wait anew', () => {
     room: { find: () => [{ id: 's' }] }, build: () => 0 });
   assert.equal(memory.idle, 0);
 });
+
+test('in peace a tower short of less than a load draws no hauler, and under attack it does', () => {
+  const structures = [store('tower', 990, 1000)];
+  assert.deepEqual(act('harvester', true, { structures }), [['upgradeController', 'controller']]);
+  assert.deepEqual(act('harvester', true, { structures, hostiles: [{}] }), [['transfer', 'tower']]);
+});

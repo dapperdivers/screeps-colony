@@ -3,6 +3,8 @@ const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a d
 const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repaired: a new one has 1 and soon decays
 // Hits ramparts are kept at. Raiders with 1,000 damage per tick need 100 ticks for that. A tower gives 80 per energy.
 const RAMPART_HITS = 100000;
+// Above RAMPART_MIN they rise by one repair in this many ticks. Faster starves the upgraders after a raid.
+const RAMPART_EVERY = 25;
 
 /** @param {Room} room */
 function run(room) {
@@ -94,7 +96,7 @@ function runTower(room, tower, hostiles, target) {
       s.hits < s.hitsMax && s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
   });
   if (damaged) tower.repair(damaged);
-  else if (weakest) tower.repair(weakest);
+  else if (weakest && Game.time % RAMPART_EVERY === 0) tower.repair(weakest);
 }
 
 // Whether the spawn is about to be lost: fighters are close, and the towers are empty or too weak to stop them.
