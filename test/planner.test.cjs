@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30 }, tower: { 1: 0, 2: 0, 3: 1, 4: 2 } },
+  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2 } },
   LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -122,7 +122,7 @@ test('level 3 gets one tower, placed before the extensions and beside the spawn'
 });
 
 test('level 4 keeps the ten extensions of level 3, and a lost one is replaced', () => {
-  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }];
+  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }];
   const full = fakeRoom(4, extensions(10), towers);
   run(full);
   assert.equal(full.created.length, 0);
@@ -131,11 +131,17 @@ test('level 4 keeps the ten extensions of level 3, and a lost one is replaced', 
   assert.deepEqual(lost.created.map((c) => c.type), ['extension']);
 });
 
-test('level 5 allows the extensions beyond ten', () => {
-  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }];
+test('level 4 allows one tower', () => {
+  const r = fakeRoom(4, extensions(10));
+  run(r);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower']);
+});
+
+test('level 5 allows a second tower and the extensions beyond ten', () => {
+  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }];
   const r = fakeRoom(5, extensions(10), towers);
   run(r);
-  assert.equal(r.created.filter((c) => c.type === 'extension').length, 20);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(20).fill('extension')]);
 });
 
 test('a second tower is not placed, and a lost one is replaced', () => {
