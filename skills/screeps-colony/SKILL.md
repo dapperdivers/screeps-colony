@@ -128,6 +128,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   (`src/situation.js`): without safe mode, not before the first tower is ready at level 3, or the raid takes the spawn on
   maps 1 and 2 (#68). Safe mode covers all of a lab run, so measure no-safe-mode rules with the raid and the siege. Starting it while
   extensions are still being built beat waiting for them on map 1 (#33).
+- From level 4 the rooms behind the neighbors are mined too (#85): +4% at 20,000 ticks on `--wide`. Putting the neighbors
+  and their reservations first, or stopping while 1,000 waits at the controller, lost in the lab. A limit of 8 sources
+  in all won at 5,000 ticks and lost at 20,000 (-0.4%): judge stop rules on the long run.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).

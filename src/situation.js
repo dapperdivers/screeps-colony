@@ -11,8 +11,8 @@ const WAIT = 5; // ticks without a reason before the posture goes down to a less
 /**
  * @typedef {{ level: number, protection: { ticks: number, charges: number, cooldown: number },
  *   defense: 'ready' | 'empty' | 'building' | 'none', threat: 'spawn' | 'armed' | 'unarmed' | 'none',
- *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced' }} Facts
- * @typedef {Omit<Facts, 'economy'>} Danger
+ *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced', bucket: number }} Facts
+ * @typedef {Omit<Facts, 'economy' | 'bucket'>} Danger
  * @typedef {{ name: string, why: string }} Posture
  */
 
@@ -140,7 +140,7 @@ function read(room) {
   const cached = known.get(room);
   if (cached && cached.tick === Game.time) return cached.facts;
   /** @type {Facts} */
-  const facts = { ...danger(room), economy: economyOf(room, room.find(FIND_MY_SPAWNS)[0]) };
+  const facts = { ...danger(room), economy: economyOf(room, room.find(FIND_MY_SPAWNS)[0]), bucket: Game.cpu.bucket };
   known.set(room, { tick: Game.time, facts });
   return facts;
 }

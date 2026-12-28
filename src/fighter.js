@@ -157,7 +157,9 @@ const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst
  */
 function act(creep, rooms) {
   const { memory } = creep;
-  const worth = ({ hostile, threat }) => Boolean(hostile && threat && threat.hurt && suits(creep, threat));
+  // Not behind a neighbor with hostiles in it: that one comes first.
+  const worth = ({ hostile, threat, via }) =>
+    Boolean(hostile && threat && threat.hurt && suits(creep, threat) && !rooms[via]?.hostile);
   if (!worth(rooms[memory.room])) memory.room = Object.keys(rooms).find((name) => worth(rooms[name])) || memory.room;
   const record = rooms[memory.room];
   const flees = record.hostile && !worth(record);
