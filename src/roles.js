@@ -118,12 +118,33 @@ function collect(creep) {
   if (from) {
     if (take(creep, from) !== OK) return;
     // A load that fills it: off to where it goes, in the same tick.
-    const held = 'store' in from ? from.store[RESOURCE_ENERGY] : from.amount;
+    let held = 'store' in from ? from.store[RESOURCE_ENERGY] : from.amount;
+    held += topUp(creep, source, from, held);
     if (held >= creep.store.getFreeCapacity()) headToUnload(creep);
     return;
   }
   if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
   else awaitLoad(creep, source);
+}
+
+// What one of pile and container doesn't fill, the other one does in the same tick.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ * @param {Resource | StructureContainer} from
+ * @param {number} held what `from` brings
+ */
+function topUp(creep, source, from, held) {
+  const room = creep.store.getFreeCapacity() - held;
+  if (room <= 0) return 0;
+  if ('store' in from) {
+    const [pile] = source.pos.findInRange(FIND_DROPPED_RESOURCES, 2, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
+    return pile && creep.pickup(pile) === OK ? Math.min(room, pile.amount) : 0;
+  }
+  const container = economy.sourceContainer(source);
+  if (!container || !creep.pos.isNearTo(container.pos)) return 0;
+  const amount = Math.min(room, container.store[RESOURCE_ENERGY]);
+  return amount > 0 && creep.withdraw(container, RESOURCE_ENERGY, amount) === OK ? amount : 0;
 }
 
 // The pile or container a hauler takes from next at its source.

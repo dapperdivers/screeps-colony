@@ -385,3 +385,11 @@ test('a withdraw that fills a hauler is followed by the move too', () => {
   const did = atSource('hauler', 8, { container: box(500) });
   assert.deepEqual(did.map(([name]) => name), ['withdraw', 'moveTo']);
 });
+
+test('what a pile or the container does not fill, the other one does in the same tick', () => {
+  const names = (found) => atSource('hauler', 8, found).map(([name]) => name);
+  const pile = { id: 'pile', resourceType: 'energy' };
+  // 50 free: the pile's 50 need no container, and 5 from a pile leave the container's 20 short of a load.
+  assert.deepEqual(names({ container: box(500), pile: { ...pile, amount: 50 } }), ['pickup', 'moveTo']);
+  assert.deepEqual(names({ container: box(20), pile: { ...pile, amount: 5 } }), ['withdraw', 'pickup']);
+});
