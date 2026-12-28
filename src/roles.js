@@ -101,6 +101,8 @@ function handOver(creep) {
  * @param {ConstructionSite} site
  */
 function buildUnderneath(creep, site) {
+  // Without a spawn all energy is for the new one (recovery.js). The extensions don't say: none may be left.
+  if (creep.room.find(FIND_MY_SPAWNS).length === 0) return false;
   if (creep.room.energyAvailable < creep.room.energyCapacityAvailable) return false;
   const [pile] = creep.pos.lookFor(LOOK_ENERGY);
   if (pile && creep.store.getFreeCapacity() > 0) creep.pickup(pile);

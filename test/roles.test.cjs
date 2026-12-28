@@ -155,7 +155,7 @@ test('an upgrader takes a real pile first, then the container, then crumbs', () 
 });
 
 // A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container, or the site of one, at 9,10.
-function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [] } = {}) {
+function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false } = {}) {
   const did = [];
   const source = { id: 'source', pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
   globalThis.Game = { getObjectById: () => source };
@@ -168,7 +168,11 @@ function atSource(role, x, { container, site, pile, taken = false, energy = 0, h
   roles.run({
     memory: { role, source: 'source', working: false },
     pos: { ...position(x, 10), isNearTo: (t) => position(x, 10).isNearTo(t.pos || t), inRangeTo: () => true, lookFor: () => [], findInRange: (_, n, { filter }) => beside.filter(filter) },
-    room: { energyAvailable: hungry ? 100 : 300, energyCapacityAvailable: 300 },
+    room: {
+      energyAvailable: hungry ? 100 : spawnLost === true ? 0 : 300,
+      energyCapacityAvailable: spawnLost === true ? 0 : 300,
+      find: (what) => (what === 'spawns' && !spawnLost ? [{}] : []),
+    },
     store: { energy, getFreeCapacity: () => 50 - energy, getCapacity: () => 50 },
     getActiveBodyparts: () => 2,
     ...Object.fromEntries(['harvest', 'moveTo', 'pickup', 'withdraw', 'transfer', 'build', 'drop'].map((name) => [name, record(name)])),
@@ -196,6 +200,15 @@ test('miners build their own container once the spawn is full, and harvest until
   assert.deepEqual(at(9, { energy: 8 }), [['harvest', 'source']]);
   assert.deepEqual(at(9, { energy: 20, hungry: true }), [['harvest', 'source']]);
   assert.deepEqual(at(10, { energy: 4 }), [['harvest', 'source'], ['transfer', 'holder']]);
+});
+
+test('without a spawn miners build no container, even when extensions are left and full', () => {
+  const site = { id: 'site', pos: position(9, 10) };
+  const at = (over) => atSource('miner', 9, { site, taken: true, energy: 20, ...over });
+  assert.deepEqual(at({ spawnLost: true }), [['harvest', 'source']]);
+  // A spawn-less room with full extensions: the energy counts say all is full.
+  const full = atSource('miner', 9, { site, taken: true, energy: 20, spawnLost: 'extensions' });
+  assert.deepEqual(full, [['harvest', 'source']]);
 });
 
 test('a miner hands its energy to a waiting hauler beside it, so it never lies on the ground', () => {
