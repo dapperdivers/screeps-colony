@@ -6,12 +6,13 @@ const economy = require('economy');
 const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a danger
 const SPARE_PILE = 200; // as in spawning.js: less than this at the controller is short of energy
 const PLENTY = 1000; // as in spawning.js: this much waiting there is more than is being used
-const WAIT = 50; // ticks without a reason before the posture goes down to a less safe one
+const WAIT = 5; // ticks without a reason before the posture goes down to a less safe one
 
 /**
  * @typedef {{ level: number, protection: { ticks: number, charges: number, cooldown: number },
  *   defense: 'ready' | 'empty' | 'building' | 'none', threat: 'spawn' | 'armed' | 'unarmed' | 'none',
  *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced' }} Facts
+ * @typedef {Omit<Facts, 'economy'>} Danger
  * @typedef {{ name: string, why: string }} Posture
  */
 
@@ -21,8 +22,8 @@ const POSTURES = [
   { name: 'rebuild', why: 'the spawn is lost', when: (f) => f.economy === 'lost' },
   {
     name: 'defend',
-    why: 'armed hostiles and no safe mode',
-    when: (f) => !(f.protection.ticks > 0) && (f.threat === 'armed' || f.threat === 'spawn'),
+    why: 'hostiles at the spawn, or armed with no ready tower, and no safe mode',
+    when: (f) => !(f.protection.ticks > 0) && (f.threat === 'spawn' || (f.threat === 'armed' && f.defense !== 'ready')),
   },
   {
     name: 'fortify',
@@ -35,6 +36,8 @@ const POSTURES = [
 // Both only for this tick. Keyed by the room object, which the game makes anew every tick.
 /** @type {WeakMap<Room, { tick: number, facts: Facts }>} */
 const known = new WeakMap();
+/** @type {WeakMap<Room, { tick: number, facts: Danger }>} */
+const endangered = new WeakMap();
 /** @type {WeakMap<Room, { tick: number, posture: Posture }>} */
 const assessed = new WeakMap();
 
@@ -107,7 +110,28 @@ function economyOf(room, spawn) {
   return pile < SPARE_PILE ? 'short' : 'balanced';
 }
 
-// The facts about an owned room, worked out once per tick.
+// The facts about what threatens an owned room, worked out once per tick. Safe mode needs only these, so a failure
+// in the economy doesn't stop it.
+/**
+ * @param {Room} room
+ * @returns {Danger}
+ */
+function danger(room) {
+  const cached = endangered.get(room);
+  if (cached && cached.tick === Game.time) return cached.facts;
+  const { level, safeMode, safeModeAvailable, safeModeCooldown } = room.controller;
+  /** @type {Danger} */
+  const facts = {
+    level,
+    protection: { ticks: safeMode || 0, charges: safeModeAvailable || 0, cooldown: safeModeCooldown || 0 },
+    defense: defenseOf(room),
+    threat: threatOf(room, room.find(FIND_MY_SPAWNS)[0]),
+  };
+  endangered.set(room, { tick: Game.time, facts });
+  return facts;
+}
+
+// All facts about an owned room, worked out once per tick.
 /**
  * @param {Room} room
  * @returns {Facts}
@@ -115,16 +139,8 @@ function economyOf(room, spawn) {
 function read(room) {
   const cached = known.get(room);
   if (cached && cached.tick === Game.time) return cached.facts;
-  const { level, safeMode, safeModeAvailable, safeModeCooldown } = room.controller;
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
   /** @type {Facts} */
-  const facts = {
-    level,
-    protection: { ticks: safeMode || 0, charges: safeModeAvailable || 0, cooldown: safeModeCooldown || 0 },
-    defense: defenseOf(room),
-    threat: threatOf(room, spawn),
-    economy: economyOf(room, spawn),
-  };
+  const facts = { ...danger(room), economy: economyOf(room, room.find(FIND_MY_SPAWNS)[0]) };
   known.set(room, { tick: Game.time, facts });
   return facts;
 }
@@ -169,4 +185,4 @@ function current(room) {
   return done && done.tick === Game.time ? done.posture : undefined;
 }
 
-module.exports = { THREAT_RANGE, armed, read, posture, assess, current };
+module.exports = { THREAT_RANGE, armed, danger, read, posture, assess, current };

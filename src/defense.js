@@ -104,7 +104,7 @@ function runTower(room, tower, hostiles, target) {
 /** @param {Room} room */
 function needsSafeMode(room) {
   // The facts of this tick, never the posture that is held.
-  const { protection, threat, defense } = situation.read(room);
+  const { protection, threat, defense } = situation.danger(room);
   if (!(protection.charges > 0) || protection.ticks || protection.cooldown || threat !== 'spawn') return false;
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   return defense !== 'ready' || spawn.hits < spawn.hitsMax / 2;
