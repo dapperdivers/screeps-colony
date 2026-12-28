@@ -5,6 +5,7 @@
 const economy = require('economy');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
+const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -62,10 +63,13 @@ function needsScout(record) {
   return !record.seen || (record.taken && Game.time > record.seen + RECHECK_TICKS);
 }
 
+/** @param {Room} room */
+const open = (room) => room.controller.level >= MIN_LEVEL && room.energyCapacityAvailable >= MIN_CAPACITY;
+
 // Keeps the records of the neighbor rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
-  if (room.energyCapacityAvailable < MIN_CAPACITY) return;
+  if (!open(room)) return;
   const rooms = roomsOf(room.name);
   for (const name of Object.values(Game.map.describeExits(room.name) || {})) {
     rooms[name] = rooms[name] || { scouts: 0 };
@@ -227,7 +231,7 @@ function survey(room) {
         gain(Object.values(record.sources), controller.distance) >= MIN_GAIN,
     });
   }
-  return { scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
+  return { open: open(room), scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
@@ -263,7 +267,7 @@ const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TI
  * @returns {{ role: string, body: BodyPartConstant[], room: string, source?: Id<Source> } | null}
  */
 function nextCreep(remote, capacity) {
-  if (capacity < MIN_CAPACITY) return null;
+  if (!remote.open) return null;
   if (remote.scout.length > 0) return { role: 'scout', room: remote.scout[0], body: [MOVE] };
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there.
