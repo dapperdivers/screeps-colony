@@ -45,3 +45,17 @@ test('a repairing upgrader refills sooner, so it never misses an upgrade', () =>
   assert.deepEqual(repairing(2000, 8), [['upgrade'], ['repair', 'container'], ['withdraw', 'container']]);
   assert.deepEqual(repairing(1999, 8), [['upgrade']]);
 });
+
+test('an upgrader has one MOVE and as much WORK as the capacity pays for, and more MOVE on a long way', () => {
+  const { upgraderBody } = require('role.upgrader');
+  const cost = { work: 100, carry: 50, move: 50 };
+  const parts = (capacity, way) => {
+    const body = upgraderBody(capacity, way);
+    assert.ok(body.reduce((n, p) => n + cost[p], 0) <= capacity);
+    assert.equal(body.filter((p) => p === CARRY).length, 1);
+    return [body.filter((p) => p === WORK).length, body.filter((p) => p === MOVE).length];
+  };
+  const capacities = [300, 550, 600, 700, 800, 1300];
+  assert.deepEqual(capacities.map((c) => parts(c, 48)), [[2, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1]]);
+  assert.deepEqual(capacities.map((c) => parts(c, 49)), [[2, 1], [4, 1], [4, 1], [5, 2], [6, 2], [8, 2]]);
+});
