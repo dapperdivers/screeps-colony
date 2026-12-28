@@ -81,7 +81,7 @@ function act(role, working, found) {
   roles.run({
     memory: { role, working },
     store: { energy: working ? 50 : 0, getFreeCapacity: () => (working ? 0 : 50) },
-    room: { find, controller: { id: 'controller' } },
+    room: { find, controller: { id: 'controller', level: found.level } },
     pos: { findClosestByPath: (what, opts) => find(what, opts)[0] || null },
     ...Object.fromEntries(['transfer', 'build', 'pickup', 'withdraw', 'upgradeController'].map((name) => [name, record(name)])),
   });
@@ -100,6 +100,15 @@ test('a tower is filled first while hostiles are in the room', () => {
   }
   const full = [store('tower', 1000, 1000), store('spawn', 0, 300)];
   assert.deepEqual(act('harvester', true, { structures: full, hostiles: [{}] }), [['transfer', 'spawn']]);
+});
+
+test('with enough haulers the harvester starts level 2 instead of feeding the spawn, and only then', () => {
+  const at = (level, haulers) => act('harvester', true, {
+    level, structures: [store('spawn', 0, 300)], creeps: new Array(haulers).fill({ memory: { role: 'hauler' } }),
+  });
+  assert.deepEqual(at(1, 4), [['upgradeController', 'controller']]);
+  assert.deepEqual(at(1, 3), [['transfer', 'spawn']]);
+  assert.deepEqual(at(2, 4), [['transfer', 'spawn']]);
 });
 
 test('in peace a tower with half its energy waits for the spawn, and an emptier one does not', () => {
