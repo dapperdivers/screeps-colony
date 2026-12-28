@@ -17,6 +17,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
+| `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
@@ -123,6 +124,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `global` and module variables survive between ticks but can vanish at any time. Use them only as a cache.
 - `Game.getObjectById` returns `null` for something that died or that you can't see.
 - One narrow path and two creeps make a traffic jam. Watch for it when creeps never move.
+- A tower short of 10 energy after a repair is "hungry". Without a minimum (`TOWER_ROOM` in `roles.js`) every loaded
+  hauler walks to it and the upgraders starve.
 
 ## Judging a result
 

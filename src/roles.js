@@ -8,6 +8,9 @@ const MAX_WAIT = 3;
 // Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
 const MAX_IDLE = 100;
 const ENOUGH_HAULERS = 4; // from here on the spawn can do without the harvester
+// Room a tower needs before it draws haulers in peace. It spends 10 at a time on repairs, and if that were enough,
+// every loaded hauler would head for it and none for the upgraders.
+const TOWER_ROOM = 100;
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep prefers it or walks across the room for it
 
 /** @param {Creep} creep */
@@ -240,11 +243,13 @@ function deliver(creep) {
         s.structureType === STRUCTURE_TOWER) &&
       s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
   });
-  const towers = hungry.filter((s) => s.structureType === STRUCTURE_TOWER);
+  const attacked = creep.room.find(FIND_HOSTILE_CREEPS).length > 0;
+  const towers = hungry.filter(
+    (s) => s.structureType === STRUCTURE_TOWER && (attacked || s.store.getFreeCapacity(RESOURCE_ENERGY) >= TOWER_ROOM),
+  );
   const urgent = hungry.filter(
     (s) => s.structureType !== STRUCTURE_TOWER || s.store[RESOURCE_ENERGY] < s.store.getCapacity(RESOURCE_ENERGY) / 2,
   );
-  const attacked = towers.length > 0 && creep.room.find(FIND_HOSTILE_CREEPS).length > 0;
   // A remote hauler keeps its target while that is hungry: there are many, and each search for the closest is costly.
   const kept = !attacked && creep.memory.role === 'remoteHauler' && urgent.find((s) => s.id === creep.memory.target);
   const target =
@@ -260,11 +265,13 @@ function deliver(creep) {
 
 /** @param {Creep} creep */
 function build(creep) {
-  // The tower protects everything else, so it is built first, then containers, also when one has to be replaced while
-  // extensions are waiting. Of the rest the site that is furthest along: only a finished one is of use.
+  // The tower protects everything else, so it is built first. A rampart takes one energy. Then containers, also when
+  // one has to be replaced while extensions are waiting. Of the rest the site that is furthest along: only a finished
+  // one is of use.
   const first = (type) => creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === type });
   const site =
     first(STRUCTURE_TOWER) ||
+    first(STRUCTURE_RAMPART) ||
     first(STRUCTURE_CONTAINER) ||
     creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => b.progress - a.progress)[0];
   if (!site) return false;

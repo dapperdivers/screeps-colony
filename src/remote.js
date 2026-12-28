@@ -24,7 +24,9 @@ const RESERVE_MARGIN = 100; // ticks a reservation should have left when the nex
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
 const MIN_GAIN = 1; // energy per tick a reservation must bring beyond what its creeps cost
 const MAX_RESERVERS = 3; // reservers in a row that never arrived before a room is left unreserved for RECHECK_TICKS
-const AVOID_TICKS = 1000; // how long a room is left alone after a hostile was seen there
+// How long a room is left alone after a hostile was seen there, before a scout looks again. Remote mining has to run
+// again within 500 ticks after the room is clear, and the scout, the miner and its way there need the rest.
+const AVOID_TICKS = 200;
 const RECHECK_TICKS = 5000; // when a room somebody else held is looked at again
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is given up
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks

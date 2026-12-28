@@ -123,11 +123,11 @@ test('a room with a hostile is left alone, then scouted before anyone mines ther
   remote.run(home());
   assert.equal(next(), null);
   Game.rooms = {};
-  Game.time = 2000;
+  Game.time = 1200;
   assert.equal(next(), null);
-  Game.time = 2001;
+  Game.time = 1201;
   assert.equal(next().role, 'scout');
-  rooms.EAST.sources.s.made = 2001;
+  rooms.EAST.sources.s.made = 1201;
   visible();
   remote.run(home());
   assert.equal(next().role, 'remoteMiner');
