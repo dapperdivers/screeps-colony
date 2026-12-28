@@ -1,0 +1,182 @@
+---
+# Measures an experiment for screeps-coder: every branch named lab/<issue>/<name>
+# is one variant. A push plays it against the commit of main it started from,
+# each map in its own job, and the "Lab result" job publishes one notice. Push
+# five variants and five of these run side by side. `npm run lab` pushes
+# variants and prints their results as one table.
+#
+# A pull request's branch is for what will be merged. Ideas that might not be
+# kept are measured here, where a push costs no review and no Compare run.
+#
+# A lab branch may hold a lab.json to change the run:
+#   { "ticks": 5000, "maps": [1, 7] }
+# The defaults are 20,000 ticks on maps 1, 2 and 3, the same as Deploy's check.
+# The raid (2,000 ticks) runs on every map too.
+#
+# No job here has a secret. Branches older than two days are deleted nightly.
+name: Lab
+on:
+  push:
+    branches: ["lab/**"]
+  schedule:
+    - cron: "40 6 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ticks: ${{ steps.plan.outputs.ticks }}
+      maps: ${{ steps.plan.outputs.maps }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read lab.json
+        id: plan
+        run: |
+          ticks=20000
+          maps='[1,2,3]'
+          if [ -f lab.json ]; then
+            jq -e '
+              def whole(lo; hi): type == "number" and . == floor and . >= lo and . <= hi;
+              type == "object"
+              and ((.ticks // 20000) | whole(100; 100000))
+              and ((.maps // [1]) | type == "array" and length >= 1 and length <= 6 and all(.[]; whole(1; 99999999)))
+            ' lab.json > /dev/null || {
+              echo "::error title=Lab::lab.json must look like {\"ticks\": 5000, \"maps\": [1, 7]}: ticks 100 to 100,000, one to six maps."
+              exit 1
+            }
+            ticks=$(jq '.ticks // 20000' lab.json)
+            maps=$(jq -c '.maps // [1, 2, 3] | unique' lab.json)
+          fi
+          {
+            echo "ticks=$ticks"
+            echo "maps=$maps"
+            echo "base=$(git merge-base origin/main HEAD)"
+          } >> "$GITHUB_OUTPUT"
+  measure:
+    name: Map ${{ matrix.map }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        map: ${{ fromJSON(needs.plan.outputs.maps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # npm ci compiles the engine for about three minutes, so the result is kept until the lock file changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with:
+          path: node_modules
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Measure
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          TICKS: ${{ needs.plan.outputs.ticks }}
+          MAP: ${{ matrix.map }}
+        run: |
+          # The simulator is called directly: a variant can't change what is measured through package.json.
+          code=0
+          node sim/compare.cjs "$BASE" --ticks "$TICKS" --map "$MAP" --json compare.json > out.txt 2>&1 || code=$?
+          cat out.txt
+          raid=false
+          node sim/run.cjs 2000 --map "$MAP" --scenario raid > raid.txt 2>&1 || true
+          grep RESULT raid.txt || tail -n 5 raid.txt
+          if grep '^RESULT ' raid.txt | sed 's/^RESULT //' | jq -e '.pass' > /dev/null; then raid=true; fi
+          if [ "$code" -gt 1 ] || [ ! -s compare.json ]; then
+            jq -n --argjson map "$MAP" '{map: $map, failed: true}' > "result-$MAP.json"
+          else
+            jq --argjson map "$MAP" --argjson raid "$raid" \
+              '{map: $map, main: .baseEnergy, variant: .headEnergy, pass: (.head.pass == true), raid: $raid}' \
+              compare.json > "result-$MAP.json"
+          fi
+          cat "result-$MAP.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.map }}
+          path: result-${{ matrix.map }}.json
+          retention-days: 3
+  result:
+    # tools/lab.cjs finds this job by its name.
+    name: Lab result
+    needs: [plan, measure]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          merge-multiple: true
+      - name: Publish
+        env:
+          BRANCH: ${{ github.ref_name }}
+          BASE: ${{ needs.plan.outputs.base }}
+          TICKS: ${{ needs.plan.outputs.ticks }}
+        run: |
+          # The variant is better when it is healthy on every map and its average is higher than main's.
+          jq -sc --arg variant "$BRANCH" --arg base "$BASE" --argjson ticks "$TICKS" '
+            def pct(a; b): if b > 0 then ((a - b) / b * 1000 | round / 10) else 0 end;
+            sort_by(.map) as $maps
+            | ($maps | map(select(.failed != true))) as $ok
+            | { variant: $variant, base: $base[0:8], ticks: $ticks,
+                failed: ($maps | map(select(.failed == true) | .map)),
+                maps: ($ok | map(. + {change: pct(.variant; .main)})) }
+            | if ($ok | length) > 0 then
+                .main = ($ok | map(.main) | add / length | round)
+                | .average = ($ok | map(.variant) | add / length | round)
+                | .change = pct(.average; .main)
+              else . end
+            | .healthy = ((.failed | length) == 0 and (.maps | all(.pass and .raid and .change >= -5)))
+            | .better = (.healthy and (.average // 0) > (.main // 0))' result-*.json > lab.json
+          {
+            jq -r '"\(.variant) against main \(.base), \(.ticks) ticks"' lab.json
+            jq -r '.maps[] | "map \(.map): main \(.main), variant \(.variant) (\(.change)%), simulator \(if .pass then "pass" else "FAIL" end), raid \(if .raid then "pass" else "FAIL" end)"' lab.json
+            jq -r '.failed[] | "map \(.): did not finish"' lab.json
+            jq -r 'if .average then "average: main \(.main), variant \(.average) (\(.change)%), better: \(.better)" else "nothing finished" end' lab.json
+            echo "LAB $(cat lab.json)"
+          } > text.txt
+          cat text.txt
+          echo "::notice title=Lab::$(sed -e 's/%/%25/g' text.txt | awk '{ printf "%s%%0A", $0 }')"
+          jq -e '.failed | length == 0' lab.json > /dev/null
+  sweep:
+    name: Delete old lab branches
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Delete lab branches older than two days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          limit=$(date -u -d '2 days ago' +%s)
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/lab/" --paginate --jq '.[] | "\(.ref) \(.object.sha)"' |
+            while read -r ref sha; do
+              when=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.commit.committer.date')
+              if [ "$(date -u -d "$when" +%s)" -lt "$limit" ]; then
+                echo "deleting $ref ($when)"
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$ref" || true
+              fi
+            done

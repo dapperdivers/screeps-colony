@@ -72,6 +72,20 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `--json <file>` writes both results, the verdict and the reasons to a file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
+### Try several ideas at once
+
+```
+npm run lab -- 37 push four-builders   # the current commit becomes the variant lab/37/four-builders
+npm run lab -- 37 --wait               # one table of every variant of issue 37, once they have finished
+npm run lab -- 37 clean                # delete them
+```
+
+Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
+started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
+side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
+A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
+its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
+
 ### Play against another bot
 
 ```
