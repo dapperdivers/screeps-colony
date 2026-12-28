@@ -3,6 +3,7 @@
 // a creep in it can't be seen.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
+const roads = require('roads');
 
 const MIN_CAPACITY = 550; // energy capacity at which the home room can afford remote creeps
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
@@ -73,7 +74,8 @@ function run(room) {
   for (const name in rooms) {
     if (!mineable(rooms[name])) continue;
     const { sources, controller } = rooms[name];
-    const old = (plan) => !plan.made || Game.time >= plan.made + ROUTE_AGE;
+    // A room we can't see hides its roads, so what we know about a route there stays until we see it again.
+    const old = (plan) => !plan.made || (Game.time >= plan.made + ROUTE_AGE && (Boolean(Game.rooms[name]) || !plan.path));
     const source = Object.values(sources).find(old);
     if (source) {
       lastSearch = Game.time;
@@ -128,30 +130,23 @@ const isMe = (username) => {
 function search(room, target, plan, from) {
   plan.made = Game.time;
   const goal = { pos: new RoomPosition(plan.x, plan.y, target), range: 1 };
-  const { path, cost, incomplete } = PathFinder.search(from, goal, {
-    plainCost: 1,
-    swampCost: 5,
+  const { path, incomplete } = PathFinder.search(from, goal, {
+    ...roads.PATH_COSTS,
     maxOps: 6000,
     roomCallback: (name) => (name === room.name || name === target ? costs(room, name) : false),
   });
   if (incomplete || path.length === 0) return;
-  // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
-  plan.distance = Math.ceil((path.length + cost) / 2);
-  plan.path = [];
-  for (const { roomName, x, y } of path) {
-    let part = plan.path[plan.path.length - 1];
-    if (!part || part[0] !== roomName) plan.path.push((part = [roomName, '']));
-    part[1] += String(x).padStart(2, '0') + String(y).padStart(2, '0');
-  }
+  Object.assign(plan, roads.travel(roads.survey(path)), { path: roads.pack(path) });
 }
 
-// Keeps routes off buildings and away from the tiles where miners and upgraders stand.
+// Draws routes to roads, and keeps them off buildings and away from the tiles where miners and upgraders stand.
 /**
  * @param {Room} home
  * @param {string} name
  */
 function costs(home, name) {
   const matrix = new PathFinder.CostMatrix();
+  roads.attract(matrix, home.name, name);
   const room = Game.rooms[name];
   if (!room) return matrix;
   const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
@@ -173,7 +168,7 @@ const parts = (creep, type) => creep.body.filter((p) => p.type === type).length;
 function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, perMove: number, rate: number, miners: number, carry: number, income: number }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -188,7 +183,7 @@ function survey(room) {
       room.energyCapacityAvailable >= RESERVE_CAPACITY &&
       record.reserved + (reservers.length > 0 ? RESERVE_GRACE : 0) > Game.time;
     const rate = active ? RESERVED_PER_TICK : ENERGY_PER_TICK;
-    for (const [id, { distance }] of Object.entries(record.sources)) {
+    for (const [id, { distance, perMove = 1 }] of Object.entries(record.sources)) {
       if (!distance) continue;
       const mine = creeps.filter((c) => c.memory.source === id);
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
@@ -198,6 +193,7 @@ function survey(room) {
         id: /** @type {Id<Source>} */ (id),
         room: name,
         distance,
+        perMove,
         rate,
         // As at home, a miner due for replacement doesn't count. Nor does one too small for the source.
         miners: miners.filter(
@@ -271,13 +267,13 @@ function nextCreep(remote, capacity) {
       remote.sources.some((s) => s.room === r.room && s.income > 0),
   );
   if (renew) return { role: 'reserver', room: renew.room, body: reserver };
-  for (const { id, room, distance, rate, miners, carry } of remote.sources) {
+  for (const { id, room, distance, perMove, rate, miners, carry } of remote.sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) return { role: 'remoteMiner', room, source: id, body: reserved ? RESERVED_MINER_BODY : MINER_BODY };
     const missing = economy.carryNeeded(distance, rate) - carry;
     if (missing > 0) {
       const size = reserved ? Math.max(MIN_HAULER, missing) : missing;
-      return { role: 'remoteHauler', room, source: id, body: economy.haulerBody(capacity, size) };
+      return { role: 'remoteHauler', room, source: id, body: economy.haulerBody(capacity, size, perMove) };
     }
   }
   // Everything is staffed. One more room at a time, because its bigger creeps have to be paid for before they pay back.
@@ -411,12 +407,7 @@ const nearExit = ({ x, y }) => x < 2 || x > 47 || y < 2 || y > 47;
  */
 function routeOf(id, plan) {
   if (routes[id] && routes[id].made === plan.made) return routes[id];
-  const tiles = [];
-  for (const [room, digits] of plan.path) {
-    for (let i = 0; i < digits.length; i += 4) {
-      tiles.push(new RoomPosition(Number(digits.slice(i, i + 2)), Number(digits.slice(i + 2, i + 4)), room));
-    }
-  }
+  const tiles = roads.unpack(plan.path);
   /** @type {Record<string, number>} */
   const index = {};
   tiles.forEach((tile, i) => (index[key(tile)] = i));

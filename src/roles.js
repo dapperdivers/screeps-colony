@@ -1,6 +1,7 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 const economy = require('economy');
 const remote = require('remote');
+const roads = require('roads');
 
 // Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
 // upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
@@ -21,9 +22,10 @@ function run(creep) {
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
 
   if (remote.ROLES.includes(creep.memory.role)) return remote.act(creep) || haul(creep);
+  if (creep.memory.role === 'roadWorker') return roads.act(creep);
   if (creep.memory.role === 'hauler') return creep.memory.working ? haul(creep) : collect(creep);
   if (creep.memory.role === 'builder') {
-    if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return idle(creep);
+    if (!creep.room.find(FIND_MY_CONSTRUCTION_SITES).some((s) => !roads.isRoad(s))) return idle(creep);
     creep.memory.idle = 0;
     return creep.memory.working ? build(creep) : pickUpNearest(creep);
   }
@@ -273,7 +275,7 @@ function build(creep) {
     first(STRUCTURE_TOWER) ||
     first(STRUCTURE_RAMPART) ||
     first(STRUCTURE_CONTAINER) ||
-    creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => b.progress - a.progress)[0];
+    creep.room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !roads.isRoad(s)).sort((a, b) => b.progress - a.progress)[0];
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });
   return true;

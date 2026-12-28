@@ -109,6 +109,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
+- A plain road tile costs 300 and saves a route with 10 energy per tick about 0.007 per tick: 45,000 ticks to pay back. So
+  roads are built from what waits at the controller beyond the upgraders' use (`src/roads.js`), and `Memory.roads` holds the
+  plan. Routes on maps 1, 2 and 3 cross no swamp, so those maps can't judge a rule about swamps (#57).
 
 ## Rebuilding a spawn
 

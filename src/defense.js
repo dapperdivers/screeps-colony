@@ -5,6 +5,7 @@ const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repair
 const RAMPART_HITS = 100000;
 // Above RAMPART_MIN they rise by one repair in this many ticks. Faster starves the upgraders after a raid.
 const RAMPART_EVERY = 25;
+const ROAD_REPAIR = 0.6; // share of its hits under which a tower repairs a road, before a road worker is sent for it
 
 /** @param {Room} room */
 function run(room) {
@@ -91,9 +92,11 @@ function runTower(room, tower, hostiles, target) {
     .sort((a, b) => a.hits - b.hits)[0];
   if (weakest && weakest.hits < RAMPART_MIN) return tower.repair(weakest);
   // Walls and ramparts can take millions of hits, so they would empty the tower for good.
+  // A road loses 100 hits at a time and a shot gives back up to 800, so it waits until the shot isn't wasted.
   const damaged = tower.pos.findClosestByRange(FIND_STRUCTURES, {
     filter: (s) =>
-      s.hits < s.hitsMax && s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
+      s.hits < (s.structureType === STRUCTURE_ROAD ? s.hitsMax * ROAD_REPAIR : s.hitsMax) &&
+      s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
   });
   if (damaged) tower.repair(damaged);
   else if (weakest && Game.time % RAMPART_EVERY === 0) tower.repair(weakest);

@@ -1,6 +1,7 @@
 // Decides which creep to build next, and how big.
 const economy = require('economy');
 const remote = require('remote');
+const roads = require('roads');
 
 const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
@@ -21,15 +22,23 @@ function run(room) {
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
-  const home = nextCreep({ ...economy.survey(room, spawn), remoteIncome: income }, capacity);
+  const colony = economy.survey(room, spawn);
+  const sources = colony.sources.map((s) => {
+    const { perMove, slower } = roads.haulage(room.name, s.id);
+    return { ...s, perMove, distance: s.distance * slower };
+  });
+  const home = nextCreep({ ...colony, sources, remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet.
-  const away = home ? null : remote.nextCreep(abroad, capacity);
-  const next = home || away;
+  // With a surplus at the controller more income is of no use yet, so roads come before more remote creeps.
+  const road = home ? null : roads.nextCreep(room, colony.pile);
+  const away = home || road ? null : remote.nextCreep(abroad, capacity);
+  const next = home || road || away;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
   const memory = Object.assign(
     { role: next.role, working: false },
-    next.source && { source: next.source },
+    'source' in next && next.source && { source: next.source },
+    road && { home: room.name },
     away && { home: room.name, room: away.room },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
@@ -39,7 +48,7 @@ function run(room) {
 // colony comes from economy.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof economy.survey> & { remoteIncome?: number }} colony
+ * @param {ReturnType<typeof economy.survey> & { remoteIncome?: number, sources: { perMove?: number }[] }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -57,7 +66,7 @@ function nextCreep(colony, capacity) {
       return { role: 'miner', source: s.id, body: economy.minerBody(energy) };
     }
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
-    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, missing) };
+    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, missing, s.perMove) };
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
       return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
     }

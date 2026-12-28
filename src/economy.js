@@ -31,14 +31,15 @@ function minerBody(energy, missing = MINER_WORK) {
   return work > 0 ? repeat(WORK, work).concat(CARRY, MOVE) : [];
 }
 
-// One MOVE per CARRY keeps a full hauler at one tile per tick without roads.
+// One MOVE per CARRY keeps a full hauler at one tile per tick on plain ground, one for two CARRY on roads.
 /**
  * @param {number} energy
  * @param {number} carryParts
+ * @param {number} perMove CARRY for each MOVE
  */
-function haulerBody(energy, carryParts) {
-  const pairs = Math.min(carryParts, Math.floor(energy / 100), 25);
-  return repeat(CARRY, pairs).concat(repeat(MOVE, pairs));
+function haulerBody(energy, carryParts, perMove = 1) {
+  const units = Math.min(Math.ceil(carryParts / perMove), Math.floor(energy / (50 * perMove + 50)), Math.floor(50 / (perMove + 1)));
+  return repeat(CARRY, units * perMove).concat(repeat(MOVE, units));
 }
 
 // An upgrader parks beside the energy pile, so it needs little CARRY or MOVE.
@@ -224,7 +225,10 @@ function survey(room, spawn) {
     .find(FIND_SOURCES)
     .filter((source) => miners.some((c) => c.memory.source === source.id && parts(c, CARRY) > 0))
     .map(sourceSite);
-  const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !own.some((o) => o && o.id === s.id));
+  const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter(
+    // Roads are built from the surplus by their own creeps (roads.js), so they change nothing here.
+    (s) => s.structureType !== STRUCTURE_ROAD && !own.some((o) => o && o.id === s.id),
+  );
   return {
     sources: sources.sort((a, b) => a.distance - b.distance),
     harvesters: role('harvester').length,

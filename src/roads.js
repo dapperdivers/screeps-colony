@@ -1,0 +1,353 @@
+// Roads on the routes that carry the most energy. A hauler on a road needs half the MOVE parts. A road tile takes tens of
+// thousands of ticks to pay back, so roads are built from what the upgraders can't use, the busiest tiles first.
+// Memory.roads[home] holds the network: the planned tiles in building order, and what each home route means for haulers.
+const economy = require('economy');
+
+const SURPLUS = 1000; // energy waiting at the controller from which roads are built: more than the upgraders use
+const MAX_SITES = 3; // road sites open at a time. Finished tiles are of use at once, half-built ones aren't.
+const MAX_WORKERS = 1;
+const MAX_IDLE = 100; // ticks a worker stays without work before it is recycled. More than the 50 between two checks.
+const REPLAN = 500; // ticks between two plans. New neighbor rooms and buildings change the routes.
+const HOME_FLOW = 10; // energy per tick a home source sends down its route, and about what the spawn takes
+const WORN = 0.5; // share of its hits at which a road needs a repair
+const TOP_UP = 0.8; // and at which it gets one from a worker that is there anyway
+const WORTH_A_TRIP = 50; // energy a pile or container must hold before a worker takes it
+const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading and unloading, as in economy.js
+// Costs for PathFinder. A plain tile takes a hauler with one MOVE for two CARRY 3 ticks there and back, and a road 2.
+// The difference is kept smaller, because a detour to a road costs the other creeps time.
+const PATH_COSTS = { plainCost: 4, swampCost: 20, heuristicWeight: 3 };
+const ROAD_COST = 3;
+// Ticks a hauler needs on a tile there and back, empty one way, with one and with two CARRY for each MOVE.
+const TICKS = { road: [2, 2], plain: [2, 3], swamp: [6, 11] };
+/** @type {BodyPartConstant[]} */
+const WORKER_BODY = [WORK, WORK, CARRY, CARRY, CARRY, CARRY, CARRY, CARRY, MOVE, MOVE, MOVE, MOVE];
+/** @type {BodyPartConstant[]} */
+const SMALL_WORKER_BODY = [WORK, CARRY, CARRY, CARRY, MOVE, MOVE];
+const WORKER_COST = 700;
+
+/** @typedef {{ id: string, x: number, y: number, room: string, urgent: boolean }} Job */
+// What there is to build and repair, per home room. Only a cache: every check makes it again.
+/** @type {Record<string, Job[]>} */
+const jobs = {};
+/** @type {Record<string, { made: number, keys: Set<string> }>} */
+const planned = {};
+
+const key = ({ roomName, x, y }) => `${roomName},${x},${y}`;
+const onExit = ({ x, y }) => x === 0 || x === 49 || y === 0 || y === 49;
+const isRoad = (o) => o.structureType === STRUCTURE_ROAD;
+
+/** @param {string} home */
+const networkOf = (home) => Memory.roads && Memory.roads[home];
+
+// Tiles in Memory are one string of 4 digits per tile for each stretch in one room.
+/** @param {RoomPosition[]} tiles */
+function pack(tiles) {
+  const path = [];
+  for (const { roomName, x, y } of tiles) {
+    let part = path[path.length - 1];
+    if (!part || part[0] !== roomName) path.push((part = [roomName, '']));
+    part[1] += String(x).padStart(2, '0') + String(y).padStart(2, '0');
+  }
+  return path;
+}
+
+/** @param {[string, string][]} path */
+function unpack(path) {
+  const tiles = [];
+  for (const [room, digits] of path) {
+    for (let i = 0; i < digits.length; i += 4) {
+      tiles.push(new RoomPosition(Number(digits.slice(i, i + 2)), Number(digits.slice(i + 2, i + 4)), room));
+    }
+  }
+  return tiles;
+}
+
+// The planned tiles of a home room's network, for quick lookups.
+/** @param {string} home */
+function keysOf(home) {
+  const network = networkOf(home);
+  if (!network) return new Set();
+  if (!planned[home] || planned[home].made !== network.made) {
+    planned[home] = { made: network.made, keys: new Set(unpack(network.path).map(key)) };
+  }
+  return planned[home].keys;
+}
+
+// Ticks a hauler needs on these tiles there and back, and the CARRY for each MOVE that costs the least energy for it.
+// Two are cheaper once about a third of the way is road.
+/** @param {{ road: boolean, swamp: boolean }[]} tiles */
+function travel(tiles) {
+  const time = [0, 0];
+  for (const { road, swamp } of tiles) {
+    const ticks = road ? TICKS.road : swamp ? TICKS.swamp : TICKS.plain;
+    time[0] += ticks[0];
+    time[1] += ticks[1];
+  }
+  const pair = 2 * BODYPART_COST[CARRY] + BODYPART_COST[MOVE];
+  const single = 2 * (BODYPART_COST[CARRY] + BODYPART_COST[MOVE]);
+  const perMove = pair * (time[1] + TRIP_OVERHEAD) < single * (time[0] + TRIP_OVERHEAD) ? 2 : 1;
+  return { perMove, distance: Math.ceil(time[perMove - 1] / 2) };
+}
+
+// What the ground on these tiles is. A room we can't see shows no roads.
+/** @param {RoomPosition[]} tiles */
+function survey(tiles) {
+  /** @type {Record<string, { terrain: RoomTerrain, roads: Set<string> }>} */
+  const rooms = {};
+  return tiles.map((tile) => {
+    const { roomName, x, y } = tile;
+    if (!rooms[roomName]) {
+      const room = Game.rooms[roomName];
+      const roads = room ? room.find(FIND_STRUCTURES, { filter: isRoad }).map((s) => key(s.pos)) : [];
+      rooms[roomName] = { terrain: Game.map.getRoomTerrain(roomName), roads: new Set(roads) };
+    }
+    const { terrain, roads } = rooms[roomName];
+    return { road: roads.has(key(tile)), swamp: terrain.get(x, y) === TERRAIN_MASK_SWAMP };
+  });
+}
+
+// Draws routes to the roads that stand or are planned. Call it before the tiles nobody may use are set.
+/**
+ * @param {CostMatrix} matrix
+ * @param {string} home
+ * @param {string} name
+ */
+function attract(matrix, home, name) {
+  for (const id of keysOf(home)) {
+    const [room, x, y] = id.split(',');
+    if (room === name) matrix.set(Number(x), Number(y), ROAD_COST);
+  }
+  if (!Game.rooms[name]) return;
+  for (const { pos } of Game.rooms[name].find(FIND_STRUCTURES, { filter: isRoad })) matrix.set(pos.x, pos.y, ROAD_COST);
+}
+
+// A route inside the home room, from the drop spot. Not through the places where miners and upgraders stand.
+/**
+ * @param {Room} room
+ * @param {RoomPosition} to
+ */
+function homeRoute(room, to) {
+  const { path, incomplete } = PathFinder.search(economy.dropSpot(room), { pos: to, range: 1 }, {
+    ...PATH_COSTS,
+    maxRooms: 1,
+    roomCallback: () => {
+      const matrix = new PathFinder.CostMatrix();
+      attract(matrix, room.name, room.name);
+      const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+      for (const { pos, structureType } of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
+        if (obstacles.includes(structureType) || structureType === STRUCTURE_CONTAINER) matrix.set(pos.x, pos.y, 255);
+      }
+      for (const { x, y } of economy.dropRing(room).places) matrix.set(x, y, 255);
+      return matrix;
+    },
+  });
+  return incomplete ? null : path;
+}
+
+// Orders the tiles of all routes: those that most energy crosses first. Of equal ones a whole route comes before the
+// next, the shortest first, because haulers get smaller only when enough of their way is road. On swamp a road costs
+// five times as much and saves nine times as much.
+/** @param {{ flow: number, tiles: RoomPosition[] }[]} routes */
+function rank(routes) {
+  /** @type {Map<string, { tile: RoomPosition, flow: number, order: number }>} */
+  const found = new Map();
+  let order = 0;
+  for (const { flow, tiles } of [...routes].sort((a, b) => a.tiles.length - b.tiles.length)) {
+    for (const tile of tiles) {
+      if (onExit(tile)) continue; // the game takes no sites there
+      const known = found.get(key(tile));
+      if (known) known.flow += flow;
+      else found.set(key(tile), { tile, flow, order: order++ });
+    }
+  }
+  const all = [...found.values()];
+  const ground = survey(all.map((t) => t.tile));
+  all.forEach((t, i) => ground[i].swamp && (t.flow *= 9 / 5));
+  return all.sort((a, b) => b.flow - a.flow || a.order - b.order).map((t) => t.tile);
+}
+
+// Mined neighbor rooms, as remote.js has them on record.
+/** @param {string} home */
+const abroad = (home) =>
+  Object.entries((Memory.remote && Memory.remote[home]) || {}).filter(([, r]) => r.seen && !r.taken && !r.hostile && r.sources);
+
+/**
+ * @param {Room} room
+ * @param {StructureSpawn} spawn
+ * @param {StructureContainer[]} containers one per source
+ */
+function makePlan(room, spawn, containers) {
+  const toSpawn = homeRoute(room, spawn.pos) || [];
+  const home = {};
+  const routes = [{ flow: HOME_FLOW, tiles: toSpawn }];
+  room.find(FIND_SOURCES).forEach((source, i) => {
+    const tiles = homeRoute(room, containers[i].pos);
+    if (!tiles) return;
+    routes.push({ flow: HOME_FLOW, tiles });
+    // Haulers go to the spawn as well, so its way counts for their size.
+    const length = tiles.length + toSpawn.length;
+    const { perMove, distance } = travel(survey([...tiles, ...toSpawn]));
+    home[source.id] = { perMove, slower: distance / Math.max(1, length) };
+  });
+  for (const [, record] of abroad(room.name)) {
+    const flow = record.reserved > Game.time ? 10 : 5;
+    for (const plan of Object.values(record.sources)) if (plan.path) routes.push({ flow, tiles: unpack(plan.path) });
+  }
+  Memory.roads = Memory.roads || {};
+  Memory.roads[room.name] = { made: Game.time, path: pack(rank(routes)), home };
+}
+
+/**
+ * @param {Room} room
+ */
+function surplus(room) {
+  const container = economy.controllerContainer(room);
+  if (!container) return 0;
+  return economy.pilesBeside(container.pos).reduce((n, r) => n + r.amount, container.store[RESOURCE_ENERGY]);
+}
+
+// Every 50 ticks: looks at the planned tiles, lists the work, and places the next sites.
+/** @param {Room} room */
+function run(room) {
+  jobs[room.name] = [];
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  if (!spawn || room.controller.level < 2) return;
+  const network = networkOf(room.name);
+  if (!network || Game.time >= network.made + REPLAN) {
+    // Containers stop decay and roads don't, so they come first.
+    const containers = room.find(FIND_SOURCES).map(economy.sourceContainer);
+    if (containers.every(Boolean) && economy.controllerContainer(room)) makePlan(room, spawn, containers);
+  }
+  if (!networkOf(room.name)) return;
+
+  const names = [room.name, ...abroad(room.name).map(([name]) => name)].filter((name) => Game.rooms[name]);
+  const standing = {};
+  const sites = {};
+  for (const name of names) {
+    for (const s of Game.rooms[name].find(FIND_STRUCTURES, { filter: isRoad })) standing[key(s.pos)] = s;
+    for (const s of Game.rooms[name].find(FIND_MY_CONSTRUCTION_SITES, { filter: isRoad })) sites[key(s.pos)] = s;
+  }
+  const add = ({ id, pos }, urgent) => jobs[room.name].push({ id, x: pos.x, y: pos.y, room: pos.roomName, urgent });
+  for (const site of Object.values(sites)) add(site, false);
+  // Other sites are worth more, so their builders get the energy.
+  const others = room.find(FIND_MY_CONSTRUCTION_SITES).some((s) => !isRoad(s));
+  let free = others || surplus(room) < SURPLUS ? 0 : MAX_SITES - Object.keys(sites).length;
+  for (const tile of unpack(networkOf(room.name).path)) {
+    const road = standing[key(tile)];
+    if (road && road.hits < road.hitsMax * TOP_UP) add(road, road.hits < road.hitsMax * WORN);
+    if (road || sites[key(tile)] || free <= 0 || !names.includes(tile.roomName)) continue;
+    if (tile.createConstructionSite(STRUCTURE_ROAD) === OK) free--;
+  }
+}
+
+// The worker to order when the colony wants nothing more important, or null. Building waits for a surplus, repairs don't.
+/**
+ * @param {Room} room
+ * @param {number} pile energy waiting at the controller
+ * @returns {{ role: string, body: BodyPartConstant[] } | null}
+ */
+function nextCreep(room, pile) {
+  const open = jobs[room.name] || [];
+  if (open.length === 0 || !(pile >= SURPLUS || open.some((j) => j.urgent))) return null;
+  const workers = Object.values(Game.creeps).filter((c) => c.memory.role === 'roadWorker' && c.memory.home === room.name);
+  if (workers.length >= MAX_WORKERS) return null;
+  return { role: 'roadWorker', body: room.energyCapacityAvailable >= WORKER_COST ? WORKER_BODY : SMALL_WORKER_BODY };
+}
+
+// CARRY for each MOVE in haulers of a home source, and how much slower than one tile per tick they walk with it.
+/**
+ * @param {string} home
+ * @param {string} source
+ * @returns {{ perMove: number, slower: number }}
+ */
+function haulage(home, source) {
+  const network = networkOf(home);
+  return (network && network.home[source]) || { perMove: 1, slower: 1 };
+}
+
+// What a worker does each tick. It fills up where it is, so abroad it lives on what the miners there drop.
+/** @param {Creep} creep */
+function act(creep) {
+  const { memory } = creep;
+  const open = jobs[memory.home] || [];
+  let job = open.find((j) => j.id === memory.job && isOpen(j));
+  if (!job) {
+    job = pick(creep, open.filter(isOpen));
+    memory.job = job && job.id;
+  }
+  if (!job) return retire(creep);
+  memory.idle = 0;
+  if (!memory.working) return refill(creep);
+  const pos = new RoomPosition(job.x, job.y, job.room);
+  const target = /** @type {ConstructionSite | StructureRoad | null} */ (Game.getObjectById(/** @type {Id<any>} */ (job.id)));
+  if (!target || !creep.pos.inRangeTo(pos, 3)) return void creep.moveTo(pos, { range: 2, reusePath: 10 });
+  if ('progress' in target) creep.build(target);
+  else creep.repair(target);
+  stepAside(creep, pos);
+}
+
+// Whether there is still something to do. In a room we can't see, the last check counts.
+/** @param {Job} job */
+function isOpen({ id, room }) {
+  const target = /** @type {ConstructionSite | StructureRoad | null} */ (Game.getObjectById(/** @type {Id<any>} */ (id)));
+  if (!target) return !Game.rooms[room];
+  return 'progress' in target || target.hits < target.hitsMax;
+}
+
+// The nearest work in this room, else the first in the list.
+/**
+ * @param {Creep} creep
+ * @param {Job[]} open
+ */
+function pick(creep, open) {
+  const here = open.filter((j) => j.room === creep.room.name);
+  return here.sort((a, b) => creep.pos.getRangeTo(a.x, a.y) - creep.pos.getRangeTo(b.x, b.y))[0] || open[0];
+}
+
+/** @param {Creep} creep */
+function retire(creep) {
+  creep.memory.idle = (creep.memory.idle || 0) + 1;
+  const spawn = Object.values(Game.spawns).find((s) => s.room.name === creep.memory.home);
+  if (creep.memory.idle <= MAX_IDLE || !spawn) return;
+  if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
+}
+
+/** @param {Creep} creep */
+function refill(creep) {
+  /** @type {(Resource | StructureContainer)[]} */
+  const from = [
+    ...creep.room.find(FIND_DROPPED_RESOURCES, {
+      filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= WORTH_A_TRIP,
+    }),
+    ...creep.room.find(FIND_STRUCTURES).filter(
+      /** @returns {s is StructureContainer} */
+      (s) => s.structureType === STRUCTURE_CONTAINER && s.store[RESOURCE_ENERGY] >= WORTH_A_TRIP,
+    ),
+  ];
+  const nearest = creep.pos.findClosestByPath(from);
+  if (nearest) {
+    const result = 'store' in nearest ? creep.withdraw(nearest, RESOURCE_ENERGY) : creep.pickup(nearest);
+    if (result === ERR_NOT_IN_RANGE) creep.moveTo(nearest, { reusePath: 10 });
+  } else if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true;
+  else if (creep.room.name !== creep.memory.home) {
+    creep.moveTo(new RoomPosition(25, 25, creep.memory.home), { range: 20, reusePath: 20 });
+  }
+}
+
+// Off the route, or every hauler that passes has to walk around the worker.
+/**
+ * @param {Creep} creep
+ * @param {RoomPosition} pos
+ */
+function stepAside(creep, pos) {
+  const route = keysOf(creep.memory.home);
+  if (!route.has(key(creep.pos))) return;
+  const free = economy
+    .openAround(creep.room, creep.pos)
+    .find((p) => p.inRangeTo(pos, 3) && !route.has(key(p)) && p.lookFor(LOOK_CREEPS).length === 0);
+  if (free) creep.move(creep.pos.getDirectionTo(free));
+}
+
+module.exports = {
+  PATH_COSTS, WORN, act, attract, haulage, isRoad, nextCreep, pack, rank, run, survey, travel, unpack,
+};

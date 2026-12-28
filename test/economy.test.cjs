@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
+  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_ROAD: 'road', FIND_STRUCTURES: 'allStructures',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites',
@@ -151,6 +151,8 @@ test('a site at a source asks for builders only when no miner there can build it
   };
   assert.equal(hasSites(['work', 'carry', 'move']), false);
   assert.equal(hasSites(['work', 'move']), true);
+  site.structureType = 'road';
+  assert.equal(hasSites(['work', 'move']), false);
 });
 
 test('haulers are sized for the way to the spawn until upgraders wait at the controller', () => {

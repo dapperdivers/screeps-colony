@@ -19,7 +19,8 @@ Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600 },
-  RoomPosition: Pos,
+  RoomPosition: Pos, FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', STRUCTURE_ROAD: 'road', STRUCTURE_CONTAINER: 'container',
+  TERRAIN_MASK_SWAMP: 2, OBSTACLE_OBJECT_TYPES: ['spawn'],
 });
 const economy = require('economy');
 const remote = require('remote');
@@ -170,14 +171,16 @@ test('one route is searched per tick, and stored', () => {
   let searches = 0;
   const { dropSpot } = economy;
   economy.dropSpot = () => new Pos(40, 10, 'HOME');
+  // One swamp tile: 6 ticks there and back, and 2 for each of the others.
+  Game.map.getRoomTerrain = (name) => ({ get: () => (name === 'HOME' ? 2 : 0) });
   globalThis.PathFinder = {
-    search: () => (searches++, { path: [new Pos(49, 9, 'HOME'), new Pos(0, 9, 'EAST'), new Pos(1, 9, 'EAST')], cost: 7, incomplete: false }),
+    search: () => (searches++, { path: [new Pos(49, 9, 'HOME'), new Pos(0, 9, 'EAST'), new Pos(1, 9, 'EAST')], incomplete: false }),
   };
   try {
     remote.run(home());
     remote.run(home());
     assert.equal(searches, 1);
-    assert.deepEqual(rooms.EAST.sources.a, { x: 9, y: 10, made: 1001, distance: 5, path: [['HOME', '4909'], ['EAST', '00090109']] });
+    assert.deepEqual(rooms.EAST.sources.a, { x: 9, y: 10, made: 1001, perMove: 1, distance: 5, path: [['HOME', '4909'], ['EAST', '00090109']] });
     Game.time++;
     remote.run(home());
     Game.time++;
@@ -186,6 +189,34 @@ test('one route is searched per tick, and stored', () => {
   } finally {
     economy.dropSpot = dropSpot;
   }
+});
+
+test('a known route is only searched again while its room can be seen, because roads there are hidden otherwise', () => {
+  world();
+  rooms.EAST.sources.s.made = 100;
+  let searches = 0;
+  const { dropSpot } = economy;
+  economy.dropSpot = () => new Pos(40, 10, 'HOME');
+  globalThis.PathFinder = { search: () => (searches++, { path: [], incomplete: true }) };
+  try {
+    Game.time = 1001;
+    remote.run(home());
+    assert.equal(searches, 0);
+    visible();
+    remote.run(home());
+    assert.equal(searches, 1);
+  } finally {
+    economy.dropSpot = dropSpot;
+  }
+});
+
+test('haulers for a route with roads get two CARRY for each MOVE', () => {
+  world();
+  rooms.EAST.sources.s.perMove = 2;
+  add('remoteMiner');
+  const { role, body: parts } = next();
+  assert.equal(role, 'remoteHauler');
+  assert.equal(parts.filter((p) => p === 'carry').length, 2 * parts.filter((p) => p === 'move').length);
 });
 
 // What a remote creep does at a tile, and whether that is all.

@@ -10,7 +10,7 @@ Object.assign(globalThis, {
   ERR_NOT_IN_RANGE: -9, FIND_MY_SPAWNS: 'spawns', FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
-  STRUCTURE_RAMPART: 'rampart',
+  STRUCTURE_RAMPART: 'rampart', STRUCTURE_ROAD: 'road',
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
 });
 const economy = require('economy');
@@ -279,4 +279,9 @@ test('in peace a tower short of less than a load draws no hauler, and under atta
   const structures = [store('tower', 990, 1000)];
   assert.deepEqual(act('harvester', true, { structures }), [['upgradeController', 'controller']]);
   assert.deepEqual(act('harvester', true, { structures, hostiles: [{}] }), [['transfer', 'tower']]);
+});
+
+test('builders leave road sites to the road worker', () => {
+  const [road, extension] = ['road', 'extension'].map((type, i) => ({ id: type, structureType: type, progress: 9 - i }));
+  assert.deepEqual(act('builder', true, { sites: [road, extension] }), [['build', 'extension']]);
 });
