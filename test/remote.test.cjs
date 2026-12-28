@@ -1391,3 +1391,69 @@ test('a room behind a neighbor with more sources does not get its reserver befor
   const next = remote.nextCreep(abroad, 800);
   assert.deepEqual([next.role, next.room], ['reserver', 'EAST']);
 });
+
+// An empty hauler waiting at (1,10) of EAST, on the route, and another creep beside the exit or wherever `at` says.
+function yields(role, at, { working = false, ticksToLive = 1000, sourceAt = plan() } = {}) {
+  world({ seen: 990, scouts: 0, taken: false, sources: { s: sourceAt }, controller: { ...plan(), x: 9, y: 20 } });
+  const did = [];
+  const [x, y] = at;
+  const creature = (name, pos, memory) => ({
+    name, pos, room: { name: pos.roomName, controller: { pos: new Pos(9, 20, 'EAST') } }, body: [], fatigue: 0, ticksToLive, memory: { home: 'HOME', room: 'EAST', ...memory },
+    store: { energy: memory.working ? 100 : 0, getFreeCapacity: () => (memory.working ? 0 : 100) },
+    move: (to) => did.push(`${name} ${to}`),
+    moveTo: (to) => did.push(`${name} walk ${to.x},${to.y}`),
+    harvest: () => did.push(`${name} harvest`),
+    reserveController: () => did.push(`${name} reserve`),
+    suicide: () => did.push(`${name} suicide`),
+  });
+  const other = creature(role, new Pos(x, y, 'EAST'), { role, working, ...(role !== 'reserver' && { source: 's' }) });
+  const hauler = creature('idle', new Pos(1, 10, 'EAST'), { role: 'remoteHauler', source: 's' });
+  hauler.pos.findInRange = (what, range, { filter }) => [hauler, other].filter(filter);
+  Game.getObjectById = () => ({ pos: new Pos(sourceAt.x, sourceAt.y, 'EAST') });
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  hauler.pos.inRangeTo = () => true;
+  try {
+    remote.act(hauler);
+    remote.act(other);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  return { did, hauler, other };
+}
+
+test('a waiting hauler on the route swaps with the miner on the exit tile, which gets on to its source', () => {
+  const { did, hauler } = yields('remoteMiner', [0, 10]);
+  assert.deepEqual(did, ['idle 0,10', 'remoteMiner 1,10']);
+  assert.equal(hauler.memory.pushed, true);
+});
+
+test('it makes way for a loaded hauler going home, and for a reserver on its way', () => {
+  assert.deepEqual(yields('remoteHauler', [2, 10], { working: true }).did, ['idle 2,10', 'remoteHauler 1,10']);
+  assert.deepEqual(yields('reserver', [0, 10]).did, ['idle 0,10', 'reserver 1,10']);
+});
+
+test('no swap with another empty hauler, one going elsewhere, a miner at its source or a reserver at its controller', () => {
+  assert.deepEqual(yields('remoteHauler', [0, 10]).did.filter((d) => d.startsWith('idle')), []);
+  // Beside the hauler, but its route goes on the other way.
+  assert.deepEqual(yields('remoteMiner', [2, 10]).did, ['remoteMiner 3,10']);
+  assert.deepEqual(yields('remoteMiner', [0, 10], { sourceAt: { ...plan(), x: 1, y: 11 } }).did, ['remoteMiner harvest']);
+  const reserving = yields('reserver', [8, 20]);
+  assert.deepEqual(reserving.did, ['reserver reserve']);
+});
+
+test('a hauler pushed over the exit is not recycled there', () => {
+  world();
+  const did = [];
+  const creep = {
+    memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', pushed: true }, pos: new Pos(49, 10, 'HOME'), room: { name: 'HOME' }, fatigue: 0, ticksToLive: 100,
+    store: { energy: 0, getFreeCapacity: () => 100 }, move: () => did.push('step'), suicide: () => did.push('suicide'),
+  };
+  remote.act(creep);
+  assert.deepEqual(did, []);
+  // Back in its own room, off the exit, it is an ordinary hauler again.
+  Object.assign(creep, { pos: new Pos(1, 10, 'EAST'), room: { name: 'EAST' } });
+  creep.store.energy = 0;
+  remote.act({ ...creep, pos: Object.assign(new Pos(5, 10, 'EAST'), { inRangeTo: () => false }) });
+  assert.equal(creep.memory.pushed, undefined);
+});

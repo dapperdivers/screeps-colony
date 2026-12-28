@@ -832,8 +832,9 @@ function replaced(creep, source, record) {
  * @param {boolean} atHome
  */
 function collect(creep, route, plan, atHome) {
-  // Too old for another trip. Without it the next one is ordered.
-  if (atHome && creep.ticksToLive < 2 * plan.distance && creep.store[RESOURCE_ENERGY] === 0) return creep.suicide();
+  // Too old for another trip. Without it the next one is ordered. One that was only pushed over the exit goes back.
+  if (!atHome && !onExit(creep.pos)) delete creep.memory.pushed;
+  if (atHome && !creep.memory.pushed && creep.ticksToLive < 2 * plan.distance && creep.store[RESOURCE_ENERGY] === 0) return creep.suicide();
   if (atHome) return follow(creep, route, 1);
   if (creep.store[RESOURCE_ENERGY] > 0 && creep.ticksToLive < plan.distance + 20) {
     creep.memory.working = true;
@@ -857,8 +858,44 @@ function collect(creep, route, plan, atHome) {
   const [miner] = target.findInRange(FIND_MY_CREEPS, 1, {
     filter: (c) => c.memory.role === 'remoteMiner' && c.store[RESOURCE_ENERGY] > 0,
   });
-  if (miner && !creep.pos.isNearTo(miner)) creep.moveTo(miner, { range: 1, reusePath: 3, maxRooms: 1 });
+  if (miner && !creep.pos.isNearTo(miner)) return void creep.moveTo(miner, { range: 1, reusePath: 3, maxRooms: 1 });
+  makeWay(creep);
 }
+
+// A hauler with nothing to fetch may stand on somebody's way, and just inside an exit that locks the room: the new miner
+// comes no further than the exit tile. It swaps tiles with a creep beside it whose route goes on through its own.
+/** @param {Creep} creep */
+function makeWay(creep) {
+  const [other] = creep.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => wantsTile(c, creep.pos) });
+  if (!other) return;
+  creep.move(creep.pos.getDirectionTo(other.pos));
+  if (onExit(other.pos)) creep.memory.pushed = true;
+}
+
+// Whether the next tile on a creep's route is this one. Only a miner or reserver on its way and a loaded hauler count:
+// two waiting haulers would swap for ever, and a creep at its work stays where it is.
+/**
+ * @param {Creep} creep
+ * @param {RoomPosition} pos
+ */
+function wantsTile(creep, pos) {
+  const { role, home, room, source, working } = creep.memory;
+  if (role !== 'remoteMiner' && role !== 'reserver' && !(role === 'remoteHauler' && working)) return false;
+  const record = roomsOf(home)[room];
+  const plan = record && (role === 'reserver' ? record.controller : record.sources[source]);
+  if (!plan || !plan.path) return false;
+  if (role === 'remoteMiner') {
+    const mine = Game.getObjectById(/** @type {Id<Source>} */ (source));
+    if (mine && creep.pos.isNearTo(mine)) return false;
+  }
+  if (role === 'reserver' && creep.room.name === room && creep.room.controller && creep.pos.isNearTo(creep.room.controller)) return false;
+  const { tiles, index } = routeOf(home, source || `${room} controller`, plan);
+  const i = index[key(creep.pos)];
+  const next = i === undefined ? undefined : tiles[i + (role === 'remoteHauler' ? -1 : 1)];
+  return Boolean(next) && key(next) === key(pos);
+}
+
+const onExit = ({ x, y }) => x === 0 || x === 49 || y === 0 || y === 49;
 
 const nearExit = ({ x, y }) => x < 2 || x > 47 || y < 2 || y > 47;
 
