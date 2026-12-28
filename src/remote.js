@@ -66,6 +66,14 @@ function needsScout(record) {
 /** @param {Room} room */
 const open = (room) => room.controller.level >= MIN_LEVEL && room.energyCapacityAvailable >= MIN_CAPACITY;
 
+// The first tower comes before remote creeps: they would take the spawn's energy from its builders, and until it stands
+// the colony has no defense.
+/** @param {Room} room */
+function awaitsTower(room) {
+  const tower = (s) => s.structureType === STRUCTURE_TOWER;
+  return room.find(FIND_MY_CONSTRUCTION_SITES).some(tower) && !room.find(FIND_MY_STRUCTURES).some(tower);
+}
+
 // Keeps the records of the neighbor rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
@@ -231,7 +239,7 @@ function survey(room) {
         gain(Object.values(record.sources), controller.distance) >= MIN_GAIN,
     });
   }
-  return { open: open(room), scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
+  return { open: open(room) && !awaitsTower(room), scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
