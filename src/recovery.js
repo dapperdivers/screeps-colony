@@ -173,13 +173,8 @@ function haul(creep, yard) {
   if (creep.store[RESOURCE_ENERGY] === 0) memory.working = false;
   if (creep.store.getFreeCapacity() === 0) memory.working = true;
   if (!memory.working) {
-    const source = Game.getObjectById(/** @type {Id<Source>} */ (memory.source));
-    const enough = creep.store.getFreeCapacity(RESOURCE_ENERGY);
-    // Its source comes first. When that has no full load, a stock somewhere else in the room may.
-    const other = !(source && stocks(creep.room, yard, enough).some((s) => range(s.pos, source.pos) <= 2))
-      && creep.pos.findClosestByPath(stocks(creep.room, yard, enough));
-    if (other) take(creep, other);
-    return Boolean(other);
+    collect(creep, yard);
+    return true;
   }
   // A tower under attack still gets its energy.
   const hungry = (s) => s.structureType === STRUCTURE_TOWER && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0;
@@ -205,10 +200,10 @@ function build(creep, site, yard) {
   if (pile && carried <= creep.getActiveBodyparts(WORK) * BUILD_POWER) creep.pickup(pile);
   if (creep.memory.working && carried === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
-  // Haulers bring the energy. Only without them do builders fetch it, and upgraders, who are slow, only without builders.
-  const fetchers = creep.memory.role === 'upgrader' ? ['hauler', 'builder', 'harvester'] : ['hauler'];
-  const alone = !creep.room.find(FIND_MY_CREEPS).some((c) => fetchers.includes(c.memory.role));
-  if (alone && !creep.memory.working && economy.pilesBeside(yard).length === 0) return fetch(creep, yard);
+  const waiting = economy.pilesBeside(yard).reduce((n, r) => n + r.amount, 0);
+  if (creep.memory.working || waiting > BACKLOG) creep.memory.fetching = false;
+  else if (carried === 0 && waiting === 0) creep.memory.fetching = true;
+  if (creep.memory.fetching && fetch(creep, yard)) return;
   const arrived = range(creep.pos, yard) === 1 && range(creep.pos, site.pos) > 0;
   if (arrived) return;
   const open = economy.openAround(creep.room, yard).filter((t) => t.lookFor(LOOK_CREEPS).length === 0);
@@ -217,16 +212,55 @@ function build(creep, site, yard) {
   else if (!creep.pos.inRangeTo(site, YARD_RANGE)) creep.moveTo(site, { range: YARD_RANGE, reusePath: 10 });
 }
 
-// The nearest stock, or straight from a source when there is none.
+// Gets energy from the nearest stock. Upgraders are slow, so they only do it when nobody else is left who can. Those who
+// are the last to carry anything also mine for themselves. False when there is nothing to do but wait at the yard.
 /**
  * @param {Creep} creep
  * @param {RoomPosition} yard
  */
 function fetch(creep, yard) {
+  const others = (roles) => creep.room.find(FIND_MY_CREEPS).some((c) => roles.includes(c.memory.role));
+  if (creep.memory.role === 'upgrader' && others(['hauler', 'builder', 'harvester'])) return false;
   const stock = creep.pos.findClosestByPath(stocks(creep.room, yard, WORTH_A_TRIP));
-  if (stock) return take(creep, stock);
-  const source = creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
-  if (source) mine(creep, source);
+  const source = !stock && !others(['hauler']) && creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
+  if (stock) take(creep, stock);
+  else if (source) mine(creep, source);
+  return Boolean(stock || source);
+}
+
+// Fills a hauler at its source. Each miner's pile loses at least 1 of the 4 energy it gets per tick, unless it is picked
+// up at once, so haulers share the piles out among them and wait there until they are full.
+/**
+ * @param {Creep} creep
+ * @param {RoomPosition} yard
+ */
+function collect(creep, yard) {
+  const { memory, pos } = creep;
+  const load = creep.store.getFreeCapacity(RESOURCE_ENERGY);
+  const source = Game.getObjectById(/** @type {Id<Source>} */ (memory.source));
+  const mined = source ? stocks(creep.room, yard, 1).filter((s) => range(s.pos, source.pos) <= 2) : [];
+  const most = (list) => list.sort((a, b) => unclaimed(b) - unclaimed(a))[0];
+  const beside = most(mined.filter((s) => range(s.pos, pos) <= 1));
+  const biggest = most(mined);
+  if (biggest && unclaimed(biggest) >= load) return take(creep, biggest);
+  // Its source comes first. When that has no full load, a stock somewhere else in the room may.
+  const other = pos.findClosestByPath(stocks(creep.room, yard, load));
+  if (other) return take(creep, other);
+  const away = 2 * range(pos, yard);
+  const worked = source && source.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.getActiveBodyparts(WORK) > 0 }).length > 0;
+  if (creep.store[RESOURCE_ENERGY] > 0 && (creep.ticksToLive <= away || (!worked && !biggest))) {
+    memory.working = true;
+    creep.moveTo(yard, { reusePath: 10 });
+  } else if (beside || biggest) take(creep, beside || biggest);
+  else if (source && range(pos, source.pos) > 2) creep.moveTo(source, { range: 2, reusePath: 10 });
+}
+
+// What creeps have taken from each stock in this tick, so the next one looks for another.
+const claims = { tick: -1, taken: /** @type {Record<string, number>} */ ({}) };
+
+/** @param {Resource | StructureContainer} from */
+function unclaimed(from) {
+  return energyIn(from) - ((claims.tick === Game.time && claims.taken[from.id]) || 0);
 }
 
 // Energy lying around or in containers, except at the yard.
@@ -237,7 +271,7 @@ function fetch(creep, yard) {
  * @returns {(Resource | StructureContainer)[]}
  */
 function stocks(room, yard, least) {
-  const useful = (o) => energyIn(o) >= least && range(o.pos, yard) > 1;
+  const useful = (o) => unclaimed(o) >= least && range(o.pos, yard) > 1;
   /** @type {StructureContainer[]} */
   const containers = room.find(FIND_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_CONTAINER && useful(s) });
   return [...room.find(FIND_DROPPED_RESOURCES, { filter: (r) => r.resourceType === RESOURCE_ENERGY && useful(r) }), ...containers];
@@ -250,6 +284,8 @@ function stocks(room, yard, least) {
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
   if (result === ERR_NOT_IN_RANGE) creep.moveTo(from, { range: 1, reusePath: 10 });
+  if (claims.tick !== Game.time) Object.assign(claims, { tick: Game.time, taken: {} });
+  claims.taken[from.id] = (claims.taken[from.id] || 0) + creep.store.getFreeCapacity(RESOURCE_ENERGY);
 }
 
 module.exports = { run, act, nearby };
