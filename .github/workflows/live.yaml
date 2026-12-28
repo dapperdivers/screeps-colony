@@ -12,7 +12,7 @@
 name: Live
 on:
   schedule:
-    - cron: "7 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 permissions:
   issues: write
@@ -81,6 +81,36 @@ jobs:
                   posture: (.value.posture as $p | if (["rebuild", "defend", "fortify", "grow"] | index([$p])) then $p else "-" end) }' stats.json >> rooms.jsonl || continue
           done
 
+          # What the creeps do, and how the rooms around each home stand. Only words, room names and numbers get through.
+          memory() {
+            get "user/memory?path=$1&shard=$2" | jq -r '.data // ""' | python3 -c '
+          import base64, sys, zlib
+          data = sys.stdin.read().strip()
+          print(zlib.decompress(base64.b64decode(data[3:]), 47).decode() if data.startswith("gz:") else (data or "null"))
+          '
+          }
+          : > detail.txt
+          for shard in $(jq -r '.shard' rooms.jsonl | sort -u); do
+            tick=$(jq -r --arg s "$shard" 'select(.shard == $s) | .tick' rooms.jsonl | head -n 1)
+            { memory creeps "$shard" | jq -r --arg shard "$shard" '
+                if type == "object" then
+                  [.[] | .role | strings | select(test("^[A-Za-z]{1,20}$"))] | group_by(.) | map("\(.[0]) \(length)")
+                  | "Creeps on \($shard): " + join(", ")
+                else empty end'
+              memory remote "$shard" | jq -r --argjson tick "$tick" '
+                if type == "object" then
+                  to_entries[] | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .key as $home | .value | objects | to_entries[]
+                  | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .value as $r | select($r | type == "object")
+                  | "\($home) neighbor \(.key): "
+                    + (if $r.taken == true then "taken by someone else"
+                       elif ($r.hostile | type) == "number" then "armed creep seen \($tick - $r.hostile) ticks ago"
+                       elif ($r.seen | type) == "number" then "open" else "not seen yet" end)
+                    + ", \($r.sources | if type == "object" then length else 0 end) sources"
+                    + (if ($r.reserved | type) == "number" and $r.reserved > $tick then ", reserved" else "" end)
+                else empty end'
+            } >> detail.txt || true
+          done
+
           state=ok
           if [ ! -s rooms.jsonl ]; then
             state="no room: the colony owns nothing, or its code has never written Memory.stats"
@@ -113,6 +143,8 @@ jobs:
             echo "| Time (UTC) | Shard | Room | Tick | Stats age | Level | Progress | Energy | Creeps | Hostiles | CPU | Bucket | Ground | Rots | Stored | Posture |"
             echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
             tail -n "$KEEP" rows.txt
+            echo
+            sed 's/^/- /' detail.txt
           } > body.md
           gh api -X PATCH "$repo" -F body=@body.md > /dev/null
 
