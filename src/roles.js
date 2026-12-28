@@ -11,6 +11,22 @@ const ENOUGH_HAULERS = 4; // from here on the spawn can do without the harvester
 // Room a tower needs before it draws haulers in peace. It spends 10 at a time on repairs, and if that were enough,
 // every loaded hauler would head for it and none for the upgraders.
 const TOWER_ROOM = 100;
+// What haulers put into or took from something this tick. Its store doesn't show that before the next one.
+/** @type {{ tick: number, amounts: Record<string, number> }} */
+const claims = { tick: -1, amounts: {} };
+
+// Books an amount, and returns what others booked there before.
+/**
+ * @param {string} id
+ * @param {number} amount
+ */
+function claim(id, amount) {
+  if (claims.tick !== Game.time) Object.assign(claims, { tick: Game.time, amounts: {} });
+  const before = claims.amounts[id] || 0;
+  claims.amounts[id] = before + amount;
+  return before;
+}
+
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep prefers it or walks across the room for it
 
 /** @param {Creep} creep */
@@ -119,6 +135,7 @@ function collect(creep) {
     if (take(creep, from) !== OK) return;
     // A load that fills it: off to where it goes, in the same tick.
     let held = 'store' in from ? from.store[RESOURCE_ENERGY] : from.amount;
+    held = Math.max(0, held - claim(from.id, Math.min(held, creep.store.getFreeCapacity())));
     held += topUp(creep, source, from, held);
     if (held >= creep.store.getFreeCapacity()) headToUnload(creep);
     return;
@@ -256,7 +273,8 @@ function fill(creep, container) {
     if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
   } else if (near) {
     if (creep.transfer(container, RESOURCE_ENERGY) !== OK) return;
-    if (creep.store[RESOURCE_ENERGY] <= container.store.getFreeCapacity(RESOURCE_ENERGY)) headToLoad(creep);
+    const before = claim(container.id, creep.store[RESOURCE_ENERGY]);
+    if (creep.store[RESOURCE_ENERGY] + before <= container.store.getFreeCapacity(RESOURCE_ENERGY)) headToLoad(creep);
   } else creep.moveTo(container, { range: 1, reusePath: 10 });
 }
 
@@ -387,7 +405,8 @@ function deliver(creep) {
  */
 function unloaded(creep, target) {
   if (creep.memory.role !== 'hauler' && creep.memory.role !== 'remoteHauler') return;
-  const free = target.store.getFreeCapacity(RESOURCE_ENERGY);
+  const room = target.store.getFreeCapacity(RESOURCE_ENERGY);
+  const free = Math.max(0, room - claim(target.id, Math.min(room, creep.store[RESOURCE_ENERGY])));
   if (creep.store[RESOURCE_ENERGY] <= free) headToLoad(creep);
   else headToUnload(creep, target, target.structureType === STRUCTURE_TOWER ? 0 : free);
 }
