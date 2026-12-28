@@ -284,8 +284,11 @@ function stocks(room, yard, least) {
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
   if (result === ERR_NOT_IN_RANGE) creep.moveTo(from, { range: 1, reusePath: 10 });
+  const load = creep.store.getFreeCapacity(RESOURCE_ENERGY);
+  // A creep on its way to a miner's small pile leaves it to those who are there.
+  if (result !== OK && energyIn(from) < load) return;
   if (claims.tick !== Game.time) Object.assign(claims, { tick: Game.time, taken: {} });
-  claims.taken[from.id] = (claims.taken[from.id] || 0) + creep.store.getFreeCapacity(RESOURCE_ENERGY);
+  claims.taken[from.id] = (claims.taken[from.id] || 0) + load;
 }
 
 module.exports = { run, act, nearby };
