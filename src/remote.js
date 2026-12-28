@@ -706,8 +706,8 @@ function act(creep) {
           if (hauler) creep.transfer(hauler, RESOURCE_ENERGY);
         }
       }
-    } else if (target && creep.room.name === room && creep.pos.inRangeTo(target.pos, 3) && !worked(target)) {
-      // The last tile of the route may be taken, and another tile at the source is free.
+    } else if (target && creep.room.name === room && creep.pos.inRangeTo(target.pos, 3) && taken(route) && !worked(target)) {
+      // Another tile at the source may be free.
       creep.moveTo(target, { range: 1, reusePath: 3, maxRooms: 1 });
     } else follow(creep, route, 1);
     return true;
@@ -720,6 +720,10 @@ function act(creep) {
   collect(creep, route, plan, atHome);
   return true;
 }
+
+// Whether somebody stands on the last tile of a route.
+/** @param {{ tiles: RoomPosition[] }} route */
+const taken = ({ tiles }) => tiles[tiles.length - 1].lookFor(LOOK_CREEPS).length > 0;
 
 // Whether a miner is beside the source. A relief waits for it on the route: elsewhere it would start a second pile.
 /** @param {Source} source */
@@ -883,7 +887,7 @@ function makeWay(creep) {
 }
 
 // Whether the next tile on a creep's route is this one. A miner or reserver on its way counts, and a hauler that is loaded
-// or bound for another source: two that wait at the same one would swap for ever. A creep at its work stays where it is.
+// or bound for another source. A creep at its work stays where it is.
 /**
  * @param {Creep} creep
  * @param {RoomPosition} pos

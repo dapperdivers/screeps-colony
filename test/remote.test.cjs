@@ -13,13 +13,14 @@ class Pos {
   isNearTo(t) { const p = t.pos || t; return p.roomName === this.roomName && this.getRangeTo(p) <= 1; }
   getDirectionTo(t) { return `${t.x},${t.y}`; }
   findInRange() { return []; }
+  lookFor() { return []; }
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
-  FIND_MY_CREEPS: 'creeps', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
 });
@@ -1465,22 +1466,35 @@ test('a hauler pushed over the exit is not recycled there', () => {
   assert.equal(creep.memory.pushed, undefined);
 });
 
-// A miner 2 tiles from its source, on the route. `beside` are the creeps next to the source.
-function arriving(beside) {
+// A miner 2 tiles from its source, on the route. `beside` are the creeps next to the source, and `taken` says whether
+// somebody stands on the last tile of the route, (8,10).
+function arriving(beside, { taken = true } = {}) {
   world();
   const did = [];
   const at = new Pos(9, 10, 'EAST');
   at.findInRange = (what, range, { filter }) => beside.filter(filter);
   Game.getObjectById = () => ({ pos: at });
-  remote.act({
-    memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
-    move: (to) => did.push(`step ${to}`), moveTo: (to, { range }) => did.push(`walk ${to.pos.x},${to.pos.y} to ${range}`),
-  });
+  const { lookFor } = Pos.prototype;
+  Pos.prototype.lookFor = function () { return taken && this.x === 8 && this.y === 10 && this.roomName === 'EAST' ? [{}] : []; };
+  try {
+    remote.act({
+      memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
+      move: (to) => did.push(`step ${to}`), moveTo: (to, { range }) => did.push(`walk ${to.pos.x},${to.pos.y} to ${range}`),
+    });
+  } finally {
+    Pos.prototype.lookFor = lookFor;
+  }
   return did;
 }
 
-test('a miner close to its source goes for any free tile at it, as the end of its route may be taken', () => {
-  assert.deepEqual(arriving([{ memory: { role: 'remoteHauler', source: 's' } }]), ['walk 9,10 to 1']);
+const waitingHauler = { memory: { role: 'remoteHauler', source: 's' } };
+
+test('a miner close to its source goes for any free tile at it when the end of its route is taken', () => {
+  assert.deepEqual(arriving([waitingHauler]), ['walk 9,10 to 1']);
+});
+
+test('with the end of its route free, a miner close to its source keeps to the route', () => {
+  assert.deepEqual(arriving([waitingHauler], { taken: false }), ['step 8,10']);
 });
 
 test('a relief miner keeps to the route while a miner works the source', () => {
