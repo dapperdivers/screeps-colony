@@ -125,7 +125,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   roads start at level 5 (`src/roads.js`), after what the 20,000-tick maps reach. Starting at level 2 lost up to 2% by tick
   20,000, and the road workers cost more than the tiles. Routes on maps 1, 2 and 3 cross no swamp (#57).
 - Other `PathFinder` costs change routes, and so the whole game, before any road stands. Changing them for roads that did
-  not exist yet cost up to 10% on a map; `src/roads.js` uses them only once a road stands (#57).
+  not exist yet moved the score with nothing built, so `src/roads.js` uses them only once a road stands (#57).
 
 ## Rebuilding a spawn
 
