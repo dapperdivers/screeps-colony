@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', WORK: 'work', EVENT_ATTACK: 1,
 });
 const economy = require('economy');
+const survey = require('survey');
 const situation = require('situation');
 const { posture, read, assess, current } = situation;
 
@@ -168,7 +169,7 @@ test('when read() fails, towers still shoot and home creeps are ordered, but no 
     require.cache[require.resolve(id)] = /** @type {any} */ ({ exports });
   }
   const { loop } = require('main');
-  const originals = { read: situation.read, survey: economy.survey, nextCreep: remote.nextCreep, log: console.log };
+  const originals = { read: situation.read, survey: survey.survey, nextCreep: remote.nextCreep, log: console.log };
   const errors = [];
   const remoteOrders = [];
   try {
@@ -178,7 +179,7 @@ test('when read() fails, towers still shoot and home creeps are ordered, but no 
     situation.read = () => {
       throw new Error('broken');
     };
-    economy.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 550, pile: 0 });
+    survey.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 550, pile: 0 });
     remote.nextCreep = (colony, capacity) => (remoteOrders.push(colony.open), originals.nextCreep(colony, capacity));
     loop();
     assert.ok(done.includes('shot'));
@@ -189,7 +190,7 @@ test('when read() fails, towers still shoot and home creeps are ordered, but no 
     assert.ok(!remoteOrders.includes(true));
   } finally {
     Object.assign(situation, { read: originals.read });
-    Object.assign(economy, { survey: originals.survey });
+    Object.assign(survey, { survey: originals.survey });
     Object.assign(remote, { nextCreep: originals.nextCreep });
     console.log = originals.log;
   }

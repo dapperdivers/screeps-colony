@@ -1,0 +1,65 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { act, store, loaded, hauling } = require('./fakes.cjs');
+const remote = require('remote');
+
+test('a tower is filled first while hostiles are in the room', () => {
+  const structures = [store('spawn', 0, 300), store('tower', 900, 1000)];
+  for (const role of ['hauler', 'harvester']) {
+    assert.deepEqual(act(role, true, { structures, hostiles: [{}] }), [['transfer', 'tower']]);
+  }
+  const full = [store('tower', 1000, 1000), store('spawn', 0, 300)];
+  assert.deepEqual(act('harvester', true, { structures: full, hostiles: [{}] }), [['transfer', 'spawn']]);
+});
+
+test('in peace a tower with half its energy waits for the spawn, and an emptier one does not', () => {
+  const structures = (energy) => [store('tower', energy, 1000), store('spawn', 0, 300)];
+  assert.deepEqual(act('harvester', true, { structures: structures(500) }), [['transfer', 'spawn']]);
+  assert.deepEqual(act('harvester', true, { structures: structures(499) }), [['transfer', 'tower']]);
+  assert.deepEqual(act('harvester', true, { structures: [store('tower', 500, 1000)] }), [['transfer', 'tower']]);
+});
+
+test('a loaded remote hauler skips the spawn for its container once the spawn is at least half full, in peace', () => {
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 150 }), [['transfer', 'container']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 300 }), [['transfer', 'container']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 149 }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 150, hostiles: 1 }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 150, container: false }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('remoteHauler', 13, { energy: 0, capacity: 0 }), [['transfer', 'extension']]);
+  assert.deepEqual(loaded('hauler', 13, { energy: 300 }), [['transfer', 'extension']]);
+});
+
+test('in peace a tower short of less than a load draws no hauler, and under attack it does', () => {
+  const structures = [store('tower', 990, 1000)];
+  assert.deepEqual(act('harvester', true, { structures }), [['upgradeController', 'controller']]);
+  assert.deepEqual(act('harvester', true, { structures, hostiles: [{}] }), [['transfer', 'tower']]);
+});
+
+test('a hauler that empties itself heads for its next load in the same tick', () => {
+  assert.deepEqual(hauling([[14, 50]]), [['transfer', 'extension 14'], ['move', 29]]);
+  assert.deepEqual(hauling([], {}), [['transfer', 'box'], ['move', 29]]);
+});
+
+test('with energy left a hauler heads for the next hungry structure, unless that is in reach', () => {
+  assert.deepEqual(hauling([[14, 20], [20, 50]]), [['transfer', 'extension 14'], ['move', 20]]);
+  assert.deepEqual(hauling([[14, 20], [12, 50]]), [['transfer', 'extension 14']]);
+  // Nothing else is hungry: on to the controller container, which is in reach at 13, or the drop spot without one.
+  assert.deepEqual(hauling([[14, 20]]), [['transfer', 'extension 14']]);
+  assert.deepEqual(hauling([[14, 20]], { container: false }), [['transfer', 'extension 14'], ['move', 12]]);
+});
+
+test('a harvester that delivers does not get the extra move', () => {
+  assert.deepEqual(hauling([[14, 50]], { role: 'harvester' }), [['transfer', 'extension 14']]);
+});
+
+test('a remote hauler that unloads at home sets out in the same tick', (t) => {
+  const setOut = t.mock.method(remote, 'setOut', () => {});
+  loaded('remoteHauler', 13, { energy: 300 });
+  assert.equal(setOut.mock.callCount(), 1);
+});
+
+test('energy just delivered counts when a remote hauler decides whether to skip the spawn', () => {
+  const at = (energy) => hauling([[15, 50], [20, 50]], { role: 'remoteHauler', held: 100, x: 14, energy });
+  assert.deepEqual(at(100), [['transfer', 'extension 15'], ['move', 12]]);
+  assert.deepEqual(at(99), [['transfer', 'extension 15'], ['move', 20]]);
+});

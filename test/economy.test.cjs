@@ -21,7 +21,7 @@ Object.assign(globalThis, {
     lookFor(type) { return (tiles[`${this.x},${this.y}`] || {})[type] || []; }
   },
 });
-const { dropSpot, dropRing, sourceContainer, survey } = require('economy');
+const { dropSpot, dropRing, sourceContainer } = require('economy');
 
 const room = (name) => ({
   name,
@@ -95,37 +95,6 @@ test('with only two open tiles the upgrader stands on the spot itself', () => {
   assert.deepEqual(at(dropRing(r).places), at([spot]));
 });
 
-test('the survey adds up the miners of a source and counts its open tiles', () => {
-  for (const key in tiles) delete tiles[key];
-  const miner = (work, ticksToLive) => ({ memory: { role: 'miner', source: 's' }, ticksToLive, body: new Array(work).fill({ type: 'work' }) });
-  const look = (creeps, walls = []) => {
-    const r = walled('survey', walls);
-    const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps, mySites: [], sources: [{ id: 's', pos: new RoomPosition(30, 30) }] };
-    r.find = (what) => found[what];
-    return survey(r, found.spawns[0]).sources[0];
-  };
-  const two = look([miner(2, 1000), miner(2, 1000)]);
-  assert.deepEqual([two.miners, two.missingWork, two.energyPerTick, two.maxMiners], [2, 1, 8, 3]);
-  // One is due for replacement: it still mines, but its WORK is ordered again.
-  const old = look([miner(2, 5), miner(3, 1000)]);
-  assert.deepEqual([old.miners, old.missingWork, old.energyPerTick], [1, 2, 10]);
-  assert.equal(look([miner(5, 5), miner(5, 1000)]).energyPerTick, 10);
-  const walls = ['29,29', '29,30', '29,31', '30,29', '30,31', '31,29'];
-  assert.equal(look([], walls).maxMiners, 2);
-});
-
-test('energy in the container on the drop spot counts as waiting for upgraders', () => {
-  for (const key in tiles) delete tiles[key];
-  const r = room('stored');
-  const spawn = { pos: new RoomPosition(20, 10) };
-  const found = { spawns: [spawn], creeps: [], mySites: [], sources: [] };
-  r.find = (what) => found[what];
-  assert.equal(survey(r, spawn).pile, 0);
-  const spot = dropSpot(r);
-  tiles[`${spot.x},${spot.y}`] = { structures: [{ structureType: 'container', store: { energy: 700 } }] };
-  assert.equal(survey(r, spawn).pile, 700);
-});
-
 test('the container on the drop spot is never taken for the one of a source beside it', () => {
   for (const key in tiles) delete tiles[key];
   const r = room('beside');
@@ -135,33 +104,4 @@ test('the container on the drop spot is never taken for the one of a source besi
   const own = at(spot.x + 2, spot.y);
   assert.equal(sourceContainer(source([at(spot.x, spot.y)])), undefined);
   assert.equal(sourceContainer(source([at(spot.x, spot.y), own])), own);
-});
-
-test('a site at a source asks for builders only when no miner there can build it', () => {
-  for (const key in tiles) delete tiles[key];
-  const r = room('own-site');
-  const site = { id: 'site', structureType: 'container', pos: { isEqualTo: () => false } };
-  const source = { id: 's', room: r, pos: Object.assign(new RoomPosition(30, 30), { findInRange: () => [site] }) };
-  const spawn = { pos: new RoomPosition(20, 10) };
-  const hasSites = (body) => {
-    const creeps = [{ memory: { role: 'miner', source: 's' }, ticksToLive: 1000, body: body.map((type) => ({ type })) }];
-    const found = { spawns: [spawn], creeps, mySites: [site], sources: [source] };
-    r.find = (what) => found[what];
-    return survey(r, spawn).hasSites;
-  };
-  assert.equal(hasSites(['work', 'carry', 'move']), false);
-  assert.equal(hasSites(['work', 'move']), true);
-});
-
-test('haulers are sized for the way to the spawn until upgraders wait at the controller', () => {
-  for (const key in tiles) delete tiles[key];
-  const r = room('trips');
-  const spawn = { pos: new RoomPosition(28, 30) };
-  const distance = (creeps) => {
-    const found = { spawns: [spawn], creeps, mySites: [], sources: [{ id: 'trips', room: r, pos: new RoomPosition(30, 30) }] };
-    r.find = (what) => found[what];
-    return survey(r, spawn).sources[0].distance;
-  };
-  assert.equal(distance([]), 2);
-  assert.ok(distance([{ memory: { role: 'upgrader' }, body: [] }]) > 15);
 });

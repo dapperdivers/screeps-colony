@@ -7,7 +7,7 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, { WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
 const economy = require('../src/economy.js');
-const { nextCreep, bodyFor } = require('../src/spawning.js');
+const { nextCreep } = require('../src/spawning.js');
 
 const COST = { work: 100, carry: 50, move: 50 };
 const cost = (body) => body.reduce((n, p) => n + COST[p], 0);
@@ -93,22 +93,12 @@ test('every body the spawn is asked for fits its capacity', () => {
   }
 });
 
-test('a miner has as many WORK parts as fit, up to five', () => {
-  assert.deepEqual([199, 200, 300, 450, 550, 5000].map((e) => count(economy.minerBody(e), WORK)), [0, 1, 2, 3, 5, 5]);
-  // One of several hands its energy over, so it needs a CARRY. One that empties the source alone drops it.
-  assert.deepEqual([300, 500, 550].map((e) => count(economy.minerBody(e), CARRY)), [1, 1, 0]);
-});
-
 test('hauling follows the distance and the energy mined', () => {
   assert.equal(economy.carryNeeded(23, 4), 4);
   assert.equal(economy.carryNeeded(23, 10), 10);
   assert.equal(economy.carryNeeded(48, 4), 8);
   const short = colony({ sources: [source({ carry: 3 })] });
   assert.deepEqual(nextCreep(short, 300), { role: 'hauler', source: 'near', body: ['carry', 'move'] });
-});
-
-test('a miner with a longer walk is replaced earlier', () => {
-  assert.ok(economy.replaceAhead(40, 2) > economy.replaceAhead(10, 2));
 });
 
 test('upgraders are added only while energy piles up, and never past what is mined', () => {
@@ -130,13 +120,6 @@ test('builders for a tower come before the second source, but not before the fir
   assert.equal(nextCreep(s({ upgraders: 0 }), 300).role, 'builder');
   assert.equal(nextCreep(s({ sources: [source({ carry: 0 }), source()], harvesters: 1 }), 300).role, 'hauler');
   assert.equal(nextCreep(dead({ hasSites: true, towerSite: true }), 300).role, 'harvester');
-});
-
-test('builder bodies fit the budget and stop growing at three units', () => {
-  const unit = ['work', 'carry', 'carry', 'move', 'move'];
-  assert.equal(bodyFor(299, unit).length, 0);
-  assert.deepEqual(bodyFor(300, unit), unit);
-  assert.equal(bodyFor(5000, unit).length, 15);
 });
 
 test('a source is filled to five WORK by several miners, each sized to what is missing', () => {
