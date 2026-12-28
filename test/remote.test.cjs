@@ -1305,8 +1305,9 @@ test('the miner takes as much CARRY as is left, and every body is affordable at 
 });
 
 test('extensions come first at level 2 with two neighbor sources, from level 3 for a free neighbor, with safe mode left', () => {
-  const racing = (record, { capacity = 550, level = 3, safeMode = 10000 } = {}) => {
+  const racing = (record, { capacity = 550, level = 3, safeMode = 10000, behind } = {}) => {
     world(record);
+    if (behind) rooms.WEST = behind;
     Game.time += ++raceTests; // worked out once a tick
     const room = home(capacity, level);
     room.controller.safeMode = safeMode;
@@ -1321,6 +1322,9 @@ test('extensions come first at level 2 with two neighbor sources, from level 3 f
   assert.equal(racing(two(), { level: 2 }), true);
   assert.equal(racing(two({ reserved: 1e9 }), { level: 2 }), true);
   assert.equal(racing(two({ taken: true }), { level: 2 }), false);
+  // Neither a source behind a neighbor nor one without a known way counts.
+  assert.equal(racing(free, { level: 2, behind: two({ via: 'EAST' }) }), false);
+  assert.equal(racing(two({ sources: { s: { distance: 40 }, t: { x: 1, y: 1 } } }), { level: 2 }), false);
   assert.equal(racing(two(), { level: 2, safeMode: 2000 }), false);
   assert.equal(racing(free, { capacity: 650 }), false);
   assert.equal(racing(free, { safeMode: 2000 }), false);
