@@ -12,7 +12,7 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 800; // energy capacity from which this is done
-const PLENTY = 1000; // energy waiting at the controller that is enough for more builders and all upgraders, with remote income
+const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
