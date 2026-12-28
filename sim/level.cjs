@@ -1,3 +1,4 @@
+// --gcl <n> (parseGcl, setGcl) is at the other end of this file's job: what the account has, not the room.
 // --level <n>: the colony starts at controller level n, with the buildings its own planner wants there.
 // First a warm-up, which no result counts: the real code plays, and every site it places in the home room stands at the
 // end of the tick, free and full. So the run starts from a colony that this code could have built, with the creeps it
@@ -13,6 +14,18 @@ const FILLED = ['spawn', 'extension', 'tower'];
 function parseLevel(value) {
   if (!/^[2-8]$/.test(value || '')) throw new Error(`--level needs a whole number from 2 to 8${value === undefined ? '' : `, got "${value}"`}`);
   return Number(value);
+}
+
+/** Reads the value of --gcl. Throws on anything but a whole number from 2 to 8. */
+function parseGcl(value) {
+  if (!/^[2-8]$/.test(value || '')) throw new Error(`--gcl needs a whole number from 2 to 8${value === undefined ? '' : `, got "${value}"`}`);
+  return Number(value);
+}
+
+/** Gives the bot the energy of global control level n, so it may own n rooms. */
+async function setGcl(server, bot, n) {
+  const gcl = C.GCL_MULTIPLY * (n - 1) ** C.GCL_POW;
+  await server.common.storage.db.users.update({ _id: bot.id }, { $set: { gcl } });
 }
 
 /**
@@ -90,4 +103,4 @@ async function energySpent(server, bot) {
   return (await server.common.storage.db.users.findOne({ _id: bot.id })).gcl;
 }
 
-module.exports = { RECENT, STORAGE_START, WARM_UP, energySpent, finish, parseLevel, setLevel, standing, warmUp };
+module.exports = { RECENT, STORAGE_START, WARM_UP, energySpent, finish, parseGcl, parseLevel, setGcl, setLevel, standing, warmUp };

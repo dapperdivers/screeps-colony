@@ -68,6 +68,10 @@ async function startColony({ src, seed = null, prepare = null, wide = false }) {
     const spawn = map ? map.spawn : { x: 25, y: 25 };
     // 20 CPU: what an account without a CPU unlock gets on the official server.
     const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: loadModules(src) });
+    // A real account lists the rooms it owns, and the engine counts them before a claim. The mockup leaves the list out,
+    // so claimController throws. The engine adds and removes rooms from then on.
+    const { db } = await server.world.load();
+    await db.users.update({ _id: bot.id }, { $set: { rooms: [ROOM] } });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
     if (prepare) await prepare(server.world, spawn);
     if (map) await addInvaders(server, seed);
