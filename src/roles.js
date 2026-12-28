@@ -11,6 +11,22 @@ const ENOUGH_HAULERS = 4; // from here on the spawn can do without the harvester
 // Room a tower needs before it draws haulers in peace. It spends 10 at a time on repairs, and if that were enough,
 // every loaded hauler would head for it and none for the upgraders.
 const TOWER_ROOM = 100;
+// What haulers put into or took from something this tick. Its store doesn't show that before the next one.
+/** @type {{ tick: number, amounts: Record<string, number> }} */
+const claims = { tick: -1, amounts: {} };
+
+// Books an amount, and returns what others booked there before.
+/**
+ * @param {string} id
+ * @param {number} amount
+ */
+function claim(id, amount) {
+  if (claims.tick !== Game.time) Object.assign(claims, { tick: Game.time, amounts: {} });
+  const before = claims.amounts[id] || 0;
+  claims.amounts[id] = before + amount;
+  return before;
+}
+
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep prefers it or walks across the room for it
 
 /** @param {Creep} creep */
@@ -114,28 +130,118 @@ function buildUnderneath(creep, site) {
 function collect(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
   if (!source) return pickUpNearest(creep);
+  const from = loadAt(source);
+  if (from) {
+    if (take(creep, from) !== OK) return;
+    // A load that fills it: off to where it goes, in the same tick.
+    let held = 'store' in from ? from.store[RESOURCE_ENERGY] : from.amount;
+    held = Math.max(0, held - claim(from.id, Math.min(held, creep.store.getFreeCapacity())));
+    held += topUp(creep, source, from, held);
+    if (held >= creep.store.getFreeCapacity()) headToUnload(creep);
+    return;
+  }
+  if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
+  else awaitLoad(creep, source);
+}
+
+// What one of pile and container doesn't fill, the other one does in the same tick.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ * @param {Resource | StructureContainer} from
+ * @param {number} held what `from` brings
+ */
+function topUp(creep, source, from, held) {
+  const room = creep.store.getFreeCapacity() - held;
+  if (room <= 0) return 0;
+  if ('store' in from) {
+    const [pile] = source.pos.findInRange(FIND_DROPPED_RESOURCES, 2, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
+    return pile && creep.pickup(pile) === OK ? Math.min(room, pile.amount) : 0;
+  }
+  const container = economy.sourceContainer(source);
+  if (!container || !creep.pos.isNearTo(container.pos)) return 0;
+  const amount = Math.min(room, container.store[RESOURCE_ENERGY]);
+  return amount > 0 && creep.withdraw(container, RESOURCE_ENERGY, amount) === OK ? amount : 0;
+}
+
+// The pile or container a hauler takes from next at its source.
+/** @param {Source} source */
+function loadAt(source) {
   const piles = source.pos.findInRange(FIND_DROPPED_RESOURCES, 2, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
   const pile = piles.sort((a, b) => b.amount - a.amount)[0];
-  const container = economy.sourceContainer(source);
-  const from = choose(pile, container);
-  if (from) return take(creep, from);
+  return choose(pile, economy.sourceContainer(source));
+}
+
+// Nothing lies at the source yet: walk to a miner that holds some, or wait near by.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ */
+function awaitLoad(creep, source) {
   const [miner] = source.pos.findInRange(FIND_MY_CREEPS, 1, {
     filter: (c) => c.memory.role === 'miner' && c.store[RESOURCE_ENERGY] > 0,
   });
-  if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
-  else if (miner) creep.moveTo(miner, { reusePath: 10 });
+  if (miner) creep.moveTo(miner, { reusePath: 10 });
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
+}
+
+// The creep's actions happen from the tile it starts the tick on, so it can act and already leave. Its store still
+// reads as before, so these only move, and pick where the next tick will.
+
+// A hauler that just emptied itself sets out for its next load.
+/** @param {Creep} creep */
+function headToLoad(creep) {
+  if (creep.memory.role === 'remoteHauler') return remote.setOut(creep);
+  if (creep.memory.role !== 'hauler') return;
+  const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+  if (!source) return;
+  const from = loadAt(source);
+  if (!from) awaitLoad(creep, source);
+  else if (!creep.pos.isNearTo(from)) creep.moveTo(from, { reusePath: 10 });
+}
+
+// A hauler with energy goes on to where it unloads next, unless that is in reach already.
+/**
+ * @param {Creep} creep
+ * @param {Structure} [full] a structure this tick's transfer fills
+ * @param {number} [added] energy this tick's transfer brings the spawn and extensions
+ */
+function headToUnload(creep, full, added = 0) {
+  const container = economy.controllerContainer(creep.room);
+  const target = !skipsSpawn(creep, container, added) && hungryTarget(creep, full);
+  if (target) {
+    if (creep.memory.role === 'remoteHauler') creep.memory.target = target.id;
+    if (!creep.pos.isNearTo(target)) creep.moveTo(target, { reusePath: 10 });
+  } else if (container) {
+    if (!creep.pos.isNearTo(container.pos)) creep.moveTo(container, { range: 1, reusePath: 10 });
+  } else {
+    const spot = economy.dropSpot(creep.room);
+    if (!creep.pos.isEqualTo(spot)) creep.moveTo(spot, { reusePath: 10 });
+  }
 }
 
 // Whether a remote hauler may skip the spawn and extensions: they hold at least half their capacity (exactly half counts),
 // and no hostile is in the home room, where the towers come first. Without a spawn there is nothing to skip.
-/** @param {Room} room */
-function canSkipSpawn(room) {
+/**
+ * @param {Room} room
+ * @param {number} added energy on its way into them this tick
+ */
+function canSkipSpawn(room, added) {
   return (
     room.energyCapacityAvailable > 0 &&
-    room.energyAvailable * 2 >= room.energyCapacityAvailable &&
+    (room.energyAvailable + added) * 2 >= room.energyCapacityAvailable &&
     room.find(FIND_HOSTILE_CREEPS).length === 0
   );
+}
+
+// A remote hauler's trip to the spawn is long, so once the spawn and extensions are half full it goes to the container.
+/**
+ * @param {Creep} creep
+ * @param {StructureContainer | undefined} container
+ * @param {number} added
+ */
+function skipsSpawn(creep, container, added) {
+  return Boolean(container) && creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room, added);
 }
 
 // The spawn and extensions first. The rest goes to the upgraders: into the container on
@@ -143,16 +249,15 @@ function canSkipSpawn(room) {
 /** @param {Creep} creep */
 function haul(creep) {
   const container = economy.controllerContainer(creep.room);
-  // A remote hauler's trip to the spawn is long, so once the spawn and extensions are half full it goes to the container.
-  const skipsSpawn = Boolean(container) && creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room);
-  if (!skipsSpawn && deliver(creep)) return;
+  if (!skipsSpawn(creep, container, 0) && deliver(creep)) return;
   if (container) return fill(creep, container);
   const spot = economy.dropSpot(creep.room);
   const onSpot = creep.pos.isEqualTo(spot);
   const blocked = !onSpot && creep.pos.isNearTo(spot) && spot.lookFor(LOOK_CREEPS).length > 0;
   creep.memory.waited = blocked ? (creep.memory.waited || 0) + 1 : 0;
-  if (onSpot || creep.memory.waited > MAX_WAIT) creep.drop(RESOURCE_ENERGY);
-  else creep.moveTo(spot, { reusePath: 10 });
+  if (onSpot || creep.memory.waited > MAX_WAIT) {
+    if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
+  } else creep.moveTo(spot, { reusePath: 10 });
 }
 
 // Unloads from beside the container. When it stays too full for the load, the rest is dropped, so haulers don't jam.
@@ -164,9 +269,13 @@ function fill(creep, container) {
   const near = creep.pos.isNearTo(container.pos);
   const full = near && container.store.getFreeCapacity(RESOURCE_ENERGY) < creep.store[RESOURCE_ENERGY];
   creep.memory.waited = full ? (creep.memory.waited || 0) + 1 : 0;
-  if (creep.memory.waited > MAX_WAIT) creep.drop(RESOURCE_ENERGY);
-  else if (near) creep.transfer(container, RESOURCE_ENERGY);
-  else creep.moveTo(container, { range: 1, reusePath: 10 });
+  if (creep.memory.waited > MAX_WAIT) {
+    if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
+  } else if (near) {
+    if (creep.transfer(container, RESOURCE_ENERGY) !== OK) return;
+    const before = claim(container.id, creep.store[RESOURCE_ENERGY]);
+    if (creep.store[RESOURCE_ENERGY] + before <= container.store.getFreeCapacity(RESOURCE_ENERGY)) headToLoad(creep);
+  } else creep.moveTo(container, { range: 1, reusePath: 10 });
 }
 
 // Loose energy decays, so a pile worth the trouble goes first. Then the container, then whatever is left.
@@ -186,6 +295,7 @@ function choose(pile, container) {
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
   if (result === ERR_NOT_IN_RANGE) creep.moveTo(from, { reusePath: 10 });
+  return result;
 }
 
 /** @param {Creep} creep */
@@ -246,11 +356,15 @@ function leastUsedSource(room) {
 }
 
 // Who gets energy: a tower under attack comes first. In peace a tower that is half full waits for the spawn.
-/** @param {Creep} creep */
-function deliver(creep) {
+/**
+ * @param {Creep} creep
+ * @param {Structure} [full] left out: a transfer is about to fill it
+ */
+function hungryTarget(creep, full) {
   /** @type {(StructureSpawn | StructureExtension | StructureTower)[]} */
   const hungry = creep.room.find(FIND_MY_STRUCTURES, {
     filter: (s) =>
+      s !== full &&
       (s.structureType === STRUCTURE_SPAWN ||
         s.structureType === STRUCTURE_EXTENSION ||
         s.structureType === STRUCTURE_TOWER) &&
@@ -265,15 +379,36 @@ function deliver(creep) {
   );
   // A remote hauler keeps its target while that is hungry: there are many, and each search for the closest is costly.
   const kept = !attacked && creep.memory.role === 'remoteHauler' && urgent.find((s) => s.id === creep.memory.target);
-  const target =
+  return (
     kept ||
     (attacked && creep.pos.findClosestByPath(towers)) ||
     creep.pos.findClosestByPath(urgent) ||
-    creep.pos.findClosestByPath(towers);
+    creep.pos.findClosestByPath(towers)
+  );
+}
+
+/** @param {Creep} creep */
+function deliver(creep) {
+  const target = hungryTarget(creep);
   if (!target) return false;
   if (creep.memory.role === 'remoteHauler') creep.memory.target = target.id;
-  if (creep.transfer(target, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) creep.moveTo(target, { reusePath: 10 });
+  const result = creep.transfer(target, RESOURCE_ENERGY);
+  if (result === ERR_NOT_IN_RANGE) creep.moveTo(target, { reusePath: 10 });
+  else if (result === OK) unloaded(creep, target);
   return true;
+}
+
+// Leaves in the tick it unloads: for the next load when empty, else for the next one that is hungry.
+/**
+ * @param {Creep} creep
+ * @param {StructureSpawn | StructureExtension | StructureTower} target
+ */
+function unloaded(creep, target) {
+  if (creep.memory.role !== 'hauler' && creep.memory.role !== 'remoteHauler') return;
+  const room = target.store.getFreeCapacity(RESOURCE_ENERGY);
+  const free = Math.max(0, room - claim(target.id, Math.min(room, creep.store[RESOURCE_ENERGY])));
+  if (creep.store[RESOURCE_ENERGY] <= free) headToLoad(creep);
+  else headToUnload(creep, target, target.structureType === STRUCTURE_TOWER ? 0 : free);
 }
 
 /** @param {Creep} creep */
