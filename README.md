@@ -57,7 +57,8 @@ GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as sev
 
 `--poor` (`run`, `compare` and `inspect`, with `--map`) builds a map as poor as the live colony's room (#99): one neighbor
 with two sources that another player owns, and one with a single free source. Behind the free one lies a room to mine.
-The seed still picks the terrain. It goes with neither `--wide` nor a scenario.
+The seed still picks the terrain. It goes with neither `--wide` nor a scenario. With `--reserved` too (`"reserved": true`
+in `lab.json`), the other player also reserves the free neighbor, so only the rooms behind it are left to mine.
 
 ```
 node sim/run.cjs 1500 --map 1 --poor

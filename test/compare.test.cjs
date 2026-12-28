@@ -468,3 +468,10 @@ test('--poor and "poor" in lab.json need a map, and go with neither wide nor the
   assert.throws(() => parseArgs(['--map', '1', '--ticks', '10000'], '{"poor":true,"scenario":"siege"}'), /cannot be combined with the siege/);
   assert.throws(() => parseArgs(['--map', '1'], '{"poor":1}'), /poor in lab\.json/);
 });
+
+test('--reserved and "reserved" in lab.json need the poor map', () => {
+  assert.equal(parseArgs(['--map', '1', '--poor', '--reserved']).reserved, true);
+  assert.equal(parseArgs(['--map', '1'], '{"poor":true,"reserved":true}').reserved, true);
+  assert.throws(() => parseArgs(['--map', '1', '--reserved']), /--reserved needs --poor/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"reserved":1}'), /reserved in lab\.json/);
+});

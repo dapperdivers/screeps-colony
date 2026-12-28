@@ -374,3 +374,15 @@ test("on a poor map every source and controller outside the rival's room can be 
     }
   }
 });
+
+test('a reserved poor map is the poor map with the free neighbor reserved', () => {
+  for (const seed of SEEDS) {
+    const [poor, reserved] = [generateMap(seed, { poor: true }), generateMap(seed, { poor: true, reserved: true })];
+    const marked = Object.entries(reserved.rooms).filter(([, room]) => room.objects.some((o) => o.reserved));
+    assert.equal(marked.length, 1, seed);
+    const [name, room] = marked[0];
+    assert.equal(room.objects.filter((o) => o.type === 'source').length, 1, `seed ${seed}: ${name}`);
+    for (const object of room.objects) delete object.reserved;
+    assert.deepEqual(reserved, poor, seed);
+  }
+});

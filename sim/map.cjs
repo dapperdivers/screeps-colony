@@ -175,8 +175,8 @@ function addOuterExit(rng, room, { side, from }) {
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
 // With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
 // behind it. The home room and the neighbors are the same either way.
-function generateMap(seed, { wide = false, poor = false } = {}) {
-  if (poor) return generatePoor(seed);
+function generateMap(seed, { wide = false, poor = false, reserved = false } = {}) {
+  if (poor) return generatePoor(seed, reserved);
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -214,8 +214,8 @@ function generateMap(seed, { wide = false, poor = false } = {}) {
 }
 
 // Two neighbors: one with two sources that another player owns, one with one free source. Behind the free one lies a
-// room to mine, as on a wide map.
-function generatePoor(seed) {
+// room to mine, as on a wide map. With `reserved` the rival reserves the free neighbor too, and the terrain is the same.
+function generatePoor(seed, reserved = false) {
   const rng = random(`${seed}/poor`);
   const mineralRng = random(`${seed}/poor/minerals`);
   const sides = Object.keys(SIDES);
@@ -241,6 +241,7 @@ function generatePoor(seed) {
   rooms[SIDES[rival.side].room] = taken;
   rooms[SIDES[rival.side].outer] = addOuterExit(rng, taken, rival).behind;
   const near = mineable(free, 1);
+  if (reserved) near.objects.find((o) => o.type === 'controller').reserved = true;
   rooms[SIDES[free.side].room] = near;
   const { exit: next } = addOuterExit(rng, near, free);
   const outer = mineable(next, between(rng, 1, 2));

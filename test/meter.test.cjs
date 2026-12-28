@@ -44,6 +44,8 @@ test('--poor without a map, or with --wide or a scenario, exits 2', () => {
     ['run.cjs', ['--poor'], /--poor needs --map/],
     ['run.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
     ['run.cjs', ['--map', '1', '--poor', '--scenario', 'raid'], /--poor cannot be combined with --scenario/],
+    ['run.cjs', ['--map', '1', '--reserved'], /--reserved needs --poor/],
+    ['inspect.cjs', ['--map', '1', '--reserved'], /--reserved needs --poor/],
     ['inspect.cjs', ['--poor'], /--poor needs --map/],
     ['inspect.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
   ]) {
