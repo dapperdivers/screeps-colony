@@ -2,12 +2,17 @@
 const economy = require('economy');
 const { harvest } = require('role.harvester');
 
+// Shares of its container's hits below which the miner repairs it: with the source empty that costs no harvest.
+const MEND_EMPTY = 0.99;
+const MEND_ALWAYS = 0.6; // above the tower's limit (defense.js), so the miner is first
+
 // The first miner at a source stands on its container, so what it harvests falls in. The others stand beside it and hand
 // their energy over, because every extra pile decays. While the container is being built, the first one builds it.
 /** @param {Creep} creep */
 function mine(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
   if (!source) return harvest(creep);
+  if (mend(creep, source)) return;
   if (handOver(creep)) return void creep.harvest(source);
   const container = economy.sourceContainer(source);
   const site = container ? undefined : economy.sourceSite(source);
@@ -36,6 +41,26 @@ function moveBeside(creep, source, middle) {
     .find((p) => p.isNearTo(middle) && p.lookFor(LOOK_CREEPS).length === 0);
   if (place) creep.moveTo(place, { reusePath: 10 });
   else creep.moveTo(source, { range: 1, reusePath: 10 });
+}
+
+// The miner on its source's container repairs it, if it has a CARRY. Harvesting and repairing don't fit into one tick.
+// True when it repaired; otherwise it goes on as ever.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ */
+function mend(creep, source) {
+  if (!creep.getActiveBodyparts(CARRY)) return false;
+  const container = economy.sourceContainer(source);
+  if (!container || !creep.pos.isEqualTo(container.pos)) return false;
+  if (!(container.hits < container.hitsMax * (source.energy === 0 ? MEND_EMPTY : MEND_ALWAYS))) return false;
+  // Without a spawn all energy is for the new one (recovery.js).
+  if (creep.room.find(FIND_MY_SPAWNS).length === 0) return false;
+  if (creep.store[RESOURCE_ENERGY] < creep.getActiveBodyparts(WORK)) {
+    creep.withdraw(container, RESOURCE_ENERGY);
+    return false;
+  }
+  return creep.repair(container) === OK;
 }
 
 // Gives what this miner holds to a hauler beside it. Energy that never touches the ground doesn't decay.
@@ -93,6 +118,8 @@ function more(s, capacity) {
  */
 function minerBody(energy, missing = economy.MINER_WORK) {
   const fits = Math.floor((energy - 50) / 100);
+  // With energy to spare it gets a CARRY, to repair its container.
+  if (energy >= 600) return economy.repeat(WORK, economy.MINER_WORK).concat(CARRY, MOVE);
   if (fits >= economy.MINER_WORK) return economy.repeat(WORK, economy.MINER_WORK).concat(MOVE);
   // One of several needs a CARRY, to hand its energy to the one on the container.
   const work = Math.min(missing, Math.floor((energy - 100) / 100));
