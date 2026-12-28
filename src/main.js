@@ -6,6 +6,7 @@ const planner = require('planner');
 const recovery = require('recovery');
 const remote = require('remote');
 const stats = require('stats');
+const situation = require('situation');
 
 module.exports.loop = function () {
   for (const name in Memory.creeps) {
@@ -14,6 +15,8 @@ module.exports.loop = function () {
   for (const name in Game.rooms) {
     const room = Game.rooms[name];
     if (!room.controller || !room.controller.my) continue;
+    // First, so that everything after it sees the same posture.
+    guard('situation', () => situation.assess(room));
     guard('defense', () => defense.run(room));
     guard('recovery', () => recovery.run(room));
     guard('remote', () => remote.run(room));

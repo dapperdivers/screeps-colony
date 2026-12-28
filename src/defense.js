@@ -1,5 +1,6 @@
 // Towers fight first. Safe mode is limited, so it is the last resort.
-const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a danger
+const situation = require('situation');
+const { THREAT_RANGE, armed } = situation;
 const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repaired: a new one has 1 and soon decays
 // Hits ramparts are kept at. Raiders with 1,000 damage per tick need 100 ticks for that. A tower gives 80 per energy.
 const RAMPART_HITS = 100000;
@@ -13,14 +14,10 @@ function run(room) {
   const towers = room.find(FIND_MY_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_TOWER });
   const target = pickTarget(room, towers, hostiles);
   for (const tower of towers) runTower(room, tower, hostiles, target);
-  if (needsSafeMode(room, towers, hostiles)) room.controller.activateSafeMode();
+  if (needsSafeMode(room)) room.controller.activateSafeMode();
 }
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-
-// Whether this creep can hurt others now. Scouts, miners and haulers can't.
-/** @param {Creep} creep */
-const armed = (creep) => creep.getActiveBodyparts(ATTACK) + creep.getActiveBodyparts(RANGED_ATTACK) > 0;
 
 // What a tower's shot does at this distance.
 /** @param {number} distance */
@@ -103,38 +100,14 @@ function runTower(room, tower, hostiles, target) {
   else if (weakest && Game.time % RAMPART_EVERY === 0) tower.repair(weakest);
 }
 
-// Whether creeps that can dismantle are at the spawn. Any miner has WORK too, so one that is only near it counts once
-// the spawn has lost hits or its rampart is under attack. Ramparts are rarely at full hits, so those say nothing.
-/**
- * @param {Room} room
- * @param {StructureSpawn} spawn
- * @param {Creep[]} close
- */
-function dismantled(room, spawn, close) {
-  const workers = close.filter((h) => h.getActiveBodyparts(WORK) > 0);
-  if (workers.length === 0) return false;
-  if (spawn.hits < spawn.hitsMax || workers.some((h) => spawn.pos.inRangeTo(h, 1))) return true;
-  const ramparts = room.find(FIND_MY_STRUCTURES, {
-    filter: (s) => s.structureType === STRUCTURE_RAMPART && spawn.pos.isEqualTo(s.pos),
-  });
-  return ramparts.some(({ id }) => room.getEventLog().some((e) => e.event === EVENT_ATTACK && e.data.targetId === id));
-}
-
 // Whether the spawn is about to be lost: fighters or dismantlers are close, and the towers are empty or too weak to stop them.
-/**
- * @param {Room} room
- * @param {StructureTower[]} towers
- * @param {Creep[]} hostiles
- */
-function needsSafeMode(room, towers, hostiles) {
-  const c = room.controller;
-  if (!(c.safeModeAvailable > 0) || c.safeMode || c.safeModeCooldown) return false;
+/** @param {Room} room */
+function needsSafeMode(room) {
+  // The facts of this tick, never the posture that is held.
+  const { protection, threat, defense } = situation.read(room);
+  if (!(protection.charges > 0) || protection.ticks || protection.cooldown || threat !== 'spawn') return false;
   const spawn = room.find(FIND_MY_SPAWNS)[0];
-  if (!spawn) return false;
-  const close = hostiles.filter((h) => spawn.pos.inRangeTo(h, THREAT_RANGE));
-  if (!close.some(armed) && !dismantled(room, spawn, close)) return false;
-  const loaded = towers.some((t) => t.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST);
-  return !loaded || spawn.hits < spawn.hitsMax / 2;
+  return defense !== 'ready' || spawn.hits < spawn.hitsMax / 2;
 }
 
 module.exports = { run, armed, pickTarget, towerDamage };

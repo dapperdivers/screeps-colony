@@ -3,12 +3,14 @@ const assert = require('node:assert/strict');
 
 Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_STRUCTURES: 'structures', FIND_MY_CREEPS: 'creeps',
-  FIND_MY_SPAWNS: 'spawns', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart',
+  FIND_MY_SPAWNS: 'spawns', FIND_MY_CONSTRUCTION_SITES: 'sites', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart',
   RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10, ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
   WORK: 'work', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
 });
 globalThis.Game = { time: 0 };
+process.env.NODE_PATH = require('node:path').join(__dirname, '..', 'src');
+require('node:module').Module._initPaths();
 const { run, towerDamage } = require('../src/defense.js');
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -16,7 +18,7 @@ const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 // A room with a spawn at 25,25. `done` lists what the towers and the controller did.
 function setUp({ energy = [], hostiles = [], creeps = [], structures = [], ramparts = [], spawnHits = 5000, events = [], controller = {} }) {
   const done = [];
-  const found = { hostiles, creeps, structures };
+  const found = { hostiles, creeps: creeps.map((c) => ({ memory: {}, ...c })), structures, sites: [] };
   const position = (x, y) => ({
     x,
     y,
