@@ -99,8 +99,8 @@ test('neighbors: a visible unowned room counts, an owned one has its own row, an
 test('neighbors held by another player are left out: owned, or reserved by someone else (Invader too)', () => {
   const home = room('W1N1', { my: true, piles: [pile(100)] });
   const owned = room('W2N1', { owner: 'them', piles: [pile(1000)], structures: [box('container', 800)] });
-  const reserved = room('W1N2', { reservation: 'them', piles: [pile(2000)] });
-  const invaded = room('W0N1', { reservation: 'Invader', piles: [pile(4000)] });
+  const reserved = room('W1N2', { reservation: 'them', piles: [pile(2000)], structures: [box('container', 600)] });
+  const invaded = room('W0N1', { reservation: 'Invader', piles: [pile(4000)], structures: [box('container', 400)] });
   const out = tick({
     rooms: { W1N1: home, W2N1: owned, W1N2: reserved, W0N1: invaded },
     exits: { W1N1: { 1: 'W2N1', 3: 'W1N2', 5: 'W0N1' } },
@@ -110,13 +110,13 @@ test('neighbors held by another player are left out: owned, or reserved by someo
 
 test('a neighbor we reserve is counted, and so is one held by nobody', () => {
   const home = room('W1N1', { my: true, piles: [pile(100)] });
-  const ours = room('W2N1', { reservation: 'me', piles: [pile(700)] });
+  const ours = room('W2N1', { reservation: 'me', piles: [pile(700)], structures: [box('container', 900)] });
   const empty = room('W1N2', { owned: true, piles: [pile(300)] });
   const out = tick({
     rooms: { W1N1: home, W2N1: ours, W1N2: empty },
     exits: { W1N1: { 1: 'W2N1', 3: 'W1N2' } },
   });
-  assert.deepEqual([out.rooms.W1N1.ground, out.rooms.W1N1.decay], [1100, 3]);
+  assert.deepEqual([out.rooms.W1N1.ground, out.rooms.W1N1.decay, out.rooms.W1N1.stored], [1100, 3, 900]);
 });
 
 test('the numbers are kept between counts and refreshed on the tenth tick', () => {
