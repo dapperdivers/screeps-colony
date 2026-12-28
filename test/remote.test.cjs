@@ -288,6 +288,25 @@ test('a hauler walks out, fills up, turns back in the same tick and unloads at h
   assert.deepEqual(act('remoteHauler', [47, 10, 'HOME'], { energy: 100 }), [false]);
 });
 
+test('a remote hauler that unloaded sets out in the same tick, unless it is too old for another trip', () => {
+  world();
+  const setOut = (ticksToLive) => {
+    const did = [];
+    remote.setOut({
+      memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's' },
+      pos: new Pos(47, 10, 'HOME'),
+      fatigue: 0,
+      ticksToLive,
+      move: (to) => did.push(`step ${to}`),
+      moveTo: (to) => did.push(`walk ${to.x},${to.y}`),
+    });
+    return did;
+  };
+  assert.deepEqual(setOut(1000), ['step 48,10']);
+  assert.deepEqual(setOut(121), ['step 48,10']);
+  assert.deepEqual(setOut(120), []); // next tick it has 119 left and collect() recycles it
+});
+
 test('a hauler too old for another trip makes room for the next one', () => {
   world();
   assert.deepEqual(act('remoteHauler', [30, 30, 'HOME'], { ticksToLive: 119 }), ['suicide', true]);

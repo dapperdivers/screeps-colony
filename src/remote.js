@@ -367,6 +367,18 @@ function act(creep) {
   return true;
 }
 
+// A hauler that just unloaded starts back along its route in the same tick. Not one that collect() is about to recycle
+// or that has no room to go to: those stay until the next tick, when their store reads empty.
+/** @param {Creep} creep */
+function setOut(creep) {
+  const { home, room, source } = creep.memory;
+  const record = roomsOf(home)[room];
+  if (!record || !mineable(record)) return;
+  const plan = record.sources[source];
+  if (!plan || !plan.path || creep.ticksToLive - 1 < 2 * plan.distance) return;
+  follow(creep, routeOf(source, plan), 1);
+}
+
 // Walks to the controller and keeps the room reserved.
 /**
  * @param {Creep} creep
@@ -476,4 +488,4 @@ function follow(creep, { tiles, index }, way) {
   else creep.moveTo(new RoomPosition(25, 25, memory.home), { range: 20, reusePath: 20 });
 }
 
-module.exports = { ROLES, run, survey, nextCreep, ordered, act, replaceAhead };
+module.exports = { ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead };

@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   STRUCTURE_RAMPART: 'rampart',
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
 });
+Object.assign(globalThis, { Game: { getObjectById: () => null }, Memory: {} });
 const economy = require('economy');
 const remote = require('remote');
 const roles = require('roles');
@@ -22,7 +23,7 @@ const position = (x, y) => ({
   y,
   getRangeTo: (t) => Math.max(Math.abs((t.pos || t).x - x), Math.abs((t.pos || t).y - y)),
   isEqualTo: (t) => t.x === x && t.y === y,
-  isNearTo: (t) => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)) <= 1,
+  isNearTo: (t) => Math.max(Math.abs((t.pos || t).x - x), Math.abs((t.pos || t).y - y)) <= 1,
 });
 
 // The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
@@ -39,10 +40,10 @@ function parked(role, x, y, taken = [], waited = 0, container = undefined, pile 
     room: { controller: { pos: position(10, 10) }, find: (what) => (what === 'spawns' ? [{ pos: position(30, 10) }] : []) },
     store: { energy: 50, getFreeCapacity: () => 0 },
     moveTo: (target) => did.push(['move', (target.pos || target).x, (target.pos || target).y]),
-    drop: () => did.push(['drop']),
-    pickup: (pile) => did.push(['pickup', pile.id]),
-    withdraw: (from) => did.push(['withdraw', from.id]),
-    transfer: (to) => did.push(['transfer', to.id]),
+    drop: () => (did.push(['drop']), 0),
+    pickup: (pile) => (did.push(['pickup', pile.id]), 0),
+    withdraw: (from) => (did.push(['withdraw', from.id]), 0),
+    transfer: (to) => (did.push(['transfer', to.id]), 0),
     upgradeController: () => 0,
     getActiveBodyparts: () => 50,
   });
@@ -168,8 +169,8 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
     },
     store: { energy: 50, getFreeCapacity: () => 0 },
     moveTo: (target) => did.push(['move', (target.pos || target).x, (target.pos || target).y]),
-    drop: () => did.push(['drop']),
-    transfer: (to) => did.push(['transfer', to.id]),
+    drop: () => (did.push(['drop']), 0),
+    transfer: (to) => (did.push(['transfer', to.id]), 0),
   });
   return did;
 }
@@ -205,7 +206,7 @@ function atSource(role, x, { container, site, pile, taken = false, energy = 0, h
   const record = (name) => (target) => (did.push([name, target.id || target]), 0);
   roles.run({
     memory: { role, source: 'source', working: false },
-    pos: { ...position(x, 10), isNearTo: (t) => position(x, 10).isNearTo(t.pos || t), inRangeTo: () => true, lookFor: () => [], findInRange: (_, n, { filter }) => beside.filter(filter) },
+    pos: { ...position(x, 10), findClosestByPath: () => null, isNearTo: (t) => position(x, 10).isNearTo(t.pos || t), inRangeTo: () => true, lookFor: () => [], findInRange: (_, n, { filter }) => beside.filter(filter) },
     room: {
       energyAvailable: hungry ? 100 : spawnLost === true ? 0 : 300,
       energyCapacityAvailable: spawnLost === true ? 0 : 300,
@@ -260,8 +261,8 @@ test('a miner hands its energy to a waiting hauler beside it, so it never lies o
 
 test('a hauler empties real piles before the container, and works without one', () => {
   const pile = { id: 'pile', amount: 60 };
-  assert.deepEqual(atSource('hauler', 8, { container: box(500), pile }), [['pickup', 'pile']]);
-  assert.deepEqual(atSource('hauler', 8, { container: box(500), pile: { ...pile, amount: 5 } }), [['withdraw', 'container']]);
+  assert.deepEqual(atSource('hauler', 8, { container: box(500), pile }), [['pickup', 'pile'], ['moveTo', 'container']]);
+  assert.deepEqual(atSource('hauler', 8, { container: box(500), pile: { ...pile, amount: 5 } }), [['withdraw', 'container'], ['moveTo', 'container']]);
   assert.deepEqual(atSource('hauler', 8, { pile: { ...pile, amount: 5 } }), [['pickup', 'pile']]);
   assert.deepEqual(atSource('hauler', 8, { container: box(0) }), []);
 });
@@ -317,4 +318,70 @@ test('in peace a tower short of less than a load draws no hauler, and under atta
   const structures = [store('tower', 990, 1000)];
   assert.deepEqual(act('harvester', true, { structures }), [['upgradeController', 'controller']]);
   assert.deepEqual(act('harvester', true, { structures, hostiles: [{}] }), [['transfer', 'tower']]);
+});
+
+// A working hauler at 13,10, its source at 30,10 with a pile of 80, and the controller container at 12,10.
+// `extensions` lists [x, free capacity]. `held` is what it carries of 100. Returns what it called.
+function hauling(extensions, { role = 'hauler', held = 50, working = true, pile = 80, container = true } = {}) {
+  const did = [];
+  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => [] });
+  const structures = extensions.map(([x, free]) => ({
+    id: `extension ${x}`,
+    structureType: 'extension',
+    pos: position(x, 10),
+    store: { getFreeCapacity: () => free },
+  }));
+  const found = { id: 'pile', amount: pile, pos: position(29, 10) };
+  globalThis.Game = {
+    getObjectById: () => ({ pos: { ...position(30, 10), findInRange: (what) => (what === 'dropped' ? [found] : []) } }),
+  };
+  economy.sourceContainer = () => undefined;
+  economy.dropSpot = () => tile(12, 10);
+  economy.controllerContainer = () => (container ? { ...box(0), id: 'box', pos: tile(12, 10) } : undefined);
+  const at = position(working ? 13 : 28, 10);
+  roles.run({
+    memory: { role, source: 'source', working },
+    pos: { ...at, findClosestByPath: (list) => list[0] || null, inRangeTo: () => false },
+    room: {
+      controller: { level: 2 },
+      energyAvailable: 0,
+      energyCapacityAvailable: 300,
+      find: (what, { filter = () => true } = {}) => (what === 'structures' ? structures.filter(filter) : []),
+    },
+    store: { energy: held, getFreeCapacity: () => 100 - held },
+    moveTo: (target) => (did.push(['move', (target.pos || target).x]), 0),
+    transfer: (to) => (did.push(['transfer', to.id]), 0),
+    pickup: () => (did.push(['pickup']), 0),
+    withdraw: () => (did.push(['withdraw']), 0),
+    drop: () => (did.push(['drop']), 0),
+  });
+  return did;
+}
+
+test('a hauler that empties itself heads for its next load in the same tick', () => {
+  assert.deepEqual(hauling([[14, 50]]), [['transfer', 'extension 14'], ['move', 29]]);
+  assert.deepEqual(hauling([], {}), [['transfer', 'box'], ['move', 29]]);
+});
+
+test('with energy left a hauler heads for the next hungry structure, unless that is in reach', () => {
+  assert.deepEqual(hauling([[14, 20], [20, 50]]), [['transfer', 'extension 14'], ['move', 20]]);
+  assert.deepEqual(hauling([[14, 20], [12, 50]]), [['transfer', 'extension 14']]);
+  // Nothing else is hungry: on to the controller container, which is in reach at 13, or the drop spot without one.
+  assert.deepEqual(hauling([[14, 20]]), [['transfer', 'extension 14']]);
+  assert.deepEqual(hauling([[14, 20]], { container: false }), [['transfer', 'extension 14'], ['move', 12]]);
+});
+
+test('a load that fills a hauler is followed by the move to where it unloads, and a smaller one is not', () => {
+  const load = (pile) => hauling([[20, 50]], { working: false, held: 0, pile });
+  assert.deepEqual(load(100), [['pickup'], ['move', 20]]);
+  assert.deepEqual(load(99), [['pickup']]);
+});
+
+test('a harvester that delivers does not get the extra move', () => {
+  assert.deepEqual(hauling([[14, 50]], { role: 'harvester' }), [['transfer', 'extension 14']]);
+});
+
+test('a withdraw that fills a hauler is followed by the move too', () => {
+  const did = atSource('hauler', 8, { container: box(500) });
+  assert.deepEqual(did.map(([name]) => name), ['withdraw', 'moveTo']);
 });
