@@ -111,7 +111,8 @@ function look(room, record) {
 
 const isMe = (username) => Object.values(Game.spawns).some((s) => s.owner.username === username);
 
-// The way from the drop spot to a source, or from the spawn to a controller, in Memory as one string of 4 digits per tile for each room it crosses.
+// The way from the drop spot to a source, or from the spawn to a controller. In Memory it is one string of 4 digits per
+// tile for each room it crosses.
 /**
  * @param {Room} room
  * @param {string} target
@@ -339,6 +340,7 @@ function act(creep) {
   return true;
 }
 
+// Walks to the controller and keeps the room reserved.
 /**
  * @param {Creep} creep
  * @param {ReturnType<typeof routeOf>} route

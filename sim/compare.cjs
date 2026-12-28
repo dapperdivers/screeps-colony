@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const MAX_DROP = 0.05;
 const MAX_PARALLEL = 4;
-const DEFAULT_MAPS = ['3']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
+const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
 
 // Reads the command line without running git or the simulator. Throws on bad input, so main can exit 2.
 function parseArgs(argv) {
@@ -107,7 +107,7 @@ async function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
     console.error(`${label}: the simulator did not finish (exit ${sim.status})`);
     return null;
   }
-  console.log(`${label} done`);
+  console.log(`${label} ${resultLine}`);
   return JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
 }
 
@@ -189,8 +189,6 @@ async function main(argv, spawn = run) {
     console.log(row('creeps', base.creeps, head.creeps, head.creeps - base.creeps));
     console.log(row('max CPU', base.cpuMax, head.cpuMax, (head.cpuMax - base.cpuMax).toFixed(2)));
     console.log(row('simulator pass', base.pass, head.pass, ''));
-    (base.lab || []).forEach((l) => console.log('tick 0 B ' + l));
-    (head.lab || []).forEach((l) => console.log('tick 0 H ' + l));
   }
   console.log('');
   const failed = sides.filter((s) => !s.v.ok);
