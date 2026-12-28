@@ -31,8 +31,10 @@ test('a raider is described with its body', () => {
 async function play({ home = () => ({}), abroad = () => ({}) }) {
   let now = 0;
   const added = [];
+  const woken = [];
   const collection = { insert: async () => ({ _id: 'raider' }), update: async () => {} };
-  const db = { users: collection, 'users.code': collection, 'rooms.objects': collection };
+  const users = { ...collection, update: async (query, { $set }) => $set.active > 0 && woken.push(now) };
+  const db = { users, 'users.code': collection, 'rooms.objects': collection };
   const raided = (t) => t >= 1000 && t < MIN_TICKS && (t - 1000) % 1500 < 100;
   const world = {
     load: async () => ({ db, env: { keys: { MEMORY: 'm' }, set: async () => {} } }),
@@ -47,7 +49,7 @@ async function play({ home = () => ({}), abroad = () => ({}) }) {
   };
   const siege = createSiege(world, HOME, { rooms: [HOME, 'W0N2'], bot: 'us' });
   for (now = 1; now <= MIN_TICKS; now++) await siege.tick(now);
-  return { ...siege.result(), added };
+  return { ...siege.result(), added, woken };
 }
 
 test('a colony that clears every wave and upgrades after it passes', async () => {
@@ -56,6 +58,11 @@ test('a colony that clears every wave and upgrades after it passes', async () =>
   assert.deepEqual(waves.map((w) => [w.clearedAt, w.recoveredAt]), WAVES.map((w) => [w.tick + 100, w.tick + 101]));
   assert.deepEqual(remotes.map((r) => [r.tick, r.room, r.mined]), [[4000, 'W0N2', false], [7000, 'W0N2', false]]);
   assert.equal(added.filter((c) => c.room === HOME && c.tick === 8500).length, 5);
+});
+
+test('the raiders\' code runs again in every wave, though the engine stops it in between', async () => {
+  const { woken } = await play({});
+  assert.deepEqual([...new Set(woken)], WAVES.map((w) => w.tick));
 });
 
 test('losing the spawn, leaving a raider alive or not upgrading after any one wave fails', async () => {

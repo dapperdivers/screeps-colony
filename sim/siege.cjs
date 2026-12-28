@@ -99,6 +99,9 @@ function createSiege(world, room, { rooms = [room], bot = null, log = () => {} }
 
   async function enter(target, wave, kinds) {
     if (!user) user = await addRaider(world, RAIDER_CODE);
+    // The engine stops running a player who has had nothing in the world for a while, as between two waves.
+    const { db } = await world.load();
+    await db.users.update({ _id: user._id }, { $set: { active: 10000 } });
     const creeps = kinds.map((kind, i) => raider(kind, `raider-${target}-${wave}-${i}`));
     await addCreeps(world, target, user, await gate(target, wave, kinds.length), creeps);
   }
