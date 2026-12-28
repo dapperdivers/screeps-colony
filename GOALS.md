@@ -7,8 +7,8 @@ The owner sets these. Knights never edit this file.
 1. **Grow:** reach controller level 3 within 20,000 ticks on every test map.
 2. **Survive:** beat a raid without safe mode.
 3. **Compete:** out-score an open-source bot in a world with several rooms.
-4. **Go live:** run on the official server. Live since 2026-12-27 in a novice area on shard3. Merges that beat the live
-   version upload themselves (Deploy), and issue #48 shows how the colony is doing there, hour by hour.
+4. **Go live:** run on the official server. Live since 2026-12-27 in a novice area on shard3. Merges that score at
+   least as much as the live version upload themselves (Deploy), and issue #48 shows how the colony is doing there, hour by hour.
 
 ## Now
 

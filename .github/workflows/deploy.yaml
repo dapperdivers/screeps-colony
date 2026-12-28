@@ -1,6 +1,7 @@
 ---
 # Uploads the colony to the official Screeps server, but only a version that
-# beats the one playing there now (owner decision 2026-12-27). The `live` tag
+# scores at least as much as the one playing there now (owner decisions
+# 2026-12-27 and 2026-12-28). The `live` tag
 # marks that version.
 #
 # The checks and the upload are separate jobs on purpose. The first runs code
@@ -77,12 +78,13 @@ jobs:
             npm run compare -- "$base" --ticks 20000 --map "$map" --json "result-$map.json" || code=$?
             if [ "$code" -gt 1 ]; then exit "$code"; fi
           done
-          # Better on average, healthy on every map, and not over 5% worse on any.
+          # At least as good on average, healthy on every map, and not over 5% worse on any. A tie uploads too: safety
+          # fixes and new numbers often don't change the score (owner decision 2026-12-28).
           verdict=$(jq -s --arg base "$base" '
             { live: (map(.baseEnergy) | add / length | round),
               new: (map(.headEnergy) | add / length | round),
               healthy: all(.[]; .head.pass and .drop <= 0.05) }
-            | .deploy = (.healthy and ($base == "HEAD" or .new > .live))' result-*.json)
+            | .deploy = (.healthy and .new >= .live)' result-*.json)
           echo "$verdict"
           echo "deploy=$(jq -r .deploy <<< "$verdict")" >> "$GITHUB_OUTPUT"
           echo "::notice title=Scores::$(jq -r '"live \(.live), new \(.new), healthy on every map: \(.healthy), deploy: \(.deploy)"' <<< "$verdict")"
