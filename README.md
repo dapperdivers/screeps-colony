@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on each of four generated maps, then the raid on each, then 5,000 from levels 4 to 8
+npm run bench   # 20,000 ticks on four generated maps, the raid on each, 5,000 from levels 4 to 8 and on three wide maps
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -44,8 +44,10 @@ generates a world from the seed instead: the colony's room with other walls, swa
 exits to two to four neighboring rooms with sources and a mineral. Each of those has one more exit to an empty room behind
 it, so the game's invaders can come there too. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. Then it runs the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
-Last come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
-An average over the benchmark leaves out the lines with `scenario` or `level`.
+Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
+Last come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
+`map <seed> level 4 wide` heading.
+An average over the benchmark leaves out the lines with `scenario`, `level` or `wide`.
 
 ### Rooms beyond the neighbors
 
@@ -104,11 +106,17 @@ the energy of the run alone, without the cost of the levels below.
 ```
 npm run inspect                      # 1,500 ticks in the default room
 npm run inspect -- 2000 --map 7      # 2,000 ticks on the generated map with seed 7
+npm run inspect -- 2000 --map 7 --every 500   # and a line for each 500 ticks
 ```
 
-`npm run inspect` runs the colony like the simulator and reads the rooms after every tick. It prints at most 80 lines:
+`npm run inspect` runs the colony like the simulator and reads the rooms after every tick. Its report is at most 80 lines:
 the harvest from each source, where the energy went, how each role spent its ticks, the creeps that stood still longest,
 and the room as text. It doesn't pass or fail a change.
+
+`--every <n>` also prints a line as soon as each `n` ticks have run, before the report; the last one is shorter if `n`
+doesn't divide the ticks. It has the tick it ends at, the level and energy capacity of the home room, the energy per tick
+mined, into the controller, into creeps, into buildings, decayed and stored, the share of ticks the spawn was busy, the
+upgraders' average `WORK`, and the extensions, open sites and creeps per role at the end.
 
 ### Compare with a git ref
 

@@ -12,7 +12,7 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
 - Don't loosen a pass condition in `sim/` to make a change pass. Changing one needs its own issue.
 - Never commit a Screeps token.
 - Read `GOALS.md` for what matters now, and `docs/PLAYBOOK.md` before you design something other bots have solved.
-- `npm run bench` is the benchmark that runs after every merge. Its output must keep one `RESULT {json}` line per map, and it also prints one more per map for the raid (`"scenario":"raid"`, 2,000 ticks) and one per controller level from 4 to 8 (`"level":<n>`, map 1, 5,000 ticks).
+- `npm run bench` is the benchmark that runs after every merge. Its output must keep one `RESULT {json}` line per map, and it also prints one more per map for the raid (`"scenario":"raid"`, 2,000 ticks) and one per controller level from 4 to 8 (`"level":<n>`, map 1, 5,000 ticks), and one per wide map of seeds 1, 2 and 3 from level 4 (`"wide":true`, 5,000 ticks).
 - Measure ideas in the lab: `npm run lab` (README, "Try several ideas at once") runs each variant on its own `lab/`
   branch, all at once. A pull request's branch gets only commits meant to be merged: no temporary scripts, measuring
   commits or reverts.
