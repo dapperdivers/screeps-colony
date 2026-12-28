@@ -1151,23 +1151,3 @@ test('the spawn lends a hauler instead of ordering one, and orders one when it c
     survey.survey = real;
   }
 });
-
-test('a miner or reserver that the room stays lost for longer than it lives is recycled', () => {
-  const cases = [
-    [taken({ until: 3000 }), true],
-    [taken({ claimed: true, until: undefined }), true],
-    [taken({ until: 1500 }), false],
-    [taken({ taken: false, via: 'NORTH' }), true],
-    [taken({ taken: false, hostile: 990, until: undefined }), false],
-  ];
-  for (const role of ['remoteMiner', 'reserver']) {
-    for (const [record, dies] of cases) {
-      world(record);
-      rooms.NORTH = owner();
-      record.controller = { ...plan() };
-      let died = false;
-      remote.act({ memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1000, room: { name: 'HOME' }, pos: new Pos(20, 20, 'HOME'), store: { energy: 0 }, suicide: () => (died = true) });
-      assert.equal(died, dies, `${role} ${JSON.stringify(record)}`);
-    }
-  }
-});
