@@ -237,8 +237,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
-  // The run with GCL follows the long runs. Five start at a level, always on map 1, then three on the wide fixed maps and three on the poor ones.
-  assert.deepEqual(started, ['bad', 'good', '1', 'bad', 'good', '1', '1', '1', '1', '1', '1', '2', '3', '1', '2', '3']);
+  // The run with GCL comes first, then the maps and three poor ones, three wide ones, five levels on map 1 and the raids.
+  assert.deepEqual(started, ['1', 'bad', 'good', '1', '2', '3', '1', '2', '3', '1', '1', '1', '1', '1', 'bad', 'good']);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -275,7 +275,7 @@ test('a wide run has its own heading, and says it was wide when it crashes', asy
   assert.ok(printed.includes('map 2 level 4 wide\nRESULT {"seed":"2","wide":true,"level":4,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
-test('the bench runs the raid on every map after the long runs, at a fixed length', async (t) => {
+test('the bench runs the long runs first and the raid on every map last, at a fixed length', async (t) => {
   t.mock.method(process.stdout, 'write', () => true);
   const runs = [];
   const fakeSpawn = (cmd, args) => {
@@ -290,16 +290,16 @@ test('the bench runs the raid on every map after the long runs, at a fixed lengt
 
   assert.equal(RAID_TICKS, 2000);
   assert.equal(await main(20000, ['1', '2'], fakeSpawn), 0);
-  assert.deepEqual(runs.slice(0, 2), [['20000', '--map', '1'], ['20000', '--map', '2']]);
-  // One long run with GCL, on the wide map 1 from level 4.
-  assert.deepEqual(runs[2], ['20000', '--map', '1', '--level', '4', '--wide', '--gcl', '2']);
+  assert.equal(runs.length, 16);
+  // One long run with GCL, on the wide map 1 from level 4. It takes longest, so it starts first.
+  assert.deepEqual(runs[0], ['20000', '--map', '1', '--level', '4', '--wide', '--gcl', '2']);
   assert.equal(runs.filter((args) => args.includes('--gcl')).length, 1);
-  runs.splice(2, 1); // the others are as before
-  assert.deepEqual(runs.slice(2, 4).sort(), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
-  assert.deepEqual(runs.slice(4, 9), ['4', '5', '6', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]));
-  // The wide maps are the fixed seeds, whatever maps the other runs got.
-  assert.deepEqual(runs.slice(9, 12), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
-  assert.deepEqual(runs.slice(12), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
+  assert.deepEqual(runs.slice(1, 3), [['20000', '--map', '1'], ['20000', '--map', '2']]);
+  // The poor and wide maps are the fixed seeds, whatever maps the other runs got.
+  assert.deepEqual(runs.slice(3, 6), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
+  assert.deepEqual(runs.slice(6, 9), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
+  assert.deepEqual(runs.slice(9, 14), ['4', '5', '6', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]));
+  assert.deepEqual(runs.slice(14), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
 });
 
 test('the run with GCL has its own heading, and says so when it crashes', async (t) => {
