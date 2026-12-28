@@ -3,6 +3,7 @@
 // storage request is a function call. The game itself is untouched: the real @screeps/engine, driver and storage run,
 // and the colony's code still runs in its own isolate, on its own thread, with its own CPU clock.
 const fs = require('fs');
+const Module = require('module');
 const path = require('path');
 const { Console } = require('console');
 const { Writable } = require('stream');
@@ -19,8 +20,40 @@ const q = require('q');
  */
 function copy(value) {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
-  const json = JSON.stringify(value);
-  return json === undefined ? undefined : JSON.parse(json);
+  if (typeof value === 'number') return Number.isFinite(value) ? value + 0 : null; // + 0: JSON writes -0 as 0
+  if (typeof value !== 'object') return undefined;
+  if (typeof value.toJSON === 'function') return copy(value.toJSON());
+  if (Array.isArray(value)) {
+    const list = new Array(value.length);
+    for (let i = 0; i < value.length; i++) {
+      const item = copy(value[i]);
+      list[i] = item === undefined ? null : item;
+    }
+    return list;
+  }
+  const result = {};
+  for (const key of Object.keys(value)) {
+    const item = copy(value[key]);
+    if (item !== undefined) result[key] = item;
+  }
+  return result;
+}
+
+// The engine calls require('./_add-fatigue') and the like for every creep in every tick, and Node looks for a package.json
+// each time. The files don't change during a run, so each name is looked up once.
+let remembering = false;
+function rememberPaths() {
+  if (remembering) return;
+  remembering = true;
+  const resolve = Module._resolveFilename;
+  const known = new Map();
+  Module._resolveFilename = function (request, parent, ...rest) {
+    // rest[1] is require.resolve's options, which change the answer. A lookup that throws is not remembered.
+    if (!parent || !parent.filename || rest[1] || !request.startsWith('.')) return resolve.call(this, request, parent, ...rest);
+    const key = `${parent.filename}\0${request}`;
+    if (!known.has(key)) known.set(key, resolve.call(this, request, parent, ...rest));
+    return known.get(key);
+  };
 }
 
 /**
@@ -90,6 +123,12 @@ class InProcessServer extends ScreepsServer {
     };
     connectStorage(common.storage, methods);
 
+    // The replay of past ticks, which nothing here shows.
+    const history = require('@screeps/driver/lib/history');
+    history.saveTick = () => q.when();
+    history.upload = () => q.when();
+    rememberPaths();
+
     await driver.connect('main');
     this.usersQueue = await driver.queue.create('users');
     this.roomsQueue = await driver.queue.create('rooms');
@@ -115,4 +154,4 @@ class InProcessServer extends ScreepsServer {
   }
 }
 
-module.exports = { InProcessServer, connectStorage, copy };
+module.exports = { InProcessServer, connectStorage, copy, rememberPaths };
