@@ -9,6 +9,7 @@ const settle = require('settle');
 const stats = require('stats');
 const situation = require('situation');
 const forget = require('forget');
+const stay = require('stay');
 
 module.exports.loop = function () {
   for (const name in Memory.creeps) {
@@ -29,7 +30,7 @@ module.exports.loop = function () {
     if (Game.time % 50 === 0) guard('planner', () => planner.run(room));
   }
   for (const name in Game.creeps) {
-    guard(name, () => recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
+    guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
   guard('stats', () => stats.run());
 };

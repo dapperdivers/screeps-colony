@@ -5,7 +5,8 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const { generateArena } = require('../sim/map.cjs');
-const { parse, winner } = require('../sim/duel.cjs');
+const { control, parse, report, winner } = require('../sim/duel.cjs');
+const { notice } = require('../tools/notice.cjs');
 
 const DUEL = path.join(__dirname, '..', 'sim', 'duel.cjs');
 const IDLE = 'module.exports.loop = () => {};';
@@ -80,4 +81,34 @@ test('safe mode lasts 20,000 ticks unless --safe says otherwise', () => {
   assert.deepEqual(parse(['--safe', '0', 'hivemind', '--map', '2']), { bot: 'hivemind', ticks: 1500, map: '2', jsonOut: null, safe: 0 });
   assert.throws(() => parse(['hivemind', '--safe']), /--safe/);
   assert.throws(() => parse(['hivemind', '--safe', '-1']), /--safe/);
+});
+
+test('the report says when each side had what, how long our rooms were closed and who has each room', () => {
+  const history = [{ tick: 4750, energy: 1 }, { tick: 5000, energy: 12345 }];
+  const side = { energy: 1, rooms: 1, rcl: 1, spawns: 1, spawnLostAt: null, creeps: 1, lost: 0, damage: 0, cpuMax: 1, errors: 0, errorKinds: [], history };
+  const rooms = control(
+    [
+      { room: 'W2N1', reservation: { user: 'b', endTime: 101 } },
+      { room: 'W1N1', user: 'a', level: 3 },
+      { room: 'W3N1' },
+      { room: 'W4N1', reservation: { user: '2', endTime: 5000 } },
+      { room: 'W5N1', reservation: { user: 'b', endTime: 100 } }, // run out
+    ],
+    ['a', 'b'],
+    100,
+  );
+  const lines = report('hivemind', { ticks: 5000, seed: '1', safe: 0, closedTicks: 1500, control: rooms, sides: [side, side] });
+  const text = lines.join('\n');
+  assert.match(text, /^tick 5000 energy +12,345 +12,345$/m);
+  assert.doesNotMatch(text, /tick 4750/);
+  assert.match(text, /^neighbor ticks closed +- +1,500$/m);
+  assert.deepEqual(lines.filter((l) => l.startsWith('room ')), [
+    'room W1N1 at the end: owned by our colony',
+    'room W2N1 at the end: reserved by hivemind',
+    'room W3N1 at the end: reserved by nobody',
+    'room W4N1 at the end: reserved by invaders',
+    'room W5N1 at the end: reserved by nobody',
+  ]);
+  const published = notice('Duel', text);
+  for (const line of lines.filter((l) => /^(tick|neighbor|room) /.test(l))) assert.ok(published.includes(line), line);
 });

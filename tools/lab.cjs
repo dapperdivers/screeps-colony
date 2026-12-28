@@ -78,11 +78,13 @@ function table(rows) {
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
   const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks'];
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
+  const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
+  const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
   const body = done.map((variant) => {
     const { name, lab } = variant;
     const by = Object.fromEntries(lab.maps.map((m) => [m.map, m]));
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${siege(variant) ? ' siege' : ''}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
+    return [name, `${n(lab.ticks)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
@@ -93,6 +95,11 @@ function table(rows) {
     const failed = r.numbers.filter((m) => m && m.main.pass === false).map((m) => m.map);
     if (failed.length) out.push(`${r.name}: main failed the siege too on map ${failed.join(', ')}`);
   }
+  for (const r of done.filter(duel)) {
+    const lost = r.numbers.filter((m) => m && m.main.pass === false).map((m) => m.map);
+    if (lost.length) out.push(`${r.name}: main lost its spawn too on map ${lost.join(', ')}`);
+  }
+  if (done.some(duel)) out.push('Closed ticks of a duel count each home and room: a second home counts the same room again.');
   for (const r of rows.filter((x) => !x.lab)) out.push(`${r.name}: ${r.state}`);
   return out.join('\n');
 }

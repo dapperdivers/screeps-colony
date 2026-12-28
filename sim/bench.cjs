@@ -3,7 +3,7 @@
 // so there is always a map nobody has tuned for. The runs as long as asked for come first, the longest first, so that no
 // core stands idle at the end: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, then the maps
 // from level 1, then the poor maps of the fixed seeds, and one more
-// on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). The short runs follow: the wide maps of the fixed seeds from level
+// on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). Then LEVEL_SEED poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow: the wide maps of the fixed seeds from level
 // WIDE_LEVEL and runs that start at each of LEVELS on one map, LEVEL_TICKS long, then the raid scenario on each map (fixed
 // at RAID_TICKS, whatever ticks are asked for). Prints one RESULT line per run. Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have finished, if any of them fails.
@@ -18,6 +18,7 @@ const LEVEL_TICKS = 5000;
 const LEVEL_SEED = '1';
 const WIDE_LEVEL = 4;
 const GCL = 2;
+const TWO_POOR_TICKS = 8000; // a second room on a poor map, where a creep once walked out of it (#139)
 const CONTEST_FROM = 6700; // the tick from which the rival of the contest line comes for the free neighbor
 const FIXED_SEEDS = ['1', '2', '3'];
 
@@ -52,6 +53,7 @@ async function main(ticks, maps = seeds(), start = spawn) {
     ...maps.map((seed) => ({ seed, ticks })),
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
     { seed: LEVEL_SEED, ticks, poor: true, contest: CONTEST_FROM },
+    { seed: LEVEL_SEED, ticks: TWO_POOR_TICKS, level: WIDE_LEVEL, poor: true, gcl: GCL },
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),

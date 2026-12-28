@@ -25,7 +25,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3 and on poor map 1 with `--contest 6700`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (one of them also `"contest":6700`): leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3 and on poor map 1 with `--contest 6700`, then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (one of them also `"contest":6700`): leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -99,6 +99,14 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
+- `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
+  world (#138). It takes 10 to 20 minutes. The score is our controller energy, and a map passes when we keep our spawn.
+  A rival may not play the same twice: average all of `main`'s duels on one base, and play the winner twice.
+  Nine of `main`'s duels on 2393d09 gave 288,000 to 384,000 on map 1, 302,000 to 367,000 on map 2 and 289,000 to
+  362,000 on map 3 (eight runs). A map of one run against its own `main` run said -17% to +34% for the same code, so judge against
+  all of them. Against Hivemind's raider (400 hits, heals 12), at two runs for the first and last: the shooter sized to it
+  with `hurt` kept per creep id +10.8% (in `src/`), `hurt` alone +0.6%. Shooter alone: pairs below 800 capacity -3.8%, at
+  every capacity +1.4% (one run each), with one `MOVE` less at 550 +5.4% (three runs, one on maps 1 and 2 only).
 - The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
   (each costs 0.2 CPU); the mean CPU also moves with the machine. `-` means that a map didn't publish them.
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
@@ -207,6 +215,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - Actions take effect at the end of the tick. A creep that just harvested doesn't have the energy yet.
 - `Memory` is saved as JSON. Store ids, never game objects.
 - `global` and module variables survive between ticks but can vanish at any time. Use them only as a cache.
+- A path may leave the room over an exit tile. `src/stay.js` walks home creeps back; `maxRooms: 1` on all their calls
+  lost 2.4% (#139).
 - `Game.getObjectById` returns `null` for something that died or that you can't see.
 - One narrow path and two creeps make a traffic jam. Watch for it when creeps never move.
 - A tower short of 10 energy after a repair is "hungry". Without a minimum (`TOWER_ROOM` in `delivery.js`) every loaded

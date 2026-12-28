@@ -1513,3 +1513,82 @@ test('a waiting hauler makes way for an empty one bound for another source, not 
   assert.deepEqual(meetsEmpty('t'), ['waiting 0,10']);
   assert.deepEqual(meetsEmpty('s'), []);
 });
+
+// A player's creep that hits `ours` in the tick of this look.
+const hitBy = (...ids) => ({ creeps: [{ id: 'ours', memory: { role: 'remoteMiner' } }], events: ids.map((objectId) => ({ event: 1, objectId, data: { targetId: 'ours' } })) });
+const raiderAs = (id) => ({ ...foreign('move', 'attack', 'move'), id });
+
+test('the mark of a raider that hurt us stays when it leaves the room and comes back', () => {
+  world();
+  meet([raiderAs('a')], hitBy('a'));
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet([raiderAs('a')]); // still there at the next look
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet([]);
+  assert.equal(rooms.EAST.threat, undefined);
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  assert.equal(next(800).role, 'fighter');
+});
+
+test('a second armed creep is fought only once both have hurt us', () => {
+  world();
+  meet([raiderAs('a')], hitBy('a'));
+  const pair = [raiderAs('a'), { ...foreign('move', 'ranged_attack'), id: 'b' }];
+  meet(pair);
+  assert.equal(rooms.EAST.threat.hurt, false); // the second has hurt nobody
+  assert.equal(next(800), null);
+  meet([raiderAs('a')]); // it leaves again
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet(pair, hitBy('b'));
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet([...pair, { ...raiderAs('c') }], hitBy('c'));
+  assert.equal(rooms.EAST.threat, null); // still not more than two
+});
+
+test('the mark ends 1,500 ticks after the last hit, and a creep that never hit is never marked', () => {
+  world();
+  meet([raiderAs('a')], hitBy('a'));
+  Game.time += 1000;
+  meet([raiderAs('a')], hitBy('a'));
+  Game.time += 1499;
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  Game.time += 1;
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.threat.hurt, false);
+  assert.equal(rooms.EAST.hurtBy, undefined);
+  meet([raiderAs('new')]);
+  assert.equal(rooms.EAST.threat.hurt, false);
+});
+
+// The raider Hivemind sends into a neighbor: 400 hits, 10 damage and 12 healing per tick (#138).
+const raider = () => foreign('move', 'ranged_attack', 'heal', 'move');
+
+test('a raider that shoots and heals itself gets a small shooter that 650 capacity pays for and that wins', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  for (const [capacity, moves] of [[550, 2], [650, 3], [800, 3]]) {
+    const parts = next(capacity).body;
+    assert.equal(parts.filter((p) => p === 'ranged_attack').length, 3, `at ${capacity}`);
+    assert.equal(parts.filter((p) => p === 'move').length, moves, `at ${capacity}`);
+    assert.equal(parts.at(-1), 'move');
+    assert.ok(cost(parts) <= capacity);
+    // What wins() asks: it lasts 1.5 times longer than the raider, whose healing comes off its damage.
+    assert.ok((parts.length * 100) / 10 >= (1.5 * 400) / (3 * 10 - 12));
+  }
+  assert.equal(next(500), null); // two MOVE less would leave a third of the pace
+});
+
+test('a raider that has hurt nobody is not fought', () => {
+  world();
+  meet([raider()]);
+  assert.equal(next(800), null);
+});
+
+test('an invader that shoots still gets the 800-energy body or nothing', () => {
+  world();
+  meet([shooter()]);
+  for (const capacity of [550, 650, 799]) assert.equal(next(capacity), null);
+  assert.equal(cost(next(800).body), 800);
+});
