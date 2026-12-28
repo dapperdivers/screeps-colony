@@ -207,3 +207,30 @@ test('a tower site still limits upgraders to 2 when remote energy piles up', () 
   assert.equal(s({ upgraders: 1 }).role, 'upgrader');
   assert.equal(s({ upgraders: 2 }), null);
 });
+
+// Two filled sources, 20 tiles away, each one CARRY short of the 9 it needs.
+const short = (over, carry = 8) => colony({ sources: [source({ energyPerTick: 10, carry }), source({ id: 'far', energyPerTick: 10, carry: 9 })], ...over });
+
+test('once the income runs and capacity is 800, a small shortage orders a hauler of 8 CARRY', () => {
+  for (const capacity of [800, 1300]) {
+    const next = nextCreep(short(), capacity);
+    assert.deepEqual([next.role, next.source, count(next.body, CARRY), count(next.body, MOVE)], ['hauler', 'near', 8, 8]);
+  }
+});
+
+test('below 800 capacity and during the opening a hauler has only the missing CARRY', () => {
+  assert.equal(count(nextCreep(short(), 750).body, CARRY), 1);
+  const opening = colony({ energy: 800, sources: [source({ carry: 3 })] });
+  assert.equal(count(nextCreep(opening, 800).body, CARRY), 1);
+});
+
+test('no hauler is ordered once the need is covered', () => {
+  assert.equal(nextCreep(short({}, 9), 800), null);
+});
+
+test('a source whose only hauler died gets a big one, fed by the other source', () => {
+  const next = nextCreep(short({}, 0), 800);
+  assert.deepEqual([next.role, next.source, count(next.body, CARRY)], ['hauler', 'near', 8]);
+  // With no other hauler left to fill the spawn, the harvester comes first.
+  assert.equal(nextCreep(colony({ sources: [source({ energyPerTick: 10, carry: 0 })] }), 800).role, 'harvester');
+});
