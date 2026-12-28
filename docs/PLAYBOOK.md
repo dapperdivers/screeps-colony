@@ -16,6 +16,32 @@ Starting points, not rules. Test each one here before you trust it.
 
 [Great Filters](https://wiki.screepspl.us/Great_Filters) describes the problems that stop most bots, in order.
 
+## What changes at each controller level
+
+The numbers are the game's constants (`npm run api -- CONTROLLER_STRUCTURES`). "What it is for" is a first guess from
+how other bots play: measure before you build on it, and correct this table when a measurement says otherwise.
+
+| Level | Energy to the next | Spawn energy | New at this level | What it is for |
+|---|---|---|---|---|
+| 1 | 200 | 300 | Spawn, 5 containers, roads | Get to level 2 at once |
+| 2 | 45,000 | 550 | 5 extensions, ramparts, walls | Miners with 5 `WORK`, containers, the first roads |
+| 3 | 135,000 | 800 | 10 extensions, 1 tower | Defense without safe mode; mining the neighbor rooms |
+| 4 | 405,000 | 1,300 | 20 extensions, storage | A store of energy, so income and spending stop depending on each other; reserving neighbors |
+| 5 | 1,215,000 | 1,800 | 30 extensions, 2 towers, 2 links | Links carry energy without creeps: fewer haulers, less CPU |
+| 6 | 3,645,000 | 2,300 | 40 extensions, 3 links, extractor, terminal, 3 labs | Minerals, the market, and boosts that make one creep work like several |
+| 7 | 10,935,000 | 5,600 | 50 extensions of 100 each, 2 spawns, 3 towers, 4 links, 6 labs, factory | Much bigger creeps and twice the spawning: fewer, larger creeps for the same work |
+| 8 | none | 12,900 | 60 extensions of 200 each, 3 spawns, 6 towers, 6 links, 10 labs, observer, power spawn, nuker | Upgrading is capped at 15 energy per tick, so energy goes to other rooms, the market and power |
+
+Ramparts hold 300,000 hits at level 2, 1 million at 3, 3 million at 4, 10 million at 5 and up to 300 million at 8.
+
+Questions each level raises, which the benchmark from level 1 can't answer:
+
+- When is a building worth its price? #45 found that the ten extra extensions at level 4 did not pay back within
+  20,000 ticks. Over 200,000 ticks the answer may differ.
+- How much energy goes to the controller, and how much to buildings, walls and a reserve in storage?
+- Which creeps become unnecessary (haulers once there are links), and which get bigger?
+- A second room needs global control level 2, and that comes from all the energy ever put into controllers.
+
 ## Bots worth reading
 
 | Bot | License | Copy code? |
