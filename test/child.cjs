@@ -1,0 +1,23 @@
+// Runs Node in a child process with a limit that is for a hang, not to measure speed.
+const { execFile } = require('child_process');
+
+const LIMIT = 300000;
+
+/**
+ * Resolves with what execFile gives, also for a run that fails: `err` is null when it exits 0. A child that ran into the
+ * limit rejects and says so, with the end of its stderr.
+ * @param {string[]} args
+ * @param {import('child_process').ExecFileOptions} [options]
+ */
+const run = (args, options = {}) => new Promise((resolve, reject) => {
+  const timeout = options.timeout || LIMIT;
+  execFile(process.execPath, args, { ...options, timeout }, (err, stdout, stderr) => {
+    if (err && err.killed) {
+      const tail = String(stderr).trim().split('\n').slice(-5).join('\n');
+      return reject(new Error(`killed after ${timeout / 1000} seconds${tail ? `\n${tail}` : ''}`));
+    }
+    resolve({ err, stdout: String(stdout), stderr: String(stderr) });
+  });
+});
+
+module.exports = { run };

@@ -17,6 +17,7 @@
 // level 4 colony after the warm-up (sim/wipe.cjs). All also fail if the colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
+const { annotation, shorten } = require('../tools/notice.cjs');
 const levels = require('./level.cjs');
 const { startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
@@ -111,6 +112,20 @@ if (chosen && ticks < chosen.minTicks) {
   process.exit(2);
 }
 
+// Knights can't read job logs, so a failed run in GitHub Actions says why in an error annotation. On stderr: Deploy
+// reads only the RESULT line of stdout.
+function reportFailure(why) {
+  if (!process.env.GITHUB_ACTIONS) return;
+  const run = [
+    `map ${seed === null ? 'default' : seed}`,
+    ...(scenario ? [`scenario ${scenario}`] : []),
+    ...(level ? [`level ${level}`] : []),
+    ...[wide && '--wide', poor && '--poor', reserved && '--reserved', lapse && '--lapse', contest !== null && `--contest ${contest}`, split && '--split', gcl && `--gcl ${gcl}`].filter(Boolean),
+    `${ticks} ticks`,
+  ].join(', ');
+  process.stderr.write(`\n${annotation('Simulator', shorten('Simulator', `${run}: ${why}`), 'error')}\n`);
+}
+
 async function main() {
   // A scenario or a level changes the colony after the bot is added and before the server starts.
   let prepare = null;
@@ -192,21 +207,37 @@ async function main() {
       controllerEnergy: Math.round(energyScored - energyAtStart),
       rooms: owned,
     };
-    // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
-    result.pass = Boolean(room) && last.tick >= before + ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;
+    // Alive is not enough: a stuck colony keeps its first creep and never upgrades. Each check is named for what is
+    // wrong when it is false.
+    const checks = {
+      'no home room': Boolean(room),
+      'stats stopped': Boolean(last) && last.tick >= before + ticks - 20,
+      'never upgraded': result.rcl > 1 || result.progress > 0,
+      'fewer than 3 creeps': result.creeps >= 3,
+      'dead for 50 ticks': maxDeadTicks < 50,
+      errors: errors.length === 0,
+    };
     // A colony that starts above level 1 has not proved anything by its level.
-    if (level) result.pass = result.pass && energyAtEnd > energyBeforeLast;
+    if (level) checks['no upgrading at the end'] = energyAtEnd > energyBeforeLast;
+    result.pass = Object.values(checks).every(Boolean);
+    const failed = Object.keys(checks).filter((name) => !checks[name]);
     if (played) {
       const { pass, ...outcome } = played.result();
       Object.assign(result, outcome, { pass: result.pass && pass });
+      if (!pass) failed.push(`scenario ${JSON.stringify(outcome)}`);
     }
     console.log(`RESULT ${JSON.stringify(result)}`);
     [...new Set(errors)].slice(0, 5).forEach((e) => console.log(e));
     if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
+    if (!result.pass) reportFailure(`failed: ${failed.join(', ')}${errors.length ? `. First error: ${errors[0]}` : ''}`);
     return result.pass ? 0 : 1;
   } finally {
     stopColony(server);
   }
 }
 
-main().then((code) => process.exit(code), (err) => { console.error(err); process.exit(1); });
+main().then((code) => process.exit(code), (err) => {
+  console.error(err);
+  reportFailure(`the run crashed: ${(err && err.stack) || err}`);
+  process.exit(1);
+});

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { HOME } = require('../sim/map.cjs');
+const { annotation } = require('../tools/notice.cjs');
 const { SCENARIOS, createWipe } = require('../sim/wipe.cjs');
 
 const START = [
@@ -79,7 +80,7 @@ for (const scenario of ['wipe', 'wipe-creeps', 'wipe-late']) {
     });
     const results = await Promise.all([null, '1', '2', '3'].map(run));
     // A notice, because knights can't read job logs (tools/notice.cjs).
-    console.log(`\n::notice title=${scenario}::${results.map((r) => `${r.map}: ${r.line}`).join('%0A')}`);
+    console.log(`\n${annotation(scenario, results.map((r) => `${r.map}: ${r.line}`).join('\n'))}`);
     const required = results.filter((r) => !(late && r.map === 'default'));
     assert.deepEqual(required.filter((r) => !r.pass).map((r) => r.map), []);
     if (!late) return;

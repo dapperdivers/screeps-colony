@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
+const { run } = require('./child.cjs');
 const { generateArena } = require('../sim/map.cjs');
 const { control, parse, report, winner } = require('../sim/duel.cjs');
 const { notice } = require('../tools/notice.cjs');
@@ -31,9 +31,8 @@ async function play(t, codes, ticks, safe) {
     return d;
   });
   const out = path.join(dir, 'out.json');
-  await new Promise((resolve, reject) => {
-    execFile(process.execPath, [DUEL, '--play', ...dirs, String(ticks), '1', String(safe), out], { timeout: 180000 }, (err, _, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve()));
-  });
+  const { err, stderr } = await run([DUEL, '--play', ...dirs, String(ticks), '1', String(safe), out]);
+  if (err) throw new Error(stderr || err.message);
   return JSON.parse(fs.readFileSync(out, 'utf8')).sides;
 }
 
