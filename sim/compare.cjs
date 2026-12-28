@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved]] [--level 2-8] [--gcl 2-8] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse]] [--level 2-8] [--gcl 2-8] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
 // With --wide the generated maps have rooms to mine behind the neighbors (sim/map.cjs). The default room stays as it is.
 // With --gcl both sides start with that global control level.
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
-// neighbor reserved by another player.
-// A lab.json in the repository root, which only a lab branch has, can set `level`, `wide`, `poor`, `reserved`, `gcl` and `scenario`
+// neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
+// A lab.json in the repository root, which only a lab branch has, can set `level`, `wide`, `poor`, `reserved`, `lapse`, `gcl` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
@@ -34,7 +34,7 @@ const LAB_FILE = path.join(ROOT, 'lab.json');
 const LAB_TITLE = 'Lab numbers'; // tools/lab.cjs finds the notice of a single map by it
 const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
 
-// `level`, `wide`, `poor`, `reserved`, `gcl` and `scenario` from the text of a lab.json. The Lab workflow reads its other keys, `ticks` and `maps`.
+// `level`, `wide`, `poor`, `reserved`, `lapse`, `gcl` and `scenario` from the text of a lab.json. The Lab workflow reads its other keys, `ticks` and `maps`.
 function parseLab(text) {
   let lab;
   try {
@@ -43,7 +43,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, wide, gcl, scenario, poor, reserved } = lab;
+  const { level, wide, gcl, scenario, poor, reserved, lapse } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -53,7 +53,8 @@ function parseLab(text) {
   if (wide !== undefined && typeof wide !== 'boolean') throw new Error(`wide in lab.json must be true or false, got ${JSON.stringify(wide)}`);
   if (poor !== undefined && typeof poor !== 'boolean') throw new Error(`poor in lab.json must be true or false, got ${JSON.stringify(poor)}`);
   if (reserved !== undefined && typeof reserved !== 'boolean') throw new Error(`reserved in lab.json must be true or false, got ${JSON.stringify(reserved)}`);
-  return Object.fromEntries(Object.entries({ level, wide, gcl, scenario, poor, reserved }).filter(([, value]) => value !== undefined));
+  if (lapse !== undefined && typeof lapse !== 'boolean') throw new Error(`lapse in lab.json must be true or false, got ${JSON.stringify(lapse)}`);
+  return Object.fromEntries(Object.entries({ level, wide, gcl, scenario, poor, reserved, lapse }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -85,13 +86,15 @@ function parseArgs(argv, labText = null) {
       opts.poor = true;
     } else if (a === '--reserved') {
       opts.reserved = true;
+    } else if (a === '--lapse') {
+      opts.lapse = true;
     } else if (a === '--ticks') {
       const v = value(i, '--ticks');
       if (!/^[1-9]\d*$/.test(v)) throw new Error(`--ticks must be a positive whole number, got "${v}"`);
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --poor, --reserved, --level <n>, --gcl <n> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --poor, --reserved, --lapse, --level <n>, --gcl <n> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -100,6 +103,8 @@ function parseArgs(argv, labText = null) {
   }
   if (opts.ref === null) opts.ref = 'origin/main';
   if (opts.reserved && !opts.poor) throw new Error('--reserved needs --poor');
+  if (opts.lapse && !opts.poor) throw new Error('--lapse needs --poor');
+  if (opts.lapse && opts.reserved) throw new Error('--lapse cannot be combined with --reserved');
   if (opts.poor) {
     if (!opts.map) throw new Error('--poor needs --map: the default room has no neighbors');
     if (opts.wide || opts.scenario) throw new Error(`the poor map cannot be combined with ${opts.wide ? 'wide' : `the ${opts.scenario}`}`);
@@ -160,10 +165,10 @@ function run(command, args, options) {
 }
 
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, gcl, scenario, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, gcl, scenario, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(level ? ['--level', String(level)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : [])],
+    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(level ? ['--level', String(level)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -221,10 +226,10 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved]] [--level 2-8] [--gcl 2-8] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse]] [--level 2-8] [--gcl 2-8] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, wide, poor, reserved, gcl, scenario } = opts;
+  const { ref, ticks, jsonOut, map, level, wide, poor, reserved, lapse, gcl, scenario } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -244,8 +249,8 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
     const headSrc = path.join(ROOT, 'src');
     const jobs = maps.flatMap((m, i) => [
-      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m, level, wide, poor, reserved, gcl, scenario },
-      { label: `head (working tree)${tag(m)}`, srcDir: headSrc, jsonFile: path.join(tmp, `head-${i}.json`), map: m, level, wide, poor, reserved, gcl, scenario },
+      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m, level, wide, poor, reserved, lapse, gcl, scenario },
+      { label: `head (working tree)${tag(m)}`, srcDir: headSrc, jsonFile: path.join(tmp, `head-${i}.json`), map: m, level, wide, poor, reserved, lapse, gcl, scenario },
     ]);
     // Like the Lab workflow's own raid, these ignore level, wide and gcl.
     if (raided) {
@@ -271,7 +276,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && reserved ? ', reserved' : ''}${level ? `, from level ${level}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${scenario ? `, the ${scenario}` : ''}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${level ? `, from level ${level}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
     console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
@@ -308,6 +313,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env) {
       ...(s.map && wide && { wide }),
       ...(s.map && poor && { poor }),
       ...(s.map && reserved && { reserved }),
+      ...(s.map && lapse && { lapse }),
       ...(level && { level }),
       ...(gcl && { gcl }),
       ...(scenario && { scenario }),

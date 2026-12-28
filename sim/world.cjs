@@ -33,6 +33,29 @@ async function buildRoom(world, room) {
 }
 
 const RIVAL = 'rival'; // owns a room on a poor map, and does nothing
+const LAPSE_FROM = 5000; // the tick from which it reserves the free neighbor of a lapse map
+const LAPSE_GROWS = 800; // for this long the time left grows by one a tick, as with two CLAIM; then it runs down
+
+// The ticks left of that reservation after `tick`, or null where there is nothing to change: before it, and once it
+// only runs down, which the engine does itself.
+function lapseLeft(tick) {
+  const age = tick - LAPSE_FROM;
+  return age >= 0 && age < LAPSE_GROWS ? age + 1 : null;
+}
+
+// Has the rival reserve `room` while the server runs. `afterTick` holds one function, so the one before is kept.
+function addLapse(server, room) {
+  const { db } = server.common.storage;
+  const before = server.afterTick;
+  let ticks = 0;
+  server.afterTick = async () => {
+    if (before) await before();
+    const left = lapseLeft(++ticks);
+    if (left === null) return;
+    const endTime = (await server.world.gameTime) + left;
+    await db['rooms.objects'].update({ $and: [{ room }, { type: 'controller' }] }, { $set: { reservation: { user: RIVAL, endTime } } });
+  };
+}
 
 // The rooms of a generated map or arena.
 async function buildMap(world, map) {
@@ -60,13 +83,13 @@ async function buildMap(world, map) {
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed, { wide, poor, reserved });
+    const map = seed === null ? null : generateMap(seed, { wide, poor, reserved, lapse });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const spawn = map ? map.spawn : { x: 25, y: 25 };
@@ -80,6 +103,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
     if (prepare) await prepare(server.world, spawn);
     if (map) await addInvaders(server, seed);
+    if (map && map.lapse) addLapse(server, map.lapse);
     await server.start();
     return { server, bot, errors, rooms: map ? Object.keys(map.rooms) : [ROOM] };
   } catch (err) {
@@ -93,4 +117,4 @@ function stopColony(server) {
   server.stop();
 }
 
-module.exports = { ROOM, buildMap, loadModules, startColony, stopColony };
+module.exports = { ROOM, addLapse, buildMap, lapseLeft, loadModules, startColony, stopColony };
