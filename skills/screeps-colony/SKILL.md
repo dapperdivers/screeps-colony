@@ -126,7 +126,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   20,000, and the road workers cost more than the tiles. Routes on maps 1, 2 and 3 cross no swamp (#57).
 - At 60,000 ticks on map 1 the level 5 start never built: the energy at the controller peaked at 2,472, under the 2,500
   it waits for. Starting from 1,500 lost 7.4% and from 500 lost 4.7%, both with more creeps at the end (29 and 28, not
-  24). Check in a run without added energy that a threshold is ever reached (#57; #69 measures other designs).
+  24). Check in a run without added energy that a threshold is ever reached (#57).
+- #69 started at level 3 and ran 40,000 ticks: shared routes, road haulers once cheaper, and building from 500 waiting
+  energy all stayed below `main` on maps 1 and 2 (-1.5% to -10.5%). No road design has beaten `main` yet (PR #65).
 - Other `PathFinder` costs change routes, and so the whole game, before any road stands. Changing them for roads that did
   not exist yet moved the score with nothing built, so `src/roads.js` uses them only once a road stands (#57).
 - No armed creep comes to a mined room in 20,000 ticks on maps 1, 2 and 3, so the default lab run can't judge how we react
