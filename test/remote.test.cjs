@@ -828,26 +828,3 @@ test('beyond a hostile neighbor the miner mines on, the others wait, and those s
   assert.equal(at('remoteHauler', 0, 'FAR').length, 1); // off the exit
   assert.equal(at('remoteMiner', 7, 'EAST').length, 1);
 });
-
-test('from 8 sources in all nothing more is ordered behind the neighbors, the nearest behind them first', () => {
-  const sources = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`n${i}`, plan()]));
-  const two = { sources: { g: { ...plan(), distance: 120 }, f: { ...plan(), distance: 110 } } };
-  // Two home sources, one in EAST and `north` in NORTH, which is closed by a raid and counts all the same.
-  const order = (north, taken = false) => {
-    rings(farRecord(two));
-    Object.assign(rooms.NORTH, { sources: sources(north), hostile: 990, taken });
-    const found = { spawns: [{}], sources: [{}, {}] };
-    return remote.nextCreep(remote.survey({ ...at4(550), find: (what) => found[what] || [] }), 550);
-  };
-  assert.equal(order(5), null); // 8 near
-  assert.equal(order(4).source, 'f');
-  assert.equal(order(5, true).source, 'f'); // a taken neighbor doesn't count
-  // With one more allowed, the farther one waits.
-  rings(farRecord(two));
-  Object.assign(rooms.NORTH, { sources: sources(4), hostile: 990 });
-  staffFar();
-  creeps[Object.keys(creeps)[2]].memory.source = 'f';
-  creeps[Object.keys(creeps)[3]].memory.source = 'f';
-  const found = { spawns: [{}], sources: [{}, {}] };
-  assert.equal(remote.nextCreep(remote.survey({ ...at4(550), find: (what) => found[what] || [] }), 550), null);
-});

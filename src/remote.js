@@ -13,7 +13,6 @@ const MIN_CAPACITY = 300; // energy capacity at which the home room can afford r
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined too
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
-const MAX_SOURCES = 8; // sources mined in all, home included, before no more are added behind the neighbors
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -312,26 +311,14 @@ function survey(room) {
   const ordering = open(room) && growing(room);
   return {
     open: ordering,
-    // How many sources behind the neighbors may get creeps, nearest first. With none, nothing is ordered for those
-    // rooms. Creeps that are there already work on until they die.
-    farSources: ordering && far.size > 0 ? farSources(room, rooms) : 0,
+    // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die.
+    further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET,
     scout,
     fights,
     sources: sources.sort((a, b) => a.distance - b.distance),
     reservations,
     far,
   };
-}
-
-/**
- * @param {Room} room
- * @param {Record<string, any>} rooms
- */
-function farSources(room, rooms) {
-  if (situation.read(room).bucket < FAR_BUCKET) return 0;
-  // Also those of neighbors closed by a raid, or each raid would open more behind them.
-  const near = Object.values(rooms).filter((r) => !r.via && !r.taken);
-  return Math.max(0, MAX_SOURCES - near.reduce((n, r) => n + Object.keys(r.sources || {}).length, room.find(FIND_SOURCES).length));
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
@@ -369,11 +356,10 @@ const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TI
  */
 function nextCreep(remote, capacity) {
   if (!remote.open) return null;
-  const wanted = ({ room }) => remote.farSources > 0 || !remote.far.has(room);
+  const wanted = ({ room }) => remote.further || !remote.far.has(room);
   const scout = remote.scout.filter((room) => wanted({ room }));
   const fights = remote.fights.filter(wanted);
-  let left = remote.farSources;
-  const sources = remote.sources.filter(({ room }) => !remote.far.has(room) || left-- > 0);
+  const sources = remote.sources.filter(wanted);
   const reservations = remote.reservations.filter(wanted);
   if (scout.length > 0) return { role: 'scout', room: scout[0], body: [MOVE] };
   if (fights.length > 0) return { role: 'fighter', ...fights[0] };
