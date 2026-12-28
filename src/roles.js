@@ -124,12 +124,25 @@ function collect(creep) {
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 
+// Whether a remote hauler may skip the spawn and extensions: they hold at least half their capacity (exactly half counts),
+// and no hostile is in the home room, where the towers come first. Without a spawn there is nothing to skip.
+/** @param {Room} room */
+function canSkipSpawn(room) {
+  return (
+    room.energyCapacityAvailable > 0 &&
+    room.energyAvailable * 2 >= room.energyCapacityAvailable &&
+    room.find(FIND_HOSTILE_CREEPS).length === 0
+  );
+}
+
 // The spawn and extensions first. The rest goes to the upgraders: into the container on
 // the drop spot, or on the ground there while no container stands.
 /** @param {Creep} creep */
 function haul(creep) {
-  if (deliver(creep)) return;
   const container = economy.controllerContainer(creep.room);
+  // A remote hauler's trip to the spawn is long, so once the spawn and extensions are half full it goes to the container.
+  const skipsSpawn = Boolean(container) && creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room);
+  if (!skipsSpawn && deliver(creep)) return;
   if (container) return fill(creep, container);
   const spot = economy.dropSpot(creep.room);
   const onSpot = creep.pos.isEqualTo(spot);
