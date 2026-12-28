@@ -6,6 +6,7 @@ const economy = require('economy');
 const MAX_WAIT = 3;
 // Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
 const MAX_IDLE = 100;
+const ENOUGH_HAULERS = 4; // from here on the spawn can do without the harvester
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep prefers it or walks across the room for it
 
 /** @param {Creep} creep */
@@ -23,7 +24,15 @@ function run(creep) {
   }
   // The harvester restarts a colony that has no miner or no hauler, so it depends on no other creep.
   if (!creep.memory.working) return harvest(creep);
-  if (!deliver(creep)) upgrade(creep);
+  if (startsLevel2(creep.room) || !deliver(creep)) upgrade(creep);
+}
+
+// Whether the harvester's energy should go to the controller. Level 1 needs only 200 energy, but the haulers bring none
+// there while the spawn is hungry, and it stays hungry until all sources are filled.
+/** @param {Room} room */
+function startsLevel2(room) {
+  if (room.controller.level > 1) return false;
+  return room.find(FIND_MY_CREEPS, { filter: (c) => c.memory.role === 'hauler' }).length >= ENOUGH_HAULERS;
 }
 
 // A builder without work upgrades for a while. Then it is recycled: it has one WORK and takes an upgrader's place.

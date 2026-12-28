@@ -181,9 +181,9 @@ test('builders for a tower are the cheap kind, and others carry more', () => {
   assert.deepEqual(s({}).body, ['work', 'carry', 'carry', 'move', 'move']);
 });
 
-test('while a site is open there are at most 2 upgraders, so the builders get the energy', () => {
+test('while a site is open there are at most 4 upgraders, so the builders get the energy', () => {
   const s = (over) => nextCreep(colony({ pile: 500, upgraderWork: 0, hasSites: true, builders: 4, ...over }), 300);
-  assert.equal(s({ upgraders: 1 }).role, 'upgrader');
-  assert.equal(s({ upgraders: 2 }), null);
-  assert.equal(s({ upgraders: 2, hasSites: false }).role, 'upgrader');
+  assert.equal(s({ upgraders: 3 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 4 }), null);
+  assert.equal(s({ upgraders: 4, hasSites: false }).role, 'upgrader');
 });

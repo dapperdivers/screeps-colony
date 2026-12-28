@@ -4,7 +4,7 @@ const economy = require('economy');
 const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const SITE_UPGRADERS = 2; // upgraders at most while a site is open
+const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
