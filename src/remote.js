@@ -5,6 +5,7 @@
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
+const situation = require('situation');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
@@ -69,12 +70,15 @@ function needsScout(record) {
 /** @param {Room} room */
 const open = (room) => room.controller.level >= MIN_LEVEL && room.energyCapacityAvailable >= MIN_CAPACITY;
 
-// The first tower comes before remote creeps: they would take the spawn's energy from its builders, and until it stands
-// the colony has no defense.
+// Remote creeps are ordered only while the colony grows: they would take the energy that rebuilding, defending or the
+// first tower needs. If the situation can't be told, none are ordered, but home creeps still are.
 /** @param {Room} room */
-function awaitsTower(room) {
-  const tower = (s) => s.structureType === STRUCTURE_TOWER;
-  return room.find(FIND_MY_CONSTRUCTION_SITES).some(tower) && !room.find(FIND_MY_STRUCTURES).some(tower);
+function growing(room) {
+  try {
+    return situation.assess(room).name === 'grow';
+  } catch {
+    return false; // main.js has logged it
+  }
 }
 
 // Keeps the records of the neighbor rooms up to date. Searches at most one route per tick, in all rooms together.
@@ -268,7 +272,7 @@ function survey(room) {
     });
   }
   return {
-    open: open(room) && !awaitsTower(room),
+    open: open(room) && growing(room),
     scout,
     fights,
     sources: sources.sort((a, b) => a.distance - b.distance),
