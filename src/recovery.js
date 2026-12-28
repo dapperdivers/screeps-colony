@@ -103,16 +103,17 @@ function assignMiners(room, home) {
   const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
   const free = creeps.filter((c) => ['upgrader', 'builder'].includes(c.memory.role) && !home.mines[c.name]);
   const mines = (c) => home.mines[c.name] || (c.memory.role === 'miner' && c.memory.source);
-  let mining = work(creeps.filter(mines));
-  for (const source of room.find(FIND_SOURCES)) {
+  const income = (source, more = 0) => HARVEST_POWER * Math.min(SOURCE_WORK, more + work(creeps.filter((c) => mines(c) === source.id)));
+  const sources = room.find(FIND_SOURCES);
+  for (const source of sources) {
+    const elsewhere = sources.filter((s) => s !== source).reduce((n, s) => n + income(s), 0);
     const there = creeps.filter((c) => mines(c) === source.id);
     let missing = SOURCE_WORK - work(there);
     let tiles = economy.openAround(room, source.pos).length - there.length;
     // Upgraders first: they carry too little to be of use as anything else.
     free.sort((a, b) => Number(a.memory.role === 'builder') - Number(b.memory.role === 'builder') || range(a.pos, source.pos) - range(b.pos, source.pos));
-    while (missing > 0 && tiles > 0 && free.length > 1 && work(free.slice(1)) * BUILD_POWER >= (mining + work(free.slice(0, 1))) * HARVEST_POWER) {
+    while (missing > 0 && tiles > 0 && free.length > 1 && work(free.slice(1)) * BUILD_POWER >= elsewhere + income(source, work(free.slice(0, 1)))) {
       const creep = free.shift();
-      mining += work([creep]);
       home.mines[creep.name] = source.id;
       missing -= work([creep]);
       tiles--;

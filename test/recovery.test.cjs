@@ -195,7 +195,7 @@ test('with nobody left to haul, a lone creep mines for itself', () => {
 test('only when the controller is about to lose a level does the creep nearest to it upgrade', () => {
   const close = creep('upgrader', 33, 33, { energy: 50 });
   const other = creep('upgrader', 26, 27, { energy: 50 });
-  rebuilding({ creeps: [close, other], ticksToDowngrade: 1500 });
+  rebuilding({ creeps: [close, other, ...['west', 'north'].map((source, i) => creep('miner', 9, 24 + i, { work: 5, source }))], ticksToDowngrade: 1500 });
   recovery.act(close);
   assert.ok(!close.did.some((d) => d.startsWith('upgrade')));
   world.controller.ticksToDowngrade = 900;
