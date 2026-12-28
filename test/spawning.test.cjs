@@ -213,14 +213,16 @@ const short = (over, carry = 8, distance = 20) =>
   colony({ sources: [source({ distance, energyPerTick: 10, carry }), source({ id: 'far', energyPerTick: 10, carry: 9 })], ...over });
 const ordered = (next) => [next.role, next.source, count(next.body, CARRY), count(next.body, MOVE)];
 
-test('once the income runs and capacity is 800, a hauler has the missing CARRY, as far as the spawn can pay', () => {
+test('once the income runs and capacity is 800, the need is split evenly over as few haulers as can be paid for', () => {
+  assert.deepEqual(ordered(nextCreep(short({}, 0, 23), 800)), ['hauler', 'near', 7, 7]);
   assert.deepEqual(ordered(nextCreep(short({}, 0, 18), 800)), ['hauler', 'near', 8, 8]);
-  assert.deepEqual(ordered(nextCreep(short({}, 0, 40), 800)), ['hauler', 'near', 8, 8]);
+  assert.deepEqual(ordered(nextCreep(short({}, 0, 40), 800)), ['hauler', 'near', 7, 7]);
   assert.deepEqual(ordered(nextCreep(short({}, 0, 23), 1300)), ['hauler', 'near', 10, 10]);
 });
 
-test('a small shortage orders a hauler of 7 CARRY', () => {
-  for (const capacity of [800, 1300]) assert.deepEqual(ordered(nextCreep(short(), capacity)), ['hauler', 'near', 7, 7]);
+test('a small shortage orders a hauler of the full even size, at least 7', () => {
+  assert.deepEqual(ordered(nextCreep(short(), 800)), ['hauler', 'near', 7, 7]);
+  assert.deepEqual(ordered(nextCreep(short({}, 9, 23), 800)), ['hauler', 'near', 7, 7]);
 });
 
 test('below 800 capacity and during the opening a hauler has only the missing CARRY', () => {
@@ -234,7 +236,7 @@ test('no hauler is ordered once the need is covered', () => {
 });
 
 test('a source whose only hauler died gets a new one, fed by the other source', () => {
-  assert.deepEqual(ordered(nextCreep(short({}, 0), 800)), ['hauler', 'near', 8, 8]);
+  assert.deepEqual(ordered(nextCreep(short({}, 0), 800)), ['hauler', 'near', 7, 7]);
   // With no other hauler left to fill the spawn, the harvester comes first.
   assert.equal(nextCreep(colony({ sources: [source({ energyPerTick: 10, carry: 0 })] }), 800).role, 'harvester');
 });

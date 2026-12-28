@@ -8,9 +8,10 @@ const SPARE_PILE = 200; // energy waiting at the controller that justifies one m
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
-// Every action costs the same CPU whatever the size of the creep, so home haulers are few and big.
-const BIG_CAPACITY = 800; // energy capacity that pays for them
-const MIN_HAULER = 7; // CARRY parts at least, once a full one can be paid for
+// Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
+// evenly over as few as a full spawn can pay for.
+const SPLIT_CAPACITY = 800; // energy capacity from which this is done
+const MIN_HAULER = 7; // CARRY parts at least, so that a small share doesn't add a creep's actions for little
 const PLENTY = 1000; // energy waiting at the controller that is enough for builders and all upgraders, with remote income
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
@@ -54,7 +55,8 @@ function nextCreep(colony, capacity) {
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // Until there is a real income, waiting for a full spawn costs more than small haulers do.
   const budget = mined < STARTED ? Math.min(capacity, Math.max(100, colony.energy)) : capacity;
-  const big = mined >= STARTED && capacity >= BIG_CAPACITY;
+  const split = mined >= STARTED && capacity >= SPLIT_CAPACITY;
+  const biggest = Math.min(25, Math.floor(capacity / 100)); // CARRY in the biggest hauler
   for (const s of colony.sources) {
     if (s.miners === 0) {
       const energy = supplied ? capacity : Math.max(200, budget); // the first one can be small too
@@ -62,7 +64,7 @@ function nextCreep(colony, capacity) {
     }
     const need = economy.carryNeeded(s.distance, s.energyPerTick);
     if (need > s.carry) {
-      const size = big ? Math.max(MIN_HAULER, need - s.carry) : need - s.carry;
+      const size = split ? Math.max(MIN_HAULER, Math.ceil(need / Math.ceil(need / biggest))) : need - s.carry;
       return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
     }
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
