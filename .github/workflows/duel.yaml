@@ -61,4 +61,4 @@ jobs:
           npm run duel -- "$BOT" --ticks "$TICKS" --map "$MAP" --safe "$SAFE" > out.txt 2>&1 || code=$?
           cat out.txt
           node tools/notice.cjs "Duel" out.txt
-          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          exit "$code"
