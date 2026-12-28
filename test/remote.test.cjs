@@ -1464,3 +1464,25 @@ test('a hauler pushed over the exit is not recycled there', () => {
   remote.act({ ...creep, pos: Object.assign(new Pos(5, 10, 'EAST'), { inRangeTo: () => false }) });
   assert.equal(creep.memory.pushed, undefined);
 });
+
+// A miner 2 tiles from its source, on the route. `beside` are the creeps next to the source.
+function arriving(beside) {
+  world();
+  const did = [];
+  const at = new Pos(9, 10, 'EAST');
+  at.findInRange = (what, range, { filter }) => beside.filter(filter);
+  Game.getObjectById = () => ({ pos: at });
+  remote.act({
+    memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
+    move: (to) => did.push(`step ${to}`), moveTo: (to, { range }) => did.push(`walk ${to.pos.x},${to.pos.y} to ${range}`),
+  });
+  return did;
+}
+
+test('a miner close to its source goes for any free tile at it, as the end of its route may be taken', () => {
+  assert.deepEqual(arriving([{ memory: { role: 'remoteHauler', source: 's' } }]), ['walk 9,10 to 1']);
+});
+
+test('a relief miner keeps to the route while a miner works the source', () => {
+  assert.deepEqual(arriving([{ memory: { role: 'remoteMiner', source: 's' } }]), ['step 8,10']);
+});

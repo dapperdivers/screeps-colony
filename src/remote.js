@@ -706,6 +706,9 @@ function act(creep) {
           if (hauler) creep.transfer(hauler, RESOURCE_ENERGY);
         }
       }
+    } else if (target && creep.room.name === room && creep.pos.inRangeTo(target.pos, 3) && !worked(target)) {
+      // The last tile of the route may be taken, and another tile at the source is free.
+      creep.moveTo(target, { range: 1, reusePath: 3, maxRooms: 1 });
     } else follow(creep, route, 1);
     return true;
   }
@@ -717,6 +720,10 @@ function act(creep) {
   collect(creep, route, plan, atHome);
   return true;
 }
+
+// Whether a miner is beside the source. A relief waits for it on the route: elsewhere it would start a second pile.
+/** @param {Source} source */
+const worked = (source) => source.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.memory.role === 'remoteMiner' }).length > 0;
 
 // Walks the way to a room behind a neighbor. Walls that players built there can't be seen before somebody is in the
 // room: a scout that gets no further has the way searched once more, and dies if that doesn't help. It counts as lost.
