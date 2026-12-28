@@ -11,7 +11,6 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 800; // energy capacity from which this is done
-const MIN_HAULER = 6; // CARRY parts at least, so that a small share doesn't add a creep's actions for little
 const PLENTY = 1000; // energy waiting at the controller that is enough for builders and all upgraders, with remote income
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
@@ -64,7 +63,7 @@ function nextCreep(colony, capacity) {
     }
     const need = economy.carryNeeded(s.distance, s.energyPerTick);
     if (need > s.carry) {
-      const size = split ? Math.max(MIN_HAULER, Math.ceil(need / Math.ceil(need / biggest))) : need - s.carry;
+      const size = split ? Math.ceil(need / Math.ceil(need / biggest)) : need - s.carry;
       return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
     }
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
