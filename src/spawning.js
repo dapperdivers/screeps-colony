@@ -22,6 +22,8 @@ function run(room) {
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
   const home = nextCreep({ ...survey.survey(room, spawn), remoteIncome: income }, capacity);
+  // A remote hauler with nothing to do is as good as a new one, and costs nothing.
+  if (home?.role === 'hauler' && remote.lend(room, home.source)) return;
   // Home comes first, also while its next creep is not affordable yet.
   const settling = home ? null : settle.nextCreep(room);
   const away = home ? null : settling || remote.nextCreep(abroad, capacity);
