@@ -49,4 +49,29 @@ test('a miner has as many WORK parts as fit, up to five', () => {
   assert.deepEqual([199, 200, 300, 450, 550, 5000].map((e) => count(minerBody(e), WORK)), [0, 1, 2, 3, 5, 5]);
   // One of several hands its energy over, so it needs a CARRY. One that empties the source alone drops it.
   assert.deepEqual([300, 500, 550].map((e) => count(minerBody(e), CARRY)), [1, 1, 0]);
+  // From 600 it has one again, to repair its container.
+  assert.deepEqual([600, 5000].map((e) => [count(minerBody(e), WORK), count(minerBody(e), CARRY)]), [[5, 1], [5, 1]]);
+});
+
+// A miner with 2 WORK on its source's container, which has `share` of its hits.
+const onContainer = (share, over) =>
+  atSource('miner', 9, { container: { ...box(0), hits: 250000 * share, hitsMax: 250000 }, taken: true, energy: 20, ...over });
+
+test('a miner repairs its container while the source is empty, and harvests otherwise', () => {
+  assert.deepEqual(onContainer(0.9, { left: 0 }), [['repair', 'container']]);
+  assert.deepEqual(onContainer(0.9), [['harvest', 'source']]);
+  assert.deepEqual(onContainer(1, { left: 0 }), [['harvest', 'source']]);
+});
+
+test('a miner repairs at once when its container is below the limit', () => {
+  assert.deepEqual(onContainer(0.59), [['repair', 'container']]);
+});
+
+test('a miner short of energy takes it from the container and goes on harvesting', () => {
+  assert.deepEqual(onContainer(0.5, { energy: 1 }), [['withdraw', 'container'], ['harvest', 'source']]);
+});
+
+test('a miner without CARRY, or in a room without a spawn, does not repair', () => {
+  assert.deepEqual(onContainer(0.5, { energy: 0, parts: { [CARRY]: 0 } }), [['harvest', 'source']]);
+  assert.deepEqual(onContainer(0.5, { spawnLost: true }), [['harvest', 'source']]);
 });
