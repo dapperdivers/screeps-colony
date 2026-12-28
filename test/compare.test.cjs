@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { DEFAULT_MAPS, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main } = require('../sim/compare.cjs');
+const { DEFAULT_MAPS, LAB_TITLE, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main } = require('../sim/compare.cjs');
+const { notice } = require('../tools/notice.cjs');
 
-const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, ...extra });
+const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, actionsPerTick: 20.5, cpuMean: 4.5, bucketMin: 9000, remoteRaids: 1, closedTicks: 200, ...extra });
 
 test('energy is the progress plus the cost of every level already reached', () => {
   assert.equal(controllerEnergy(result(0, 0)), 0);
@@ -105,7 +106,7 @@ test('a working tree run that does not finish is a failed result: table, JSON, e
   assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /simulator pass +true +false/);
   const { head, ok } = JSON.parse(fs.readFileSync(out, 'utf8'));
   assert.equal(ok, false);
-  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, pass: false });
+  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, remoteRaids: 0, closedTicks: 0, pass: false });
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
 
@@ -275,4 +276,79 @@ test('runs at most min(4, cores) at once', async (t) => {
 
   assert.equal(await peakWith(2), 2);
   assert.equal(await peakWith(16), MAX_PARALLEL);
+});
+
+test('lab.json sets the level and the wide map, and the command line wins', () => {
+  const lab = JSON.stringify({ ticks: 5000, maps: [1], level: 5, wide: true });
+  // `ticks` and `maps` belong to the Lab workflow, which passes them on the command line.
+  assert.deepEqual(parseArgs([], lab), { ref: 'origin/main', ticks: 1500, jsonOut: null, level: 5, wide: true });
+  const won = parseArgs(['--level', '7', '--no-wide'], lab);
+  assert.deepEqual([won.level, won.wide], [7, false]);
+  assert.equal(parseArgs(['--wide'], '{"wide":false}').wide, true);
+  assert.deepEqual(parseArgs([], '{}'), parseArgs([]));
+});
+
+test('a bad lab.json exits 2 and runs nothing, even when the command line sets the same option', async (t) => {
+  const error = t.mock.method(console, 'error', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'lab.json');
+  const bad = ['{', '[]', 'null', '{"level":1}', '{"level":9}', '{"level":5.5}', '{"level":"5"}', '{"level":null}', '{"wide":1}', '{"wide":"true"}'];
+  for (const text of bad) {
+    fs.writeFileSync(file, text);
+    assert.equal(await main(['HEAD', '--level', '5', '--wide'], () => assert.fail('the simulator ran'), file), 2, text);
+    assert.match(error.mock.calls.at(-1).arguments[0], /lab\.json/, text);
+  }
+});
+
+test('what lab.json asks for reaches the runs, but the default room is never wide', async (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'lab.json');
+  fs.writeFileSync(file, '{"level":5,"wide":true}');
+  const seen = [];
+  const from5 = () => result(5, 0, { level: 5, ticks: 1500, controllerPerTick: 9 });
+  const sim = fakeSim([from5(), from5(), from5(), from5()], []);
+  const code = await main(['HEAD'], (cmd, args) => {
+    seen.push([args.includes('--map'), args.includes('--wide'), args[args.indexOf('--level') + 1]]);
+    return sim(cmd, args);
+  }, file);
+  assert.equal(code, 0);
+  assert.deepEqual(seen, [[false, false, '5'], [false, false, '5'], [true, true, '5'], [true, true, '5']]);
+  const text = log.mock.calls.map((c) => c.arguments[0]).join('\n');
+  assert.match(text, /on the default room, from level 5\n/);
+  assert.match(text, /on map 1, wide, from level 5\n/);
+});
+
+// The table and the lab's notice, printed by a comparison of two results.
+async function printed(t, argv, results) {
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  await main(argv, fakeSim(results, []));
+  const lines = log.mock.calls.map((c) => c.arguments[0]).join('\n').split('\n');
+  log.mock.restore();
+  return lines;
+}
+
+test('the CPU and raid numbers have rows, and the Scores notice keeps them', async (t) => {
+  const lines = await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100, { actionsPerTick: 21, bucketMin: 8000 })]);
+  const scores = notice('Scores', lines.join('\n'));
+  for (const name of [/^mean CPU +4\.5 +4\.5 +0\.00$/, /^actions per tick +20\.5 +21 +0\.500$/, /^lowest bucket +9,000 +8,000 +-1,000$/, /^neighbor raids +1 +1 +0$/, /^neighbor ticks closed +200 +200 +0$/]) {
+    const line = lines.find((l) => name.test(l));
+    assert.ok(line, String(name));
+    assert.ok(scores.includes(line), line);
+  }
+});
+
+test('one map prints a notice for the lab, several maps print none', async (t) => {
+  const numbers = { actionsPerTick: 20.5, cpuMean: 4.5, remoteRaids: 1, closedTicks: 200 };
+  const notices = (lines) => lines.filter((l) => l.startsWith('::')).map((l) => l.split(`::notice title=${LAB_TITLE}::`));
+  const one = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]));
+  assert.equal(one.length, 1);
+  assert.deepEqual(JSON.parse(one[0][1]), { map: '1', main: numbers, variant: numbers });
+  // A side that did not finish has no numbers. Zeros would look like a colony that costs nothing.
+  const crashed = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), null]));
+  assert.equal(JSON.parse(crashed[0][1]).variant, null);
+  assert.deepEqual(notices(await printed(t, ['HEAD'], [1, 2, 3, 4].map(() => result(2, 100)))), []);
 });

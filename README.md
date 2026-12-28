@@ -47,6 +47,35 @@ it, so the game's invaders can come there too. The same seed always gives the sa
 Last come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
 An average over the benchmark leaves out the lines with `scenario` or `level`.
 
+### Rooms beyond the neighbors
+
+```
+node sim/run.cjs 1500 --map 1 --wide
+npm run compare -- origin/main --map 1 --wide
+npm run inspect -- 1500 --map 1 --wide
+```
+
+`--wide` needs a generated map. The room behind each neighbor is then no longer empty: it gets a controller, one or two
+sources and a mineral, like the neighbors, and the empty room for the invaders lies one farther out. The home room and
+the neighbors are the same with and without it, and without it nothing changes. Invaders only come through an exit to a
+room that nobody owns or reserves. A room behind a neighbor always has one, but once the colony reserves that room,
+invaders can't come to the neighbor in front of it any more.
+
+### CPU, and invaders next door
+
+Every `RESULT` line has these fields, and `npm run compare` a row for each. They leave out the warm-up of `--level`.
+
+- `actionsPerTick`: actions per tick, counted as the engine does. It charges 0.2 CPU for each, so 20 actions cost 4 CPU.
+  It is the same in every run of the same code, on any machine, so compare this one. The one exception is a colony whose
+  bucket runs empty (`bucketMin` below 0): the engine then skips ticks, and which ones depends on the machine.
+- `cpuMean`: the mean of `Memory.stats.cpu`, read every tenth tick. `cpuMax` is the highest of the same samples. Both
+  depend on the machine and its load.
+- `bucketMin`: the lowest CPU bucket after any tick. It starts at 10,000, and depends on the machine too.
+- `remoteRaids` and `closedTicks`: how often a neighbor room became closed to the colony because of armed hostiles, and
+  for how many ticks, added up over the rooms. They come from `hostile` in `Memory.remote`, read after every tick, so they
+  are what the colony knows: a room it can't see stays closed until it looks again. A room that was already closed at the
+  start adds ticks but no raid. `compare` calls them "neighbor raids" and "neighbor ticks closed".
+
 ### Start at a controller level
 
 ```
@@ -101,7 +130,10 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
+- `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
+  has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
+- A `lab.json` in the repository root can set `level` and `wide`; the command line wins. Only a lab branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
 ### Try several ideas at once
@@ -115,8 +147,12 @@ npm run lab -- 37 clean                # delete them
 Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
+Add `"level": 5` to start both sides at a controller level, or `"wide": true` for rooms beyond the neighbors. The raid
+ignores these two.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
+The last columns show actions per tick, CPU, raids and closed ticks (see "CPU, and invaders next door"), with `main`'s in
+brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
 
 ### Play against another bot
 
