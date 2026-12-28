@@ -157,6 +157,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).
+- An upgrader walks once, so one `MOVE` pays (+2.3%), and ordering the next one ahead adds +0.9 points (#129; poor maps:
+  +0.7% with both, +4.7% with one `MOVE` alone). 11 or 12 extensions for it don't pay (0%, -1.6%).
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
