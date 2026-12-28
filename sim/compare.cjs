@@ -189,8 +189,8 @@ async function main(argv, spawn = run) {
     console.log(row('creeps', base.creeps, head.creeps, head.creeps - base.creeps));
     console.log(row('max CPU', base.cpuMax, head.cpuMax, (head.cpuMax - base.cpuMax).toFixed(2)));
     console.log(row('simulator pass', base.pass, head.pass, ''));
-    (base.lab || []).forEach((l) => console.log('B ' + l));
-    (head.lab || []).forEach((l) => console.log('H ' + l));
+    (base.lab || []).forEach((l) => console.log('tick 0 B ' + l));
+    (head.lab || []).forEach((l) => console.log('tick 0 H ' + l));
   }
   console.log('');
   const failed = sides.filter((s) => !s.v.ok);
