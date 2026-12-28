@@ -1,0 +1,114 @@
+const path = require('node:path');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// Screeps modules load each other by bare name.
+process.env.NODE_PATH = path.join(__dirname, '..', 'src');
+require('node:module').Module._initPaths();
+
+Object.assign(globalThis, {
+  FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles',
+  RESOURCE_ENERGY: 'energy', STRUCTURE_CONTAINER: 'container', STRUCTURE_STORAGE: 'storage',
+});
+const stats = require('stats');
+
+// A room with its piles, structures and hostiles. `find` honours the filter option.
+function room(name, { my = false, owned = my, piles = [], structures = [], hostiles = 0, level = 2, progress = 5, energy = 300, capacity = 300 } = {}) {
+  const lists = { dropped: piles, structures, hostiles: Array.from({ length: hostiles }, () => ({})) };
+  return {
+    name,
+    energyAvailable: energy,
+    energyCapacityAvailable: capacity,
+    controller: owned || my ? { my, level, progress } : undefined,
+    find(type, opts) {
+      const list = lists[type === FIND_DROPPED_RESOURCES ? 'dropped' : type === FIND_STRUCTURES ? 'structures' : 'hostiles'];
+      return opts && opts.filter ? list.filter(opts.filter) : list;
+    },
+  };
+}
+const pile = (amount, resourceType = 'energy') => ({ amount, resourceType });
+const box = (type, energy, my) => ({ structureType: type, store: { energy }, my });
+
+// Sets the game and the memory of the previous tick, then runs the stats module.
+function tick({ time = 1000, rooms = {}, exits = {}, previous } = {}) {
+  globalThis.Game = {
+    time,
+    rooms,
+    creeps: {},
+    cpu: { getUsed: () => 1.5, bucket: 9000 },
+    map: { describeExits: (name) => exits[name] || {} },
+  };
+  globalThis.Memory = previous ? { stats: previous } : {};
+  stats.run();
+  return Memory.stats;
+}
+
+test('counts energy per pile: decay is summed per pile, not from the total', () => {
+  const home = room('W1N1', { my: true, piles: [pile(400), pile(400), pile(1500), pile(50, 'H')] });
+  const out = tick({ rooms: { W1N1: home } });
+  // 400 + 400 + 1500 energy; decay 1 + 1 + 2 = 4 (the sum 2300 would give 3).
+  assert.equal(out.rooms.W1N1.ground, 2300);
+  assert.equal(out.rooms.W1N1.decay, 4);
+});
+
+test('stored counts containers and our storage only', () => {
+  const home = room('W1N1', {
+    my: true,
+    structures: [box('container', 700), box('storage', 1200, true), box('spawn', 300), box('tower', 900)],
+  });
+  const out = tick({ rooms: { W1N1: home } });
+  assert.equal(out.rooms.W1N1.stored, 1900);
+});
+
+test('an empty room reports zeros, not undefined', () => {
+  const out = tick({ rooms: { W1N1: room('W1N1', { my: true }) } });
+  assert.deepEqual(
+    [out.rooms.W1N1.ground, out.rooms.W1N1.decay, out.rooms.W1N1.stored],
+    [0, 0, 0],
+  );
+});
+
+test('neighbors: a visible unowned room counts, an owned one has its own row, an unseen one is skipped', () => {
+  const home = room('W1N1', { my: true, piles: [pile(100)] });
+  const unowned = room('W2N1', { piles: [pile(1200)], structures: [box('container', 500), box('storage', 9000, false)] });
+  const ours = room('W0N1', { my: true, piles: [pile(3000)], structures: [box('container', 4000)] });
+  const out = tick({
+    rooms: { W1N1: home, W2N1: unowned, W0N1: ours },
+    exits: { W1N1: { 1: 'W2N1', 3: 'W0N1', 5: 'W9N9' } },
+  });
+  // Home 100 + unowned 1200 = 1300 on the ground; decay 1 + 2 = 3; stored 500 (the other player's storage is out).
+  assert.equal(out.rooms.W1N1.ground, 1300);
+  assert.equal(out.rooms.W1N1.decay, 3);
+  assert.equal(out.rooms.W1N1.stored, 500);
+  // Our neighbor is counted on its own row only.
+  assert.equal(out.rooms.W0N1.ground, 3000);
+  assert.equal(out.rooms.W0N1.stored, 4000);
+});
+
+test('the numbers are kept between counts and refreshed on the tenth tick', () => {
+  const previous = { rooms: { W1N1: { rcl: 2, progress: 1, energy: 300, capacity: 300, hostiles: 0, ground: 40, decay: 1, stored: 800 } } };
+  const home = room('W1N1', { my: true, piles: [pile(900)] });
+
+  // Tick 1005 is not a count: the numbers come from the previous row.
+  const kept = tick({ time: 1005, rooms: { W1N1: home }, previous });
+  assert.deepEqual([kept.rooms.W1N1.ground, kept.rooms.W1N1.decay, kept.rooms.W1N1.stored], [40, 1, 800]);
+
+  // Tick 1010 counts again.
+  const counted = tick({ time: 1010, rooms: { W1N1: home }, previous });
+  assert.deepEqual([counted.rooms.W1N1.ground, counted.rooms.W1N1.decay, counted.rooms.W1N1.stored], [900, 1, 0]);
+});
+
+test('a room with no previous count is counted even off the tenth tick', () => {
+  const home = room('W1N1', { my: true, piles: [pile(250)] });
+  const out = tick({ time: 1003, rooms: { W1N1: home }, previous: { rooms: {} } });
+  assert.equal(out.rooms.W1N1.ground, 250);
+});
+
+test('the old fields are the same on a tick without a count', () => {
+  const previous = { rooms: { W1N1: { rcl: 2, progress: 1, energy: 300, capacity: 300, hostiles: 0, ground: 0, decay: 0, stored: 0 } } };
+  const home = room('W1N1', { my: true, level: 3, progress: 77, energy: 180, capacity: 550, hostiles: 2 });
+  const out = tick({ time: 1001, rooms: { W1N1: home }, previous });
+  assert.deepEqual(out.rooms.W1N1, { rcl: 3, progress: 77, energy: 180, capacity: 550, hostiles: 2, ground: 0, decay: 0, stored: 0 });
+  assert.equal(out.tick, 1001);
+  assert.equal(out.creeps, 0);
+});
