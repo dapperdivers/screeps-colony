@@ -5,7 +5,8 @@
 // is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route.
-// A hauler whose room is lost works as a home hauler when the home would order one, until the room is open again.
+// A hauler whose room is lost works as a home hauler when the home would order one, until the room is open again. A
+// miner or reserver whose room stays lost for longer than it lives is recycled.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
 const defense = require('defense');
@@ -197,6 +198,18 @@ function poorNeighbors(home) {
 function gone(rooms, name) {
   const record = rooms[name];
   return (Boolean(record.taken) && !owned(name)) || Boolean(record.via && lost(record.via, rooms[record.via]));
+}
+
+// Whether a miner or reserver can't be used again: its room stays lost for longer than it lives.
+/**
+ * @param {Creep} creep
+ * @param {Record<string, any>} rooms
+ * @param {string} name
+ */
+function useless(creep, rooms, name) {
+  if (!['remoteMiner', 'reserver'].includes(creep.memory.role) || !gone(rooms, name)) return false;
+  const { claimed, until, via } = rooms[name];
+  return claimed || until > Game.time + creep.ticksToLive || Boolean(via && rooms[via].claimed && !owned(via));
 }
 
 // Instead of a new home hauler: a remote hauler that stands at home because its room is lost takes the job. Its old one
@@ -619,6 +632,10 @@ function act(creep) {
     return true;
   }
   if (!cutOff && closed(rooms, record)) {
+    if (useless(creep, rooms, room)) {
+      creep.suicide();
+      return true;
+    }
     if (atHome && creep.store[RESOURCE_ENERGY] > 0) return false;
     if (!atHome || nearExit(creep.pos)) follow(creep, route, -1);
     return true;

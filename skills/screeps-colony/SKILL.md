@@ -153,6 +153,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   3). Behind a reserved neighbor the rooms can be mined; behind an owned one they can't (`--reserved`). Limits on extension sites and even haulers from 550 did not pay once the far rooms were open.
 - A neighbor somebody only reserved is looked at again after 300 ticks, or when its reservation can end (#106): +6.1% on
   `--lapse`. Waiting there with the scout, or reserving it first, added nothing. `lab.json` takes `maps` as numbers only.
+- Lending the haulers of a lost room to the home sources and recycling its miners and reserver gave +0.2% on `--lapse` and nothing elsewhere (#112): a crew dies of age soon, so there is little to win. Lending alone gave -0.3%.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).
