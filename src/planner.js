@@ -36,6 +36,22 @@ function nextTo(tiles, pos) {
   return false;
 }
 
+// Whether creeps can still get around a tile once it is closed: the open tiles beside it touch each other. Then no
+// path is cut, and the room doesn't have to be numbered again.
+function canGoAround(open, pos) {
+  const beside = [];
+  for (let x = pos.x - 1; x <= pos.x + 1; x++) {
+    for (let y = pos.y - 1; y <= pos.y + 1; y++) {
+      if ((x !== pos.x || y !== pos.y) && open[key(x, y)]) beside.push({ x, y });
+    }
+  }
+  const linked = beside.splice(0, 1);
+  for (const tile of linked) {
+    for (let i = beside.length - 1; i >= 0; i--) if (range(tile, beside[i]) === 1) linked.push(...beside.splice(i, 1));
+  }
+  return beside.length === 0;
+}
+
 function closedTiles(isWall, tiles) {
   const closed = new Uint8Array(2500);
   for (let tile = 0; tile < 2500; tile++) {
@@ -63,16 +79,19 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = 
   candidates.sort((a, b) => range(a, spawn) - range(b, spawn));
 
   const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
-  const open = reachable(spawn, closed);
+  let open = reachable(spawn, closed);
   // Targets that have a path now must keep it.
   const targets = [controller, ...sources, ...parked].filter((target) => nextTo(open, target));
   const picked = [];
   for (const pos of candidates) {
     if (picked.length >= count) break;
     closed[key(pos.x, pos.y)] = 1;
-    const after = reachable(spawn, closed);
-    if (targets.every((target) => nextTo(after, target))) picked.push(pos);
-    else closed[key(pos.x, pos.y)] = 0;
+    const after = canGoAround(open, pos) ? open.slice() : reachable(spawn, closed);
+    after[key(pos.x, pos.y)] = 0;
+    if (targets.every((target) => nextTo(after, target))) {
+      picked.push(pos);
+      open = after;
+    } else closed[key(pos.x, pos.y)] = 0;
   }
   return picked;
 }
@@ -106,6 +125,12 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
 // The tower comes first, so it gets the best tile and is never kept waiting by extensions.
 const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
 
+// Level 4 keeps the level 3 extension limit. The ten extra extensions cost 30,000 energy that the controller needs more.
+/** @param {string} type @param {number} level */
+const limit = (type, level) => (type === STRUCTURE_EXTENSION && level === 4
+  ? CONTROLLER_STRUCTURES[type][3]
+  : CONTROLLER_STRUCTURES[type][level]);
+
 /** @param {Room} room */
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS)[0];
@@ -122,7 +147,7 @@ function run(room) {
   const building = sites.some((s) => s.structureType === STRUCTURE_CONTAINER);
   const missing = STRUCTURES.map((type) => {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
-    return { type, count: CONTROLLER_STRUCTURES[type][room.controller.level] - placed };
+    return { type, count: limit(type, room.controller.level) - placed };
   }).filter(({ count }) => count > 0);
   if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 
@@ -140,24 +165,29 @@ function run(room) {
   /** @type {{ x: number, y: number }[]} */
   const parked = containers.filter((c) => !onSpot(c) && sources.some((s) => range(c.pos, s) <= 1)).map((c) => c.pos);
 
-  // Containers come before the extensions, one site at a time: they stop decay, and extensions don't.
+  // Containers come before the extensions: they stop decay, and extensions don't. The sources' own come first, because
+  // the miners build them where the energy already is. The one on the drop spot follows.
   let waiting = building;
-  // Level 1 needs only 200 energy to end, so nothing is built there.
-  if (!building && room.controller.level > 1) {
-    const next = spotEmpty ? spot : planSourceContainer({
+  let left = bare;
+  while (left.length > 0) {
+    const next = planSourceContainer({
       spawn: spawn.pos,
-      sources: bare,
+      sources: left,
       isWall,
       blocked,
       occupied: new Set([...occupied, ...places.map((p) => key(p.x, p.y))]),
       parked,
     });
     // A container that can't be placed must not hold up the extensions.
-    if (next && room.createConstructionSite(next.x, next.y, STRUCTURE_CONTAINER) === OK) {
-      waiting = true;
-      occupied.add(key(next.x, next.y));
-      if (!spotEmpty) parked.push(next);
-    }
+    if (!next || room.createConstructionSite(next.x, next.y, STRUCTURE_CONTAINER) !== OK) break;
+    waiting = true;
+    occupied.add(key(next.x, next.y));
+    parked.push(next);
+    left = left.filter((s) => range(next, s) > 1);
+  }
+  // Level 1 needs only 200 energy to end, so nothing is built there that takes a builder.
+  if (!waiting && spotEmpty && room.controller.level > 1) {
+    waiting = room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK;
   }
 
   for (const { type, count } of missing) {

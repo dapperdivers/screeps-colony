@@ -17,10 +17,13 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
+| `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
+| `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
 | Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
+| Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
 Look a method up before you use it from memory. Read a workflow's numbers with:
 
@@ -33,7 +36,39 @@ gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[]
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 The Compare job is green even when the score drops, so never report green as a score.
 
+The real colony is in issue #48 (`gh issue view 48 --repo dapperdivers/screeps-colony`): one row per hour with level,
+energy, creeps, hostiles, CPU and bucket. Nothing else about the live game is in your reach. The real server differs
+from the simulator: other players, invaders, and a tick that takes about 3 seconds. A CPU near 20, a falling bucket,
+hostiles, or a state other than "ok" matters more than a benchmark score.
+
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
+
+## Measuring an idea: the lab
+
+When you don't know which of several designs or numbers is best, don't guess and don't measure them one after another
+on the pull request. Measure them at once:
+
+```
+git checkout -b try-a origin/main      # one local branch per idea, each a normal commit
+# ...change src/, commit...
+npm run lab -- <issue> push a          # pushes HEAD as lab/<issue>/a and starts the Lab workflow
+# ...the next idea, commit...
+npm run lab -- <issue> push b
+npm run lab -- <issue> --wait          # one table when all have finished, best first
+```
+
+- Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
+  raid on each map. `better: yes` means it would pass Deploy's check.
+- Variants run side by side. Push every idea you have before you wait: five cost the same seven minutes as one.
+- For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
+  request: CI fails a pull request that has one.
+- Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
+  shows main beside the variant.
+- Open the pull request from the winner alone: `git checkout -b rt/<issue>-<slug> <winning commit>`. Put the lab table
+  in the body, under "Lab". Then `npm run lab -- <issue> clean`.
+- The pull request's branch gets only commits meant to be merged. No temporary scripts, no measuring commits and their
+  reverts, no copies of `src/`, and never a changed `package.json` script to make Compare run something else. Each
+  push there costs a Compare run of up to 16 minutes and tells the reviewer nothing.
 
 ## Playing against another bot
 
@@ -57,12 +92,25 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A creep lives 1,500 ticks and takes 3 ticks per body part to spawn. One spawn can keep about 500 parts alive.
 - Dropped energy decays, so a hauler must visit often. Every pile loses at least 1 per tick, however small: three
   miners at one source, or energy dropped in several places, cost as much as a small creep's whole output.
+- So miners share one spot: those without the container under them hand their energy to the one that has it, and all of
+  them to a hauler beside them. That cut decay in the first 2,000 ticks from 26% to 6-8% (#37).
+- In the first 600 ticks the spawn's energy is the limit. Order small bodies as soon as it can pay for them; waiting for a
+  full spawn while a pile lies at the source made the start slower.
 - Total controller energy is the score. Energy spent on buildings lowers it at first and pays back later, so judge
   buildings at 20,000 ticks and not at 1,500.
 - A container costs 5,000 energy to build. The tower keeps three whole for about 0.6 per tick. `containers` in a
   `RESULT` line lists the hits of each at the end.
 - Builders only get energy the upgraders leave. Building the containers first with 4 builders and at most 2 upgraders
   beat building extensions first on seeds 1, 2 and 3 (#27). Judge such trades on those seeds, not only the default room.
+- Remote mining (`src/remote.js`) starts at 550 energy capacity, long after tick 2,000 from a fresh start. To see it in
+  a short run, start at level 3 and finish sites quickly in a scratch copy of `sim/`. Starting it while extensions are
+  still being built beat waiting for them on map 1 (#33).
+
+## Rebuilding a spawn
+
+- The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses
+  1 of its 4 energy per tick; what a creep with `CARRY` mines into its own store loses nothing.
+- Only creeps with both `WORK` and `CARRY` can build. When the last one dies, energy at the site is worth nothing.
 
 ## Traps
 

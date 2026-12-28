@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, {
-  WORK: 'work', RESOURCE_ENERGY: 'energy', ERR_NOT_IN_RANGE: -9,
-  FIND_MY_SPAWNS: 'spawns', LOOK_CREEPS: 'creeps',
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, OK: 0,
+  ERR_NOT_IN_RANGE: -9, FIND_MY_SPAWNS: 'spawns', FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
@@ -81,7 +81,7 @@ function act(role, working, found) {
   roles.run({
     memory: { role, working },
     store: { energy: working ? 50 : 0, getFreeCapacity: () => (working ? 0 : 50) },
-    room: { find, controller: { id: 'controller' } },
+    room: { find, controller: { id: 'controller', level: found.level } },
     pos: { findClosestByPath: (what, opts) => find(what, opts)[0] || null },
     ...Object.fromEntries(['transfer', 'build', 'pickup', 'withdraw', 'upgradeController'].map((name) => [name, record(name)])),
   });
@@ -100,6 +100,15 @@ test('a tower is filled first while hostiles are in the room', () => {
   }
   const full = [store('tower', 1000, 1000), store('spawn', 0, 300)];
   assert.deepEqual(act('harvester', true, { structures: full, hostiles: [{}] }), [['transfer', 'spawn']]);
+});
+
+test('with enough haulers the harvester starts level 2 instead of feeding the spawn, and only then', () => {
+  const at = (level, haulers) => act('harvester', true, {
+    level, structures: [store('spawn', 0, 300)], creeps: new Array(haulers).fill({ memory: { role: 'hauler' } }),
+  });
+  assert.deepEqual(at(1, 4), [['upgradeController', 'controller']]);
+  assert.deepEqual(at(1, 3), [['transfer', 'spawn']]);
+  assert.deepEqual(at(2, 4), [['transfer', 'spawn']]);
 });
 
 test('in peace a tower with half its energy waits for the spawn, and an emptier one does not', () => {
@@ -139,27 +148,70 @@ test('an upgrader takes a real pile first, then the container, then crumbs', () 
   assert.deepEqual(refill(0, { id: 'pile', amount: 49 }), [['pickup', 'pile']]);
 });
 
-// A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container at 9,10.
-function atSource(role, x, { container, pile, taken = false } = {}) {
+// A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container, or the site of one, at 9,10.
+function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false } = {}) {
   const did = [];
-  const source = { id: 'source', pos: { ...position(10, 10), findInRange: () => (pile ? [pile] : []) } };
+  const source = { id: 'source', pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
   globalThis.Game = { getObjectById: () => source };
-  economy.sourceContainer = () => container && { ...container, pos: { ...container.pos, lookFor: () => (taken ? [{}] : []) } };
-  const record = (name) => (target) => (did.push([name, target.id]), 0);
+  const holder = { id: 'holder' };
+  const placed = (o) => o && { ...o, pos: { ...o.pos, lookFor: () => (taken ? [holder] : []) } };
+  economy.sourceContainer = () => placed(container);
+  economy.sourceSite = () => placed(site);
+  economy.openAround = () => free.map((y) => ({ ...position(9, y), id: `9,${y}`, lookFor: () => [] }));
+  const record = (name) => (target) => (did.push([name, target.id || target]), 0);
   roles.run({
     memory: { role, source: 'source', working: false },
-    pos: { ...position(x, 10), inRangeTo: () => true },
-    store: { energy: 0, getFreeCapacity: () => 50 },
-    ...Object.fromEntries(['harvest', 'moveTo', 'pickup', 'withdraw'].map((name) => [name, record(name)])),
+    pos: { ...position(x, 10), isNearTo: (t) => position(x, 10).isNearTo(t.pos || t), inRangeTo: () => true, lookFor: () => [], findInRange: (_, n, { filter }) => beside.filter(filter) },
+    room: {
+      energyAvailable: hungry ? 100 : spawnLost === true ? 0 : 300,
+      energyCapacityAvailable: spawnLost === true ? 0 : 300,
+      find: (what) => (what === 'spawns' && !spawnLost ? [{}] : []),
+    },
+    store: { energy, getFreeCapacity: () => 50 - energy, getCapacity: () => 50 },
+    getActiveBodyparts: () => 2,
+    ...Object.fromEntries(['harvest', 'moveTo', 'pickup', 'withdraw', 'transfer', 'build', 'drop'].map((name) => [name, record(name)])),
   });
   return did;
 }
 
-test('a miner stands on the container, and stays beside it while another creep is there', () => {
+test('the first miner stands on the container', () => {
   assert.deepEqual(atSource('miner', 9, { container: box(0), taken: true }), [['harvest', 'source']]);
-  assert.deepEqual(atSource('miner', 11, { container: box(0), taken: true }), [['harvest', 'source']]);
   assert.deepEqual(atSource('miner', 11, { container: box(0) }), [['harvest', 'source'], ['moveTo', 'container']]);
   assert.deepEqual(atSource('miner', 11), [['harvest', 'source']]);
+});
+
+test('another miner stands beside the container and puts its energy in, so it makes no pile', () => {
+  const at = (x, over) => atSource('miner', x, { container: box(0), taken: true, ...over });
+  assert.deepEqual(at(11, { free: [9] }), [['harvest', 'source'], ['moveTo', '9,9']]);
+  assert.deepEqual(at(11), [['harvest', 'source'], ['moveTo', 'source']]);
+  assert.deepEqual(at(10, { energy: 4 }), [['harvest', 'source'], ['transfer', 'container']]);
+});
+
+test('miners build their own container once the spawn is full, and harvest until then', () => {
+  const site = { id: 'site', pos: position(9, 10) };
+  const at = (x, over) => atSource('miner', x, { site, taken: true, ...over });
+  assert.deepEqual(at(9, { energy: 20 }), [['build', 'site']]);
+  assert.deepEqual(at(9, { energy: 8 }), [['harvest', 'source']]);
+  assert.deepEqual(at(9, { energy: 20, hungry: true }), [['harvest', 'source']]);
+  assert.deepEqual(at(10, { energy: 4 }), [['harvest', 'source'], ['transfer', 'holder']]);
+});
+
+test('without a spawn miners build no container, even when extensions are left and full', () => {
+  const site = { id: 'site', pos: position(9, 10) };
+  const at = (over) => atSource('miner', 9, { site, taken: true, energy: 20, ...over });
+  assert.deepEqual(at({ spawnLost: true }), [['harvest', 'source']]);
+  // A spawn-less room with full extensions: the energy counts say all is full.
+  const full = atSource('miner', 9, { site, taken: true, energy: 20, spawnLost: 'extensions' });
+  assert.deepEqual(full, [['harvest', 'source']]);
+});
+
+test('a miner hands its energy to a waiting hauler beside it, so it never lies on the ground', () => {
+  const hauler = (working, role = 'hauler') => ({ id: role, memory: { role, working }, store: { getFreeCapacity: () => 50 } });
+  const at = (beside, energy) => atSource('miner', 9, { container: box(0), taken: true, energy, beside });
+  assert.deepEqual(at([hauler(false)], 4), [['transfer', 'hauler'], ['harvest', 'source']]);
+  for (const nothing of [at([hauler(true)], 4), at([hauler(false, 'builder')], 4), at([hauler(false)], 0)]) {
+    assert.deepEqual(nothing, [['harvest', 'source']]);
+  }
 });
 
 test('a hauler empties real piles before the container, and works without one', () => {

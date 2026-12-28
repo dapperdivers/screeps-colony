@@ -1,0 +1,118 @@
+---
+# Reads how the colony is doing on the official server and writes it to the
+# "Live colony" issue, where screeps-lead reads it: the knights can't reach
+# screeps.com and never see the token.
+#
+# This job holds the token, so it checks out nothing and runs only the shell
+# below. Never call a script from this repository here: knights cannot edit
+# workflow files, so nothing they merge can read the token.
+#
+# It fails when the colony has no room left or the code has stopped writing
+# Memory.stats, so the owner hears about it from GitHub.
+name: Live
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+concurrency:
+  group: live
+jobs:
+  snapshot:
+    name: Read the live colony
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ISSUE: "48"
+      # Rows kept in the issue: four days of hourly snapshots of one room.
+      KEEP: "96"
+      # Ticks without a new Memory.stats before the code counts as stopped. A tick takes about 3 seconds.
+      STALE: "300"
+    steps:
+      - name: Snapshot
+        env:
+          SCREEPS_TOKEN: ${{ secrets.SCREEPS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          API: https://screeps.com/api
+        run: |
+          set -euo pipefail
+          if [ -z "$SCREEPS_TOKEN" ]; then
+            echo "::notice title=Live::No SCREEPS_TOKEN secret yet, so nothing was read."
+            exit 0
+          fi
+          # The token goes in through a file, so it never shows in a process list.
+          printf 'X-Token: %s\n' "$SCREEPS_TOKEN" > headers.txt
+          trap 'rm -f headers.txt' EXIT
+          get() { curl -sS --fail --retry 3 -H @headers.txt "$API/$1"; }
+
+          # Only these fields leave the reply: the rest holds the account's email. The level comes from the points
+          # the way the game does it.
+          get auth/me | jq '{
+            gcl: (((((.gcl // 0) / 1000000) | pow(.; 1 / 2.4)) | floor) + 1),
+            cpu: (.cpu // 0),
+            shards: ((.cpuShard // {}) | keys | map(select(test("^[A-Za-z0-9]+$"))))
+          } | if .shards == [] then .shards = ["shard0", "shard1", "shard2", "shard3"] else . end' > me.json
+
+          # One line per owned room, from every shard the account has CPU on. Memory.stats is written by the
+          # colony's code, so every value is forced into a number or a room name before it goes anywhere.
+          now=$(date -u '+%Y-%m-%d %H:%M')
+          : > rooms.jsonl
+          for shard in $(jq -r '.shards[]' me.json); do
+            time=$(get "game/time?shard=$shard" | jq '.time | numbers') || continue
+            [ -n "$time" ] || continue
+            get "user/memory?path=stats&shard=$shard" | jq -r '.data // ""' > data.txt || continue
+            python3 -c '
+          import base64, sys, zlib
+          data = sys.stdin.read().strip()
+          print(zlib.decompress(base64.b64decode(data[3:]), 47).decode() if data.startswith("gz:") else (data or "null"))
+          ' < data.txt > stats.json || continue
+            jq -c --arg at "$now" --arg shard "$shard" --argjson time "$time" '
+              def n: (numbers // 0);
+              select(type == "object" and (.rooms | type) == "object")
+              | . as $s
+              | .rooms | to_entries[]
+              | select((.key | test("^[EW][0-9]+[NS][0-9]+$")) and (.value | type) == "object")
+              | { at: $at, shard: $shard, room: .key, tick: ($s.tick | n), age: ($time - ($s.tick | n)),
+                  rcl: (.value.rcl | n), progress: (.value.progress | n), energy: (.value.energy | n),
+                  capacity: (.value.capacity | n), creeps: ($s.creeps | n), hostiles: (.value.hostiles | n),
+                  cpu: (($s.cpu | n) * 10 | round / 10), bucket: ($s.bucket | n) }' stats.json >> rooms.jsonl || continue
+          done
+
+          state=ok
+          if [ ! -s rooms.jsonl ]; then
+            state="no room: the colony owns nothing, or its code has never written Memory.stats"
+          elif jq -e --argjson stale "$STALE" 'select(.age > $stale)' rooms.jsonl > /dev/null; then
+            state="stopped: Memory.stats is more than $STALE ticks old, so the code is not running"
+          fi
+
+          # The same numbers as a notice, like the Scores of the other workflows.
+          summary=$(jq -sc --arg state "$state" --slurpfile me me.json \
+            '{state: $state, gcl: $me[0].gcl, cpuLimit: $me[0].cpu, rooms: .}' rooms.jsonl)
+          echo "::notice title=Live::$summary"
+
+          # The issue: the state on top, then the last rows. Old rows are kept only if they look exactly like
+          # the ones written here.
+          repo="repos/$GITHUB_REPOSITORY/issues/$ISSUE"
+          row='^\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| [A-Za-z0-9]+ \| [EW][0-9]+[NS][0-9]+ \|( [0-9./-]+ \|){9}$'
+          gh api "$repo" --jq '.body // ""' | tr -d '\r' | grep -E "$row" > rows.txt || true
+          jq -r '"| \(.at) | \(.shard) | \(.room) | \(.tick) | \(.age) | \(.rcl) | \(.progress) | \(.energy)/\(.capacity) | \(.creeps) | \(.hostiles) | \(.cpu) | \(.bucket) |"' rooms.jsonl >> rows.txt
+          {
+            echo "The Live workflow rewrites this every hour from the game's \`Memory.stats\`. Not a work item: never label it \`rt:ready\`, and don't edit it."
+            echo
+            echo "**State:** $state"
+            echo
+            echo "Read at $now UTC. Global control level $(jq .gcl me.json), CPU limit $(jq .cpu me.json)."
+            echo
+            echo "Newest last. Stats age is how many ticks ago the code last wrote its numbers. Progress is the controller's, within its level. CPU is what the last tick used."
+            echo
+            echo "| Time (UTC) | Shard | Room | Tick | Stats age | Level | Progress | Energy | Creeps | Hostiles | CPU | Bucket |"
+            echo "|---|---|---|---|---|---|---|---|---|---|---|---|"
+            tail -n "$KEEP" rows.txt
+          } > body.md
+          gh api -X PATCH "$repo" -F body=@body.md > /dev/null
+
+          if [ "$state" != ok ]; then
+            echo "::error title=Live::$state"
+            exit 1
+          fi

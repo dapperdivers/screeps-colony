@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10 }, tower: { 1: 0, 2: 0, 3: 1 } },
+  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2 } },
   LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -107,10 +107,10 @@ test('nothing is placed on the drop spot or the haulers\' tiles', () => {
   for (const t of [spot, ...economy.dropRing(r).haulers]) assert.ok(!r.created.some((c) => c.x === t.x && c.y === t.y));
 });
 
-test('nothing is placed at level 1', () => {
+test('only the sources\' containers are placed at level 1', () => {
   const r = fakeRoom(1);
   run(r);
-  assert.equal(r.created.length, 0);
+  assert.deepEqual(r.created.map((c) => [c.type, range(c, { x: 10, y: 25 })]), [['container', 1]]);
 });
 
 test('level 3 gets one tower, placed before the extensions and beside the spawn', () => {
@@ -119,6 +119,29 @@ test('level 3 gets one tower, placed before the extensions and beside the spawn'
   assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(10).fill('extension')]);
   assert.equal(range(r.created[0], { x: 25, y: 25 }), 2);
   assert.equal(new Set(r.created.map(key)).size, 11);
+});
+
+test('level 4 keeps the ten extensions of level 3, and a lost one is replaced', () => {
+  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }];
+  const full = fakeRoom(4, extensions(10), towers);
+  run(full);
+  assert.equal(full.created.length, 0);
+  const lost = fakeRoom(4, extensions(9), towers);
+  run(lost);
+  assert.deepEqual(lost.created.map((c) => c.type), ['extension']);
+});
+
+test('level 4 allows one tower', () => {
+  const r = fakeRoom(4, extensions(10));
+  run(r);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower']);
+});
+
+test('level 5 allows a second tower and the extensions beyond ten', () => {
+  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }];
+  const r = fakeRoom(5, extensions(10), towers);
+  run(r);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(20).fill('extension')]);
 });
 
 test('a second tower is not placed, and a lost one is replaced', () => {
@@ -143,25 +166,22 @@ function buildAll(r) {
   throw new Error('the planner never finishes');
 }
 
-test('containers come one by one before the extensions: drop spot, nearest source, other source', () => {
+test('containers come before the extensions: both sources first, then the drop spot', () => {
   const r = fakeRoom(3, [], [], undefined, true);
   r.find('sources').splice(0, 1, { pos: new RoomPosition(8, 25) }, { pos: new RoomPosition(32, 14) });
   const rounds = buildAll(r);
   assert.deepEqual(rounds.map((round) => round.map((c) => c.type).join()), [
-    'container,tower', 'container', 'container', new Array(10).fill('extension').join(),
+    'container,container,tower', 'container', new Array(10).fill('extension').join(),
   ]);
-  const [spot, near, far] = rounds.slice(0, 3).map(([c]) => c);
+  const [[near, far], [spot]] = rounds;
   assert.equal(range(spot, economy.dropSpot(r)), 0);
   assert.equal(range(near, { x: 32, y: 14 }), 1);
   assert.equal(range(far, { x: 8, y: 25 }), 1);
   assert.equal(far.x, 9); // the side facing the spawn
 });
 
-test('no container is placed at level 1, or while another one is being built', () => {
-  const early = fakeRoom(1, [], [], undefined, true);
-  run(early);
-  assert.equal(early.created.length, 0);
-  const busy = fakeRoom(3, [], [container(33, 33), { structureType: 'tower', pos: { x: 23, y: 23 } }], undefined, true);
+test('the container on the drop spot waits for the ones at the sources', () => {
+  const busy = fakeRoom(3, [], [container(11, 25), { structureType: 'tower', pos: { x: 23, y: 23 } }], undefined, true);
   run(busy);
   assert.equal(busy.created.length, 0);
 });

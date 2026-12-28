@@ -16,7 +16,7 @@ const source = (over) => ({ id: 'near', distance: 20, miners: 1, maxMiners: 3, m
 // A colony with nothing missing: 4 energy per tick over 20 tiles needs 4 CARRY per source.
 const colony = (over) => ({
   sources: [source(), source({ id: 'far' })],
-  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, pile: 0, hasSites: false, towerSite: false,
+  harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, energy: 300, pile: 0, hasSites: false, towerSite: false,
   ...over,
 });
 const dead = (over) => colony({
@@ -58,17 +58,29 @@ test('the harvester is not replaced once a miner and a hauler are alive', () => 
   assert.equal(nextCreep(colony({ harvesters: 0 }), 300), null);
 });
 
-test('a restart goes harvester, miner, hauler, upgrader, then the next source', () => {
+test('a restart goes harvester, miner, haulers and more miners, then the next source, then the first upgrader', () => {
   const s = dead({ harvesters: 1 });
-  assert.deepEqual(nextCreep(s, 300), { role: 'miner', source: 'near', body: ['work', 'work', 'move'] });
-  Object.assign(s.sources[0], { miners: 1, energyPerTick: 4 });
-  assert.equal(nextCreep(s, 300).role, 'hauler');
-  assert.equal(nextCreep(s, 300).source, 'near');
-  s.sources[0].carry = 4;
-  assert.equal(nextCreep(s, 300).role, 'upgrader');
-  s.upgraders = 1;
-  assert.equal(nextCreep(s, 300).role, 'miner');
-  assert.equal(nextCreep(s, 300).source, 'far');
+  const [near, far] = s.sources;
+  near.missingWork = 5;
+  const next = () => nextCreep(s, 300);
+  assert.deepEqual(next(), { role: 'miner', source: 'near', body: ['work', 'work', 'carry', 'move'] });
+  Object.assign(near, { miners: 1, energyPerTick: 4, missingWork: 3 });
+  assert.deepEqual([next().role, next().source], ['hauler', 'near']);
+  near.carry = 4;
+  assert.deepEqual([next().role, next().source], ['miner', 'near']);
+  Object.assign(near, { miners: 3, energyPerTick: 10, missingWork: 0, carry: 10 });
+  assert.deepEqual([next().role, next().source], ['miner', 'far']);
+  Object.assign(far, { miners: 1, energyPerTick: 4, carry: 4 });
+  assert.equal(next().role, 'upgrader');
+});
+
+test('while little is mined, the first miner and the haulers are as big as the spawn can pay for now', () => {
+  const s = (energy, over) => nextCreep(colony({ energy, harvesters: 1, sources: [source(over)] }), 300);
+  const first = { miners: 0, energyPerTick: 0, carry: 0 };
+  assert.deepEqual([0, 200, 300].map((e) => count(s(e, first).body, WORK)), [1, 1, 2]);
+  assert.deepEqual([0, 100, 250, 300].map((e) => count(s(e, { carry: 0 }).body, CARRY)), [1, 1, 2, 3]);
+  // With a real income a full spawn is never far away, and few big haulers need less room than many small ones.
+  assert.equal(count(s(100, { energyPerTick: 10, carry: 0 }).body, CARRY), 3);
 });
 
 test('every body the spawn is asked for fits its capacity', () => {
@@ -82,7 +94,9 @@ test('every body the spawn is asked for fits its capacity', () => {
 });
 
 test('a miner has as many WORK parts as fit, up to five', () => {
-  assert.deepEqual([149, 150, 300, 450, 550, 5000].map((e) => count(economy.minerBody(e), WORK)), [0, 1, 2, 4, 5, 5]);
+  assert.deepEqual([199, 200, 300, 450, 550, 5000].map((e) => count(economy.minerBody(e), WORK)), [0, 1, 2, 3, 5, 5]);
+  // One of several hands its energy over, so it needs a CARRY. One that empties the source alone drops it.
+  assert.deepEqual([300, 500, 550].map((e) => count(economy.minerBody(e), CARRY)), [1, 1, 0]);
 });
 
 test('hauling follows the distance and the energy mined', () => {
@@ -113,7 +127,7 @@ test('builders for a tower come before the second source, but not before the fir
   const s = (over) => colony({ sources: [source(), source({ id: 'far', miners: 0 })], hasSites: true, towerSite: true, ...over });
   assert.equal(nextCreep(s({ builders: 2 }), 300).role, 'builder');
   assert.equal(nextCreep(s({ builders: 3 }), 300).role, 'miner');
-  assert.equal(nextCreep(s({ upgraders: 0 }), 300).role, 'upgrader');
+  assert.equal(nextCreep(s({ upgraders: 0 }), 300).role, 'builder');
   assert.equal(nextCreep(s({ sources: [source({ carry: 0 }), source()], harvesters: 1 }), 300).role, 'hauler');
   assert.equal(nextCreep(dead({ hasSites: true, towerSite: true }), 300).role, 'harvester');
 });
@@ -127,9 +141,9 @@ test('builder bodies fit the budget and stop growing at three units', () => {
 
 test('a source is filled to five WORK by several miners, each sized to what is missing', () => {
   const s = colony({ sources: [source({ missingWork: 3 })] });
-  assert.deepEqual(nextCreep(s, 300), { role: 'miner', source: 'near', body: ['work', 'work', 'move'] });
+  assert.deepEqual(nextCreep(s, 300), { role: 'miner', source: 'near', body: ['work', 'work', 'carry', 'move'] });
   s.sources = [source({ miners: 2, missingWork: 1, energyPerTick: 8, carry: 8 })];
-  assert.deepEqual(nextCreep(s, 300), { role: 'miner', source: 'near', body: ['work', 'move'] });
+  assert.deepEqual(nextCreep(s, 300), { role: 'miner', source: 'near', body: ['work', 'carry', 'move'] });
   s.sources = [source({ miners: 3, missingWork: 0, energyPerTick: 10, carry: 9 })];
   assert.equal(nextCreep(s, 300), null);
 });
@@ -155,11 +169,10 @@ test('once a miner that empties the source alone fits, a missing part brings tha
   assert.equal(count(nextCreep(s, 550).body, WORK), 5);
 });
 
-test('extra miners wait for level 2, and for the builders', () => {
-  const s = (over) => nextCreep(colony({ sources: [source({ missingWork: 3 })], ...over }), 300);
-  assert.equal(s({ level: 1 }), null);
-  assert.equal(s({ hasSites: true, builders: 1 }).role, 'builder');
-  assert.equal(s({ hasSites: true, builders: 4 }).role, 'miner');
+test('sources are filled before builders are ordered', () => {
+  const s = (over) => nextCreep(colony({ hasSites: true, ...over }), 300);
+  assert.equal(s({ sources: [source({ missingWork: 3 })] }).role, 'miner');
+  assert.equal(s({}).role, 'builder');
 });
 
 test('builders for a tower are the cheap kind, and others carry more', () => {
@@ -168,9 +181,29 @@ test('builders for a tower are the cheap kind, and others carry more', () => {
   assert.deepEqual(s({}).body, ['work', 'carry', 'carry', 'move', 'move']);
 });
 
-test('while a site is open there are at most 2 upgraders, so the builders get the energy', () => {
+test('while a site is open there are at most 4 upgraders, so the builders get the energy', () => {
   const s = (over) => nextCreep(colony({ pile: 500, upgraderWork: 0, hasSites: true, builders: 4, ...over }), 300);
+  assert.equal(s({ upgraders: 3 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 4 }), null);
+  assert.equal(s({ upgraders: 4, hasSites: false }).role, 'upgrader');
+});
+
+test('while the tower is a site there are at most 2 upgraders, so it stands before a raid', () => {
+  const s = (over) => nextCreep(colony({ pile: 500, upgraderWork: 0, hasSites: true, towerSite: true, builders: 4, ...over }), 300);
   assert.equal(s({ upgraders: 1 }).role, 'upgrader');
   assert.equal(s({ upgraders: 2 }), null);
-  assert.equal(s({ upgraders: 2, hasSites: false }).role, 'upgrader');
+});
+
+test('while a site is open, remote energy that piles up brings more upgraders than 4', () => {
+  const s = (over) => nextCreep(colony({ upgraders: 4, upgraderWork: 4, hasSites: true, builders: 4, ...over }), 300);
+  assert.equal(s({ pile: 1000 }), null);
+  assert.equal(s({ pile: 999, remoteIncome: 5 }), null);
+  assert.equal(s({ pile: 1000, remoteIncome: 5 }).role, 'upgrader');
+  assert.equal(s({ pile: 1000, remoteIncome: 5, upgraders: 6 }), null);
+});
+
+test('a tower site still limits upgraders to 2 when remote energy piles up', () => {
+  const s = (over) => nextCreep(colony({ pile: 1000, remoteIncome: 5, upgraderWork: 4, hasSites: true, towerSite: true, builders: 4, ...over }), 300);
+  assert.equal(s({ upgraders: 1 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 2 }), null);
 });
