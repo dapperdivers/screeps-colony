@@ -5,7 +5,9 @@ const os = require('os');
 const path = require('path');
 const { execFile, execFileSync } = require('child_process');
 const { BOTS, download, main, parseArgs, report } = require('../sim/versus.cjs');
-const { ErrorLog, isError } = require('../sim/score.cjs');
+const { notice } = require('../tools/notice.cjs');
+const { ErrorLog, isError, ownedState } = require('../sim/score.cjs');
+const { controllerEnergy } = require('../sim/compare.cjs');
 
 const SIM = path.join(__dirname, '..', 'sim');
 
@@ -30,8 +32,33 @@ async function play(t, code, ticks) {
 }
 
 const side = (rcl, progress, extra = {}) => ({
-  seed: '1', ticks: 500, rcl, progress, creeps: 3, cpuMax: 5, errors: 0, errorKinds: [],
-  history: [{ tick: 250, rcl: 1, progress: 10 }, { tick: 500, rcl, progress }], ...extra,
+  seed: '1', ticks: 500, rcl, progress, energy: controllerEnergy({ rcl, progress }), rooms: 1, creeps: 3, cpuMax: 5, errors: 0, errorKinds: [],
+  history: [{ tick: 250, rcl: 1, progress: 10, energy: 10, rooms: 1 }, { tick: 500, rcl, progress, energy: controllerEnergy({ rcl, progress }), rooms: 1 }], ...extra,
+});
+
+test('a bot is scored on every room it owns: a reservation and a foreign room add nothing', () => {
+  const home = 'W1N1';
+  const controllers = [
+    { room: home, user: 'us', level: 2, progress: 100 },
+    { room: 'W2N1', user: 'us', level: 1, progress: 40 },
+    { room: 'W3N1', user: null, reservation: { user: 'us' } },
+    { room: 'W4N1', user: 'them', level: 3, progress: 900 },
+  ];
+  const state = ownedState(controllers, 'us', home);
+  assert.equal(state.rooms, 2);
+  assert.equal(state.rcl, 2);
+  assert.equal(state.progress, 100);
+  assert.equal(state.energy, controllerEnergy({ rcl: 2, progress: 100 }) + controllerEnergy({ rcl: 1, progress: 40 }));
+});
+
+test('a lost start room scores 0 for its level, and the other rooms still count', () => {
+  const controllers = [
+    { room: 'W1N1', user: 'them', level: 4, progress: 5 },
+    { room: 'W2N1', user: 'us', level: 2, progress: 70 },
+  ];
+  const state = ownedState(controllers, 'us', 'W1N1');
+  assert.deepEqual(state, { rcl: 0, progress: 0, energy: controllerEnergy({ rcl: 2, progress: 70 }), rooms: 1 });
+  assert.deepEqual(ownedState([], 'us', 'W1N1'), { rcl: 0, progress: 0, energy: 0, rooms: 0 });
 });
 
 test('scored from the world, our colony gets the same result as run.cjs on every map of the bench', async (t) => {
@@ -132,6 +159,11 @@ test('both sides get the same map and ticks, and losing is not a failure', async
   assert.deepEqual(played, [[500, '7'], [500, '7']]);
   assert.match(log.mock.calls[0].arguments[0], /total controller energy +1,100 +300 +-800\n[^]*WINNER: tooangel/);
   assert.equal(await main(['tooangel'], { ...deps, playSide: async () => null }), 1);
+});
+
+test('the rooms line reaches the notice', () => {
+  const text = report('tooangel', side(1, 50), side(2, 100)).join('\n');
+  assert.match(notice('Versus', text), /%0Arooms owned +\d/);
 });
 
 test('the report shows progress over time and the errors', () => {

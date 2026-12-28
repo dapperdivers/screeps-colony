@@ -121,6 +121,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
+- No armed creep comes to a mined room in 20,000 ticks on maps 1, 2 and 3, so the default lab run can't judge how we react
+  to one (#52). The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` outruns a melee creep.
 
 ## Rebuilding a spawn
 

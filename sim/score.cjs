@@ -9,8 +9,22 @@ const { addInvaders } = require('./invaders.cjs');
 const { HOME, generateMap } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
 const { buildMap, loadModules } = require('./world.cjs');
+const { controllerEnergy } = require('./compare.cjs');
 
 const SAMPLE = 250; // ticks between two entries in the history
+
+// What the bot owns, from the controllers of all rooms at one moment. A room it only reserves has no user, so it does not
+// count. The start room's level and progress are 0 if the bot has lost it; the energy and rooms count every owned room.
+function ownedState(controllers, userId, home = HOME) {
+  const owned = controllers.filter((c) => c.user === userId);
+  const start = owned.find((c) => c.room === home);
+  return {
+    rcl: start ? start.level : 0,
+    progress: (start && start.progress) || 0,
+    energy: owned.reduce((sum, c) => sum + controllerEnergy({ rcl: c.level, progress: c.progress }), 0),
+    rooms: owned.length,
+  };
+}
 
 // Other bots catch their own exceptions and print them, so an error is whatever looks like one in the console.
 const isError = (line) => /^ERROR\b|\b[A-Z]?\w*Error\b|\bException\b/.test(line);
@@ -68,10 +82,8 @@ async function score(src, ticks, seed) {
       let sample = null;
       // Taken before the tick runs: this is what the bot sees in it, and what our Memory.stats reports for it.
       if (tick % SAMPLE === 0 || tick === ticks) {
-        const objects = await server.world.roomObjects(HOME);
-        const { user, level, progress } = objects.find((o) => o.type === 'controller');
-        const mine = user === bot.id;
-        sample = { rcl: mine ? level : 0, progress: (mine && progress) || 0, names: await creepNames() };
+        const controllers = await db['rooms.objects'].find({ type: 'controller' });
+        sample = { ...ownedState(controllers, bot.id), names: await creepNames() };
       }
       await server.tick();
       if (sample) {
@@ -81,13 +93,15 @@ async function score(src, ticks, seed) {
       }
       if (tick % 10 === 0 || tick === ticks) cpuMax = Math.max(cpuMax, (await bot.lastUsedCpu) || 0);
     }
-    const { rcl, progress, creeps } = history[history.length - 1];
+    const { rcl, progress, energy, rooms, creeps } = history[history.length - 1];
     return {
       seed,
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
       rcl,
       progress,
+      energy,
+      rooms,
       creeps,
       cpuMax: Number(cpuMax.toFixed(2)),
       errors: errors.total,
@@ -116,4 +130,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { ErrorLog, SAMPLE, isError, score };
+module.exports = { ErrorLog, SAMPLE, isError, ownedState, score };
