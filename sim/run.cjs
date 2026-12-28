@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--level 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide]] [--level 2-8]
 // [--scenario raid|siege|wipe|wipe-creeps] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
+// --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
@@ -11,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const levels = require('./level.cjs');
+const { startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -27,6 +29,11 @@ const out = opt('--json', null);
 const seed = opt('--map', null);
 if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   console.error('--map needs a seed');
+  process.exit(2);
+}
+const wide = args.includes('--wide');
+if (wide && seed === null) {
+  console.error('--wide needs --map: the default room has no neighbors');
   process.exit(2);
 }
 let level = null;
@@ -63,7 +70,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare });
+  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare, wide });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -74,13 +81,16 @@ async function main() {
     const energyAtStart = await levels.energySpent(server, bot);
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
+    const meter = await startMeter(bot);
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
       if (played) await played.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
-      if (i % 10 && i !== ticks) continue;
       const memory = JSON.parse((await bot.memory) || '{}');
+      const sample = i % 10 === 0 || i === ticks;
+      await meter.tick(memory, sample);
+      if (!sample) continue;
       last = memory.stats || last;
       if (last) cpuMax = Math.max(cpuMax, last.cpu);
       deadTicks = last && last.creeps > 0 ? 0 : deadTicks + 10;
@@ -92,6 +102,7 @@ async function main() {
     const objects = await server.world.roomObjects(ROOM);
     const result = {
       ...(seed !== null && { seed }),
+      ...(wide && { wide }),
       ...(level && { level }),
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
@@ -99,6 +110,7 @@ async function main() {
       progress: room ? room.progress : 0,
       creeps: last ? last.creeps : 0,
       cpuMax: Number(cpuMax.toFixed(2)),
+      ...meter.result(),
       maxDeadTicks,
       errors: errors.length,
       // Hits of every container that stands at the end, to see whether repairs keep up. A new one has 250,000.

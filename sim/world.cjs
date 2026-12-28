@@ -54,14 +54,15 @@ async function buildMap(world, map) {
 // Starts a server with the colony from `src` in the default room, or in the world generated from `seed`.
 // Console lines that start with ERROR are collected in `errors`. The caller stops the server.
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
+// With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null }) {
+async function startColony({ src, seed = null, prepare = null, wide = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed);
+    const map = seed === null ? null : generateMap(seed, { wide });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const spawn = map ? map.spawn : { x: 25, y: 25 };
