@@ -124,8 +124,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A plain road tile costs 300 and saves a route with 10 energy per tick about 0.007 per tick: 45,000 ticks to pay back. So
   roads start at level 5 (`src/roads.js`), after what the 20,000-tick maps reach. Starting at level 2 lost up to 2% by tick
   20,000, and the road workers cost more than the tiles. Routes on maps 1, 2 and 3 cross no swamp (#57).
+- At 60,000 ticks on map 1 the level 5 start never built: the energy at the controller peaked at 2,472, under the 2,500
+  it waits for. Starting from 1,500 lost 7.4% and from 500 lost 4.7%, both with more creeps at the end (29 and 28, not
+  24). Check in a run without added energy that a threshold is ever reached (#57; #69 measures other designs).
 - Other `PathFinder` costs change routes, and so the whole game, before any road stands. Changing them for roads that did
   not exist yet moved the score with nothing built, so `src/roads.js` uses them only once a road stands (#57).
+- No armed creep comes to a mined room in 20,000 ticks on maps 1, 2 and 3, so the default lab run can't judge how we react
+  to one (#52). The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` outruns a melee creep.
 
 ## Rebuilding a spawn
 

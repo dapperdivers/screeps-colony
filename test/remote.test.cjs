@@ -15,7 +15,7 @@ class Pos {
   findInRange() { return []; }
 }
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy',
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600 },
@@ -47,6 +47,9 @@ const visible = (over = {}) => {
   const found = { hostiles: [], sources: [{ id: 's', pos: { x: 9, y: 10 } }], ...over };
   Game.rooms.EAST = { name: 'EAST', controller: over.controller && { pos: { x: 9, y: 20 }, ...over.controller }, find: (what) => found[what] };
 };
+
+// Another player's creep. The parts listed are the ones that still work.
+const foreign = (...active) => ({ getActiveBodyparts: (type) => active.filter((p) => p === type).length });
 
 test('home creeps come first, and a remote one is ordered only when home wants nothing', () => {
   world();
@@ -118,9 +121,9 @@ test('rooms owned or reserved by others are left alone, one we reserved is not',
   assert.equal(look({}).role, 'remoteMiner');
 });
 
-test('a room with a hostile is left alone, then scouted before anyone mines there again', () => {
+test('a room with an armed creep is left alone, then scouted before anyone mines there again', () => {
   world();
-  visible({ hostiles: [{}] });
+  visible({ hostiles: [foreign('attack')] });
   remote.run(home());
   assert.equal(next(), null);
   Game.rooms = {};
@@ -132,6 +135,25 @@ test('a room with a hostile is left alone, then scouted before anyone mines ther
   visible();
   remote.run(home());
   assert.equal(next().role, 'remoteMiner');
+});
+
+test('unarmed foreign creeps neither close a room nor keep it closed', () => {
+  const unarmed = [foreign('move'), foreign('work', 'carry', 'move'), foreign('heal', 'move'), foreign()];
+  world();
+  visible({ hostiles: unarmed });
+  remote.run(home());
+  assert.equal(next().role, 'remoteMiner');
+  for (const part of ['attack', 'ranged_attack']) {
+    world();
+    visible({ hostiles: [...unarmed, foreign(part)] });
+    remote.run(home());
+    assert.equal(next(), null);
+    visible({ hostiles: unarmed });
+    Game.time = 1201;
+    rooms.EAST.sources.s.made = 1201;
+    remote.run(home());
+    assert.equal(next().role, 'remoteMiner');
+  }
 });
 
 test('the miner comes first, then haulers for 5 energy per tick over the round trip', () => {

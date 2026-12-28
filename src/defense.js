@@ -19,6 +19,10 @@ function run(room) {
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
+// Whether this creep can hurt others now. Scouts, miners and haulers can't.
+/** @param {Creep} creep */
+const armed = (creep) => creep.getActiveBodyparts(ATTACK) + creep.getActiveBodyparts(RANGED_ATTACK) > 0;
+
 // What a tower's shot does at this distance.
 /** @param {number} distance */
 function towerDamage(distance) {
@@ -102,7 +106,24 @@ function runTower(room, tower, hostiles, target) {
   else if (weakest && Game.time % RAMPART_EVERY === 0) tower.repair(weakest);
 }
 
-// Whether the spawn is about to be lost: fighters are close, and the towers are empty or too weak to stop them.
+// Whether creeps that can dismantle are at the spawn. Any miner has WORK too, so one that is only near it counts once
+// the spawn has lost hits or its rampart is under attack. Ramparts are rarely at full hits, so those say nothing.
+/**
+ * @param {Room} room
+ * @param {StructureSpawn} spawn
+ * @param {Creep[]} close
+ */
+function dismantled(room, spawn, close) {
+  const workers = close.filter((h) => h.getActiveBodyparts(WORK) > 0);
+  if (workers.length === 0) return false;
+  if (spawn.hits < spawn.hitsMax || workers.some((h) => spawn.pos.inRangeTo(h, 1))) return true;
+  const ramparts = room.find(FIND_MY_STRUCTURES, {
+    filter: (s) => s.structureType === STRUCTURE_RAMPART && spawn.pos.isEqualTo(s.pos),
+  });
+  return ramparts.some(({ id }) => room.getEventLog().some((e) => e.event === EVENT_ATTACK && e.data.targetId === id));
+}
+
+// Whether the spawn is about to be lost: fighters or dismantlers are close, and the towers are empty or too weak to stop them.
 /**
  * @param {Room} room
  * @param {StructureTower[]} towers
@@ -113,10 +134,10 @@ function needsSafeMode(room, towers, hostiles) {
   if (!(c.safeModeAvailable > 0) || c.safeMode || c.safeModeCooldown) return false;
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   if (!spawn) return false;
-  const armed = (h) => h.getActiveBodyparts(ATTACK) + h.getActiveBodyparts(RANGED_ATTACK) > 0;
-  if (!hostiles.some((h) => spawn.pos.inRangeTo(h, THREAT_RANGE) && armed(h))) return false;
+  const close = hostiles.filter((h) => spawn.pos.inRangeTo(h, THREAT_RANGE));
+  if (!close.some(armed) && !dismantled(room, spawn, close)) return false;
   const loaded = towers.some((t) => t.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST);
   return !loaded || spawn.hits < spawn.hitsMax / 2;
 }
 
-module.exports = { run, pickTarget, towerDamage };
+module.exports = { run, armed, pickTarget, towerDamage };

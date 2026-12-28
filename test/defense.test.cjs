@@ -5,7 +5,7 @@ Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_STRUCTURES: 'structures', FIND_MY_CREEPS: 'creeps',
   FIND_MY_SPAWNS: 'spawns', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart', STRUCTURE_ROAD: 'road',
   RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10, ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
-  HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
+  WORK: 'work', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
 });
 globalThis.Game = { time: 0 };
@@ -14,12 +14,13 @@ const { run, towerDamage } = require('../src/defense.js');
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 // A room with a spawn at 25,25. `done` lists what the towers and the controller did.
-function setUp({ energy = [], hostiles = [], creeps = [], structures = [], ramparts = [], spawnHits = 5000, controller = {} }) {
+function setUp({ energy = [], hostiles = [], creeps = [], structures = [], ramparts = [], spawnHits = 5000, events = [], controller = {} }) {
   const done = [];
   const found = { hostiles, creeps, structures };
   const position = (x, y) => ({
     x,
     y,
+    isEqualTo: (o) => Boolean(o) && o.x === x && o.y === y,
     inRangeTo: (o, n) => range(o.pos, { x, y }) <= n,
     findClosestByRange: (what, opts = {}) => {
       const all = (Array.isArray(what) ? what : found[what]).filter(opts.filter || (() => true));
@@ -34,8 +35,9 @@ function setUp({ energy = [], hostiles = [], creeps = [], structures = [], rampa
   });
   const spawn = { structureType: 'spawn', pos: position(25, 25), hits: spawnHits, hitsMax: 5000 };
   found.spawns = [spawn];
-  found.mine = [spawn, ...energy.map(tower), ...ramparts.map((hits) => ({ id: `rampart ${hits}`, structureType: 'rampart', hits }))];
+  found.mine = [spawn, ...energy.map(tower), ...ramparts.map((hits) => ({ id: `rampart ${hits}`, structureType: 'rampart', hits, pos: { x: 25, y: 25 } }))];
   run({
+    getEventLog: () => events,
     controller: { safeModeAvailable: 1, activateSafeMode: () => done.push(['safeMode']), ...controller },
     find: (type, opts = {}) => found[type].filter(opts.filter || (() => true)),
   });
@@ -133,6 +135,20 @@ test('safe mode is not spent on distant or unarmed hostiles, or when it is not a
   for (const controller of [{ safeModeAvailable: 0 }, { safeMode: 100 }, { safeModeCooldown: 100 }]) {
     assert.deepEqual(setUp({ hostiles, controller }), []);
   }
+});
+
+test('with empty towers, a creep that dismantles the spawn brings safe mode, one that passes does not', () => {
+  const near = { hostiles: [hostile('dismantler', 26, 26, 'work')] };
+  const far = { hostiles: [hostile('miner', 33, 25, 'work')] };
+  assert.deepEqual(setUp(near), [['safeMode']]);
+  assert.deepEqual(setUp({ ...far, ramparts: [5000] }), []);
+  assert.deepEqual(setUp({ ...far, spawnHits: 4999 }), [['safeMode']]);
+  const events = [{ event: 1, objectId: 'x', data: { targetId: 'rampart 5000' } }];
+  assert.deepEqual(setUp({ ...far, ramparts: [5000], events }), [['safeMode']]);
+  assert.deepEqual(setUp({ hostiles: [hostile('miner', 34, 25, 'work')], spawnHits: 4999 }), []);
+  assert.deepEqual(setUp({ ...near, energy: [1000] }), [['attack', 'dismantler']]);
+  assert.deepEqual(setUp({ ...near, energy: [1000], spawnHits: 2499 }), [['attack', 'dismantler'], ['safeMode']]);
+  assert.deepEqual(setUp({ hostiles: [hostile('spent', 26, 26, 'work', { parts: 0 })] }), []);
 });
 
 test('above the minimum, ramparts are raised one repair in 25 ticks', () => {

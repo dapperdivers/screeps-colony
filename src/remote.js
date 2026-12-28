@@ -3,6 +3,7 @@
 // a creep in it can't be seen.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
+const defense = require('defense');
 const roads = require('roads');
 
 const MIN_CAPACITY = 550; // energy capacity at which the home room can afford remote creeps
@@ -25,7 +26,7 @@ const RESERVE_MARGIN = 100; // ticks a reservation should have left when the nex
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
 const MIN_GAIN = 1; // energy per tick a reservation must bring beyond what its creeps cost
 const MAX_RESERVERS = 3; // reservers in a row that never arrived before a room is left unreserved for RECHECK_TICKS
-// How long a room is left alone after a hostile was seen there, before a scout looks again. Remote mining has to run
+// How long a room is left alone after an armed hostile was seen there, before a scout looks again. Remote mining has to run
 // again within 500 ticks after the room is clear, and the scout, the miner and its way there need the rest.
 const AVOID_TICKS = 200;
 const RECHECK_TICKS = 5000; // when a room somebody else held is looked at again
@@ -100,7 +101,8 @@ function look(room, record) {
   record.seen = Game.time;
   record.scouts = 0;
   record.taken = Boolean(controller && (controller.owner || (controller.reservation && !isMe(controller.reservation.username))));
-  if (room.find(FIND_HOSTILE_CREEPS).length > 0) record.hostile = Game.time;
+  // Unarmed creeps of other players pass through all the time and hurt nobody.
+  if (room.find(FIND_HOSTILE_CREEPS).some(defense.armed)) record.hostile = Game.time;
   else if (Game.time > record.hostile + AVOID_TICKS) delete record.hostile;
   // The last tick of our reservation. Nobody may be there to see it end.
   const reservation = controller && controller.reservation;
