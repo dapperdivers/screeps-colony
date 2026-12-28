@@ -3,10 +3,32 @@ const economy = require('economy');
 
 const HARVEST_PER_WORK = 2;
 const MAX_MINERS = 3; // per source
+// Ticks an upgrader is ordered ahead at most. Without a limit a long swamp way takes longer than a creep lives, every
+// new upgrader would count as dying, and the spawn would order them without end.
+const MOST_AHEAD = 500;
 
 // Paths don't change without new walls, so keep them until the next global reset.
 /** @type {Record<string, { spawn: number, farther: number }>} */
 const distances = {};
+/** @type {Record<string, number>} */
+const ways = {};
+
+// The way of a new upgrader from the spawn to the drop spot, in plain tiles: a swamp tile takes five times as long.
+/**
+ * @param {Room} room
+ * @param {StructureSpawn} spawn
+ */
+function upgraderWay(room, spawn) {
+  const spot = economy.dropSpot(room);
+  const key = `${room.name}:${spawn.pos.x},${spawn.pos.y}:${spot.x},${spot.y}`;
+  if (ways[key] === undefined) {
+    const terrain = room.getTerrain();
+    ways[key] = spawn.pos
+      .findPathTo(spot, { ignoreCreeps: true })
+      .reduce((n, step) => n + (terrain.get(step.x, step.y) & TERRAIN_MASK_SWAMP ? 5 : 1), 0);
+  }
+  return ways[key];
+}
 
 // Ticks before a miner dies at which its replacement must be ordered to arrive in time.
 /**
@@ -46,6 +68,11 @@ function survey(room, spawn) {
   const miners = role('miner');
   const haulers = role('hauler');
   const upgraders = role('upgrader');
+  // A place at the controller stands empty until the next upgrader has been spawned and has walked there, so that one
+  // is ordered ahead. A creep still in the spawn has no ticksToLive and stays.
+  const way = upgraderWay(room, spawn);
+  const due = (c) => c.ticksToLive <= Math.min(MOST_AHEAD, 3 * c.body.length + way * Math.ceil(parts(c, WORK) / parts(c, MOVE)));
+  const staying = upgraders.filter((c) => !due(c));
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -73,8 +100,9 @@ function survey(room, spawn) {
     sources: sources.sort((a, b) => a.distance - b.distance),
     harvesters: role('harvester').length,
     builders: role('builder').length,
-    upgraders: upgraders.length,
-    upgraderWork: work(upgraders),
+    upgraders: staying.length,
+    upgraderWork: work(staying),
+    way,
     places: economy.dropRing(room).places.length,
     pile: economy.controllerPile(room),
     energy: room.energyAvailable,

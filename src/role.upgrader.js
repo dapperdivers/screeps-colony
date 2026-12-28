@@ -6,6 +6,9 @@ const SPARE_PILE = 200; // energy waiting at the controller that justifies one m
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
 const REPAIR_MISSING = 2000; // hits the container at the controller lacks before the upgraders repair it
+// Way from the spawn in plain tiles (swamp counts 5) above which a second MOVE pays: a body with 800 capacity does
+// 7 x (1,500 - 7 x way) of work in its life with one MOVE and 6 x (1,500 - 3 x way) with two.
+const LONG_WAY = 48;
 
 // Stands on one of the upgraders' places and refills in the same tick as it upgrades.
 /** @param {Creep} creep */
@@ -53,7 +56,7 @@ function waitForPlace(creep) {
  * @param {number} capacity
  */
 function first(colony, capacity) {
-  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity) } : null;
+  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way) } : null;
 }
 
 /**
@@ -69,17 +72,22 @@ function more(colony, capacity, mined, plenty) {
   const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, colony.places);
   const income = mined + (colony.remoteIncome || 0);
   if (colony.pile >= SPARE_PILE && colony.upgraderWork < income && colony.upgraders < most) {
-    return { role: 'upgrader', body: upgraderBody(capacity) };
+    return { role: 'upgrader', body: upgraderBody(capacity, colony.way) };
   }
   return null;
 }
 
-// An upgrader parks beside the energy pile, so it needs little CARRY or MOVE.
-/** @param {number} energy */
-function upgraderBody(energy) {
+// An upgrader parks beside the energy pile, so it needs little CARRY, and it walks there only once: one MOVE, and WORK
+// for the rest (#129: +2.3% at 20,000 ticks). On a long way it gets a MOVE for every 4 WORK.
+/**
+ * @param {number} energy
+ * @param {number} [way] plain tiles from the spawn to the drop spot, swamp 5
+ */
+function upgraderBody(energy, way = 0) {
+  const moves = (work) => (way > LONG_WAY ? Math.ceil(work / 4) : 1);
   let work = 0;
-  while (work < 8 && (work + 1) * 100 + 50 + 50 * Math.ceil((work + 1) / 4) <= energy) work++;
-  return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, Math.ceil(work / 4))) : [];
+  while (work < 8 && (work + 1) * 100 + 50 + 50 * moves(work + 1) <= energy) work++;
+  return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, moves(work))) : [];
 }
 
 module.exports = { run: upgradeAtPile, first, more, upgraderBody };
