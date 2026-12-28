@@ -99,6 +99,14 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
+- `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
+  world (#138). It takes 10 to 20 minutes. The score is our controller energy, and a map passes when we keep our spawn.
+  A rival may not play the same twice: average all of `main`'s duels on one base, and play the winner twice.
+  Nine of `main`'s duels on 2393d09 gave 288,000 to 384,000 on map 1, 302,000 to 367,000 on map 2 and 289,000 to
+  362,000 on map 3 (eight runs). A map of one run against its own `main` run said -17% to +34% for the same code, so judge against
+  all of them. Against Hivemind's raider (400 hits, heals 12), at two runs for the first and last: the shooter sized to it
+  with `hurt` kept per creep id +10.8% (in `src/`), `hurt` alone +0.6%. Shooter alone: pairs below 800 capacity -3.8%, at
+  every capacity +1.4% (one run each), with one `MOVE` less at 550 +5.4% (three runs, one on maps 1 and 2 only).
 - The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
   (each costs 0.2 CPU); the mean CPU also moves with the machine. `-` means that a map didn't publish them.
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already

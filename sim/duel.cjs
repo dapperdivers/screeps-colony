@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Puts our colony and an open-source bot into the same world, where they compete for the rooms between them and can
 // attack each other. sim/versus.cjs compares two colonies that never meet; this is where they do.
-// Usage: node sim/duel.cjs <bot> [--ticks n] [--map seed] [--safe n] [--json file]
+// Usage: node sim/duel.cjs <bot> [--ticks n] [--map seed] [--safe n] [--src dir] [--json file]
+// --src is the folder with our colony's code, src/ by default.
 // --safe is how long safe mode protects both homes. New players get 20,000 ticks on the official server. A shorter one
 // shows sooner what happens once it is gone.
 // Exits 0 when the duel finished, whoever won, 1 if it did not finish, and 2 if the arguments are bad or the bot could
@@ -13,11 +14,30 @@ const { ErrorLog, isError } = require('./score.cjs');
 const { addInvaders } = require('./invaders.cjs');
 const { generateArena } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
+const { watchRemote } = require('./meter.cjs');
 const { BOTS, download, parseArgs, run } = require('./versus.cjs');
 const { buildMap, loadModules } = require('./world.cjs');
 
 const SAMPLE = 250; // ticks between two entries in the history
 const SAFE_MODE = 20000;
+const ENERGY_EVERY = 5000; // ticks between two energy lines of the report
+const INVADER_USER = '2'; // the game's own id for its invaders
+
+/**
+ * Who owns or has reserved each room that has a controller: 'ours', 'theirs', 'invaders' or null.
+ * @param {Array<Record<string, any>>} controllers
+ * @param {string[]} ids the user ids of our colony and of the bot
+ * @param {number} now the game time: the engine leaves a reservation that has run out in a room it no longer processes
+ */
+function control(controllers, [ours, theirs], now) {
+  const who = (id) => (id === ours ? 'ours' : id === theirs ? 'theirs' : id === INVADER_USER ? 'invaders' : null);
+  return controllers
+    .map(({ room, user, level, reservation }) => {
+      if (user && level > 0) return { room, owner: who(user) };
+      return { room, reserver: reservation && reservation.endTime > now ? who(reservation.user) : null };
+    })
+    .sort((a, b) => a.room.localeCompare(b.room));
+}
 
 // What a side has in the world. `energy` is all it ever put into controllers, in any room.
 async function state(db, id) {
@@ -57,6 +77,9 @@ async function duel(dirs, { ticks, seed, safe }) {
     await server.start();
 
     const graves = new Set();
+    // Only our colony's Memory: the neighbor rooms that are closed to it.
+    const memory = async () => JSON.parse((await sides[0].bot.memory) || '{}');
+    const remote = watchRemote(await memory());
     const owners = new Map(); // object id -> user id, to know whom an attack hit
     const rooms = Object.keys(map.rooms);
     const { env } = server.common.storage;
@@ -65,6 +88,7 @@ async function duel(dirs, { ticks, seed, safe }) {
       for (const side of sides) side.tick = tick;
       for (const o of await db['rooms.objects'].find({ user: { $in: sides.map((s) => s.bot.id) } })) owners.set(o._id, o.user);
       await server.tick();
+      remote.read(await memory());
       // Damage one side did to the other.
       for (const log of await env.hmget(env.keys.ROOM_EVENT_LOG, rooms)) {
         for (const e of log ? JSON.parse(log) : []) {
@@ -91,6 +115,8 @@ async function duel(dirs, { ticks, seed, safe }) {
     }
     return {
       seed, ticks, safe,
+      ...remote.seen,
+      control: control(await db['rooms.objects'].find({ type: 'controller' }), sides.map((s) => s.bot.id), await server.world.gameTime),
       seconds: Math.round((Date.now() - started) / 1000),
       sides: sides.map(({ home, errors, lost, damage, spawnLostAt, cpuMax, history }) => ({
         home, ...history[history.length - 1], lost, damage, spawnLostAt, cpuMax: Number(cpuMax.toFixed(2)),
@@ -113,7 +139,7 @@ function winner(ours, theirs) {
   return ours.energy > theirs.energy ? 'ours' : 'theirs';
 }
 
-function report(bot, { ticks, seed, safe, sides: [ours, theirs] }) {
+function report(bot, { ticks, seed, safe, closedTicks, control: rooms = [], sides: [ours, theirs] }) {
   const row = (label, a, b) => `${label.padEnd(26)}${String(a).padStart(14)}${String(b).padStart(14)}`;
   const lines = [
     `both in one world for ${ticks} ticks, map ${seed}, safe mode for the first ${safe}`,
@@ -129,6 +155,15 @@ function report(bot, { ticks, seed, safe, sides: [ours, theirs] }) {
     row('max CPU', theirs.cpuMax, ours.cpuMax),
     row('errors', theirs.errors, ours.errors),
   ];
+  for (const [i, { tick, energy }] of (ours.history || []).entries()) {
+    if (tick % ENERGY_EVERY === 0) lines.push(row(`tick ${tick} energy`, n(theirs.history[i].energy), n(energy)));
+  }
+  // A home and a room of it count as one, so a second home can count the same room again.
+  if (closedTicks !== undefined) lines.push(row('neighbor ticks closed', '-', n(closedTicks)));
+  const name = (side) => ({ ours: 'our colony', theirs: bot, invaders: 'invaders' })[side] || 'nobody';
+  for (const { room, owner, reserver } of rooms) {
+    lines.push(`room ${room} at the end: ${owner !== undefined ? `owned by ${name(owner)}` : `reserved by ${name(reserver)}`}`);
+  }
   for (const [name, side] of [[bot, theirs], ['our colony', ours]]) {
     if (!side.errors) continue;
     lines.push('', `errors of ${name}, the most frequent first`);
@@ -143,21 +178,31 @@ function report(bot, { ticks, seed, safe, sides: [ours, theirs] }) {
 function parse(argv) {
   const rest = [...argv];
   let safe = SAFE_MODE;
+  let src;
+  const s = rest.indexOf('--src');
+  if (s >= 0) {
+    const [, v] = rest.splice(s, 2);
+    if (!v || v.startsWith('--')) throw new Error('--src needs a value');
+    src = path.resolve(v);
+  }
   const i = rest.indexOf('--safe');
   if (i >= 0) {
     const [, v] = rest.splice(i, 2);
     if (!/^\d+$/.test(v || '')) throw new Error(`--safe must be a whole number, got "${v}"`);
     safe = Number(v);
   }
-  return { ...parseArgs(rest), safe };
+  return { ...parseArgs(rest), safe, ...(src && { src }) };
 }
+
+// The arguments of the process that plays one duel: our code in `src`, the bot's in `theirs`, the result goes to `out`.
+const playArgs = (src, theirs, { ticks, map, safe }, out) => [__filename, '--play', src, theirs, ticks, map, safe, out].map(String);
 
 async function main(argv) {
   let opts;
   try {
     opts = parse(argv);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run duel -- <bot> [--ticks n] [--map seed] [--safe n] [--json file]\nbots: ${Object.keys(BOTS).join(', ')}`);
+    console.error(`${err.message}\nusage: npm run duel -- <bot> [--ticks n] [--map seed] [--safe n] [--src dir] [--json file]\nbots: ${Object.keys(BOTS).join(', ')}`);
     return 2;
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'duel-'));
@@ -170,9 +215,8 @@ async function main(argv) {
       return 2;
     }
     const out = path.join(tmp, 'out.json');
-    const args = [__filename, '--play', path.join(__dirname, '..', 'src'), theirs, opts.ticks, opts.map, opts.safe, out].map(String);
     try {
-      await run(process.execPath, args, { maxBuffer: 64 * 1024 * 1024 });
+      await run(process.execPath, playArgs(opts.src || path.join(__dirname, '..', 'src'), theirs, opts, out), { maxBuffer: 64 * 1024 * 1024 });
     } catch (err) {
       console.error(`the duel did not finish: ${err.message}`);
       return 1;
@@ -199,4 +243,4 @@ if (require.main === module) {
   } else main(argv).then((code) => (process.exitCode = code));
 }
 
-module.exports = { parse, report, winner };
+module.exports = { SAFE_MODE, control, parse, playArgs, report, winner };

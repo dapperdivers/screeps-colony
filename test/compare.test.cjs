@@ -514,3 +514,56 @@ test('the lab notice of a contest map says when the rival got the room', async (
   const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
   assert.deepEqual([main.rivalFrom, variant.rivalFrom], [6700, null]);
 });
+
+const DUEL = '{ "scenario": "duel", "bot": "hivemind" }';
+
+test('lab.json can ask for a duel against a known bot, with 20,000 ticks of safe mode by default', () => {
+  const opts = parseArgs(['--map', '1', '--ticks', '20000'], DUEL);
+  assert.equal(opts.scenario, 'duel');
+  assert.equal(opts.bot, 'hivemind');
+  assert.equal(opts.safe, 20000);
+  assert.equal(parseArgs(['--map', '1'], '{ "scenario": "duel", "bot": "quorum", "safe": 0 }').safe, 0);
+});
+
+test('a duel needs a known bot and a map, and sets its own start', () => {
+  for (const bot of ['nobody', 'toString', undefined, 1]) {
+    assert.throws(() => parseArgs(['--map', '1'], JSON.stringify({ scenario: 'duel', bot })), /bot in lab\.json must be one of/);
+  }
+  for (const extra of [{ level: 4 }, { gcl: 2 }, { wide: true }, { poor: true }, { reserved: true }, { lapse: true }, { contest: 5 }, { split: true }]) {
+    assert.throws(() => parseArgs(['--map', '1'], JSON.stringify({ scenario: 'duel', bot: 'hivemind', ...extra })), /duel|poor/, JSON.stringify(extra));
+  }
+  assert.throws(() => parseArgs(['--map', '1'], '{ "scenario": "duel", "bot": "hivemind", "safe": -1 }'), /safe in lab\.json/);
+  assert.throws(() => parseArgs([], DUEL), /needs --map/);
+  assert.throws(() => parseArgs([], '{ "bot": "hivemind" }'), /bot in lab\.json needs/);
+  assert.throws(() => parseArgs([], '{ "safe": 5 }'), /safe in lab\.json needs/);
+});
+
+test('a duel downloads the bot once, plays both sides against it and prints no number it did not measure', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const labFile = path.join(dir, 'lab.json');
+  fs.writeFileSync(labFile, DUEL);
+  const lines = [];
+  t.mock.method(console, 'log', (...args) => lines.push(args.join(' ')));
+  t.mock.method(console, 'error', () => {});
+  const side = (energy, spawns) => ({ energy, spawns, rooms: 1, rcl: 3, creeps: 8, lost: 0, damage: 0, cpuMax: 5, errors: 0, errorKinds: [], history: [] });
+  const bots = [];
+  const spawn = async (cmd, args) => {
+    const [, mode, , theirs, , map, safe, out] = args;
+    assert.deepEqual([mode, theirs, map, safe], ['--play', 'bot-src', '1', '20000']);
+    fs.writeFileSync(out, JSON.stringify({ ticks: 500, seed: map, safe: 20000, closedTicks: 7, remoteRaids: 1, control: [], sides: [side(100, 1), side(200, 1)] }));
+    return { status: 0, stdout: '' };
+  };
+  const fetchBot = async (bot) => (bots.push(bot), 'bot-src');
+  assert.equal(await main(['HEAD', '--map', '1', '--ticks', '500'], spawn, labFile, {}, fetchBot), 0);
+  assert.equal(bots.length, 1);
+  assert.doesNotMatch(lines.join('\n'), /NaN|undefined/);
+  const notice = lines.find((l) => l.startsWith(`::notice title=${LAB_TITLE}::`));
+  const numbers = JSON.parse(notice.split('::')[2]);
+  assert.equal(numbers.bot, 'hivemind');
+  assert.equal(numbers.main.pass, true);
+  assert.equal(numbers.variant.closedTicks, 7);
+
+  const fails = async () => { throw new Error('no network'); };
+  await assert.rejects(() => main(['HEAD', '--map', '1'], spawn, labFile, {}, fails), /no network/);
+});

@@ -375,7 +375,7 @@ function look(room, record) {
   if (hostiles.some(defense.armed)) {
     record.hostile = Game.time;
     const before = record.threat;
-    record.threat = fighter.assess(room, hostiles, before);
+    record.threat = fighter.assess(room, hostiles, record);
     // The first of a pair is dead. The other one takes another kind of fighter.
     if (before && before.melee && record.threat && !record.threat.melee) delete record.fighters;
   } else if (record.hostile) {

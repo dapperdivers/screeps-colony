@@ -178,7 +178,7 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario`; the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -196,6 +196,9 @@ side, so five take as long as one. A `lab.json` on the branch changes the run: `
 Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
 for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"). The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
+`{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one world
+(`sim/duel.cjs`), with safe mode on both homes for `safe` ticks (20,000 by default). The bots are those of
+`npm run versus`. The score is our controller energy, and a map passes when we still have a spawn.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
@@ -213,7 +216,8 @@ npm run duel -- tooangel --ticks 3000 --safe 500      # both in one world, able 
 `npm run versus` downloads an open-source bot at a pinned commit into a temp folder, plays it and `src/` on the same
 generated map, each in its own world, and prints both results side by side. Both are scored from the controller in the
 world. It exits 0 whoever wins, 1 if a side did not finish, and 2 if the arguments are bad or the download failed.
-`--json <file>` writes both results, with the errors and the progress over time.
+`--json <file>` writes both results, with the errors and the progress over time. `npm run duel` takes `--src <dir>` to play
+another folder than `src/`.
 
 ## Going live
 
