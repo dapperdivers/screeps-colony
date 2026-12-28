@@ -7,10 +7,11 @@ The owner sets these. Knights never edit this file.
 1. **Grow:** reach controller level 3 within 20,000 ticks on every test map.
 2. **Survive:** beat a raid without safe mode.
 3. **Compete:** out-score an open-source bot in a world with several rooms.
+4. **Go live:** run on the official server. Live since 2026-12-27 in a novice area on shard3. Merges that beat the live
+   version upload themselves (Deploy), and issue #48 shows how the colony is doing there, hour by hour.
 
 ## Now
 
-4. **Go live:** run on the official server. The owner starts this one: skip it when you choose work.
 5. **Beat every rival:** out-score every bot in the Versus workflow at 20,000 ticks on maps 1, 2 and 3 by at least 25%.
    Hivemind is the one to catch. One match can be luck, because some bots play at random: judge by the average of the
    last three Versus runs. A bot that prints errors all the time or never gets past level 2 doesn't count as beaten.
@@ -43,7 +44,7 @@ neighbor rooms add sources on top. Give both numbers in the colony log: the scor
 
 ## How a cycle works
 
-Every three hours, screeps-lead reads the latest benchmarks, checks whether merged changes delivered what they promised,
+Every half hour, screeps-lead reads the latest benchmarks, checks whether merged changes delivered what they promised,
 and files up to three issues for the biggest bottlenecks. Each issue carries a prediction:
 
 > **Prediction:** total controller energy at 20,000 ticks goes from 175,663 to at least 228,000.
