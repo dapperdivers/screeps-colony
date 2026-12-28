@@ -144,3 +144,14 @@ test('a failing run says why in an error on stderr, in GitHub Actions only, and 
   assert.ok(['never upgraded', 'fewer than 3 creeps', 'dead for 50 ticks', 'scenario {'].every((why) => line.includes(why)), 'a reason is missing');
   assert.ok(!plain.stderr.includes('::error'), 'an error line without GITHUB_ACTIONS');
 });
+
+test('a run that crashes says why in an error on stderr too', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-colony-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), '30', '--src', path.join(dir, 'missing')];
+  const { err, stderr } = await run(args, { env: { ...process.env, GITHUB_ACTIONS: 'true' } });
+  assert.equal(err.code, 1);
+  // Not printed on a mismatch: GitHub would take the line for a real error.
+  const line = stderr.split('\n').find((l) => l.startsWith('::error title=Simulator::'));
+  assert.ok(line && line.includes('::map default, 30 ticks: the run crashed: Error: ENOENT'), 'no error line for the crash');
+});

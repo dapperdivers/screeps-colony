@@ -1,7 +1,7 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { run: child } = require('./child.cjs');
 
 // Screeps modules load each other by bare name.
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
@@ -149,13 +149,12 @@ const { ROOM, startColony } = require('./sim/world.cjs');
   process.exit(0);
 })();`;
 
-const simulate = (leftovers) => new Promise((resolve, reject) => {
+const simulate = async (leftovers) => {
   const options = { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 };
-  execFile(process.execPath, ['-e', colony(leftovers)], options, (err, stdout, stderr) => {
-    if (err || stderr) reject(err || new Error(stderr));
-    else resolve(JSON.parse(stdout));
-  });
-});
+  const { err, stdout, stderr } = await child(['-e', colony(leftovers)], options);
+  if (err || stderr) throw err || new Error(stderr);
+  return JSON.parse(stdout);
+};
 
 test('in the game, what two old homes left is gone after the first tick and costs the new colony nothing', async () => {
   const [fresh, respawned] = await Promise.all([simulate(null), simulate(LEFTOVERS)]);

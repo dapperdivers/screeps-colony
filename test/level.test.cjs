@@ -1,7 +1,7 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { run: child } = require('./child.cjs');
 const C = require('@screeps/common/lib/constants');
 const { STORAGE_START, finish, parseLevel, standing } = require('../sim/level.cjs');
 
@@ -12,11 +12,10 @@ const BAD = [undefined, '', '0', '1', '9', '5.5', '-5', '10', 'five', '--map'];
 const controller = (level) => ({ _id: 'c', type: 'controller', user: 'us', level, x: 40, y: 40 });
 const site = (structureType, x = 10) => ({ _id: `site-${x}`, type: 'constructionSite', structureType, user: 'us', room: 'W0N1', x, y: 10, progress: 0, progressTotal: 5000, name: 'Spawn2' });
 const room = (level, ...objects) => ({ objects: [controller(level), ...objects], terrain: '0'.repeat(2500), gameTime: 100 });
-const node = (...args) => new Promise((resolve) => {
-  execFile(process.execPath, args, { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
-    resolve({ code: err ? err.code : 0, stdout, stderr });
-  });
-});
+const node = async (...args) => {
+  const { err, stdout, stderr } = await child(args, { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 });
+  return { code: err ? err.code : 0, stdout, stderr };
+};
 const run = (script, ...args) => node(path.join('sim', script), ...args);
 
 test('--level takes whole numbers from 2 to 8 only', () => {
