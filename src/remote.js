@@ -1,7 +1,7 @@
 // Mines the sources of neighbor rooms. A scout finds them once; then each gets one miner and enough haulers for its
 // distance, nearest source first. Everything known about these rooms is in Memory.remote[home], because a room without
 // a creep in it can't be seen.
-// From level 4 on the rooms behind the neighbors are mined too. Such a record keeps `via`, the neighbor on the way, and
+// From level 4 on, or 3 where the neighbors offer little, the rooms behind them are mined too. Such a record keeps `via`, the neighbor on the way, and
 // is shut while that one is closed.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
@@ -12,6 +12,8 @@ const situation = require('situation');
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined too
+const POOR_FAR_LEVEL = 3; // and from here on where the neighbors have few sources to offer
+const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
@@ -98,6 +100,18 @@ function growing(room) {
   }
 }
 
+// The controller level from which the rooms behind the neighbors are mined. Invaders don't count: a room they close for a
+// while is still free, or the answer would change with every raid. Until every neighbor has been seen, it is the usual one.
+/**
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {string[]} near the neighbors of the home
+ */
+function farLevel(rooms, near) {
+  if (!near.every((name) => rooms[name]?.seen)) return FAR_LEVEL;
+  const free = near.filter((name) => !rooms[name].taken).reduce((n, name) => n + Object.keys(rooms[name].sources || {}).length, 0);
+  return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
+}
+
 // Keeps the records of the remote rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
@@ -105,7 +119,7 @@ function run(room) {
   const rooms = roomsOf(room.name);
   const near = Object.values(Game.map.describeExits(room.name) || {});
   for (const name of near) rooms[name] = rooms[name] || { scouts: 0 };
-  if (room.controller.level >= FAR_LEVEL) {
+  if (room.controller.level >= farLevel(rooms, near)) {
     for (const via of near) {
       if (!rooms[via].seen) continue;
       for (const name of Object.values(Game.map.describeExits(via) || {})) {
@@ -239,6 +253,7 @@ const parts = (creep, type) => creep.body.filter((p) => p.type === type).length;
 function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
+  const farFrom = farLevel(rooms, Object.values(Game.map.describeExits(room.name) || {}));
   /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
   const sources = [];
   /** @type {string[]} */
@@ -252,7 +267,7 @@ function survey(room) {
   for (const name in rooms) {
     const record = rooms[name];
     if (record.via) {
-      if (room.controller.level < FAR_LEVEL || shut(rooms, record)) continue;
+      if (room.controller.level < farFrom || shut(rooms, record)) continue;
       far.add(name);
     }
     // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
