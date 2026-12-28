@@ -76,7 +76,9 @@ jobs:
               | { at: $at, shard: $shard, room: .key, tick: ($s.tick | n), age: ($time - ($s.tick | n)),
                   rcl: (.value.rcl | n), progress: (.value.progress | n), energy: (.value.energy | n),
                   capacity: (.value.capacity | n), creeps: ($s.creeps | n), hostiles: (.value.hostiles | n),
-                  cpu: (($s.cpu | n) * 10 | round / 10), bucket: ($s.bucket | n) }' stats.json >> rooms.jsonl || continue
+                  cpu: (($s.cpu | n) * 10 | round / 10), bucket: ($s.bucket | n),
+                  ground: (.value.ground | n | round), decay: (.value.decay | n | round), stored: (.value.stored | n | round),
+                  posture: (.value.posture as $p | if (["rebuild", "defend", "fortify", "grow"] | index([$p])) then $p else "-" end) }' stats.json >> rooms.jsonl || continue
           done
 
           state=ok
@@ -94,9 +96,11 @@ jobs:
           # The issue: the state on top, then the last rows. Old rows are kept only if they look exactly like
           # the ones written here.
           repo="repos/$GITHUB_REPOSITORY/issues/$ISSUE"
-          row='^\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| [A-Za-z0-9]+ \| [EW][0-9]+[NS][0-9]+ \|( [0-9./-]+ \|){9}$'
-          gh api "$repo" --jq '.body // ""' | tr -d '\r' | grep -E "$row" > rows.txt || true
-          jq -r '"| \(.at) | \(.shard) | \(.room) | \(.tick) | \(.age) | \(.rcl) | \(.progress) | \(.energy)/\(.capacity) | \(.creeps) | \(.hostiles) | \(.cpu) | \(.bucket) |"' rooms.jsonl >> rows.txt
+          row='^\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| [A-Za-z0-9]+ \| [EW][0-9]+[NS][0-9]+ \|( [0-9./-]+ \|){9}(( [0-9-]+ \|){3} [a-z-]+ \|)?$'
+          gh api "$repo" --jq '.body // ""' | tr -d '\r' | grep -E "$row" > old.txt || true
+          # Rows from before the last four columns existed get dashes there.
+          awk -F'|' 'NF == 14 { $0 = $0 " - | - | - | - |" } { print }' old.txt > rows.txt
+          jq -r '"| \(.at) | \(.shard) | \(.room) | \(.tick) | \(.age) | \(.rcl) | \(.progress) | \(.energy)/\(.capacity) | \(.creeps) | \(.hostiles) | \(.cpu) | \(.bucket) | \(.ground) | \(.decay) | \(.stored) | \(.posture) |"' rooms.jsonl >> rows.txt
           {
             echo "The Live workflow rewrites this every hour from the game's \`Memory.stats\`. Not a work item: never label it \`rt:ready\`, and don't edit it."
             echo
@@ -104,10 +108,10 @@ jobs:
             echo
             echo "Read at $now UTC. Global control level $(jq .gcl me.json), CPU limit $(jq .cpu me.json)."
             echo
-            echo "Newest last. Stats age is how many ticks ago the code last wrote its numbers. Progress is the controller's, within its level. CPU is what the last tick used."
+            echo "Newest last. Stats age is how many ticks ago the code last wrote its numbers. Progress is the controller's, within its level. CPU is what the last tick used. Ground is energy lying loose, rots is how much of it is lost per tick, and stored is what containers and storage hold, at home and in the neighbor rooms we can see. Posture is what the colony has decided to do."
             echo
-            echo "| Time (UTC) | Shard | Room | Tick | Stats age | Level | Progress | Energy | Creeps | Hostiles | CPU | Bucket |"
-            echo "|---|---|---|---|---|---|---|---|---|---|---|---|"
+            echo "| Time (UTC) | Shard | Room | Tick | Stats age | Level | Progress | Energy | Creeps | Hostiles | CPU | Bucket | Ground | Rots | Stored | Posture |"
+            echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
             tail -n "$KEEP" rows.txt
           } > body.md
           gh api -X PATCH "$repo" -F body=@body.md > /dev/null
