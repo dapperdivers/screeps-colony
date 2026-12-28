@@ -469,6 +469,13 @@ test('--poor and "poor" in lab.json need a map, and go with neither wide nor the
   assert.throws(() => parseArgs(['--map', '1'], '{"poor":1}'), /poor in lab\.json/);
 });
 
+test('--split and "split" in lab.json need the poor map', () => {
+  assert.equal(parseArgs(['--map', '1', '--poor', '--split']).split, true);
+  assert.equal(parseArgs(['--map', '1'], '{"poor":true,"split":true}').split, true);
+  assert.throws(() => parseArgs(['--map', '1', '--split']), /--split needs --poor/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"split":1}'), /split in lab\.json/);
+});
+
 test('--lapse and "lapse" in lab.json need the poor map, and go without reserved', () => {
   assert.equal(parseArgs(['--map', '1', '--poor', '--lapse']).lapse, true);
   assert.equal(parseArgs(['--map', '1'], '{"poor":true,"lapse":true}').lapse, true);

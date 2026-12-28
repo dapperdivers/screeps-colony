@@ -83,13 +83,13 @@ async function buildMap(world, map) {
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false, split = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed, { wide, poor, reserved, lapse });
+    const map = seed === null ? null : generateMap(seed, { wide, poor, reserved, lapse, split });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const spawn = map ? map.spawn : { x: 25, y: 25 };

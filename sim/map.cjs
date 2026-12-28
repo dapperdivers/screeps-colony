@@ -175,8 +175,8 @@ function addOuterExit(rng, room, { side, from }) {
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
 // With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
 // behind it. The home room and the neighbors are the same either way.
-function generateMap(seed, { wide = false, poor = false, reserved = false, lapse = false } = {}) {
-  if (poor) return generatePoor(seed, { reserved, lapse });
+function generateMap(seed, { wide = false, poor = false, reserved = false, lapse = false, split = false } = {}) {
+  if (poor) return generatePoor(seed, { reserved, lapse, split });
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -216,8 +216,8 @@ function generateMap(seed, { wide = false, poor = false, reserved = false, lapse
 // Two neighbors: one with two sources that another player owns, one with one free source. Behind the free one lies a
 // room to mine, as on a wide map. With `reserved` the rival reserves the free neighbor too, and the terrain is the same.
 // With `lapse` the rival owns that far room, and `lapse` in the result names the free neighbor, which it reserves for a
-// while during the run (sim/world.cjs).
-function generatePoor(seed, { reserved = false, lapse = false } = {}) {
+// while during the run (sim/world.cjs). With `split` walls cut the free neighbor in two (splitRoom).
+function generatePoor(seed, { reserved = false, lapse = false, split = false } = {}) {
   const rng = random(`${seed}/poor`);
   const mineralRng = random(`${seed}/poor/minerals`);
   const sides = Object.keys(SIDES);
@@ -250,7 +250,44 @@ function generatePoor(seed, { reserved = false, lapse = false } = {}) {
   rooms[SIDES[free.side].outer] = outer;
   if (lapse) outer.objects.find((o) => o.type === 'controller').taken = true;
   rooms[SIDES[free.side].far] = addOuterExit(rng, outer, next).behind;
+  // Last, and without random numbers: everything else is as without it.
+  if (split) splitRoom(rooms[HOME], near, free);
   return { spawn: { x: spawn.x, y: spawn.y }, rooms, ...(lapse && { lapse: SIDES[free.side].room }) };
+}
+
+// Cuts a neighbor in two, as on the live map (#120): the entrance from home, `side` with the tiles `from` to `to`, now
+// ends in a pocket 8 deep, and a second entrance beside it leads to the rest of the room. The game's own path from the
+// pocket to the room behind leads back through home. A wall under an object is left out.
+function splitRoom(home, near, { side, from, to }) {
+  // Changes a room's terrain, in tiles counted along a side and away from it.
+  const carve = (room, tileSide, dig) => {
+    const tiles = [...room.terrain];
+    const busy = new Set(room.objects.map(({ x, y }) => y * SIZE + x));
+    const at = (i, depth) => {
+      const [x, y] = SIDES[tileSide].tile(i, depth);
+      return y * SIZE + x;
+    };
+    const get = (i, depth) => Number(tiles[at(i, depth)]);
+    dig(get, (i, depth, value) => {
+      if (!busy.has(at(i, depth))) tiles[at(i, depth)] = String(value);
+    });
+    room.terrain = tiles.join('');
+  };
+  const second = from >= 14 ? 6 : 40;
+  const entrance = (get, set) => {
+    for (let i = second; i < second + 4; i++) {
+      for (let depth = 0; depth < 25; depth++) {
+        if (depth === 0 || get(i, depth) === WALL) set(i, depth, PLAIN);
+      }
+    }
+  };
+  carve(home, side, entrance);
+  carve(near, SIDES[side].opposite, (get, set) => {
+    for (let i = from - 2; i <= to + 2; i++) {
+      for (let depth = 1; depth <= 9; depth++) set(i, depth, i < from || i > to || depth === 9 ? WALL : PLAIN);
+    }
+    entrance(get, set);
+  });
 }
 
 // The same room seen in a mirror: left becomes right.

@@ -727,6 +727,8 @@ function rings(far = farRecord(), near = {}) {
   if (far) rooms.FAR = far;
   staff(13);
 }
+// The way of a scout, as findWay() leaves it.
+const way = (via, over = {}) => ({ x: 25, y: 25, via, made: 990, distance: 90, path: [['HOME', '48104910'], [via, '00100110'], ['FAR', '0010']], ...over });
 const staffFar = () => {
   add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source: 'f' } });
   add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source: 'f' }, body: body(['carry', 50]) });
@@ -743,6 +745,9 @@ test('a room behind a neighbor is scouted and mined at level 4 and not at level 
   // Home and the neighbors are never recorded as rooms behind a neighbor.
   assert.deepEqual(Object.keys(rooms), ['EAST', 'NORTH', 'FAR']);
   assert.deepEqual(rooms.FAR, { scouts: 0, via: 'EAST' });
+  // No scout before its way has been searched.
+  assert.equal(nextAt(), null);
+  rooms.FAR.way = way('EAST');
   assert.equal(rooms.EAST.via, undefined);
   assert.equal(rooms.NORTH.via, undefined);
   assert.equal(nextAt(550, 3), null);
@@ -784,7 +789,7 @@ test('the rooms behind the neighbors are staffed before a neighbor is reserved',
 });
 
 test('nothing is ordered behind the neighbors while CPU is short, and the neighbors go on', () => {
-  for (const far of [farRecord(), { scouts: 0, via: 'EAST' }]) {
+  for (const far of [farRecord(), { scouts: 0, via: 'EAST', way: way('EAST') }]) {
     rings(far);
     Game.cpu.bucket = 4999;
     assert.equal(nextAt(), null);
@@ -997,13 +1002,156 @@ test('a raid does not change the way in', () => {
   assert.equal(rooms.CORNER.via, 'NORTH');
 });
 
-test('a scout for a far room leaves home by way of the neighbor, not by a path of the game\'s choice', () => {
-  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { scouts: 1, via: 'WEST' } });
+// PathFinder as findWay() sees it: `ways` names the neighbors with a way through. The others come back incomplete.
+function finder(ways, tiles = [[49, 10, 'HOME'], [0, 10, 'WEST'], [10, 0, 'WEST'], [10, 49, 'CORNER']]) {
+  const searched = [];
+  globalThis.PathFinder = {
+    CostMatrix: class { set() {} },
+    search: (from, goal, { roomCallback }) => {
+      const via = ['NORTH', 'WEST', 'EAST'].find((name) => roomCallback(name) !== false);
+      searched.push([via, goal.range]);
+      if (!ways.includes(via)) return { path: [], cost: 0, incomplete: true };
+      const path = tiles.map(([x, y, room]) => new Pos(x, y, room === 'WEST' ? via : room));
+      return { path, cost: path.length, incomplete: false };
+    },
+  };
+  return searched;
+}
+// The colony at tick `time` with a spawn that costs() can be asked about.
+function runAt(time, level = 4) {
+  Game.time = time;
+  const spawn = { pos: new Pos(20, 20, 'HOME') };
+  const room = { ...at4(550, level), find: (what) => (what === 'spawns' ? [spawn] : []) };
+  remote.run(room);
+}
+const scoutsNow = () => remote.survey(at4(550)).scout.filter((room) => room === 'CORNER');
+
+test('the way of a scout is searched before one is ordered, one per tick', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'WEST' } });
+  assert.deepEqual(scoutsNow(), []);
+  const searched = finder(['WEST']);
+  runAt(20001);
+  assert.deepEqual(searched, [['WEST', 24]]);
+  assert.deepEqual(rooms.CORNER.way.path.map(([room]) => room), ['HOME', 'WEST', 'CORNER']);
+  assert.deepEqual(scoutsNow(), ['CORNER']);
+  runAt(20002);
+  assert.equal(searched.length, 1);
+  // Buildings can close a way: it is searched again, but not while a scout walks it.
+  add('scout', { memory: { role: 'scout', home: 'HOME', room: 'CORNER' } });
+  runAt(20501);
+  assert.equal(searched.length, 1);
+  creeps = Game.creeps = {};
+  runAt(20502);
+  assert.equal(searched.length, 2);
+});
+
+test('the scout follows its way through a split neighbor, past the pocket', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'WEST' } });
+  // Into WEST, back through HOME's side of the border, and into WEST's other part.
+  finder(['WEST'], [[49, 20, 'HOME'], [0, 20, 'WEST'], [1, 20, 'WEST'], [1, 0, 'WEST'], [1, 49, 'CORNER']]);
+  runAt(30001);
+  const did = [];
+  const scout = { memory: { role: 'scout', home: 'HOME', room: 'CORNER' }, fatigue: 0, move: (to) => did.push(to), suicide: () => {} };
+  const step = (x, y, room) => {
+    Game.time++;
+    Object.assign(scout, { pos: new Pos(x, y, room), room: { name: room } });
+    remote.act(scout);
+    return did.pop();
+  };
+  assert.equal(step(0, 20, 'WEST'), '1,20');
+  assert.equal(step(1, 20, 'WEST'), '1,0');
+  assert.equal(step(1, 49, 'CORNER'), undefined);
+});
+
+test('without a way through any neighbor no scout is ordered, and settle does not wait', () => {
+  live({ NORTH: reservedBy(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'NORTH' } });
+  const searched = finder([]);
+  assert.equal(remote.unseen(rooms, rooms.CORNER), true);
+  runAt(40001);
+  // The other neighbor that borders it is tried next.
+  assert.equal(rooms.CORNER.via, 'WEST');
+  runAt(40002);
+  assert.deepEqual(searched.map(([via]) => via), ['NORTH', 'WEST']);
+  runAt(40003);
+  runAt(45001);
+  assert.equal(searched.length, 2);
+  assert.deepEqual(scoutsNow(), []);
+  assert.equal(remote.unseen(rooms, rooms.CORNER), false);
+  // After a long while both get a new try.
+  runAt(45002);
+  runAt(45003);
+  assert.deepEqual(searched.map(([via]) => via), ['NORTH', 'WEST', 'WEST', 'NORTH']);
+});
+
+test('a neighbor without a way gives way to the other one', () => {
+  live({ NORTH: reservedBy(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'NORTH' } });
+  finder(['WEST']);
+  runAt(50001);
+  runAt(50002);
+  assert.deepEqual([rooms.CORNER.via, rooms.CORNER.failed, scoutsNow()], ['WEST', undefined, ['CORNER']]);
+});
+
+test('a room given up is tried again after 5,000 ticks, with one scout', () => {
+  world(null);
+  remote.run(home());
+  for (let i = 0; i < 3; i++) remote.ordered('HOME', { role: 'scout', room: 'EAST' });
+  assert.deepEqual([scoutedAt(5999), scoutedAt(6000)], [false, true]);
+  remote.ordered('HOME', { role: 'scout', room: 'EAST' });
+  assert.deepEqual([scoutedAt(6001), scoutedAt(10999), scoutedAt(11000)], [false, false, true]);
+  // Nothing waits for these later tries.
+  assert.equal(remote.unseen(rooms, rooms.EAST), false);
+});
+
+test('a record from before `scoutAt` with 3 lost scouts gets a new try', () => {
+  world({ scouts: 3 });
+  assert.equal(next().role, 'scout');
+  assert.equal(remote.unseen(rooms, rooms.EAST), false);
+});
+
+// A route that crosses home twice: the two parts of the neighbor join only through it.
+const TWICE = [[48, 10, 'HOME'], [49, 10, 'HOME'], [0, 10, 'WEST'], [0, 30, 'WEST'], [49, 30, 'HOME'], [49, 40, 'HOME'], [0, 40, 'WEST'], [10, 0, 'CORNER']];
+
+test('a new scout beside the spawn takes the first stretch of a route that crosses home twice', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'WEST' } });
+  finder(['WEST'], TWICE);
+  runAt(60001);
   const goals = [];
-  const at = (room) => remote.act({ memory: { role: 'scout', home: 'HOME', room: 'CORNER' }, room: { name: room }, moveTo: (pos) => goals.push(pos.roomName) });
-  at('HOME');
-  at('WEST');
-  assert.deepEqual(goals, ['WEST', 'CORNER']);
+  const scout = { memory: { role: 'scout', home: 'HOME', room: 'CORNER' }, fatigue: 0, move: () => {}, moveTo: (to) => goals.push([to.x, to.y]) };
+  const at = (x, y, room) => {
+    Game.time++;
+    Object.assign(scout, { pos: new Pos(x, y, room), room: { name: room } });
+    remote.act(scout);
+  };
+  at(20, 21, 'HOME');
+  assert.deepEqual(goals, [[49, 10]]);
+  // Past the first stretch and off the route back home: now the second one.
+  at(0, 30, 'WEST');
+  at(40, 30, 'HOME');
+  assert.deepEqual(goals[1], [49, 40]);
+});
+
+test('a scout that gets no further has the way searched once more, and then dies', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'WEST' } });
+  const searched = finder(['WEST']);
+  runAt(70001);
+  let dead = false;
+  const scout = {
+    memory: { role: 'scout', home: 'HOME', room: 'CORNER' }, fatigue: 0, pos: new Pos(20, 20, 'HOME'), room: { name: 'HOME' },
+    move: () => {}, moveTo: () => {}, suicide: () => (dead = true),
+  };
+  Game.rooms.HOME = { name: 'HOME', find: (what) => (what === 'spawns' ? [{ pos: new Pos(20, 20, 'HOME') }] : []) };
+  const until = (time) => {
+    while (Game.time < time && !dead) {
+      Game.time++;
+      remote.act(scout);
+    }
+  };
+  until(70052);
+  assert.deepEqual([searched.length, dead], [1, false]);
+  until(70053);
+  assert.deepEqual([searched.length, dead], [2, false]);
+  until(71000);
+  assert.deepEqual([searched.length, dead, Game.time < 70110], [2, true, true]);
 });
 
 // EAST as a scout finds it at tick 1000 with this controller, then nobody there.

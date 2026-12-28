@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse]]] [--level 2-8] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]]] [--level 2-8] [--gcl 2-8]
 // [--scenario raid|siege|wipe|wipe-creeps|wipe-late] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
 // --reserved, with --poor, also has that player reserve the free neighbor.
 // --lapse, with --poor, has it own the room behind the free one, and reserve the free one from tick 5,000 to 6,600.
+// --split, with --poor, cuts the free neighbor in two with walls.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
@@ -46,6 +47,11 @@ if (reserved && !poor) {
   console.error('--reserved needs --poor');
   process.exit(2);
 }
+const split = args.includes('--split');
+if (split && !poor) {
+  console.error('--split needs --poor');
+  process.exit(2);
+}
 const lapse = args.includes('--lapse');
 if (lapse && (!poor || reserved)) {
   console.error(reserved ? '--lapse cannot be combined with --reserved' : '--lapse needs --poor');
@@ -71,7 +77,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse]]] [--level 2-8] [--gcl 2-8] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]]] [--level 2-8] [--gcl 2-8] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -104,7 +110,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse });
+  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, split });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -148,6 +154,7 @@ async function main() {
       ...(poor && { poor }),
       ...(reserved && { reserved }),
       ...(lapse && { lapse }),
+      ...(split && { split }),
       ...(level && { level }),
       ...(gcl && { gcl }),
       ticks,
