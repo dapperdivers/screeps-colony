@@ -1154,6 +1154,46 @@ test('a scout that gets no further has the way searched once more, and then dies
   assert.deepEqual([searched.length, dead, Game.time < 70110], [2, true, true]);
 });
 
+test('two neighbors that players walled off do not take turns for good', () => {
+  live({ NORTH: reservedBy(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'NORTH' } });
+  Object.assign(globalThis, { OBSTACLE_OBJECT_TYPES: [], FIND_STRUCTURES: 'allStructures', FIND_CONSTRUCTION_SITES: 'allSites' });
+  // The walls show only while somebody is in the neighbor: unseen, the search finds a way through it.
+  finder(['NORTH', 'WEST']);
+  const { search } = globalThis.PathFinder;
+  globalThis.PathFinder.search = (from, goal, options) => {
+    const via = ['NORTH', 'WEST'].find((name) => options.roomCallback(name) !== false);
+    return Game.rooms[via] ? { path: [], cost: 0, incomplete: true } : search(from, goal, options);
+  };
+  const HOME = { name: 'HOME', find: (what) => (what === 'spawns' ? [{ pos: new Pos(20, 20, 'HOME') }] : []) };
+  const controller = { pos: { x: 9, y: 20 }, reservation: { username: 'other', ticksToEnd: 5000 } };
+  const orders = [];
+  let scout = null;
+  let blocked = 0;
+  for (let time = 100001; time <= 120000; time++) {
+    Game.rooms = { HOME };
+    // The scout gets no further than the neighbor, which it sees.
+    const via = scout && scout.room.name;
+    if (via) Game.rooms[via] = { name: via, controller, find: () => [], getEventLog: () => [] };
+    runAt(time);
+    if (scout) remote.act(scout);
+    else if (scoutsNow().length > 0) {
+      remote.ordered('HOME', { role: 'scout', room: 'CORNER' });
+      orders.push(time);
+      const name = rooms.CORNER.via;
+      scout = {
+        memory: { role: 'scout', home: 'HOME', room: 'CORNER' }, fatigue: 0, pos: new Pos(1, 1, name), room: { name },
+        move: () => {}, moveTo: () => {}, suicide: () => (scout = null),
+      };
+    }
+    if (remote.unseen(rooms, rooms.CORNER)) blocked++;
+  }
+  // Three scouts, then one every 5,000 ticks, and settle waits for the first three only.
+  assert.equal(orders.length, 6);
+  assert.ok(orders.slice(3).every((time, i) => time - orders[i + 2] >= 5000), `${orders}`);
+  assert.ok(blocked < 200, `${blocked}`);
+  assert.equal(remote.unseen(rooms, rooms.CORNER), false);
+});
+
 // EAST as a scout finds it at tick 1000 with this controller, then nobody there.
 function seenHeld(controller) {
   world();

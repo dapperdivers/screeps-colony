@@ -285,7 +285,12 @@ function findWay(home, rooms, name) {
   const other = exits(home.name).find(
     (via) => !record.failed.includes(via) && rooms[via]?.seen && !lost(via, rooms[via]) && exits(via).includes(name),
   );
-  if (other) reroute(record, other);
+  if (!other) return;
+  // The lost scouts still count, or two neighbors that players walled off would take turns for good: a way is found
+  // through the one nobody is in, and none of the scouts arrives.
+  const { scouts } = record;
+  reroute(record, other);
+  record.scouts = scouts;
 }
 
 // The old routes cross the old neighbor, so they are searched again.
