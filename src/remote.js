@@ -119,7 +119,10 @@ function look(room, record) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   if (hostiles.some(defense.armed)) {
     record.hostile = Game.time;
-    record.threat = fighter.assess(room, hostiles, record.threat);
+    const before = record.threat;
+    record.threat = fighter.assess(room, hostiles, before);
+    // The first of a pair is dead. The other one takes another kind of fighter.
+    if (before && before.melee && record.threat && !record.threat.melee) delete record.fighters;
   } else if (record.hostile) {
     delete record.threat;
     delete record.fighters;
@@ -216,7 +219,7 @@ function survey(room) {
       Game.time <= record.hostile + FIGHT_TICKS &&
       !record.taken &&
       Object.values(record.sources).some((s) => s.distance) &&
-      !creeps.some((c) => c.memory.role === 'fighter')
+      !creeps.some((c) => c.memory.role === 'fighter' && record.threat && fighter.suits(c, record.threat))
     ) {
       const body = fighter.wanted(record, room.energyCapacityAvailable);
       if (body) fights.push({ room: name, body });
