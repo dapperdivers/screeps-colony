@@ -90,7 +90,7 @@ function threatOf(room, spawn) {
   return hostiles.some(armed) ? 'armed' : 'unarmed';
 }
 
-// Without economy.survey(): that costs too much for this.
+// Without survey.survey(): that costs too much for this.
 /**
  * @param {Room} room
  * @param {StructureSpawn | undefined} spawn
