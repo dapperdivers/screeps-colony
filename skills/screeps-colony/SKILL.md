@@ -124,6 +124,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   (`src/situation.js`): without safe mode, not before the first tower is ready at level 3, or the raid takes the spawn on
   maps 1 and 2 (#68). Safe mode covers all of a lab run, so measure no-safe-mode rules with the raid and the siege. Starting it while
   extensions are still being built beat waiting for them on map 1 (#33).
+- From level 4 the rooms behind the neighbors are mined too (#85): +4% at 20,000 ticks on `--wide`. Putting the neighbors
+  and their reservations first, and stopping while 1,000 waits at the controller, both lost in the lab. A limit of 8
+  sources in all saves CPU without losing energy.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).

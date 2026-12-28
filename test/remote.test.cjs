@@ -774,18 +774,11 @@ test('a room behind a neighbor without a controller is not mined, fought in or s
   assert.ok(!survey.scout.includes('FAR') && survey.fights.length === 0 && !survey.sources.some((s) => s.room === 'FAR'));
 });
 
-test('the neighbors are staffed and reserved before the rooms behind them', () => {
+test('the rooms behind the neighbors are staffed before a neighbor is reserved', () => {
   rings(farRecord(), { controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } });
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['remoteMiner', 'FAR']);
+  staffFar();
   assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'EAST']);
-  // Nothing behind them while the reservation is starting.
-  add('reserver');
-  assert.equal(nextAt(800), null);
-  // One that can't be paid for, or isn't allowed, holds nothing up.
-  delete creeps[Object.keys(creeps).pop()];
-  assert.equal(nextAt(550).room, 'FAR');
-  rooms.EAST.reservers = 3;
-  rooms.EAST.reserverAt = Game.time;
-  assert.equal(nextAt(800).room, 'FAR');
 });
 
 test('nothing is ordered behind the neighbors while CPU is short, and the neighbors go on', () => {
@@ -836,11 +829,25 @@ test('beyond a hostile neighbor the miner mines on, the others wait, and those s
   assert.equal(at('remoteMiner', 7, 'EAST').length, 1);
 });
 
-test('a source limit counts home and neighbor sources, also in closed rooms, and takes the nearest behind them', () => {
-  rings(farRecord({ sources: { f: { ...plan(), distance: 110 }, g: { ...plan(), distance: 120 } } }), { hostile: 990 });
-  rooms.NORTH.sources = { n: plan() };
-  rooms.FAR.via = 'NORTH';
-  const survey = remote.survey({ ...at4(550), find: (what) => (what === 'spawns' ? [{}] : what === 'sources' ? [{}, {}] : []) });
-  // No limit unless one is set: the lab found which.
-  assert.ok(survey.farSources > 0);
+test('from 8 sources in all nothing more is ordered behind the neighbors, the nearest behind them first', () => {
+  const sources = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`n${i}`, plan()]));
+  const two = { sources: { g: { ...plan(), distance: 120 }, f: { ...plan(), distance: 110 } } };
+  // Two home sources, one in EAST and `north` in NORTH, which is closed by a raid and counts all the same.
+  const order = (north, taken = false) => {
+    rings(farRecord(two));
+    Object.assign(rooms.NORTH, { sources: sources(north), hostile: 990, taken });
+    const found = { spawns: [{}], sources: [{}, {}] };
+    return remote.nextCreep(remote.survey({ ...at4(550), find: (what) => found[what] || [] }), 550);
+  };
+  assert.equal(order(5), null); // 8 near
+  assert.equal(order(4).source, 'f');
+  assert.equal(order(5, true).source, 'f'); // a taken neighbor doesn't count
+  // With one more allowed, the farther one waits.
+  rings(farRecord(two));
+  Object.assign(rooms.NORTH, { sources: sources(4), hostile: 990 });
+  staffFar();
+  creeps[Object.keys(creeps)[2]].memory.source = 'f';
+  creeps[Object.keys(creeps)[3]].memory.source = 'f';
+  const found = { spawns: [{}], sources: [{}, {}] };
+  assert.equal(remote.nextCreep(remote.survey({ ...at4(550), find: (what) => found[what] || [] }), 550), null);
 });

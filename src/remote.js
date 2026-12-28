@@ -13,8 +13,7 @@ const MIN_CAPACITY = 300; // energy capacity at which the home room can afford r
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined too
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
-const MAX_SOURCES = Infinity; // sources mined in all, home included, before no more are added behind the neighbors
-const STOP_ON_SURPLUS = false; // whether nothing is ordered behind the neighbors while energy waits at the controller
+const MAX_SOURCES = 8; // sources mined in all, home included, before no more are added behind the neighbors
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -313,29 +312,26 @@ function survey(room) {
   const ordering = open(room) && growing(room);
   return {
     open: ordering,
+    // How many sources behind the neighbors may get creeps, nearest first. With none, nothing is ordered for those
+    // rooms. Creeps that are there already work on until they die.
+    farSources: ordering && far.size > 0 ? farSources(room, rooms) : 0,
     scout,
     fights,
     sources: sources.sort((a, b) => a.distance - b.distance),
     reservations,
     far,
-    // How many sources behind the neighbors may get creeps, nearest first.
-    farSources: ordering && far.size > 0 ? farSources(room, rooms) : 0,
   };
 }
 
-// None while the colony can't use more or CPU is short. Creeps that are there already work on until they die.
 /**
  * @param {Room} room
  * @param {Record<string, any>} rooms
  */
 function farSources(room, rooms) {
-  const { bucket, economy: state } = situation.read(room);
-  if (bucket < FAR_BUCKET || (STOP_ON_SURPLUS && state === 'surplus')) return 0;
-  if (MAX_SOURCES === Infinity) return Infinity;
-  // Also those of neighbors closed by a raid, or each raid would open the rooms behind them.
+  if (situation.read(room).bucket < FAR_BUCKET) return 0;
+  // Also those of neighbors closed by a raid, or each raid would open more behind them.
   const near = Object.values(rooms).filter((r) => !r.via && !r.taken);
-  const known = near.reduce((n, r) => n + Object.keys(r.sources || {}).length, room.find(FIND_SOURCES).length);
-  return Math.max(0, MAX_SOURCES - known);
+  return Math.max(0, MAX_SOURCES - near.reduce((n, r) => n + Object.keys(r.sources || {}).length, room.find(FIND_SOURCES).length));
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
@@ -364,8 +360,8 @@ function gain(sources, toController) {
  */
 const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
-// What to order when the home room wants nothing. The neighbors come first, with their reservations: they are closer,
-// and a reservation doubles their sources. Only then the rooms behind them.
+// What to order when the home room wants nothing. The rooms behind the neighbors take their turn by distance, like any
+// other: putting the neighbors and their reservations first was slower in the lab.
 /**
  * @param {ReturnType<typeof survey>} remote
  * @param {number} capacity
@@ -373,45 +369,25 @@ const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TI
  */
 function nextCreep(remote, capacity) {
   if (!remote.open) return null;
-  const only = (behind) => {
-    const here = ({ room }) => remote.far.has(room) === behind;
-    return {
-      scout: remote.scout.filter((room) => remote.far.has(room) === behind),
-      fights: remote.fights.filter(here),
-      sources: remote.sources.filter(here),
-      reservations: remote.reservations.filter(here),
-    };
-  };
-  const near = only(false);
-  // One more room is reserved at a time, because its bigger creeps have to be paid for before they pay back.
-  const starting = remote.reservations.some((r) => r.starting);
-  const next = orderFor(near, capacity, starting);
-  if (next || near.reservations.some((r) => r.starting) || !(remote.farSources > 0)) return next;
-  const behind = only(true);
-  const sources = behind.sources.slice(0, remote.farSources);
-  return orderFor({ ...behind, sources }, capacity, starting);
-}
-
-/**
- * @param {Pick<ReturnType<typeof survey>, 'scout' | 'fights' | 'sources' | 'reservations'>} remote
- * @param {number} capacity
- * @param {boolean} starting whether a reservation is being started somewhere
- * @returns {ReturnType<typeof nextCreep>}
- */
-function orderFor(remote, capacity, starting) {
-  if (remote.scout.length > 0) return { role: 'scout', room: remote.scout[0], body: [MOVE] };
-  if (remote.fights.length > 0) return { role: 'fighter', ...remote.fights[0] };
+  const wanted = ({ room }) => remote.farSources > 0 || !remote.far.has(room);
+  const scout = remote.scout.filter((room) => wanted({ room }));
+  const fights = remote.fights.filter(wanted);
+  let left = remote.farSources;
+  const sources = remote.sources.filter(({ room }) => !remote.far.has(room) || left-- > 0);
+  const reservations = remote.reservations.filter(wanted);
+  if (scout.length > 0) return { role: 'scout', room: scout[0], body: [MOVE] };
+  if (fights.length > 0) return { role: 'fighter', ...fights[0] };
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there.
-  const renew = remote.reservations.find(
+  const renew = reservations.find(
     (r) =>
       r.active &&
       r.allowed &&
       r.lapsesIn <= 3 * reserver.length + r.distance + RESERVE_MARGIN &&
-      remote.sources.some((s) => s.room === r.room && s.income > 0),
+      sources.some((s) => s.room === r.room && s.income > 0),
   );
   if (renew) return { role: 'reserver', room: renew.room, body: reserver };
-  for (const { id, room, distance, rate, miners, carry } of remote.sources) {
+  for (const { id, room, distance, rate, miners, carry } of sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
       const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
@@ -423,10 +399,10 @@ function orderFor(remote, capacity, starting) {
       return { role: 'remoteHauler', room, source: id, body: economy.haulerBody(capacity, size) };
     }
   }
-  // Everything is staffed.
-  if (capacity < RESERVE_CAPACITY || starting) return null;
-  for (const { room } of remote.sources) {
-    const start = remote.reservations.find((r) => r.room === room && !r.active && r.allowed);
+  // Everything is staffed. One more room at a time, because its bigger creeps have to be paid for before they pay back.
+  if (capacity < RESERVE_CAPACITY || reservations.some((r) => r.starting)) return null;
+  for (const { room } of sources) {
+    const start = reservations.find((r) => r.room === room && !r.active && r.allowed);
     if (start) return { role: 'reserver', room, body: reserver };
   }
   return null;
