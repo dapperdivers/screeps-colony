@@ -6,6 +6,7 @@ const planner = require('planner');
 const SOURCE_WORK = 5; // empties a source
 const RETRY = 10; // ticks until the next try when no place was found: the search is heavy
 const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
+const BACKLOG = 300; // energy waiting at the yard at which building is what falls behind, not mining
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep walks there
 const MAX_WAIT = 5; // ticks a hauler tries to get on the yard before it drops where it is
 const YARD_RANGE = 3; // from here a creep reaches the site, and a hauler counts as arrived
@@ -92,13 +93,18 @@ function pickYard(room, site) {
 }
 
 // Miners die and can't be replaced. Then an upgrader or builder takes over, as long as the others can build with all
-// that is mined.
+// that is mined. When energy piles up at the yard, builders come back to it.
 /**
  * @param {Room} room
  * @param {any} home
  */
 function assignMiners(room, home) {
   for (const name in home.mines) if (!Game.creeps[name]) delete home.mines[name];
+  const yard = new RoomPosition(home.yard.x, home.yard.y, room.name);
+  if (economy.pilesBeside(yard).reduce((n, r) => n + r.amount, 0) > BACKLOG) {
+    for (const name in home.mines) if (Game.creeps[name].memory.role === 'builder') delete home.mines[name];
+    return;
+  }
   const creeps = room.find(FIND_MY_CREEPS);
   const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
   const free = creeps.filter((c) => ['upgrader', 'builder'].includes(c.memory.role) && !home.mines[c.name]);
@@ -197,14 +203,12 @@ function build(creep, site, yard) {
   if (carried > 0) creep.build(site);
   const [pile] = economy.pilesBeside(creep.pos);
   if (pile && carried <= creep.getActiveBodyparts(WORK) * BUILD_POWER) creep.pickup(pile);
-  // An upgrader is slow and carries little, so it only fetches when nobody else is left to do it.
-  const fetches = carried === 0 && !pile && yard.findInRange(FIND_DROPPED_RESOURCES, 1).length === 0
-    && (creep.memory.role !== 'upgrader' || !creep.room.find(FIND_MY_CREEPS).some((c) => ['hauler', 'builder', 'harvester'].includes(c.memory.role)));
-  if (fetches || (creep.memory.fetching && creep.store.getFreeCapacity() > 0)) {
-    creep.memory.fetching = true;
-    return fetch(creep, yard);
-  }
-  delete creep.memory.fetching;
+  if (creep.memory.working && carried === 0) creep.memory.working = false;
+  if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
+  // Haulers bring the energy. Only without them do builders fetch it, and upgraders, who are slow, only without builders.
+  const fetchers = creep.memory.role === 'upgrader' ? ['hauler', 'builder', 'harvester'] : ['hauler'];
+  const alone = !creep.room.find(FIND_MY_CREEPS).some((c) => fetchers.includes(c.memory.role));
+  if (alone && !creep.memory.working && economy.pilesBeside(yard).length === 0) return fetch(creep, yard);
   const arrived = range(creep.pos, yard) === 1 && range(creep.pos, site.pos) > 0;
   if (arrived) return;
   const open = economy.openAround(creep.room, yard).filter((t) => t.lookFor(LOOK_CREEPS).length === 0);
