@@ -78,7 +78,7 @@ function creep(role, x, y, { energy = 0, work = 1, capacity = 50, source } = {})
     store: { energy, getCapacity: () => capacity, getFreeCapacity: () => capacity - energy },
     getActiveBodyparts: () => work,
   });
-  for (const what of ['moveTo', 'drop', 'build', 'upgradeController', 'harvest', 'pickup', 'withdraw']) self[what] = act(what);
+  for (const what of ['moveTo', 'drop', 'build', 'upgradeController', 'harvest', 'pickup', 'withdraw', 'transfer']) self[what] = act(what);
   return self;
 }
 
@@ -253,4 +253,31 @@ test('a builder at an empty yard fetches stock, and comes back when energy waits
   recovery.act(builder);
   assert.equal(builder.did.length, 1);
   assert.ok(builder.did[0].startsWith('moveTo') && builder.did[0] !== 'moveTo 33,33');
+});
+
+test('a hauler hands its load to a builder with room, and only drops it on a pile or after waiting', () => {
+  const builder = creep('builder', 26, 27);
+  const hauler = creep('hauler', 26, 26, { energy: 50 });
+  const home = rebuilding({ creeps: [builder, hauler], dropped: [drop(26, 26, 400)] });
+  assert.deepEqual(home.yard, { x: 26, y: 26 });
+  recovery.act(hauler);
+  assert.deepEqual(hauler.did, ['transfer 26,27']);
+  world.found.creeps.shift();
+  world.found.dropped.length = 0;
+  hauler.did.length = 0;
+  let ticks = 0;
+  while (!hauler.did.includes('drop') && ticks < 50) { recovery.act(hauler); ticks++; }
+  assert.ok(ticks > 5 && ticks < 20);
+});
+
+test('the tower gives up its energy for the spawn, but not while a hostile is near', () => {
+  const builder = creep('builder', 27, 28);
+  const tower = at(28, 28, { id: 'tower', structureType: 'tower', store: { energy: 1000, getFreeCapacity: () => 0 } });
+  rebuilding({ creeps: [builder], structures: [tower] });
+  recovery.act(builder);
+  assert.deepEqual(builder.did, ['withdraw 28,28']);
+  world.found.hostiles.push(at(2, 2));
+  builder.did.length = 0;
+  recovery.act(builder);
+  assert.ok(!builder.did.includes('withdraw 28,28'));
 });
