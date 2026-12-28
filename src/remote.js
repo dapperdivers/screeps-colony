@@ -175,6 +175,13 @@ function farLevel(rooms, near) {
   return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
 }
 
+// Whether the neighbors are known to offer little. A room without exits has none to judge by.
+/** @param {string} home */
+function poorNeighbors(home) {
+  const near = Object.values(Game.map.describeExits(home) || {});
+  return near.length > 0 && farLevel(roomsOf(home), near) === POOR_FAR_LEVEL;
+}
+
 // Keeps the records of the remote rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
@@ -730,5 +737,5 @@ function follow(creep, { tiles, index }, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel,
+  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors,
 };
