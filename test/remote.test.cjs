@@ -1335,3 +1335,19 @@ test('of several free neighbors the one with the most sources gets the first res
   }
   assert.equal(next(800).room, 'EAST'); // though WEST is nearer
 });
+
+test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
+  const controller = claimable().controller;
+  const far = farRecord({ sources: { f: { ...plan(), distance: 110 }, g: { ...plan(), distance: 110 } }, controller: { ...controller, distance: 120 } });
+  rings(far, { controller });
+  staff(13);
+  for (const source of ['f', 'g']) {
+    add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source } });
+    add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source }, body: body(['carry', 50]) });
+  }
+  const abroad = remote.survey(at4(800));
+  assert.ok(abroad.further && abroad.far.has('FAR'));
+  assert.ok(abroad.reservations.some((r) => r.room === 'FAR' && r.allowed));
+  const next = remote.nextCreep(abroad, 800);
+  assert.deepEqual([next.role, next.room], ['reserver', 'EAST']);
+});
