@@ -69,6 +69,28 @@ function fakeSim(results, jsonFiles) {
   };
 }
 
+test('from a level, only the energy of the run counts, so a loss is not hidden by the levels below', () => {
+  const from5 = (controllerPerTick) => result(5, 100, { level: 5, ticks: 5000, controllerPerTick });
+  const v = verdict(from5(10), from5(8));
+  assert.deepEqual([v.baseEnergy, v.headEnergy, v.ok], [50000, 40000, false]);
+});
+
+test('--level goes to every run, and bad values exit 2 before anything runs', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const seen = [];
+  const sim = fakeSim(Array.from({ length: 4 }, () => result(5, 0, { level: 5, ticks: 1500, controllerPerTick: 9 })), []);
+  const code = await main(['HEAD', '--level', '5'], (cmd, args) => {
+    seen.push(args[args.indexOf('--level') + 1]);
+    return sim(cmd, args);
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(seen, ['5', '5', '5', '5']);
+  for (const bad of [[], ['0'], ['1'], ['9'], ['5.5'], ['five']]) {
+    assert.equal(await main(['HEAD', '--level', ...bad], () => assert.fail('the simulator ran')), 2);
+  }
+});
+
 test('a working tree run that does not finish is a failed result: table, JSON, exit 1', async (t) => {
   const log = t.mock.method(console, 'log', () => {});
   t.mock.method(console, 'error', () => {});

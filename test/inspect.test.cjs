@@ -44,6 +44,19 @@ test('a full spawn makes nothing', () => {
   assert.equal(tracker.summary().free, 300);
 });
 
+test('a colony that already runs counts only what it stores more than at the start', () => {
+  const storage = (energy) => ({ _id: 'o', type: 'storage', room: 'W0N1', x: 20, y: 20, store: { energy } });
+  const tracker = createTracker([source, spawn(300), creep(5), storage(1000)], true);
+  tracker.tick([source, spawn(300), creep(9), storage(990)], [
+    event(EVENT.harvest, 'harvester-1', { targetId: 's', amount: 10 }),
+    event(EVENT.upgrade, 'harvester-1', { energySpent: 16 }),
+  ]);
+  const result = tracker.summary();
+  assert.deepEqual(result.used, { controller: 16, creeps: 0, buildings: 0, decayed: 0, stored: -6 });
+  assert.deepEqual([result.free, result.imbalance], [0, 0]);
+  assert.match(report(result, '0'.repeat(2500)), /stored more +-6/);
+});
+
 test('a creep is working, moving or neither, and the longest stop is kept', () => {
   const tracker = createTracker([source, creep(0)]);
   tracker.tick([source, creep(0, 12)], []);
