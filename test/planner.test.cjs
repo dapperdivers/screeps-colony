@@ -8,6 +8,7 @@ require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   Game: { map: { describeExits: () => ({}) } }, Memory: {},
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
   CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
@@ -167,10 +168,10 @@ test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
 });
 
 // One neighbor to the east, with as many sources as given.
-function beside(sources, run) {
+function nextTo(sources, run) {
   const { Game, Memory } = globalThis;
   globalThis.Game = { map: { describeExits: () => ({ 3: 'EAST' }) } };
-  globalThis.Memory = { remote: { undefined: { EAST: { seen: 1, taken: false, sources } } } };
+  globalThis.Memory = { remote: { W35N35: { EAST: { seen: 1, taken: false, sources } } } };
   try {
     run();
   } finally {
@@ -184,11 +185,11 @@ const placedAt = (level) => {
 };
 
 test('beside neighbors with little to mine, seven extensions from level 3 to 6', () => {
-  beside({ a: {} }, () => assert.deepEqual([2, 3, 4, 6, 7].map(placedAt), [5, 7, 7, 7, 50]));
+  nextTo({ a: {} }, () => assert.deepEqual([2, 3, 4, 6, 7].map(placedAt), [5, 7, 7, 7, 50]));
 });
 
 test('beside neighbors with enough to mine, ten as before', () => {
-  beside({ a: {}, b: {} }, () => assert.deepEqual([3, 4, 6].map(placedAt), [10, 10, 10]));
+  nextTo({ a: {}, b: {} }, () => assert.deepEqual([3, 4, 6].map(placedAt), [10, 10, 10]));
 });
 
 test('a second tower is not placed, and a lost one is replaced', () => {
