@@ -74,7 +74,7 @@ test('no claimer is ordered when any one condition fails', () => {
     'bucket below 5,000': () => { Game.cpu.bucket = 4999; owned('HOME'); }, // its facts are kept for the tick
     'too little capacity': () => owned('HOME', { capacity: 600 }),
     'one is on its way': () => add('claimer'),
-    'one source': () => (rooms.FAR.sources = sources(1)),
+    'one source': () => { rooms.FAR.sources = sources(1); rooms.EAST.sources = {}; }, // and none would stay
     'no controller': () => delete rooms.FAR.controller,
     'no route': () => delete rooms.FAR.controller.distance,
     'taken': () => (rooms.FAR.taken = true),
@@ -100,6 +100,62 @@ test('a room behind a closed neighbor, where no scout is sent, does not hold up 
   // Through an open neighbor a scout still gets there.
   world({ WEST: seen({ sources: sources(1) }), BEYOND: { scouts: 0, via: 'WEST' } });
   assert.equal(wish(), null);
+});
+
+// Two neighbors with one source each.
+const single = (distance) => seen({ sources: sources(1, distance), controller: route({ distance }) });
+const singles = (over) => world({ EAST: single(40), WEST: single(50), FAR: undefined, ...over });
+const without = (over) => { singles(over); if (!over?.FAR) delete rooms.FAR; return Game.rooms.HOME; };
+
+test('a room with two sources goes before a nearer one with one', () => {
+  world({ WEST: single(20) });
+  assert.equal(wish().room, 'FAR');
+});
+
+test('a room with one source is claimed, the nearest first, while another free neighbor keeps a source', () => {
+  without();
+  assert.equal(wish().room, 'EAST');
+  rooms.WEST.controller.distance = 30;
+  assert.equal(wish().room, 'WEST');
+  const none = {
+    'the other has none': () => (rooms.WEST.sources = {}),
+    'the other is not seen': () => (rooms.WEST = { scouts: 3 }),
+    'the other is taken': () => (rooms.WEST.taken = true),
+    'the other is closed': () => (rooms.WEST.hostile = 990),
+    'the other is ours': () => { owned('WEST'); Game.gcl.level = 3; },
+    'the other is behind a neighbor': () => (rooms.WEST.via = 'EAST'),
+    'nobody can reach its source': () => delete Object.values(rooms.WEST.sources)[0].distance,
+  };
+  for (const [name, spoil] of Object.entries(none)) {
+    without();
+    rooms.EAST.controller.distance = 30;
+    spoil();
+    assert.notEqual(wish()?.room, 'EAST', name); // the nearest, but nothing would stay
+  }
+});
+
+test('no room with one source is claimed while one with two is only out of reach for now', () => {
+  const waits = {
+    'invaders in it': () => (rooms.FAR.hostile = 990),
+    'invaders in the neighbor on the way': () => (rooms.EAST.hostile = 990),
+    'its way not searched yet': () => (rooms.FAR.controller = { x: 25, y: 25 }),
+  };
+  const goes = {
+    'taken': () => (rooms.FAR.taken = true),
+    'without a way': () => delete rooms.FAR.controller.distance,
+    'without a controller': () => delete rooms.FAR.controller,
+    'given up': () => Object.assign(rooms.FAR, { claimers: 3, claimerAt: Game.time }),
+    'behind another player': () => Object.assign(rooms.NORTH, { taken: true, claimed: true }),
+  };
+  for (const [cases, claims] of [[waits, false], [goes, true]]) {
+    for (const [name, spoil] of Object.entries(cases)) {
+      // NORTH is the way to FAR, so that EAST and WEST stay as they are.
+      singles({ NORTH: seen({ sources: {}, controller: undefined }), FAR: seen({ via: 'NORTH' }) });
+      if (name === 'invaders in the neighbor on the way') rooms.NORTH.hostile = 990;
+      else spoil();
+      assert.equal(wish()?.room, claims ? 'EAST' : undefined, name);
+    }
+  }
 });
 
 test('after three lost claimers a room is left alone for 5,000 ticks', () => {
