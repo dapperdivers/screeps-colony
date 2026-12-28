@@ -1399,3 +1399,34 @@ test('the mark ends 1,500 ticks after the last hit, and a creep that never hit i
   meet([raiderAs('new')]);
   assert.equal(rooms.EAST.threat.hurt, false);
 });
+
+// The raider Hivemind sends into a neighbor: 400 hits, 10 damage and 12 healing per tick (#138).
+const raider = () => foreign('move', 'ranged_attack', 'heal', 'move');
+
+test('a raider that shoots and heals itself gets a small shooter that 650 capacity pays for and that wins', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  for (const [capacity, moves] of [[550, 2], [650, 3], [800, 3]]) {
+    const parts = next(capacity).body;
+    assert.equal(parts.filter((p) => p === 'ranged_attack').length, 3, `at ${capacity}`);
+    assert.equal(parts.filter((p) => p === 'move').length, moves, `at ${capacity}`);
+    assert.equal(parts.at(-1), 'move');
+    assert.ok(cost(parts) <= capacity);
+    // What wins() asks: it lasts 1.5 times longer than the raider, whose healing comes off its damage.
+    assert.ok((parts.length * 100) / 10 >= (1.5 * 400) / (3 * 10 - 12));
+  }
+  assert.equal(next(500), null); // two MOVE less would leave a third of the pace
+});
+
+test('a raider that has hurt nobody is not fought', () => {
+  world();
+  meet([raider()]);
+  assert.equal(next(800), null);
+});
+
+test('an invader that shoots still gets the 800-energy body or nothing', () => {
+  world();
+  meet([shooter()]);
+  for (const capacity of [550, 650, 799]) assert.equal(next(capacity), null);
+  assert.equal(cost(next(800).body), 800);
+});
