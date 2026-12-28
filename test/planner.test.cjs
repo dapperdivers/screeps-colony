@@ -245,6 +245,26 @@ test('while a container is still built, extensions start once 1000 energy waits 
   assert.deepEqual(placed(400, 600), extensionsToo);
 });
 
+test('while a neighbor is free to reserve, extensions do not wait for the container, and only then', () => {
+  const placed = ({ safeMode = 10000, capacity = 550, record = {} }, time) => {
+    const r = fakeRoom(3, [], [container(9, 25)], { x: 35, y: 34 });
+    Object.assign(r.controller, { safeMode });
+    r.energyCapacityAvailable = capacity;
+    const spot = economy.dropSpot(r);
+    spot.findInRange = () => [];
+    spot.lookFor = () => [];
+    Game.time = time;
+    Memory.remote = { [r.name]: { W1N1: { seen: 1, controller: { x: 1, y: 1 }, sources: { a: { distance: 40 } }, ...record } } };
+    run(r);
+    return r.created.map((c) => c.type);
+  };
+  assert.deepEqual(placed({}, 1), ['tower', ...new Array(10).fill('extension')]);
+  assert.deepEqual(placed({ safeMode: 0 }, 2), ['tower']);
+  assert.deepEqual(placed({ capacity: 650 }, 3), ['tower']);
+  assert.deepEqual(placed({ record: { taken: true } }, 4), ['tower']);
+  assert.deepEqual(placed({ record: { reserved: 1e9 } }, 5), ['tower']);
+});
+
 test('ramparts cover the spawn, then each tower, and only once a tower stands', () => {
   const tower = { structureType: 'tower', pos: { x: 23, y: 23 } };
   const early = fakeRoom(3, extensions(10), [tower]);
