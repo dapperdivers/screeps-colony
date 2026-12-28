@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved]]] [--level 2-8] [--gcl 2-8]
-// [--scenario raid|siege|wipe|wipe-creeps] [--src dir] [--json file]
+// [--scenario raid|siege|wipe|wipe-creeps|wipe-late] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
@@ -10,8 +10,8 @@
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
-// --scenario wipe removes the spawn and extensions, wipe-creeps all creeps (sim/wipe.cjs). Both also fail if the
-// colony isn't upgrading again in time.
+// --scenario wipe removes the spawn and extensions, wipe-creeps all creeps, wipe-late the spawn and extensions of a
+// level 4 colony after the warm-up (sim/wipe.cjs). All also fail if the colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
 const levels = require('./level.cjs');
@@ -70,13 +70,18 @@ if (args.includes('--gcl')) {
   }
 }
 const scenario = opt('--scenario', null);
-const wipe = (name) => ({ minTicks: wipes.TICKS, prepare: wipes.prepare, create: (world) => wipes.createWipe(world, ROOM, name) });
+const wipe = (name) => {
+  const { ticks: minTicks, level } = wipes.SCENARIOS[name];
+  const prepare = level ? (world) => levels.setLevel(world, ROOM, level) : wipes.prepare;
+  return { minTicks, level, prepare, create: (world) => wipes.createWipe(world, ROOM, name) };
+};
 const SCENARIOS = {
   raid: { minTicks: raids.MIN_TICKS, prepare: raids.prepare, create: (world) => raids.createRaid(world, ROOM) },
   // The siege starts like the raid.
   siege: { minTicks: sieges.MIN_TICKS, prepare: raids.prepare, create: (world, run) => sieges.createSiege(world, ROOM, run) },
   wipe: wipe('wipe'),
   'wipe-creeps': wipe('wipe-creeps'),
+  'wipe-late': wipe('wipe-late'),
 };
 if (args.includes('--scenario') && !Object.hasOwn(SCENARIOS, scenario || '')) {
   console.error(`the scenarios are: ${Object.keys(SCENARIOS).map((name) => `--scenario ${name}`).join(', ')}`);
@@ -99,8 +104,9 @@ async function main() {
   let cpuMax = 0;
   let last = null;
   try {
-    if (level) await levels.warmUp(server, ROOM, level);
-    const before = level ? levels.WARM_UP : 0; // ticks the game has played when the run starts
+    const warmed = level || (chosen && chosen.level); // the level the warm-up is played at
+    if (warmed) await levels.warmUp(server, ROOM, warmed);
+    const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
     const energyAtStart = await levels.energySpent(server, bot);
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
