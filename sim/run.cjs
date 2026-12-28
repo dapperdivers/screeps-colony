@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|siege|wipe|wipe-creeps]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|siege|invader|wipe|wipe-creeps]
 // [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
+// --scenario invader sends one invader into the neighbor room the colony mines (sim/lone.cjs). It needs --map.
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps (sim/wipe.cjs). Both also fail if the
 // colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
+const lone = require('./lone.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -33,6 +35,7 @@ const SCENARIOS = {
   raid: { minTicks: raids.MIN_TICKS, prepare: raids.prepare, create: (world) => raids.createRaid(world, ROOM) },
   // The siege starts like the raid.
   siege: { minTicks: sieges.MIN_TICKS, prepare: raids.prepare, create: (world, run) => sieges.createSiege(world, ROOM, run) },
+  invader: { minTicks: lone.MIN_TICKS, prepare: raids.prepare, create: (world, run) => lone.createLone(world, ROOM, run) },
   wipe: wipe('wipe'),
   'wipe-creeps': wipe('wipe-creeps'),
 };
@@ -41,6 +44,10 @@ if (args.includes('--scenario') && !Object.hasOwn(SCENARIOS, scenario || '')) {
   process.exit(2);
 }
 const chosen = scenario ? SCENARIOS[scenario] : null;
+if (scenario === 'invader' && seed === null) {
+  console.error('--scenario invader needs --map: the default room has no neighbors');
+  process.exit(2);
+}
 if (chosen && ticks < chosen.minTicks) {
   console.error(`--scenario ${scenario} needs at least ${chosen.minTicks} ticks`);
   process.exit(2);

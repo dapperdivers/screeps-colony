@@ -15,7 +15,9 @@ class Pos {
   findInRange() { return []; }
 }
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
+  FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
+  BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } } },
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600 },
@@ -43,12 +45,15 @@ const add = (role, over = {}) => (creeps[`${role}-${Object.keys(creeps).length}`
 });
 const next = (capacity = 550) => remote.nextCreep(remote.survey(home(capacity)), capacity);
 const visible = (over = {}) => {
-  const found = { hostiles: [], sources: [{ id: 's', pos: { x: 9, y: 10 } }], ...over };
-  Game.rooms.EAST = { name: 'EAST', controller: over.controller && { pos: { x: 9, y: 20 }, ...over.controller }, find: (what) => found[what] };
+  const found = { hostiles: [], creeps: [], tombstones: [], sources: [{ id: 's', pos: { x: 9, y: 10 } }], ...over };
+  Game.rooms.EAST = { name: 'EAST', controller: over.controller && { pos: { x: 9, y: 20 }, ...over.controller }, find: (what) => found[what], getEventLog: () => over.events || [] };
 };
 
 // Another player's creep. The parts listed are the ones that still work.
-const foreign = (...active) => ({ getActiveBodyparts: (type) => active.filter((p) => p === type).length });
+const foreign = (...active) => ({
+  id: 'foe', owner: { username: 'other' }, body: active.map((type) => ({ type, hits: 100 })),
+  getActiveBodyparts: (type) => active.filter((p) => p === type).length,
+});
 
 test('home creeps come first, and a remote one is ordered only when home wants nothing', () => {
   world();
@@ -434,4 +439,119 @@ test('the small miner leaves when the bigger one for the reserved source is ther
   assert.deepEqual(run(small, [small]), ['harvest']);
   assert.deepEqual(run(small, [small, big]), ['suicide']);
   assert.deepEqual(run(big, [small, big]), ['harvest']);
+});
+
+const invader = (over = {}, ...more) => ({ ...foreign('tough', 'tough', 'move', 'move', 'move', 'move', 'ranged_attack', 'work', 'attack', 'move', ...more), owner: { username: 'Invader' }, ...over });
+const meet = (hostiles, over = {}) => {
+  visible({ hostiles, ...over });
+  remote.run(home());
+};
+
+test('one fighter is ordered for a lone invader in a room we mine', () => {
+  world();
+  meet([invader(), foreign('move'), foreign('work', 'carry')]);
+  Game.rooms = {}; // our creeps have fled
+  assert.deepEqual(next(800), { role: 'fighter', room: 'EAST', body: [...new Array(5).fill('move'), ...new Array(6).fill('attack'), 'move'] });
+  assert.equal(next(650).body.length, 10);
+  add('fighter');
+  assert.equal(next(800), null);
+});
+
+test('no fighter for a group, a healer, a shooter, a strong creep, or a room we do not mine', () => {
+  const strong = new Array(20).fill('attack');
+  const groups = [[invader(), invader()], [invader(), foreign('heal')], [invader({}, 'heal')], [invader({}, ...strong)], [{ ...foreign('ranged_attack', 'move'), owner: { username: 'Invader' } }]];
+  for (const hostiles of groups) {
+    world();
+    meet(hostiles);
+    assert.equal(next(800), null);
+  }
+  for (const over of [{ sources: { s: { x: 9, y: 10, made: 990 } } }, { sources: {} }]) {
+    world({ seen: 990, scouts: 0, taken: false, ...over });
+    meet([invader()]);
+    assert.equal(next(800), null);
+  }
+  world();
+  meet([invader()], { controller: { owner: { username: 'other' } } });
+  assert.equal(next(800), null);
+});
+
+test("a player's creep is fought only after it has hurt one of ours", () => {
+  const player = foreign('attack', 'move');
+  const hit = (targetId, objectId = 'foe') => [{ event: 1, objectId, data: { targetId } }];
+  const wanted = (over) => {
+    world();
+    meet([player], over);
+    return Boolean(next(800));
+  };
+  const ours = { id: 'ours', memory: { role: 'remoteMiner' } };
+  assert.equal(wanted({}), false);
+  assert.equal(wanted({ creeps: [ours], events: hit('theirs') }), false);
+  assert.equal(wanted({ creeps: [ours], events: hit('ours', 'another') }), false);
+  assert.equal(wanted({ tombstones: [{ creep: { id: 'ours', my: false } }], events: hit('ours') }), false);
+  assert.equal(wanted({ tombstones: [{ creep: { id: 'ours', my: true } }], events: hit('ours') }), true);
+  assert.equal(wanted({ creeps: [ours], events: hit('ours') }), true);
+  meet([player]); // remembered while it is the same creep
+  assert.equal(next(800).role, 'fighter');
+  meet([{ ...player, id: 'new' }]);
+  assert.equal(next(800), null);
+});
+
+test('after two fighters that did not clear the room only scouts go there', () => {
+  world();
+  for (let i = 0; i < 2; i++) {
+    meet([invader()]);
+    assert.equal(next(800).role, 'fighter');
+    remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  }
+  meet([invader()]);
+  assert.equal(next(800), null);
+  Game.rooms = {};
+  Game.time = 1201;
+  assert.equal(next(800).role, 'scout');
+  meet([invader()]);
+  assert.equal(next(800), null);
+});
+
+test('a room is mined again as soon as the fighter has cleared it', () => {
+  world();
+  meet([invader()]);
+  const guard = add('fighter');
+  Game.time = 1010;
+  meet([], { creeps: [guard] });
+  assert.equal(rooms.EAST.hostile, undefined);
+  assert.equal(next(800).role, 'remoteMiner');
+});
+
+// Where a fighter goes and what it hits.
+function fight(at, { hostiles = [], memory = {} } = {}) {
+  const did = [];
+  const found = { hostiles };
+  const pick = (type, { filter }) => found[type].filter(filter);
+  const creep = {
+    memory: { role: 'fighter', home: 'HOME', room: 'EAST', ...memory }, room: { name: at, find: pick },
+    pos: { findClosestByRange: (type, opts) => pick(type, opts)[0] || null },
+    attack: (c) => did.push(`attack ${c.id}`), moveTo: (to) => did.push(`to ${to.id || to.roomName}`),
+  };
+  assert.equal(remote.act(creep), true);
+  return did;
+}
+
+test('a fighter goes to its room, fights, finishes a disarmed enemy, and guards the room after that', () => {
+  world();
+  meet([invader()]);
+  assert.deepEqual(fight('HOME'), ['to EAST']);
+  assert.deepEqual(fight('EAST', { hostiles: [foreign('move'), invader({ id: 'inv' })] }), ['attack inv', 'to inv']);
+  delete rooms.EAST.hostile;
+  assert.deepEqual(fight('EAST', { hostiles: [{ ...foreign('move'), id: 'inv' }], memory: { enemy: 'inv' } }), ['attack inv', 'to inv']);
+  assert.deepEqual(fight('EAST', { hostiles: [foreign('move')] }), ['to EAST']);
+});
+
+test('a fighter goes home from what it must not fight, and helps another room when its own is clear', () => {
+  world();
+  meet([invader(), invader()]);
+  assert.deepEqual(fight('EAST', { hostiles: [invader()] }), ['to HOME']);
+  assert.deepEqual(fight('HOME'), ['to HOME']);
+  delete rooms.EAST.hostile;
+  rooms.WEST = { hostile: 1000, threat: { id: 'x', hits: 1000, damage: 40, hurt: true }, sources: {} };
+  assert.deepEqual(fight('EAST'), ['to WEST']);
 });

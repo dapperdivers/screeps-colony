@@ -39,6 +39,10 @@ the next one, or if remote mining, where there was any, takes more than 500 tick
 spawn and all extensions, the second every creep, leaving 200 energy in the spawn. They fail if the colony isn't upgrading
 again within 3,000 ticks (with a new spawn) or 1,500 ticks. `npm test` plays both on four maps, in CI only.
 
+`node sim/run.cjs 2000 --scenario invader --map 1` starts the same way, finishes buildings almost free, and sends one of
+the game's own small invaders into the neighbor room the colony mines. It fails unless the invader is killed and mining
+runs again within 500 ticks. It needs `--map`. `npm test` plays it on maps 1, 2 and 3, in CI only.
+
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. The same seed always gives the same world.
