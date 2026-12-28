@@ -122,8 +122,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
-- No armed creep comes to a mined room in 20,000 ticks on maps 1, 2 and 3, so the default lab run can't judge how we react
-  to one (#52). The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` outruns a melee creep.
+- Invaders first come to the mined rooms at about tick 15,000 to 17,000 on maps 1, 2 and 3, to all of them within 1,000
+  ticks. A room nobody clears stays closed for about 1,500 ticks (#70).
+  The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` runs from what is closer than 3 tiles,
+  so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
+- The simulator stops processing a room with nothing of ours in it, so an invader left there doesn't age. Count closed
+  rooms from `hostile` in `Memory.remote`, never from the invader.
 
 ## Rebuilding a spawn
 

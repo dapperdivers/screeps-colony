@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // Screeps modules load each other by bare name.
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
-Object.assign(globalThis, { WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim' });
+Object.assign(globalThis, { WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
 const economy = require('../src/economy.js');
 const { nextCreep, bodyFor } = require('../src/spawning.js');
 

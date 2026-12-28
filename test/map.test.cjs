@@ -7,6 +7,7 @@ const { seeds, main, RAID_TICKS } = require('../sim/bench.cjs');
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => String(i + 1));
 const NEIGHBORS = { W0N2: [0, -1], E0N1: [1, 0], W0N0: [0, 1], W1N1: [-1, 0] };
+const OUTER = { W0N2: 'W0N3', E0N1: 'E1N1', W0N0: 'W0S0', W1N1: 'W2N1' };
 
 const wall = (room, x, y) => room.terrain[y * 50 + x] === '1';
 const onEdge = (x, y) => x === 0 || y === 0 || x === 49 || y === 49;
@@ -65,7 +66,7 @@ test('every neighbor has a mineral in rock that a creep can reach from the exit'
   for (const seed of SEEDS) {
     const { rooms } = generateMap(seed);
     for (const [name, room] of Object.entries(rooms)) {
-      if (name === HOME) continue;
+      if (!NEIGHBORS[name]) continue;
       const minerals = room.objects.filter((o) => o.type === 'mineral');
       assert.equal(minerals.length, 1, `seed ${seed}: ${name}`);
       const [{ x, y }] = minerals;
@@ -78,20 +79,61 @@ test('every neighbor has a mineral in rock that a creep can reach from the exit'
   }
 });
 
+// Tiles on the side of a neighbor room that faces away from home, or towards it.
+const onSide = (name, away) => ([x, y]) => {
+  const [dx, dy] = NEIGHBORS[name];
+  const far = (away ? 1 : -1) * (dx || dy) > 0 ? 49 : 0;
+  return (dx ? x : y) === far;
+};
+
+// The world as it was before the neighbors got their outer exits (#70): without the rooms behind them, and with rock
+// where the exits are.
+function withoutOuter({ spawn, rooms }) {
+  const kept = Object.entries(rooms).filter(([name]) => name === HOME || NEIGHBORS[name]);
+  return { spawn, rooms: Object.fromEntries(kept.map(([name, room]) => {
+    if (name === HOME) return [name, room];
+    const tiles = [...room.terrain];
+    for (const [x, y] of openEdges(room).filter(onSide(name, true))) tiles[y * 50 + x] = '1';
+    return [name, { ...room, terrain: tiles.join('') }];
+  })) };
+}
+
 // A different world would make every earlier score useless. If this has to change, say so in the pull request.
-test('the bench maps stay the same: terrain, spawn and everything but the neighbors\' minerals', () => {
+test('the bench maps stay the same: terrain, spawn and everything but the neighbors\' minerals and outer exits', () => {
   const hash = (seed) => {
-    const { spawn, rooms } = generateMap(seed);
+    const { spawn, rooms } = withoutOuter(generateMap(seed));
     const kept = Object.entries(rooms).map(([name, { terrain, objects }]) => [name, terrain, objects.filter((o) => name === HOME || o.type !== 'mineral')]);
     return createHash('sha256').update(JSON.stringify([spawn, kept])).digest('hex').slice(0, 16);
   };
   assert.deepEqual(['1', '2', '3'].map(hash), ['a0203f13cc1fa864', '52b3eec36391da5a', 'eacfe44b33b598c8']);
 });
 
+test('every neighbor has one exit to an empty room behind it that nobody owns', () => {
+  for (const seed of SEEDS) {
+    const { rooms } = generateMap(seed);
+    const neighbors = Object.keys(rooms).filter((name) => NEIGHBORS[name]);
+    assert.deepEqual(Object.keys(rooms).sort(), [HOME, ...neighbors, ...neighbors.map((name) => OUTER[name])].sort());
+    for (const name of neighbors) {
+      const [dx, dy] = NEIGHBORS[name];
+      const gate = openEdges(rooms[name]).filter(onSide(name, true));
+      assert.ok(gate.length >= 4 && gate.length <= 11, `seed ${seed}: ${name}`);
+      const [first, last] = [gate[0], gate[gate.length - 1]];
+      assert.equal(Math.max(last[0] - first[0], last[1] - first[1]), gate.length - 1, 'one opening');
+      const outer = rooms[OUTER[name]];
+      assert.deepEqual(outer.objects, []);
+      assert.deepEqual(openEdges(outer), gate.map(([x, y]) => [x - 49 * dx, y - 49 * dy]));
+      assert.ok([...outer.terrain].every((tile, i) => tile === '0' || onEdge(i % 50, Math.floor(i / 50))));
+      const [ex, ey] = openEdges(rooms[name]).find(onSide(name, false));
+      const seen = walkable(rooms[name], { x: ex, y: ey });
+      assert.ok(gate.every(([x, y]) => seen.has(`${x},${y}`) && seen.has(`${x - dx},${y - dy}`)), `seed ${seed}: ${name}`);
+    }
+  }
+});
+
 test('exits lead to at least two neighbors with sources, and match on both sides', () => {
   for (const seed of SEEDS) {
     const { rooms } = generateMap(seed);
-    const neighbors = Object.keys(rooms).filter((name) => name !== HOME);
+    const neighbors = Object.keys(rooms).filter((name) => NEIGHBORS[name]);
     assert.ok(neighbors.length >= 2, seed);
     let matched = 0;
     for (const name of neighbors) {
@@ -99,7 +141,7 @@ test('exits lead to at least two neighbors with sources, and match on both sides
       assert.ok(rooms[name].objects.some((o) => o.type === 'source'), seed);
       // The far side of each shared edge is the same position in the other room.
       const shared = openEdges(rooms[HOME]).filter(([x, y]) => (dx ? x === (dx > 0 ? 49 : 0) : y === (dy > 0 ? 49 : 0)));
-      const facing = openEdges(rooms[name]);
+      const facing = openEdges(rooms[name]).filter(onSide(name, false));
       assert.deepEqual(facing, shared.map(([x, y]) => [x - 49 * dx, y - 49 * dy]), `seed ${seed}: ${name}`);
       matched += shared.length;
     }
