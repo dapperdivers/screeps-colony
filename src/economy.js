@@ -173,6 +173,13 @@ function pilesBeside(pos) {
     .sort((a, b) => b.amount - a.amount);
 }
 
+// What waits for the upgraders, on the ground and in their container.
+/** @param {Room} room */
+function controllerPile(room) {
+  const container = controllerContainer(room);
+  return pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, container ? container.store[RESOURCE_ENERGY] : 0);
+}
+
 // Steps from a source to the spawn, or to the farther of the spawn and the drop spot once upgraders wait there.
 /**
  * @param {Room} room
@@ -202,7 +209,6 @@ function survey(room, spawn) {
   const miners = role('miner');
   const haulers = role('hauler');
   const upgraders = role('upgrader');
-  const container = controllerContainer(room);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -232,8 +238,7 @@ function survey(room, spawn) {
     upgraders: upgraders.length,
     upgraderWork: work(upgraders),
     places: dropRing(room).places.length,
-    // What waits for the upgraders, on the ground and in their container.
-    pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, container ? container.store[RESOURCE_ENERGY] : 0),
+    pile: controllerPile(room),
     energy: room.energyAvailable,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
@@ -242,5 +247,5 @@ function survey(room, spawn) {
 
 module.exports = {
   minerBody, haulerBody, upgraderBody, carryNeeded, replaceAhead, dropSpot, dropRing, controllerContainer, sourceContainer,
-  sourceSite, openAround, pilesBeside, survey,
+  sourceSite, openAround, pilesBeside, controllerPile, survey,
 };

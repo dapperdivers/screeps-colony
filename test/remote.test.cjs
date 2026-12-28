@@ -828,3 +828,56 @@ test('beyond a hostile neighbor the miner mines on, the others wait, and those s
   assert.equal(at('remoteHauler', 0, 'FAR').length, 1); // off the exit
   assert.equal(at('remoteMiner', 7, 'EAST').length, 1);
 });
+
+test('a fighter is not sent behind a neighbor with hostiles in it', () => {
+  const melee = { hurt: true, melee: { hits: 100, damage: 30, heal: 0 } };
+  // The one in the neighbor only shoots, so this melee fighter can do nothing there.
+  rings(farRecord({ hostile: 1000, threat: melee }), { hostile: 1000, threat: { hurt: true, shooter: { hits: 100, damage: 30, heal: 0 } } });
+  const creep = add('fighter', {
+    memory: { role: 'fighter', home: 'HOME', room: 'NORTH' }, pos: new Pos(25, 25, 'HOME'), room: { name: 'HOME', find: () => [] }, moveTo: () => {},
+  });
+  remote.act(creep);
+  assert.equal(creep.memory.room, 'NORTH');
+  delete rooms.EAST.hostile;
+  remote.act(creep);
+  assert.equal(creep.memory.room, 'FAR');
+});
+
+test('the route to a room behind a neighbor may cross that neighbor and no other', () => {
+  rings(farRecord({ sources: { f: { x: 9, y: 10 } }, controller: undefined }));
+  Game.time = 1001;
+  const allowed = [];
+  const { dropSpot } = economy;
+  economy.dropSpot = () => new Pos(40, 10, 'HOME');
+  globalThis.PathFinder = {
+    CostMatrix: class {},
+    search: (from, goal, { roomCallback }) => {
+      allowed.push(...['HOME', 'EAST', 'FAR', 'NORTH'].filter((name) => roomCallback(name) !== false));
+      return { path: [], cost: 0, incomplete: true };
+    },
+  };
+  Game.rooms = {};
+  try {
+    // Home isn't visible to costs() here, so it too gets an empty matrix.
+    remote.run(at4(550));
+  } finally {
+    economy.dropSpot = dropSpot;
+  }
+  assert.deepEqual(allowed, ['HOME', 'EAST', 'FAR']);
+});
+
+test('creeps short of the room behind a neighbor turn back when the neighbor closes', () => {
+  const path = [['HOME', '4610'], ['EAST', '001006100710' + '0810'], ['FAR', '0010']];
+  for (const over of [{ hostile: 1000 }, { taken: true }]) {
+    rings(farRecord({ sources: { s: { ...plan(), made: 992, path } } }), over);
+    for (const role of ['remoteMiner', 'remoteHauler', 'reserver']) {
+      rooms.FAR.controller = { x: 9, y: 20, made: 992, distance: 110, path };
+      const did = [];
+      remote.act({
+        memory: { role, home: 'HOME', room: 'FAR', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
+        store: { energy: 0 }, move: (to) => did.push(`step ${to}`), moveTo: () => did.push('walk'),
+      });
+      assert.deepEqual(did, ['step 6,10'], role); // 8,10 would be on toward the far room
+    }
+  }
+});

@@ -2,6 +2,9 @@
 const economy = require('economy');
 
 const MAX_RANGE = 10;
+// Energy waiting at the controller from which extensions start while a container is still being built: the upgraders
+// can't use it, and it decays.
+const EXTENSIONS_BESIDE = 1000;
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const key = (x, y) => y * 50 + x;
@@ -139,9 +142,11 @@ function shield(room, structures) {
   if (bare) room.createConstructionSite(bare.pos.x, bare.pos.y, STRUCTURE_RAMPART);
 }
 
-// Level 4 keeps the level 3 extension limit. The ten extra extensions cost 30,000 energy that the controller needs more.
+// Levels 4 to 6 keep the ten extensions of level 3: more cost energy that the controller needs more. Ten more at level 4
+// did not pay back (#45). Over thirty, ten gave 8.8% more at level 5 (40,000 ticks); over forty, 0.1% more at level 6
+// (60,000 ticks from level 6, the forty built for free), at half as many actions again (#73).
 /** @param {string} type @param {number} level */
-const limit = (type, level) => (type === STRUCTURE_EXTENSION && level === 4
+const limit = (type, level) => (type === STRUCTURE_EXTENSION && level >= 4 && level <= 6
   ? CONTROLLER_STRUCTURES[type][3]
   : CONTROLLER_STRUCTURES[type][level]);
 
@@ -205,8 +210,9 @@ function run(room) {
     waiting = room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK;
   }
 
+  const held = waiting && economy.controllerPile(room) < EXTENSIONS_BESIDE;
   for (const { type, count } of missing) {
-    if (type === STRUCTURE_EXTENSION && waiting) continue;
+    if (type === STRUCTURE_EXTENSION && held) continue;
     const positions = plan({
       spawn: spawn.pos,
       sources,
