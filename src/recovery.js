@@ -107,24 +107,24 @@ function assignMiners(room, home) {
   }
   for (const name in home.mines) if (!Game.creeps[name]) delete home.mines[name];
   const creeps = room.find(FIND_MY_CREEPS);
-  const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
-  const free = creeps.filter((c) => ['upgrader', 'builder'].includes(c.memory.role) && !home.mines[c.name]);
-  const mines = (c) => home.mines[c.name] || (c.memory.role === 'miner' && c.memory.source);
-  const income = (source, more = 0) => HARVEST_POWER * Math.min(SOURCE_WORK, more + work(creeps.filter((c) => mines(c) === source.id)));
   const sources = room.find(FIND_SOURCES);
-  for (const source of sources) {
-    const elsewhere = sources.filter((s) => s !== source).reduce((n, s) => n + income(s), 0);
-    const there = creeps.filter((c) => mines(c) === source.id);
-    let missing = MINE_WORK - work(there);
-    let tiles = economy.openAround(room, source.pos).length - there.length;
-    // Upgraders first: they carry too little to be of use as anything else.
-    free.sort((a, b) => Number(a.memory.role === 'builder') - Number(b.memory.role === 'builder') || range(a.pos, source.pos) - range(b.pos, source.pos));
-    while (missing > 0 && tiles > 0 && free.length > 1 && work(free.slice(1)) * BUILD_POWER >= elsewhere + income(source, work(free.slice(0, 1)))) {
-      const creep = free.shift();
-      home.mines[creep.name] = source.id;
-      missing -= work([creep]);
-      tiles--;
-    }
+  const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
+  const at = (source) => creeps.filter((c) => home.mines[c.name] === source.id || (c.memory.role === 'miner' && c.memory.source === source.id));
+  const income = () => sources.reduce((n, s) => n + HARVEST_POWER * Math.min(SOURCE_WORK, work(at(s))), 0);
+  // Upgraders first: they carry too little to be of use as anything else.
+  const free = creeps
+    .filter((c) => ['upgrader', 'builder'].includes(c.memory.role) && !home.mines[c.name])
+    .sort((a, b) => Number(a.memory.role === 'builder') - Number(b.memory.role === 'builder'));
+  while (free.length > 1) {
+    const creep = free.shift();
+    const [source] = sources
+      .filter((s) => work(at(s)) < MINE_WORK && economy.openAround(room, s.pos).length > at(s).length)
+      .sort((a, b) => work(at(a)) - work(at(b)) || range(a.pos, creep.pos) - range(b.pos, creep.pos));
+    if (!source) return;
+    home.mines[creep.name] = source.id;
+    if (work(free) * BUILD_POWER >= income()) continue;
+    delete home.mines[creep.name];
+    return;
   }
 }
 
@@ -281,7 +281,7 @@ function stocks(room, yard, least) {
   // Without a spawn the colony ends, so the tower gives up its energy too, unless there is something to shoot at.
   const types = room.find(FIND_HOSTILE_CREEPS).length > 0 ? [STRUCTURE_CONTAINER] : [STRUCTURE_CONTAINER, STRUCTURE_TOWER];
   /** @type {(StructureContainer | StructureTower)[]} */
-  const containers = room.find(FIND_STRUCTURES, { filter: (s) => types.includes(s.structureType) && useful(s) });
+  const containers = room.find(FIND_STRUCTURES, { filter: (s) => types.some((type) => type === s.structureType) && useful(s) });
   return [...room.find(FIND_DROPPED_RESOURCES, { filter: (r) => r.resourceType === RESOURCE_ENERGY && useful(r) }), ...containers];
 }
 
