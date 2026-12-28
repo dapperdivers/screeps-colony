@@ -3,21 +3,20 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
+const { run } = require('./child.cjs');
 const { connectStorage, copy, rememberPaths } = require('../sim/server.cjs');
 const Module = require('module');
+const { MIN_TICKS } = require('../sim/raid.cjs');
 
 // Runs a colony with this main.js through the real simulator.
 function simulate(t, main, ticks) {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'colony-'));
   t.after(() => fs.rmSync(src, { recursive: true, force: true }));
   fs.writeFileSync(path.join(src, 'main.js'), main);
-  return new Promise((resolve) => {
-    const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(ticks), '--src', src];
-    execFile(process.execPath, args, { timeout: 120000 }, (err, stdout) => {
-      const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
-      resolve({ code: err ? err.code : 0, stdout, result: line && JSON.parse(line.slice('RESULT '.length)) });
-    });
+  const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(ticks), '--src', src];
+  return run(args).then(({ err, stdout }) => {
+    const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
+    return { code: err ? err.code : 0, stdout, result: line && JSON.parse(line.slice('RESULT '.length)) };
   });
 }
 
@@ -123,4 +122,36 @@ test('a colony that loops forever is stopped by the CPU limit and fails its run'
   assert.deepEqual(cpu[0], [20, 500, 10000]);
   // Each tick runs into the 500 CPU ceiling and gets 20 back, so the bucket pays for the rest.
   for (let i = 1; i < cpu.length; i++) assert.ok(cpu[i - 1][2] - cpu[i][2] >= 450, `bucket went ${cpu[i - 1][2]} -> ${cpu[i][2]}`);
+});
+
+test('a failing run says why in an error on stderr, in GitHub Actions only, and stdout is as before', async (t) => {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'colony-'));
+  t.after(() => fs.rmSync(src, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(src, 'main.js'), 'module.exports.loop = () => {};');
+  const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(MIN_TICKS), '--scenario', 'raid', '--src', src];
+  const env = { ...process.env, GITHUB_ACTIONS: 'true' };
+  const local = { ...env };
+  delete local.GITHUB_ACTIONS;
+  const [ci, plain] = await Promise.all([run(args, { env }), run(args, { env: local })]);
+  assert.equal(ci.err.code, 1);
+  assert.equal(plain.err.code, 1);
+  const stable = (out) => out.replace(/"(seconds|cpu\w*|bucket\w*)":[\d.]+/g, '"$1":0').replace(/^tick .*$/gm, '');
+  assert.equal(stable(ci.stdout), stable(plain.stdout));
+  assert.doesNotMatch(ci.stdout, /::error/);
+  // Not printed on a mismatch: GitHub would take the line for a real error.
+  const line = ci.stderr.split('\n').find((l) => l.startsWith('::error title=Simulator::'));
+  assert.ok(line && line.includes(`::map default, scenario raid, ${MIN_TICKS} ticks: failed: `), 'no error line for the raid');
+  assert.ok(['never upgraded', 'fewer than 3 creeps', 'dead for 50 ticks', 'scenario {'].every((why) => line.includes(why)), 'a reason is missing');
+  assert.ok(!plain.stderr.includes('::error'), 'an error line without GITHUB_ACTIONS');
+});
+
+test('a run that crashes says why in an error on stderr too', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-colony-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), '30', '--src', path.join(dir, 'missing')];
+  const { err, stderr } = await run(args, { env: { ...process.env, GITHUB_ACTIONS: 'true' } });
+  assert.equal(err.code, 1);
+  // Not printed on a mismatch: GitHub would take the line for a real error.
+  const line = stderr.split('\n').find((l) => l.startsWith('::error title=Simulator::'));
+  assert.ok(line && line.includes('::map default, 30 ticks: the run crashed: Error: ENOENT'), 'no error line for the crash');
 });

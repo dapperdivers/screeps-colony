@@ -1,8 +1,9 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { run: child } = require('./child.cjs');
 const { HOME } = require('../sim/map.cjs');
+const { annotation } = require('../tools/notice.cjs');
 const { SCENARIOS, createWipe } = require('../sim/wipe.cjs');
 
 const START = [
@@ -70,16 +71,24 @@ for (const scenario of ['wipe', 'wipe-creeps', 'wipe-late']) {
   // The default room has no neighbors, so no remote haulers: wipe-late only reports it.
   const late = scenario === 'wipe-late';
   test(`the colony recovers from --scenario ${scenario} on every ${late ? 'generated ' : ''}map`, { skip: SKIP }, async () => {
-    const run = (map) => new Promise((resolve) => {
+    const crashes = [];
+    const run = async (map) => {
       const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(SCENARIOS[scenario].ticks), '--scenario', scenario, ...(map ? ['--map', map] : [])];
-      execFile(process.execPath, args, { maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const name = map || 'default';
+      try {
+        const { err, stdout, stderr } = await child(args, { maxBuffer: 64 * 1024 * 1024 });
         const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
-        resolve({ map: map || 'default', pass: !err, line: line || `did not finish: ${stderr.slice(0, 500)}` });
-      });
-    });
+        return { map: name, pass: !err, line: line || `did not finish: ${stderr.slice(0, 500)}` };
+      } catch (e) {
+        // Died from a signal or hung, on any map: it may have printed a RESULT that passes before that.
+        crashes.push(`map ${name}: ${e.message}`);
+        return { map: name, pass: false, line: e.message };
+      }
+    };
     const results = await Promise.all([null, '1', '2', '3'].map(run));
     // A notice, because knights can't read job logs (tools/notice.cjs).
-    console.log(`\n::notice title=${scenario}::${results.map((r) => `${r.map}: ${r.line}`).join('%0A')}`);
+    console.log(`\n${annotation(scenario, results.map((r) => `${r.map}: ${r.line}`).join('\n'))}`);
+    if (crashes.length) assert.fail(crashes.join('\n'));
     const required = results.filter((r) => !(late && r.map === 'default'));
     assert.deepEqual(required.filter((r) => !r.pass).map((r) => r.map), []);
     if (!late) return;
