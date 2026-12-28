@@ -57,9 +57,9 @@ module.exports = async function* report(source) {
     if (error.failureType === 'subtestsFailed') continue;
     const cause = error.cause ?? error;
     let lines = firstLines(String(cause.message ?? cause));
-    // A crash is not a failure: name the signal. Node has it on the error of a whole file; execFileSync puts it on the
-    // error it throws, which assert.throws() keeps as `actual`. A hang is killed by a signal too, and keeps its message.
-    const signal = error.failureType !== 'testTimeoutFailure' && (error.signal ?? cause.signal ?? cause.actual?.signal);
+    // A crash is not a failure: name the signal. Node has it on the error of a whole file, and execFileSync puts it on
+    // the error it throws. A hang is killed by a signal too, and keeps its message.
+    const signal = error.failureType !== 'testTimeoutFailure' && (error.signal ?? cause.signal);
     if (signal) lines = [`died from ${signal}`, ...(whole ? [] : lines)];
     if (whole) lines = [...lines, ...reason(stderr.get(file) || [])];
     const failure = { title, lines };

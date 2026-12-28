@@ -64,12 +64,10 @@ test('a crash names the signal: of a test file, and of a child a test waited for
   const { errors } = await annotations(t, {
     'file.test.cjs': `${HEAD}test('fine', () => {});\nprocess.stderr.write('a warning\\n', () => ${DIE});`,
     'sync.test.cjs': `${HEAD}test('waits', () => { ${child}; });`,
-    'throws.test.cjs': `${HEAD}test('expects', () => require('assert').throws(() => ${child}, (err) => err.status === 2));`,
   });
   const of = (file) => errors.filter((e) => e.text.startsWith(file)).map((e) => e.text).join('\n');
   assert.match(of('file.test.cjs'), /^file\.test\.cjs: died from SIGSEGV\na warning$/);
   assert.match(of('sync.test.cjs'), /^sync\.test\.cjs > waits: died from SIGSEGV\n/);
-  assert.match(of('throws.test.cjs'), /^throws\.test\.cjs > expects: died from SIGSEGV\n/);
 });
 
 const failing = (n) => ({ 'a.test.cjs': `${HEAD}for (let i = 1; i <= ${n}; i++) test('number ' + i, () => { throw new Error('no ' + i + '\\nmore'); });` });
