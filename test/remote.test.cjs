@@ -13,13 +13,14 @@ class Pos {
   isNearTo(t) { const p = t.pos || t; return p.roomName === this.roomName && this.getRangeTo(p) <= 1; }
   getDirectionTo(t) { return `${t.x},${t.y}`; }
   findInRange() { return []; }
+  lookFor() { return []; }
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
-  FIND_MY_CREEPS: 'creeps', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
 });
@@ -341,6 +342,36 @@ test('a creep that is stuck leaves the route for a while', () => {
   };
   for (let i = 0; i < 5; i++, Game.time++) remote.act(creep);
   assert.deepEqual(did, ['step', 'step', 'step', 'walk', 'walk']);
+});
+
+test('a creep that changes rooms every tick counts as stuck and starts its detour, on either side', () => {
+  world();
+  const did = [];
+  const creep = {
+    memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, fatigue: 0, store: { energy: 0 },
+    move: () => did.push('step'), moveTo: (to) => did.push(`walk ${to.roomName} ${to.x},${to.y}`),
+  };
+  // The game moves it from an exit tile to the other room, as long as something is in its way there.
+  const sides = [new Pos(0, 10, 'EAST'), new Pos(49, 10, 'HOME')];
+  for (let i = 0; i < 7; i++, Game.time++) {
+    creep.pos = sides[i % 2];
+    creep.room = { name: creep.pos.roomName };
+    remote.act(creep);
+  }
+  // At home the route's next tile is in the other room, so nothing moves there. The fifth tick counts three.
+  assert.deepEqual(did, ['step', 'step', 'walk EAST 8,10', 'walk HOME 49,10', 'walk EAST 8,10']);
+});
+
+test('a creep that turns around once is not stuck', () => {
+  world();
+  const creep = { memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 }, move: () => 0, moveTo: () => 0 };
+  const seen = [3, 4, 3, 2].map((x) => {
+    creep.pos = new Pos(x, 10, 'EAST');
+    Game.time++;
+    remote.act(creep);
+    return creep.memory.stuck;
+  });
+  assert.deepEqual(seen, [0, 0, 1, 0]);
 });
 
 // The neighbor with a way to its controller, and what a reserved source needs: 5 WORK, and 25 CARRY for 60 steps.
@@ -1360,6 +1391,141 @@ test('a room behind a neighbor with more sources does not get its reserver befor
   assert.ok(abroad.reservations.some((r) => r.room === 'FAR' && r.allowed));
   const next = remote.nextCreep(abroad, 800);
   assert.deepEqual([next.role, next.room], ['reserver', 'EAST']);
+});
+
+// An empty hauler waiting at (1,10) of EAST, on the route, and another creep beside the exit or wherever `at` says.
+function yields(role, at, { working = false, ticksToLive = 1000, sourceAt = plan(), idleAt = 1 } = {}) {
+  world({ seen: 990, scouts: 0, taken: false, sources: { s: sourceAt }, controller: { ...plan(), x: 9, y: 20 } });
+  const did = [];
+  const [x, y] = at;
+  const creature = (name, pos, memory) => ({
+    name, pos, room: { name: pos.roomName, controller: { pos: new Pos(9, 20, 'EAST') } }, body: [], fatigue: 0, ticksToLive, memory: { home: 'HOME', room: 'EAST', ...memory },
+    store: { energy: memory.working ? 100 : 0, getFreeCapacity: () => (memory.working ? 0 : 100) },
+    move: (to) => did.push(`${name} ${to}`),
+    moveTo: (to) => did.push(`${name} walk ${to.x},${to.y}`),
+    harvest: () => did.push(`${name} harvest`),
+    reserveController: () => did.push(`${name} reserve`),
+    suicide: () => did.push(`${name} suicide`),
+  });
+  const other = creature(role, new Pos(x, y, 'EAST'), { role, working, ...(role !== 'reserver' && { source: 's' }) });
+  const hauler = creature('idle', new Pos(idleAt, 10, 'EAST'), { role: 'remoteHauler', source: 's' });
+  hauler.pos.findInRange = (what, range, { filter }) => [hauler, other].filter(filter);
+  Game.getObjectById = () => ({ pos: new Pos(sourceAt.x, sourceAt.y, 'EAST') });
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  hauler.pos.inRangeTo = () => true;
+  try {
+    remote.act(hauler);
+    remote.act(other);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  return { did, hauler, other };
+}
+
+test('a waiting hauler on the route swaps with the miner on the exit tile, which gets on to its source', () => {
+  const { did, hauler } = yields('remoteMiner', [0, 10]);
+  assert.deepEqual(did, ['idle 0,10', 'remoteMiner 1,10']);
+  assert.equal(hauler.memory.pushed, true);
+  // And from the tile it got, the next step is the one towards its source.
+  assert.deepEqual(yields('remoteMiner', [1, 10], { idleAt: 9 }).did, ['remoteMiner 2,10']);
+});
+
+test('only a hauler within 2 tiles of an exit makes way', () => {
+  assert.deepEqual(yields('remoteMiner', [1, 10], { idleAt: 2 }).did, ['idle 1,10', 'remoteMiner 2,10']);
+  assert.deepEqual(yields('remoteMiner', [2, 10], { idleAt: 3 }).did, ['remoteMiner 3,10']);
+});
+
+test('it makes way for a loaded hauler going home, and for a reserver on its way', () => {
+  assert.deepEqual(yields('remoteHauler', [2, 10], { working: true }).did, ['idle 2,10', 'remoteHauler 1,10']);
+  assert.deepEqual(yields('reserver', [0, 10]).did, ['idle 0,10', 'reserver 1,10']);
+});
+
+test('no swap with another empty hauler, one going elsewhere, a miner at its source or a reserver at its controller', () => {
+  assert.deepEqual(yields('remoteHauler', [0, 10]).did.filter((d) => d.startsWith('idle')), []);
+  // Beside the hauler, but its route goes on the other way.
+  assert.deepEqual(yields('remoteMiner', [2, 10]).did, ['remoteMiner 3,10']);
+  assert.deepEqual(yields('remoteMiner', [0, 10], { sourceAt: { ...plan(), x: 1, y: 11 } }).did, ['remoteMiner harvest']);
+  const reserving = yields('reserver', [8, 20]);
+  assert.deepEqual(reserving.did, ['reserver reserve']);
+});
+
+test('a hauler pushed over the exit is not recycled there', () => {
+  world();
+  const did = [];
+  const creep = {
+    memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', pushed: true }, pos: new Pos(49, 10, 'HOME'), room: { name: 'HOME' }, fatigue: 0, ticksToLive: 100,
+    store: { energy: 0, getFreeCapacity: () => 100 }, move: () => did.push('step'), suicide: () => did.push('suicide'),
+  };
+  remote.act(creep);
+  assert.deepEqual(did, []);
+  // Back in its own room, off the exit, it is an ordinary hauler again.
+  Object.assign(creep, { pos: new Pos(1, 10, 'EAST'), room: { name: 'EAST' } });
+  creep.store.energy = 0;
+  remote.act({ ...creep, pos: Object.assign(new Pos(5, 10, 'EAST'), { inRangeTo: () => false }) });
+  assert.equal(creep.memory.pushed, undefined);
+});
+
+// A miner 2 tiles from its source, on the route. `beside` are the creeps next to the source, and `taken` says whether
+// somebody stands on the last tile of the route, (8,10).
+function arriving(beside, { taken = true } = {}) {
+  world();
+  const did = [];
+  const at = new Pos(9, 10, 'EAST');
+  at.findInRange = (what, range, { filter }) => beside.filter(filter);
+  Game.getObjectById = () => ({ pos: at });
+  const { lookFor } = Pos.prototype;
+  Pos.prototype.lookFor = function () { return taken && this.x === 8 && this.y === 10 && this.roomName === 'EAST' ? [{}] : []; };
+  try {
+    remote.act({
+      memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
+      move: (to) => did.push(`step ${to}`), moveTo: (to, { range }) => did.push(`walk ${to.pos.x},${to.pos.y} to ${range}`),
+    });
+  } finally {
+    Pos.prototype.lookFor = lookFor;
+  }
+  return did;
+}
+
+const waitingHauler = { memory: { role: 'remoteHauler', source: 's' } };
+
+test('a miner close to its source goes for any free tile at it when the end of its route is taken', () => {
+  assert.deepEqual(arriving([waitingHauler]), ['walk 9,10 to 1']);
+});
+
+test('with the end of its route free, a miner close to its source keeps to the route', () => {
+  assert.deepEqual(arriving([waitingHauler], { taken: false }), ['step 8,10']);
+});
+
+test('a relief miner keeps to the route while a miner works the source', () => {
+  assert.deepEqual(arriving([{ memory: { role: 'remoteMiner', source: 's' } }]), ['step 8,10']);
+});
+
+// An empty hauler waiting at (1,10), and another empty one behind it at (0,10) whose route goes on through that tile.
+function meetsEmpty(source) {
+  world({ seen: 990, scouts: 0, taken: false, sources: { s: plan(), t: plan() } });
+  const did = [];
+  const hauler = (name, x, own) => ({
+    pos: new Pos(x, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: own },
+    store: { energy: 0, getFreeCapacity: () => 100 }, move: (to) => did.push(`${name} ${to}`), moveTo: () => 0,
+  });
+  const waiting = hauler('waiting', 1, 's');
+  const coming = hauler('coming', 0, source);
+  waiting.pos.inRangeTo = () => true;
+  waiting.pos.findInRange = (what, range, { filter }) => [waiting, coming].filter(filter);
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  try {
+    remote.act(waiting);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  return did;
+}
+
+test('a waiting hauler makes way for an empty one bound for another source, not for one of its own', () => {
+  assert.deepEqual(meetsEmpty('t'), ['waiting 0,10']);
+  assert.deepEqual(meetsEmpty('s'), []);
 });
 
 // A player's creep that hits `ours` in the tick of this look.

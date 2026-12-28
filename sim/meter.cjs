@@ -39,17 +39,72 @@ function watchRemote(memory) {
   };
 }
 
+const LATE_MARGIN = 50; // ticks a miner gets on top of its walk: it spawns beside the drop spot, not on it
+
+/** Ticks a body needs for a tile of plain: an empty `CARRY` weighs nothing, and a `MOVE` takes 2 of fatigue a tick. */
+function pace(body) {
+  const move = body.filter((p) => p.type === 'move').length;
+  const weight = body.filter((p) => p.type !== 'move' && p.type !== 'carry').length;
+  return Math.max(1, Math.ceil(weight / (move || 1)));
+}
+
+/**
+ * Ticks a body needs for the way to a source. `distance` is the mean of the way out and back, and a `WORK` is slow in
+ * swamp on the way out too, so this goes by the cost of the path: `2 * distance` less its tiles.
+ */
+function wayTicks({ distance, path }, body) {
+  const tiles = (path || []).reduce((n, [, digits]) => n + digits.length / 4, 0);
+  return (tiles ? 2 * distance - tiles : distance) * pace(body);
+}
+
+/**
+ * The mined, open neighbor sources that wait for a miner that should be there: one has a living `remoteMiner`, none of
+ * its miners is beside it, and one of them has had longer than its way takes. `creeps` are the world's. A miner of a
+ * room that was closed went home, so its time starts when the room opens again: `seen` keeps that between calls.
+ */
+function lateSources(memory, creeps, time, seen = { shut: new Set(), opened: {} }) {
+  const byName = new Map(creeps.map((c) => [c.name, c]));
+  const miners = {};
+  for (const [name, { role, home, room, source }] of Object.entries(memory.creeps || {})) {
+    const creep = byName.get(name);
+    // A creep that is still spawning has no age.
+    if (role !== 'remoteMiner' || !creep || creep.spawning || !creep.ageTime) continue;
+    (miners[`${home} ${room} ${source}`] ||= []).push(creep);
+  }
+  let late = 0;
+  for (const [key, own] of Object.entries(miners)) {
+    const [home, room, id] = key.split(' ');
+    const rooms = (memory.remote || {})[home] || {};
+    const record = rooms[room];
+    const source = record?.sources?.[id];
+    const via = record?.via && rooms[record.via];
+    const name = `${home}/${room}`;
+    if (!record || record.taken || record.hostile || via?.hostile || (via?.taken && via.claimed !== false)) {
+      seen.shut.add(name);
+      continue;
+    }
+    if (seen.shut.delete(name)) seen.opened[name] = time;
+    if (!source?.distance) continue;
+    if (own.some((c) => c.room === room && Math.max(Math.abs(c.x - source.x), Math.abs(c.y - source.y)) <= 1)) continue;
+    const since = (c) => Math.max(c.ageTime - 1500, seen.opened[name] || 0);
+    if (own.some((c) => time - since(c) > wayTicks(source, c.body) + LATE_MARGIN)) late++;
+  }
+  return late;
+}
+
 /**
  * Starts measuring. Call it after the server has started and after any warm-up, then `tick` after every tick with
  * Memory, and with `sample` for the ticks whose CPU goes into the mean.
  */
-async function startMeter(bot) {
+async function startMeter(bot, server) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const remote = watchRemote(JSON.parse((await bot.memory) || '{}'));
   const cpu = [];
   let actions = 0;
   let ticks = 0;
+  let lateMinerTicks = 0;
+  const miners = { shut: new Set(), opened: {} };
   let bucketMin = await bot.cpuAvailable;
   config.on('runnerLoopStage', (stage, result) => {
     if (stage === 'saveResultStart') actions += countActions(result && result.intentsList);
@@ -58,6 +113,11 @@ async function startMeter(bot) {
     async tick(memory, sample) {
       ticks++;
       remote.read(memory);
+      // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
+      if (ticks % 10 === 0) {
+        const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
+        lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
+      }
       bucketMin = Math.min(bucketMin, await bot.cpuAvailable);
       if (sample && memory.stats) cpu.push(memory.stats.cpu);
     },
@@ -66,8 +126,9 @@ async function startMeter(bot) {
       cpuMean: Number((cpu.reduce((a, b) => a + b, 0) / (cpu.length || 1)).toFixed(2)),
       bucketMin: Math.floor(bucketMin),
       ...remote.seen,
+      lateMinerTicks,
     }),
   };
 }
 
-module.exports = { countActions, startMeter, watchRemote };
+module.exports = { countActions, lateSources, startMeter, watchRemote };
