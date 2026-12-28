@@ -219,7 +219,7 @@ const drop = (x, y, amount) => at(x, y, { id: `${x},${y}`, resourceType: 'energy
 
 test('haulers at a source take different piles, and wait there until they are full', () => {
   const miner = creep('miner', 9, 26, { work: 5, source: 'west' });
-  const haulers = [creep('hauler', 11, 25, { source: 'west' }), creep('hauler', 12, 25, { source: 'west', energy: 20 })];
+  const haulers = [creep('hauler', 11, 25, { work: 0, source: 'west' }), creep('hauler', 12, 25, { work: 0, source: 'west', energy: 20 })];
   rebuilding({ creeps: [miner, ...haulers], dropped: [drop(11, 24, 6), drop(11, 26, 4)] });
   for (const h of haulers) assert.equal(recovery.act(h), true);
   assert.deepEqual(haulers.map((h) => h.did), [['pickup 11,24'], ['pickup 11,26']]);

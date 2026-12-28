@@ -30,6 +30,10 @@ out or logs an error. Real rooms are harder.
 and sends hostile creeps for its spawn at ticks 1,000 and 1,050. It also fails if the spawn is lost, a raider is left, or
 the colony isn't upgrading again within 1,000 ticks. It works with `--map`.
 
+`--scenario wipe` and `--scenario wipe-creeps` have the same start and need 4,000 ticks. At tick 1,000 the first removes the
+spawn and all extensions, the second every creep, leaving 200 energy in the spawn. They fail if the colony isn't upgrading
+again within 3,000 ticks (with a new spawn) or 1,500 ticks. `npm test` plays both on four maps, in CI only.
+
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. The same seed always gives the same world.

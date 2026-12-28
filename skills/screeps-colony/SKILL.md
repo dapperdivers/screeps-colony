@@ -17,6 +17,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
+| `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
 | Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
@@ -63,6 +64,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   `RESULT` line lists the hits of each at the end.
 - Builders only get energy the upgraders leave. Building the containers first with 4 builders and at most 2 upgraders
   beat building extensions first on seeds 1, 2 and 3 (#27). Judge such trades on those seeds, not only the default room.
+
+## Rebuilding a spawn
+
+- The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses
+  1 of its 4 energy per tick; what a creep with `CARRY` mines into its own store loses nothing.
+- Only creeps with both `WORK` and `CARRY` can build. When the last one dies, energy at the site is worth nothing.
 
 ## Traps
 
