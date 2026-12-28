@@ -80,7 +80,6 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `global` and module variables survive between ticks but can vanish at any time. Use them only as a cache.
 - `Game.getObjectById` returns `null` for something that died or that you can't see.
 - One narrow path and two creeps make a traffic jam. Watch for it when creeps never move.
-
 - A tower short of 10 energy after a repair is "hungry". Without a minimum (`TOWER_ROOM` in `roles.js`) every loaded
   hauler walks to it and the upgraders starve.
 
