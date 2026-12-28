@@ -876,21 +876,24 @@ function collect(creep, route, plan, atHome) {
 function makeWay(creep) {
   const { x, y } = creep.pos;
   if (Math.min(x, y, 49 - x, 49 - y) > 2) return;
-  const [other] = creep.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => wantsTile(c, creep.pos) });
+  const [other] = creep.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => wantsTile(c, creep.pos, creep.memory.source) });
   if (!other) return;
   creep.move(creep.pos.getDirectionTo(other.pos));
   if (onExit(other.pos)) creep.memory.pushed = true;
 }
 
-// Whether the next tile on a creep's route is this one. Only a miner or reserver on its way and a loaded hauler count:
-// two waiting haulers would swap for ever, and a creep at its work stays where it is.
+// Whether the next tile on a creep's route is this one. A miner or reserver on its way counts, and a hauler that is loaded
+// or bound for another source: two that wait at the same one would swap for ever. A creep at its work stays where it is.
 /**
  * @param {Creep} creep
  * @param {RoomPosition} pos
+ * @param {string} own the source of the hauler on it
  */
-function wantsTile(creep, pos) {
+function wantsTile(creep, pos, own) {
   const { role, home, room, source, working } = creep.memory;
-  if (role !== 'remoteMiner' && role !== 'reserver' && !(role === 'remoteHauler' && working)) return false;
+  if (role !== 'remoteMiner' && role !== 'reserver' && role !== 'remoteHauler') return false;
+  // An empty hauler only if it goes to another source: two that wait at the same one would swap for ever.
+  if (role === 'remoteHauler' && !working && source === own) return false;
   const record = roomsOf(home)[room];
   const plan = record && (role === 'reserver' ? record.controller : record.sources[source]);
   if (!plan || !plan.path) return false;
@@ -901,7 +904,7 @@ function wantsTile(creep, pos) {
   if (role === 'reserver' && creep.room.name === room && creep.room.controller && creep.pos.isNearTo(creep.room.controller)) return false;
   const { tiles, index } = routeOf(home, source || `${room} controller`, plan);
   const i = index[key(creep.pos)];
-  const next = i === undefined ? undefined : tiles[i + (role === 'remoteHauler' ? -1 : 1)];
+  const next = i === undefined ? undefined : tiles[i + (role === 'remoteHauler' && working ? -1 : 1)];
   return Boolean(next) && key(next) === key(pos);
 }
 

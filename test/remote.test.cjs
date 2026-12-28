@@ -1486,3 +1486,30 @@ test('a miner close to its source goes for any free tile at it, as the end of it
 test('a relief miner keeps to the route while a miner works the source', () => {
   assert.deepEqual(arriving([{ memory: { role: 'remoteMiner', source: 's' } }]), ['step 8,10']);
 });
+
+// An empty hauler waiting at (1,10), and another empty one behind it at (0,10) whose route goes on through that tile.
+function meetsEmpty(source) {
+  world({ seen: 990, scouts: 0, taken: false, sources: { s: plan(), t: plan() } });
+  const did = [];
+  const hauler = (name, x, own) => ({
+    pos: new Pos(x, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: own },
+    store: { energy: 0, getFreeCapacity: () => 100 }, move: (to) => did.push(`${name} ${to}`), moveTo: () => 0,
+  });
+  const waiting = hauler('waiting', 1, 's');
+  const coming = hauler('coming', 0, source);
+  waiting.pos.inRangeTo = () => true;
+  waiting.pos.findInRange = (what, range, { filter }) => [waiting, coming].filter(filter);
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  try {
+    remote.act(waiting);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  return did;
+}
+
+test('a waiting hauler makes way for an empty one bound for another source, not for one of its own', () => {
+  assert.deepEqual(meetsEmpty('t'), ['waiting 0,10']);
+  assert.deepEqual(meetsEmpty('s'), []);
+});
