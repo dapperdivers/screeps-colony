@@ -353,6 +353,14 @@ test('one map prints a notice for the lab, several maps print none', async (t) =
   assert.deepEqual(notices(await printed(t, ['HEAD'], [1, 2, 3, 4].map(() => result(2, 100)))), []);
 });
 
+test('the notice has the decay, and what the run added to the storage', async (t) => {
+  const kept = (storage, decayPerTick) => result(4, 100, { level: 4, controllerPerTick: 1, storage, storageStart: 50000, decayPerTick });
+  const lines = await printed(t, ['HEAD', '--map', '1'], [kept(50000, 6.1), kept(47500, 4.2)]);
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([main.storageGain, main.decayPerTick], [0, 6.1]);
+  assert.deepEqual([variant.storageGain, variant.decayPerTick], [-2500, 4.2]);
+});
+
 test('the energy of a run with two rooms counts both, and one room gives the same total as level and progress', () => {
   // Two rooms: the home room's level and progress say less than all the energy.
   assert.equal(controllerEnergy(result(3, 0, { controllerEnergy: 90000, rooms: 2 })), 90000);

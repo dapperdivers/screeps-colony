@@ -209,11 +209,14 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // `raid` is the two raid results, where they were played, and a side that did not finish has no number for it. A siege
 // notice also says which scenario it was and whether main passed it.
 function labNotice({ map, base, head, raid = {}, scenario }) {
-  const numbers = ({ actionsPerTick, cpuMean, remoteRaids, closedTicks }, raided) => ({
+  const numbers = ({ actionsPerTick, cpuMean, remoteRaids, closedTicks, storage, storageStart, decayPerTick }, raided) => ({
     actionsPerTick,
     cpuMean,
     remoteRaids,
     closedTicks,
+    // What the run itself put into the storage: a warm-up gives a new one a reserve.
+    ...(Number.isFinite(storageStart) && { storageGain: storage - storageStart }),
+    decayPerTick,
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
   const main = { ...numbers(base, raid.base), ...(scenario && { pass: base.pass }) };

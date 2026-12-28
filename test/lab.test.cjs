@@ -45,9 +45,9 @@ test('variants are listed best first, unfinished ones below', () => {
     { name: 'pending', state: 'running' },
     { name: 'fast', state: 'done', lab: lab(120000, 20) },
   ]).split('\n');
-  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+raids\s+closed ticks$/);
-  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-$/);
-  assert.match(out[2], /^slow .* -10%\s+NO\s+no\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+raids\s+closed ticks\s+storage\s+decay\/tick$/);
+  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[2], /^slow .* -10%\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   assert.match(out[3], /^In brackets: main/);
   assert.equal(out[4], 'pending: running');
 });
@@ -67,14 +67,14 @@ const numbers = (map, actionsPerTick, cpuMean, remoteRaids, closedTicks) => {
 
 test('CPU is the mean over the maps, raids and closed ticks are the sum, and main is in brackets', () => {
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [numbers(1, 30, 12, 0, 0), numbers(2, 31, 13, 3, 900)] };
-  assert.match(table([row]).split('\n')[1], /yes\s+yes\s+-\s+30\.5 \(20\)\s+12\.5 \(10\)\s+3 \(4\)\s+900 \(3,000\)$/);
+  assert.match(table([row]).split('\n')[1], /yes\s+yes\s+-\s+30\.5 \(20\)\s+12\.5 \(10\)\s+3 \(4\)\s+900 \(3,000\)\s+-\s+-$/);
 });
 
 test('without a usable notice from every map, the numbers are left out and the rest still prints', () => {
   const broken = { map: '2', main: {}, variant: {} };
   for (const missing of [undefined, [], [null, null], [numbers(1, 30, 12, 0, 0), null], [numbers(1, 30, 12, 0, 0), broken]]) {
     const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: missing };
-    assert.match(table([row]).split('\n')[1], /^a\s+20,000\s.*yes\s+yes\s+-\s+-\s+-\s+-\s+-$/);
+    assert.match(table([row]).split('\n')[1], /^a\s+20,000\s.*yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   }
 });
 
@@ -104,4 +104,14 @@ test('a siege says so in the ticks column, and names the maps where main failed 
   assert.doesNotMatch(table([row]), /failed the siege/);
   m[1].main.pass = false;
   assert.match(table([row]), /^a: main failed the siege too on map 2$/m);
+});
+
+test('storage and decay are means with main in brackets, and older notices without them still print', () => {
+  const with101 = (map, storageGain, decayPerTick) => {
+    const m = numbers(map, 30, 12, 0, 0);
+    return { ...m, main: { ...m.main, storageGain: 0, decayPerTick: 6 }, variant: { ...m.variant, storageGain, decayPerTick } };
+  };
+  const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [with101(1, 3000, 4), with101(2, -1000, 5)] };
+  assert.match(table([row]).split('\n')[1], /0 \(3,000\)\s+1,000 \(0\)\s+4\.5 \(6\)$/);
+  assert.match(table([{ ...row, numbers: [with101(1, 3000, 4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /0 \(3,000\)\s+-\s+-$/);
 });
