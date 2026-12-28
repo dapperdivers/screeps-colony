@@ -17,7 +17,7 @@ const situation = require('situation');
 const { posture, read, assess, current } = situation;
 
 const facts = (over = {}) => ({
-  level: 3, protection: { ticks: 0, charges: 1, cooldown: 0 }, defense: 'ready', threat: 'none', economy: 'balanced', ...over,
+  level: 3, protection: { ticks: 0, charges: 1, cooldown: 0 }, defense: 'ready', threat: 'none', economy: 'balanced', bucket: 10000, ...over,
 });
 const safe = { ticks: 1000, charges: 1, cooldown: 0 };
 const name = (over) => posture(facts(over)).name;
@@ -71,7 +71,7 @@ const tower = (energy) => ({ structureType: 'tower', store: { energy } });
 const hostile = (distance, part = 'attack') => ({ distance, getActiveBodyparts: (p) => (p === part ? 1 : 0) });
 const worker = (role) => ({ memory: { role, source: 's' } });
 const world = (time = 1000) => {
-  globalThis.Game = { time };
+  globalThis.Game = { time, cpu: { bucket: 9000 } };
   globalThis.Memory = {};
 };
 
@@ -88,6 +88,7 @@ test('read() gives the defense, the threat and the protection', () => {
   assert.equal(of({ hostiles: [hostile(8)] }).threat, 'spawn');
   assert.deepEqual(of({ controller: { safeMode: 5, safeModeAvailable: 2, safeModeCooldown: 7 } }).protection, { ticks: 5, charges: 2, cooldown: 7 });
   assert.deepEqual(of({}).protection, { ticks: 0, charges: 0, cooldown: 0 });
+  assert.equal(of({}).bucket, 9000);
 });
 
 test('read() gives the economy from the spawn, the crew and what waits at the controller', () => {

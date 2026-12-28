@@ -11,7 +11,7 @@ const WAIT = 50; // ticks without a reason before the posture goes down to a les
 /**
  * @typedef {{ level: number, protection: { ticks: number, charges: number, cooldown: number },
  *   defense: 'ready' | 'empty' | 'building' | 'none', threat: 'spawn' | 'armed' | 'unarmed' | 'none',
- *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced' }} Facts
+ *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced', bucket: number }} Facts
  * @typedef {{ name: string, why: string }} Posture
  */
 
@@ -124,6 +124,7 @@ function read(room) {
     defense: defenseOf(room),
     threat: threatOf(room, spawn),
     economy: economyOf(room, spawn),
+    bucket: Game.cpu.bucket,
   };
   known.set(room, { tick: Game.time, facts });
   return facts;

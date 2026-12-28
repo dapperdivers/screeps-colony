@@ -8,7 +8,7 @@ Object.assign(globalThis, {
   WORK: 'work', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
 });
-globalThis.Game = { time: 0 };
+globalThis.Game = { time: 0, cpu: { bucket: 10000 } };
 process.env.NODE_PATH = require('node:path').join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 const { run, towerDamage } = require('../src/defense.js');
