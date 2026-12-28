@@ -32,7 +32,7 @@ function run(room) {
     { role: next.role, working: false },
     next.source && { source: next.source },
     away && { home: room.name, room: away.room },
-    settling && settling.settles && { settles: settling.settles },
+    settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
   if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);

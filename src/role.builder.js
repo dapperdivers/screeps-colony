@@ -77,4 +77,4 @@ function bodyFor(energy, unit) {
   return body;
 }
 
-module.exports = { run, forTower, more, bodyFor, CARRYING_UNIT };
+module.exports = { run, forTower, more, bodyFor };

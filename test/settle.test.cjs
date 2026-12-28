@@ -1,0 +1,281 @@
+const path = require('node:path');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// Screeps modules load each other by bare name.
+process.env.NODE_PATH = path.join(__dirname, '..', 'src');
+require('node:module').Module._initPaths();
+
+class Pos {
+  constructor(x, y, roomName) { Object.assign(this, { x, y, roomName }); }
+  getRangeTo(t) { const p = t.pos || t; return Math.max(Math.abs(p.x - this.x), Math.abs(p.y - this.y)); }
+  inRangeTo(t, n) { return this.getRangeTo(t) <= n; }
+  isNearTo(t) { const p = t.pos || t; return p.roomName === this.roomName && this.getRangeTo(p) <= 1; }
+  getDirectionTo(t) { return `${t.x},${t.y}`; }
+}
+Object.assign(globalThis, {
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
+  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
+  FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10,
+  HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
+  RoomPosition: Pos,
+});
+const survey = require('survey');
+const remote = require('remote');
+const settle = require('settle');
+const spawning = require('spawning');
+const claimer = require('role.claimer');
+const settler = require('role.settler');
+
+const route = (over) => ({ x: 25, y: 25, distance: 80, made: 990, path: [['HOME', '471048104910'], ['EAST', '001001104910'], ['FAR', '0010011002100310']], ...over });
+const sources = (n, distance = 80) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${n}${i}`, route({ distance })]));
+const seen = (over) => ({ seen: 990, scouts: 0, taken: false, sources: sources(2), controller: route(), ...over });
+
+let rooms;
+let creeps;
+let orders;
+// A room of ours. `spawn` false is one that has none yet.
+const owned = (name, { level = 4, capacity = 800, spawn = true, controller = {}, found = {} } = {}) => {
+  const structure = { spawnCreep: (body, id, { memory }) => (orders.push({ body, ...memory }), 0) };
+  const lists = { spawns: spawn ? [structure] : [], structures: [{ structureType: 'tower', store: { energy: 1000 } }], ...found };
+  return (Game.rooms[name] = {
+    name, energyCapacityAvailable: capacity, energyAvailable: capacity, controller: { level, my: true, owner: { username: 'me' }, ...controller },
+    find: (what, opts = {}) => (lists[what] || []).filter(opts.filter || (() => true)),
+  });
+};
+// Home at level 4. Its neighbor to the east has one source, and FAR behind it two.
+function world(over = {}) {
+  rooms = { EAST: seen({ sources: sources(1, 40), controller: route({ distance: 40 }) }), FAR: seen({ via: 'EAST' }), ...over };
+  creeps = {};
+  orders = [];
+  globalThis.Memory = { remote: { HOME: rooms } };
+  globalThis.Game = { time: 1000, creeps, rooms: {}, gcl: { level: 2 }, spawns: { a: { owner: { username: 'me' } } }, cpu: { bucket: 10000 }, getObjectById: () => null, map: { describeExits: () => ({}) } };
+  return owned('HOME');
+}
+const add = (role, over = {}, memory = {}) => (creeps[`${role}-${Object.keys(creeps).length}`] = { memory: { role, ...memory }, ticksToLive: 1400, body: [], ...over });
+const wish = (room = Game.rooms.HOME) => (settle.run(room), settle.nextCreep(room));
+
+test('a claimer goes to the nearest room with two sources', () => {
+  world({ OTHER: seen({ controller: route({ distance: 81 }) }) });
+  assert.deepEqual(wish(), { role: 'claimer', room: 'FAR', body: ['claim', 'move'] });
+  rooms.OTHER.controller.distance = 79;
+  assert.equal(wish().room, 'OTHER');
+});
+
+test('no claimer is ordered when any one condition fails', () => {
+  const cases = {
+    'global level 1': () => (Game.gcl.level = 1),
+    'as many rooms as the global level allows': () => owned('SECOND'),
+    'home below level 4': () => owned('HOME', { level: 3 }),
+    'home without a spawn': () => owned('HOME', { spawn: false }),
+    'posture is not grow': () => owned('HOME', { found: { structures: [] } }),
+    'bucket below 5,000': () => { Game.cpu.bucket = 4999; owned('HOME'); }, // its facts are kept for the tick
+    'too little capacity': () => owned('HOME', { capacity: 600 }),
+    'one is on its way': () => add('claimer'),
+    'one source': () => (rooms.FAR.sources = sources(1)),
+    'no controller': () => delete rooms.FAR.controller,
+    'no route': () => delete rooms.FAR.controller.distance,
+    'taken': () => (rooms.FAR.taken = true),
+    'hostile': () => (rooms.FAR.hostile = 990),
+    'the way is closed': () => (rooms.EAST.hostile = 990),
+    'a room nobody has seen yet': () => (rooms.NEW = { scouts: 1 }),
+  };
+  for (const [name, spoil] of Object.entries(cases)) {
+    world();
+    assert.equal(wish().role, 'claimer');
+    spoil();
+    assert.equal(wish(), null, name);
+  }
+  world({ NEW: { scouts: 3 } });
+  assert.equal(wish().role, 'claimer'); // no scout ever got there
+});
+
+test('after three lost claimers a room is left alone for 5,000 ticks', () => {
+  world();
+  for (let i = 0; i < 3; i++) {
+    assert.equal(wish().room, 'FAR');
+    settle.ordered('HOME', wish());
+  }
+  assert.equal(wish(), null);
+  Game.time += 5000;
+  assert.equal(wish().room, 'FAR');
+});
+
+const walker = (role, room, at, over = {}, memory = {}) => {
+  const did = [];
+  const creep = add(role, {
+    pos: new Pos(...at, room), room: Game.rooms[room] || { name: room }, fatigue: 0, store: { energy: 0 },
+    move: (way) => did.push(['move', way]), moveTo: () => did.push(['moveTo']), suicide: () => did.push(['suicide']), claimController: () => did.push(['claim']), ...over,
+  }, { home: 'HOME', room: 'FAR', ...memory });
+  return { creep, did };
+};
+
+test('a claimer follows the route, claims, and is gone once the room is ours or somebody else\'s', () => {
+  world();
+  const onWay = walker('claimer', 'HOME', [47, 10]);
+  claimer.run(onWay.creep);
+  assert.deepEqual(onWay.did, [['move', '48,10']]);
+  const run = (controller) => {
+    Game.rooms.FAR = { name: 'FAR', controller: { pos: new Pos(25, 25, 'FAR'), ...controller } };
+    const { creep, did } = walker('claimer', 'FAR', [24, 25]);
+    claimer.run(creep);
+    return did;
+  };
+  assert.deepEqual(run({}), [['claim']]);
+  assert.deepEqual(run({ my: true, owner: { username: 'me' } }), [['suicide']]);
+  assert.deepEqual(run({ owner: { username: 'other' } }), [['suicide']]);
+  rooms.FAR.hostile = 990;
+  const back = walker('claimer', 'HOME', [48, 10]);
+  claimer.run(back.creep);
+  assert.deepEqual(back.did, [['move', '47,10']]);
+});
+
+test('a room that another player takes in the meantime is given up', () => {
+  world();
+  settle.ordered('HOME', wish());
+  rooms.FAR.taken = true;
+  assert.equal(wish(), null);
+  add('settler', {}, { settles: 'FAR' });
+  assert.equal(wish(), null);
+});
+
+// FAR is ours and has no spawn yet.
+function claimed(over) {
+  world();
+  settle.ordered('HOME', wish());
+  rooms.FAR.taken = true;
+  return owned('FAR', { level: 1, capacity: 0, spawn: false, ...over });
+}
+
+test('settlers are ordered until there are enough, counted wherever they are, and replaced in time', () => {
+  claimed();
+  let n = 0;
+  for (; wish() && n < 20; n++) add(n % 2 ? 'settler' : 'builder', {}, { settles: 'FAR' });
+  assert.ok(n >= 2 && n < 20, String(n));
+  Object.values(creeps)[0].ticksToLive = 80;
+  assert.equal(wish().role, 'settler');
+  assert.equal(wish().room, 'FAR');
+});
+
+test('no settlers without bucket, past hostiles, or once the spawn stands, even if it is lost later', () => {
+  claimed();
+  Game.cpu.bucket = 4999;
+  owned('HOME'); // its facts are kept for the tick
+  assert.equal(wish(), null);
+  Game.cpu.bucket = 10000;
+  owned('HOME');
+  assert.equal(wish().role, 'settler');
+  rooms.EAST.hostile = 990;
+  assert.equal(wish(), null);
+  delete rooms.EAST.hostile;
+  // Whatever still has to happen for home to stop, a new room with a spawn, a miner and a hauler needs nobody.
+  owned('FAR', { level: 1, found: { creeps: [{ memory: { role: 'miner' } }, { memory: { role: 'hauler' } }] } });
+  assert.equal(wish(), null);
+  owned('FAR', { level: 1, spawn: false });
+  assert.equal(wish(), null);
+});
+
+test('a settler becomes a builder of the new room once it is off the exit', () => {
+  claimed();
+  const { creep, did } = walker('settler', 'FAR', [1, 10], {}, { settles: 'FAR' });
+  settler.run(creep);
+  assert.equal(creep.memory.role, 'settler');
+  assert.deepEqual(did, [['move', '2,10']]);
+  creep.pos = new Pos(2, 10, 'FAR');
+  settler.run(creep);
+  assert.deepEqual(creep.memory, { role: 'builder', settles: 'FAR' });
+});
+
+test('a settler whose room is lost turns around and is a builder at home', () => {
+  world();
+  const { creep, did } = walker('settler', 'EAST', [1, 10], {}, { settles: 'FAR' });
+  settler.run(creep);
+  assert.deepEqual(did, [['move', '0,10']]);
+  Object.assign(creep, { room: Game.rooms.HOME, pos: new Pos(40, 10, 'HOME') });
+  settler.run(creep);
+  assert.deepEqual(creep.memory, { role: 'builder' });
+});
+
+test('a claimed room is no longer in home\'s remote orders, and the way through it stays open', () => {
+  world();
+  rooms.EAST.sources = {}; // only FAR has sources
+  const home = Game.rooms.HOME;
+  assert.equal(remote.nextCreep(remote.survey(home), 800).room, 'FAR');
+  rooms.FAR.taken = true;
+  owned('FAR', { level: 1, spawn: false });
+  assert.deepEqual(remote.survey(home).sources, []);
+  assert.deepEqual(remote.survey(home).reservations.filter((r) => r.room === 'FAR'), []);
+  world();
+  rooms.EAST.taken = true;
+  assert.ok(remote.closed(rooms, rooms.FAR));
+  owned('EAST', { level: 1, spawn: false });
+  assert.ok(!remote.closed(rooms, rooms.FAR));
+  rooms.EAST.hostile = 990;
+  assert.ok(remote.closed(rooms, rooms.FAR));
+});
+
+test('home\'s miners and haulers in a claimed room become the new room\'s own', () => {
+  claimed();
+  for (const [role, becomes] of [['remoteMiner', 'miner'], ['remoteHauler', 'hauler']]) {
+    const { creep } = walker(role, 'FAR', [2, 10], {}, { source: 's20' });
+    assert.equal(remote.act(creep), true);
+    assert.deepEqual(creep.memory, { role: becomes, source: 's20' });
+  }
+  // A loaded one brings its load home first.
+  const { creep, did } = walker('remoteHauler', 'EAST', [1, 10], { store: { energy: 50 } }, { source: 's20', working: true });
+  remote.act(creep);
+  assert.equal(creep.memory.role, 'remoteHauler');
+  assert.deepEqual(did, [['move', '0,10']]);
+});
+
+test('a room both homes could mine is staffed by the one with the shorter route', () => {
+  const staffedBy = (mine, theirs, over) => {
+    world({ FAR: seen({ sources: { s: route({ distance: mine }) } }) });
+    delete rooms.EAST;
+    owned('NEXT', { level: 2, capacity: 550, ...over });
+    Memory.remote.NEXT = { FAR: seen({ sources: { s: route({ distance: theirs }) } }) };
+    return ['HOME', 'NEXT'].filter((name) => remote.survey(Game.rooms[name]).sources.length > 0);
+  };
+  assert.deepEqual(staffedBy(50, 60), ['HOME']);
+  assert.deepEqual(staffedBy(60, 50), ['NEXT']);
+  assert.deepEqual(staffedBy(50, 50), ['HOME']); // the lower name
+  // Until the second home knows its way and can mine abroad, the first one keeps the room.
+  assert.deepEqual(staffedBy(60, undefined), ['HOME']);
+  assert.ok(staffedBy(60, 50, { spawn: false }).includes('HOME'));
+  assert.ok(staffedBy(60, 50, { level: 1 }).includes('HOME'));
+  // A route that is searched again later doesn't move the room.
+  assert.deepEqual(staffedBy(50, 60), ['HOME']);
+  rooms.FAR.sources.s.distance = 65;
+  assert.equal(remote.survey(Game.rooms.HOME).sources.length, 1);
+  assert.equal(remote.survey(Game.rooms.NEXT).sources.length, 0);
+});
+
+test('home orders its own creeps first, and its harvester with 200 energy and no creeps, while a room waits for settlers', () => {
+  claimed();
+  const original = survey.survey;
+  const colony = (over) => ({
+    sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4, ...over }],
+    harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, energy: 200, pile: 0, hasSites: false, towerSite: false,
+  });
+  const order = (over) => {
+    survey.survey = () => colony(over);
+    settle.run(Game.rooms.HOME);
+    spawning.run(Game.rooms.HOME);
+    return orders.pop();
+  };
+  try {
+    assert.equal(order({ miners: 0, energyPerTick: 0, carry: 0 }).role, 'harvester');
+    assert.equal(order({ carry: 3 }).role, 'hauler');
+    const { role, home, room, settles } = order({});
+    assert.deepEqual({ role, home, room, settles }, { role: 'settler', home: 'HOME', room: 'FAR', settles: 'FAR' });
+    // A wish from another tick, because settle.js failed in this one, orders nothing.
+    Game.time++;
+    delete rooms.EAST;
+    survey.survey = () => colony({});
+    spawning.run(Game.rooms.HOME);
+    assert.notEqual((orders.pop() || {}).role, 'settler');
+  } finally {
+    survey.survey = original;
+  }
+});
