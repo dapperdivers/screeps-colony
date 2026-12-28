@@ -116,6 +116,8 @@ Every `RESULT` line, with or without `--level`, ends with three fields to read a
 
 - `controllerPerTick`: energy into the controller per tick of the run. It goes on at level 8, where `progress` stays 0.
 - `storage`: energy in the storage at the end, 0 without one.
+- `storageStart`: the energy in the storage after the warm-up of `--level`, which the run got for free.
+- `decayPerTick`: energy that piles in the home room and the neighbors lose per tick, the mean over the samples.
 - `buildings`: what stands in the home room at the end, by type. A type that is missing was never built.
 
 With `--level` a run only passes if the controller also gained energy in the last 500 ticks, and `npm run compare` counts
@@ -189,8 +191,8 @@ normal run; `!` marks a map where the variant failed it, and a line below the ta
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
-The last columns show actions per tick, CPU, raids and closed ticks (see "CPU, and invaders next door"), with `main`'s in
-brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
+The last columns show actions per tick, CPU, raids and closed ticks (see "CPU, and invaders next door"), the energy the run
+added to the storage (a warm-up's free reserve doesn't count) and what piles lose per tick, with `main`'s in brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
 
 ### Play against another bot
 

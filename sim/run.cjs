@@ -114,6 +114,9 @@ async function main() {
     if (warmed) await levels.warmUp(server, ROOM, warmed);
     const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
+    const storageStart = levels.standing(await server.world.roomObjects(ROOM)).storage; // what the warm-up gave for free
+    let decay = 0; // summed over the samples that have the home room
+    let decaySamples = 0;
     const energyAtStart = await levels.energySpent(server, bot);
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
@@ -130,6 +133,11 @@ async function main() {
       await meter.tick(memory, sample);
       if (!sample) continue;
       last = memory.stats || last;
+      const counts = last && last.rooms && last.rooms[ROOM];
+      if (counts && Number.isFinite(counts.decay)) {
+        decay += counts.decay;
+        decaySamples++;
+      }
       if (last) cpuMax = Math.max(cpuMax, last.cpu);
       deadTicks = last && last.creeps > 0 ? 0 : deadTicks + 10;
       maxDeadTicks = Math.max(maxDeadTicks, deadTicks);
@@ -163,6 +171,9 @@ async function main() {
       containers: objects.filter((o) => o.type === 'container').map((o) => o.hits),
       controllerPerTick: Number(((energyAtEnd - energyAtStart) / ticks).toFixed(3)),
       ...levels.standing(objects),
+      storageStart,
+      // Energy that piles in the home room and the neighbors it can see lose per tick, the mean over the samples.
+      decayPerTick: Number((decaySamples ? decay / decaySamples : 0).toFixed(3)),
       // All energy into the colony's controllers during the run, whichever room, and the rooms it owns at the end.
       controllerEnergy: Math.round(energyScored - energyAtStart),
       rooms: owned,

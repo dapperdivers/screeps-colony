@@ -100,4 +100,5 @@ test('runs from levels 5 and 8 pass, and count energy where progress stays 0', {
   assert.ok(five.progress > 0 && five.progress <= five.controllerPerTick * 100, JSON.stringify(five));
   assert.deepEqual([eight.level, eight.rcl, eight.progress, eight.pass], [8, 8, 0, true]);
   assert.ok(eight.controllerPerTick > 0);
+  for (const r of [five, eight]) assert.ok(Number.isFinite(r.storageStart) && r.decayPerTick > 0, JSON.stringify(r));
 });
