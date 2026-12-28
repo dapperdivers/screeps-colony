@@ -109,16 +109,27 @@ jobs:
                     + (if ($r.reserved | type) == "number" and $r.reserved > $tick then ", reserved" else "" end)
                 else empty end'
             } >> detail.txt || true
-            # Who holds the neighbors: the game's invaders or a player. Names of players stay out of this public issue.
-            memory remote "$shard" | jq -c '{ statName: "owner0", rooms: [(objects | .[] | objects | keys[]) | select(test("^[EW][0-9]+[NS][0-9]+$"))] | unique }' > ask.json || continue
-            jq -e '.rooms | length > 0' ask.json > /dev/null || continue
-            jq --arg shard "$shard" '. + { shard: $shard }' ask.json > ask2.json
-            curl -sS --fail --retry 2 -H @headers.txt -H 'Content-Type: application/json' --data-binary @ask2.json "$API/game/map-stats" > owners.json || { echo "owners: the game did not answer" >> detail.txt; continue; }
-            jq -r --slurpfile ask ask2.json '
-              . as $all | $ask[0].rooms[] | . as $room | $all.stats[$room].own as $own
-              | "\($room) is " + (if ($own | type) != "object" then "free"
-                  else (if ($own.level | numbers // 0) > 0 then "owned at level \($own.level)" else "reserved" end)
-                    + " by " + (if $all.users[$own.user | tostring].username == "Invader" then "the invaders" else "a player" end) end)' owners.json >> detail.txt || true
+            # Who holds the rooms around each home: the game's invaders or a player. Names of players stay out of this
+            # public issue. Room names run E0, E1, ... to the east and W0, W1, ... to the west, the same for S and N.
+            jq -c --arg s "$shard" 'select(.shard == $s) | .room' rooms.jsonl | jq -sc --arg shard "$shard" '
+              def num: capture("^(?<h>[EW])(?<x>[0-9]+)(?<v>[NS])(?<y>[0-9]+)$")
+                | [(if .h == "E" then (.x | tonumber) else -(.x | tonumber) - 1 end), (if .v == "S" then (.y | tonumber) else -(.y | tonumber) - 1 end)];
+              def name: (if .[0] >= 0 then "E\(.[0])" else "W\(-.[0] - 1)" end) + (if .[1] >= 0 then "S\(.[1])" else "N\(-.[1] - 1)" end);
+              { statName: "owner0", shard: $shard, homes: .,
+                rooms: [.[] | num as [$x, $y] | range(-3; 4) as $dy | range(-3; 4) as $dx | [$x + $dx, $y + $dy] | name] }' > ask.json || continue
+            jq -c 'del(.homes) | .rooms |= unique' ask.json > ask2.json
+            curl -sS --fail --retry 2 -H @headers.txt -H 'Content-Type: application/json' --data-binary @ask2.json "$API/game/map-stats" > owners.json || { echo "Rooms around: the game did not answer" >> detail.txt; continue; }
+            # One letter per room, 7 to a row, the home in the middle.
+            jq -r --slurpfile ask ask.json '
+              . as $all
+              | [$ask[0].rooms[] | . as $room | $all.stats[$room] as $s | $s.own as $own
+                  | if ($ask[0].homes | index([$room])) then "H"
+                    elif ($s | type) != "object" or ($s.status // "normal") == "out of borders" then "x"
+                    elif ($own | type) != "object" then "."
+                    elif $all.users[$own.user | tostring].username == "Invader" then "i"
+                    elif ($own.level | numbers // 0) > 0 then "\($own.level)" else "r" end]
+              | [range(0; length; 7) as $i | .[$i:$i + 7] | join(" ")]
+              | "Rooms around, north on top (H home, . free, 1 to 8 a player of that level, r reserved by a player, i invaders, x closed): " + join(" / ")' owners.json >> detail.txt || true
           done
 
           state=ok
