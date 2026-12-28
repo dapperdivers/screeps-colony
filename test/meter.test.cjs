@@ -47,6 +47,10 @@ test('--poor without a map, or with --wide or a scenario, exits 2', () => {
     ['run.cjs', ['--map', '1', '--reserved'], /--reserved needs --poor/],
     ['inspect.cjs', ['--map', '1', '--reserved'], /--reserved needs --poor/],
     ['inspect.cjs', ['--poor'], /--poor needs --map/],
+    ['run.cjs', ['--map', '1', '--lapse'], /--lapse needs --poor/],
+    ['run.cjs', ['--map', '1', '--poor', '--reserved', '--lapse'], /--lapse cannot be combined with --reserved/],
+    ['inspect.cjs', ['--map', '1', '--lapse'], /--lapse needs --poor/],
+    ['inspect.cjs', ['--map', '1', '--poor', '--reserved', '--lapse'], /--lapse cannot be combined with --reserved/],
     ['inspect.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
   ]) {
     assert.throws(
