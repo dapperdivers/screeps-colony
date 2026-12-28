@@ -283,3 +283,92 @@ test('the tower gives up its energy for the spawn, but not while a hostile is ne
   recovery.act(builder);
   assert.ok(!builder.did.includes('withdraw 28,28'));
 });
+
+const withSpawnSite = (room) => Object.assign(world.found.sites[0], { progress: 0, progressTotal: 15000, ...room });
+// Another ten ticks: the room is looked at again.
+const look = () => { Game.time += 10; recovery.run(world); };
+const remote = (x, y, extra = {}, options = {}) => {
+  const c = creep('remoteHauler', x, y, { work: 0, ...options });
+  Object.assign(c.memory, extra);
+  return c;
+};
+
+test('a remote hauler with energy takes it to the yard, only in its home and only while that has a spawn site', () => {
+  const loaded = remote(15, 25, {}, { energy: 50 });
+  const empty = remote(16, 25);
+  const passing = remote(17, 25, { home: 'elsewhere' }, { energy: 50 });
+  const home = rebuilding({ creeps: [loaded, empty, passing] });
+  for (const c of [loaded, empty]) c.memory.home = world.name;
+  assert.equal(recovery.act(loaded), true);
+  assert.deepEqual(loaded.did, [`moveTo ${home.yard.x},${home.yard.y}`]);
+  assert.equal(recovery.act(empty), false);
+  assert.equal(recovery.act(passing), false);
+  world.found.sites.length = 0;
+  assert.equal(recovery.act(loaded), false);
+});
+
+test('remote haulers at home replace missing home haulers, two to a source, and drop their remote fields', () => {
+  const old = creep('hauler', 11, 25, { source: 'west' });
+  const fields = { room: 'W1N2', source: 'far', last: 'W1N1 3 3', stuck: 1, detour: 9, target: 'spawn' };
+  const remotes = [20, 21, 22, 23].map((x) => remote(x, 25, fields, { energy: x === 20 ? 50 : 0 }));
+  const passing = remote(24, 25, { ...fields, home: 'elsewhere' });
+  lose({ creeps: [old, passing, ...remotes] });
+  for (const c of remotes) c.memory.home = world.name;
+  recovery.run(world);
+  look();
+  const haulers = remotes.filter((c) => c.memory.role === 'hauler');
+  assert.equal(haulers.length, 3);
+  assert.deepEqual(haulers.map((c) => c.memory.source).sort(), ['north', 'north', 'west']);
+  assert.deepEqual(haulers.map((c) => Object.keys(c.memory).sort()), Array(3).fill(['role', 'source', 'working']));
+  assert.equal(haulers[0].memory.working, true);
+  assert.equal(passing.memory.role, 'remoteHauler');
+});
+
+test('a room that never had a spawn keeps its remote haulers and miners', () => {
+  const hauler = remote(20, 25);
+  const miner = creep('miner', 11, 25, { work: 5, source: 'west' });
+  lose({ creeps: [hauler, miner], remembered: false });
+  hauler.memory.home = world.name;
+  recovery.run(world);
+  withSpawnSite();
+  look();
+  assert.deepEqual([hauler.memory.role, miner.memory.role], ['remoteHauler', 'miner']);
+});
+
+test('a miner builds only when nobody else can, the one with a CARRY and the longest life', () => {
+  const miners = [[11, 100], [12, 900], [13, 500]].map(([x, ticksToLive]) => Object.assign(creep('miner', x, 25, { work: 5, source: 'west' }), { ticksToLive }));
+  const builder = creep('builder', 26, 27);
+  rebuilding({ creeps: [builder, ...miners] });
+  withSpawnSite();
+  look();
+  assert.ok(miners.every((c) => c.memory.role === 'miner'));
+  world.found.creeps.shift();
+  look();
+  assert.deepEqual(miners.map((c) => c.memory.role), ['miner', 'builder', 'miner']);
+  // It can build, so the others stay.
+  look();
+  assert.deepEqual(miners.map((c) => c.memory.role), ['miner', 'builder', 'miner']);
+});
+
+test('the last miner builds only when what lies in the room finishes the spawn', () => {
+  const miner = Object.assign(creep('miner', 11, 25, { work: 5, source: 'west' }), { ticksToLive: 900 });
+  const pile = drop(30, 30, 999);
+  rebuilding({ creeps: [miner], dropped: [pile] });
+  withSpawnSite({ progress: 14000 });
+  look();
+  assert.equal(miner.memory.role, 'miner');
+  pile.amount = 1000;
+  look();
+  assert.equal(miner.memory.role, 'builder');
+});
+
+test('a builder that mines at a source comes back when it is the only one left', () => {
+  const builder = creep('builder', 26, 27);
+  const miner = Object.assign(creep('miner', 11, 25, { work: 5, source: 'west' }), { ticksToLive: 900 });
+  const home = rebuilding({ creeps: [builder, miner] });
+  withSpawnSite();
+  home.mines = { [builder.name]: 'north' };
+  look();
+  assert.deepEqual(home.mines, {});
+  assert.equal(miner.memory.role, 'miner');
+});

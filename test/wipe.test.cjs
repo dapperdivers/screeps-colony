@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { HOME } = require('../sim/map.cjs');
-const { LOSS, TICKS, createWipe } = require('../sim/wipe.cjs');
+const { SCENARIOS, createWipe } = require('../sim/wipe.cjs');
 
 const START = [
   { _id: 'c', type: 'controller', user: 'us', progress: 0 },
@@ -16,21 +16,22 @@ const START = [
 
 // Plays the loss against a scripted room: `after(tick, objects)` says what stands in it from then on.
 async function play(scenario, after = (t, objects) => objects) {
+  const { loss, ticks } = SCENARIOS[scenario];
   let now = 0;
   let objects = structuredClone(START);
   const collection = {
     removeWhere: async ({ _id }) => { objects = objects.filter((o) => o._id !== _id); },
     update: async ({ _id }, { $set }) => { Object.assign(objects.find((o) => o._id === _id), $set); },
   };
-  const world = { load: async () => ({ db: { 'rooms.objects': collection } }), roomObjects: async () => (now > LOSS ? after(now, objects) : objects) };
+  const world = { load: async () => ({ db: { 'rooms.objects': collection } }), roomObjects: async () => (now > loss ? after(now, objects) : objects) };
   const wipe = createWipe(world, HOME, scenario);
-  for (now = 1; now <= TICKS; now++) await wipe.tick(now);
+  for (now = 1; now <= ticks; now++) await wipe.tick(now);
   return { result: wipe.result(), objects };
 }
 const upgrading = (from) => (t, objects) => objects.map((o) => (o.type === 'controller' ? { ...o, progress: Math.max(0, t - from) } : o));
 
 test('wipe takes the spawn, the creep in it and the extensions', async () => {
-  const { result, objects } = await play('wipe', upgrading(LOSS));
+  const { result, objects } = await play('wipe', upgrading(1000));
   assert.deepEqual(objects.map((o) => o._id), ['c', 't', 'a']);
   // Creeps that go on upgrading without a spawn have not recovered.
   assert.deepEqual(result, { scenario: 'wipe', lost: 3, built: 0, spawnAt: null, recoveredAt: null, pass: false });
@@ -54,12 +55,23 @@ test('wipe-creeps leaves 200 energy, all of it in the spawn', async () => {
   assert.equal((await play('wipe-creeps', back(2500))).result.pass, false);
 });
 
-// The real thing: 4,000 ticks on four maps. It runs in CI only, because it is far slower in a knight's sandbox.
+test('wipe-late takes the same as wipe, at tick 500, and passes within 1,500 ticks of it', async () => {
+  const rebuilt = (spawnAt, from) => (t, objects) => [...upgrading(from)(t, objects), ...(t >= spawnAt ? [{ type: 'spawn', user: 'us' }] : [])];
+  const { result, objects } = await play('wipe-late', rebuilt(800, 900));
+  assert.deepEqual(result, { scenario: 'wipe-late', lost: 3, built: 0, spawnAt: 800, recoveredAt: 901, pass: true });
+  assert.deepEqual(objects.map((o) => o._id), ['c', 't', 'a']);
+  assert.equal((await play('wipe-late', rebuilt(800, 1999))).result.pass, true);
+  assert.equal((await play('wipe-late', upgrading(500))).result.pass, false);
+});
+
+// The real thing: thousands of ticks on four maps. It runs in CI only, because it is far slower in a knight's sandbox.
 const SKIP = process.env.CI ? false : 'runs in CI';
-for (const scenario of ['wipe', 'wipe-creeps']) {
-  test(`the colony recovers from --scenario ${scenario} on every map`, { skip: SKIP }, async () => {
+for (const scenario of ['wipe', 'wipe-creeps', 'wipe-late']) {
+  // The default room has no neighbors, so no remote haulers: wipe-late only reports it.
+  const late = scenario === 'wipe-late';
+  test(`the colony recovers from --scenario ${scenario} on every ${late ? 'generated ' : ''}map`, { skip: SKIP }, async () => {
     const run = (map) => new Promise((resolve) => {
-      const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(TICKS), '--scenario', scenario, ...(map ? ['--map', map] : [])];
+      const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(SCENARIOS[scenario].ticks), '--scenario', scenario, ...(map ? ['--map', map] : [])];
       execFile(process.execPath, args, { maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
         resolve({ map: map || 'default', pass: !err, line: line || `did not finish: ${stderr.slice(0, 500)}` });
@@ -68,6 +80,11 @@ for (const scenario of ['wipe', 'wipe-creeps']) {
     const results = await Promise.all([null, '1', '2', '3'].map(run));
     // A notice, because knights can't read job logs (tools/notice.cjs).
     console.log(`\n::notice title=${scenario}::${results.map((r) => `${r.map}: ${r.line}`).join('%0A')}`);
-    assert.deepEqual(results.filter((r) => !r.pass).map((r) => r.map), []);
+    const required = results.filter((r) => !(late && r.map === 'default'));
+    assert.deepEqual(required.filter((r) => !r.pass).map((r) => r.map), []);
+    if (!late) return;
+    // And the spawn stands soon enough after the loss.
+    const slow = required.filter((r) => !(JSON.parse(r.line.slice(7)).spawnAt <= SCENARIOS[scenario].loss + 600));
+    assert.deepEqual(slow.map((r) => r.map), []);
   });
 }

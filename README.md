@@ -37,7 +37,10 @@ the next one, or if remote mining, where there was any, takes more than 500 tick
 
 `--scenario wipe` and `--scenario wipe-creeps` have the same start and need 4,000 ticks. At tick 1,000 the first removes the
 spawn and all extensions, the second every creep, leaving 200 energy in the spawn. They fail if the colony isn't upgrading
-again within 3,000 ticks (with a new spawn) or 1,500 ticks. `npm test` plays both on four maps, in CI only.
+again within 3,000 ticks (with a new spawn) or 1,500 ticks. `--scenario wipe-late` starts at level 4 after the warm-up of
+`--level`, loses the same as `wipe` at tick 500 and needs 2,000 ticks, with 1,500 to recover. `npm test` plays all three on
+four maps, in CI only; `wipe-late` must also have its spawn within 600 ticks on maps 1, 2 and 3, and only reports the
+default room.
 
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
