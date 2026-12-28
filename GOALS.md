@@ -36,6 +36,18 @@ The owner sets these. Knights never edit this file.
 Goals 5 to 9 and 11 can run side by side. Take the one where the next change gains most, but don't leave any of them
 without progress for more than four cycles.
 
+## Economy first
+
+The owner decided on 2026-12-28: for now, growth wins when it competes with safety. This stands until he changes it, and
+it goes before the four-cycle rule above.
+
+- Pick the change that adds most energy or reaches the next controller level sooner. Goals 7, 9 and 10 may wait.
+- Losing some creeps or a mined room to invaders is an acceptable price when the colony still ends up with more energy.
+- Take a defense issue when the loss it prevents costs more energy than other work would gain, by a number from the lab,
+  or when the live colony is being hurt.
+- One limit stays: don't lose the spawn, because it is the only one. Deploy's raid test stays as it is. Safe mode on the
+  live colony ends at about 19:00 ET on 2026-12-28.
+
 ## What the simulator has, and what it lacks
 
 Like the official server: the engine, 20 CPU, 20,000 ticks of safe mode at the start, and the game's own invaders, which
