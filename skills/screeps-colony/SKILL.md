@@ -57,6 +57,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A creep lives 1,500 ticks and takes 3 ticks per body part to spawn. One spawn can keep about 500 parts alive.
 - Dropped energy decays, so a hauler must visit often. Every pile loses at least 1 per tick, however small: three
   miners at one source, or energy dropped in several places, cost as much as a small creep's whole output.
+- So miners share one spot: those without the container under them hand their energy to the one that has it, and all of
+  them to a hauler beside them. That cut decay in the first 2,000 ticks from 26% to 6-8% (#37).
+- In the first 600 ticks the spawn's energy is the limit. Order small bodies as soon as it can pay for them; waiting for a
+  full spawn while a pile lies at the source made the start slower.
 - Total controller energy is the score. Energy spent on buildings lowers it at first and pays back later, so judge
   buildings at 20,000 ticks and not at 1,500.
 - A container costs 5,000 energy to build. The tower keeps three whole for about 0.6 per tick. `containers` in a

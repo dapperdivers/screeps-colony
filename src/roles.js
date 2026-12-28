@@ -40,22 +40,45 @@ function idle(creep) {
 /** @param {Creep} creep */
 function mine(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
-  const container = source && economy.sourceContainer(source);
-  const site = source && !container && economy.sourceSite(source);
+  if (!source) return harvest(creep);
+  if (handOver(creep)) return void creep.harvest(source);
+  const container = economy.sourceContainer(source);
+  const site = container ? undefined : economy.sourceSite(source);
   const middle = container || site;
   if (!middle) return harvest(creep);
-  if (creep.pos.isEqualTo(middle.pos)) return site && buildUnderneath(creep, site) ? undefined : harvest(creep);
-  const holder = middle.pos.lookFor(LOOK_CREEPS)[0];
-  creep.harvest(source);
-  if (!holder) return void creep.moveTo(middle, { reusePath: 10 });
-  if (creep.pos.isNearTo(middle)) {
-    if (creep.pos.isNearTo(source)) {
-      if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
-      return;
-    }
+  if (creep.pos.isEqualTo(middle.pos)) {
+    if (!site || !buildUnderneath(creep, site)) harvest(creep);
+    return;
   }
-  const place = economy.openAround(creep.room, source.pos).find((p) => p.isNearTo(middle.pos) && p.lookFor(LOOK_CREEPS).length === 0);
-  creep.moveTo(place || source, { reusePath: 10, range: place ? 0 : 1 });
+  creep.harvest(source);
+  const [holder] = middle.pos.lookFor(LOOK_CREEPS);
+  if (!holder) creep.moveTo(middle, { reusePath: 10 });
+  else if (!creep.pos.isNearTo(middle) || !creep.pos.isNearTo(source)) moveBeside(creep, source, middle.pos);
+  else if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
+}
+
+// Walks to a free tile that touches both the source and its container. Without one, any tile at the source will do.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ * @param {RoomPosition} middle
+ */
+function moveBeside(creep, source, middle) {
+  const place = economy
+    .openAround(creep.room, source.pos)
+    .find((p) => p.isNearTo(middle) && p.lookFor(LOOK_CREEPS).length === 0);
+  if (place) creep.moveTo(place, { reusePath: 10 });
+  else creep.moveTo(source, { range: 1, reusePath: 10 });
+}
+
+// Gives what this miner holds to a hauler beside it. Energy that never touches the ground doesn't decay.
+/** @param {Creep} creep */
+function handOver(creep) {
+  if (!creep.store[RESOURCE_ENERGY]) return false;
+  const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'hauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
+  });
+  return Boolean(hauler) && creep.transfer(hauler, RESOURCE_ENERGY) === OK;
 }
 
 // Returns false when the miner should harvest: the spawn comes first, and a build tick needs energy for every WORK.
@@ -64,10 +87,7 @@ function mine(creep) {
  * @param {ConstructionSite} site
  */
 function buildUnderneath(creep, site) {
-  if (creep.store.getCapacity() === 0 || creep.room.energyAvailable < creep.room.energyCapacityAvailable) {
-    if (creep.store[RESOURCE_ENERGY] > 0) creep.drop(RESOURCE_ENERGY);
-    return false;
-  }
+  if (creep.room.energyAvailable < creep.room.energyCapacityAvailable) return false;
   const [pile] = creep.pos.lookFor(LOOK_ENERGY);
   if (pile && creep.store.getFreeCapacity() > 0) creep.pickup(pile);
   return creep.store[RESOURCE_ENERGY] >= BUILD_POWER * creep.getActiveBodyparts(WORK) && creep.build(site) === OK;
@@ -83,7 +103,11 @@ function collect(creep) {
   const container = economy.sourceContainer(source);
   const from = choose(pile, container);
   if (from) return take(creep, from);
+  const [miner] = source.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'miner' && c.store[RESOURCE_ENERGY] > 0,
+  });
   if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
+  else if (miner) creep.moveTo(miner, { reusePath: 10 });
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 

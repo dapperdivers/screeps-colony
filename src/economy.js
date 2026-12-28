@@ -8,7 +8,7 @@ const HAULER_TILES = 2; // tiles beside the drop spot that no upgrader may take:
 const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and traffic
 
 // Paths don't change without new walls, so keep them until the next global reset.
-/** @type {Record<string, number>} */
+/** @type {Record<string, { spawn: number, farther: number }>} */
 const distances = {};
 /** @type {Record<string, RoomPosition>} */
 const spots = {};
@@ -173,17 +173,20 @@ function pilesBeside(pos) {
     .sort((a, b) => b.amount - a.amount);
 }
 
-// Steps from a source to the farther of its two destinations.
+// Steps from a source to the spawn, or to the farther of the spawn and the drop spot once upgraders wait there.
 /**
  * @param {Room} room
  * @param {StructureSpawn} spawn
  * @param {Source} source
+ * @param {boolean} upgrading
  */
-function sourceDistance(room, spawn, source) {
-  if (distances[source.id]) return distances[source.id];
+function sourceDistance(room, spawn, source, upgrading) {
+  const known = distances[source.id];
+  if (known) return upgrading ? known.farther : known.spawn;
   const steps = (pos) => source.pos.findPathTo(pos, { ignoreCreeps: true }).length;
-  distances[source.id] = Math.max(1, steps(spawn.pos), steps(dropSpot(room)));
-  return distances[source.id];
+  const toSpawn = Math.max(1, steps(spawn.pos));
+  distances[source.id] = { spawn: toSpawn, farther: Math.max(toSpawn, steps(dropSpot(room))) };
+  return sourceDistance(room, spawn, source, upgrading);
 }
 
 // What the spawn decides on: every source with the miner and haulers it has now, nearest first.
@@ -199,10 +202,9 @@ function survey(room, spawn) {
   const miners = role('miner');
   const haulers = role('hauler');
   const upgraders = role('upgrader');
-  const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
   const container = controllerContainer(room);
   const sources = room.find(FIND_SOURCES).map((source) => {
-    const distance = sourceDistance(room, spawn, source);
+    const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
     const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK))));
     return {
@@ -217,6 +219,12 @@ function survey(room, spawn) {
       carry: haulers.filter((c) => c.memory.source === source.id).reduce((n, c) => n + parts(c, CARRY), 0),
     };
   });
+  // The miners build their own source's container, so it needs no builder unless none of them can carry.
+  const own = room
+    .find(FIND_SOURCES)
+    .filter((source) => miners.some((c) => c.memory.source === source.id && parts(c, CARRY) > 0))
+    .map(sourceSite);
+  const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !own.some((o) => o && o.id === s.id));
   return {
     sources: sources.sort((a, b) => a.distance - b.distance),
     harvesters: role('harvester').length,
@@ -226,7 +234,7 @@ function survey(room, spawn) {
     places: dropRing(room).places.length,
     // What waits for the upgraders, on the ground and in their container.
     pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, container ? container.store[RESOURCE_ENERGY] : 0),
-    level: room.controller.level,
+    energy: room.energyAvailable,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),
   };
