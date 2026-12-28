@@ -13,6 +13,7 @@ const PAIRS = 6; // of these in a fighter: what the ten extensions of level 3 ca
 /** @type {BodyPartConstant[]} */
 const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_ATTACK, RANGED_ATTACK, RANGED_ATTACK, MOVE];
 const SHOOTER_COST = 800;
+const SMALL_PAIRS = 3; // RANGED_ATTACK in a small shooter: a fourth with its MOVE would cost as much as SHOOTER
 const MARGIN = 1.5; // how many times longer than its enemies a fighter must last
 const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy before the room is left to the scouts
 const MAX_ENEMIES = 2; // armed creeps in a room it goes to
@@ -140,6 +141,13 @@ function meleeBody(enemy, capacity) {
  * @returns {BodyPartConstant[] | null}
  */
 function shooterBody(enemy, capacity) {
+  for (let pairs = 1; pairs <= SMALL_PAIRS; pairs++) {
+    // One MOVE less when only that fits: it walks a plain tile in 2 ticks instead of 1.
+    const moves = pairs * 200 <= capacity ? pairs : pairs - 1;
+    if (moves > 0 && pairs * 150 + moves * 50 <= capacity && wins(enemy, pairs * RANGED_ATTACK_POWER, pairs + moves)) {
+      return [...new Array(moves - 1).fill(MOVE), ...new Array(pairs).fill(RANGED_ATTACK), MOVE];
+    }
+  }
   const power = SHOOTER.filter((part) => part === RANGED_ATTACK).length * RANGED_ATTACK_POWER;
   return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length) ? SHOOTER : null;
 }
