@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide]] [--level 2-8] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor]] [--level 2-8] [--gcl 2-8]
 // [--scenario raid|siege|wipe|wipe-creeps] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
+// --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
@@ -35,6 +36,11 @@ if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
 const wide = args.includes('--wide');
 if (wide && seed === null) {
   console.error('--wide needs --map: the default room has no neighbors');
+  process.exit(2);
+}
+const poor = args.includes('--poor');
+if (poor && (seed === null || wide || args.includes('--scenario'))) {
+  console.error(seed === null ? '--poor needs --map: the default room has no neighbors' : `--poor cannot be combined with ${wide ? '--wide' : '--scenario'}`);
   process.exit(2);
 }
 let level = null;
@@ -81,7 +87,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare, wide });
+  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare, wide, poor });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -121,6 +127,7 @@ async function main() {
     const result = {
       ...(seed !== null && { seed }),
       ...(wide && { wide }),
+      ...(poor && { poor }),
       ...(level && { level }),
       ...(gcl && { gcl }),
       ticks,

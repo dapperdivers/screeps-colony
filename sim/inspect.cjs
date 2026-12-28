@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor]] [--level 2-8]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const { parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
@@ -277,6 +277,7 @@ async function main(args) {
   let seed = null;
   let level = null;
   let wide = false;
+  let poor = false;
   let gcl = null;
   let every = null;
   try {
@@ -285,6 +286,7 @@ async function main(args) {
       else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
       else if (args[i] === '--level') level = parseLevel(args[++i]);
       else if (args[i] === '--wide') wide = true;
+      else if (args[i] === '--poor') poor = true;
       else if (args[i] === '--gcl') gcl = parseGcl(args[++i]);
       else if (args[i] === '--every') {
         if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--every needs a whole number of ticks, 1 or more');
@@ -293,11 +295,13 @@ async function main(args) {
       else throw new Error(`can't use ${args[i]}`);
     }
     if (wide && seed === null) throw new Error('--wide needs --map: the default room has no neighbors');
+    if (poor && seed === null) throw new Error('--poor needs --map: the default room has no neighbors');
+    if (poor && wide) throw new Error('--poor cannot be combined with --wide');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor]] [--level 2-8] [--gcl 2-8] [--every n]`);
     return 2;
   }
-  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (level) await warmUp(server, ROOM, level);
     if (gcl) await setGcl(server, bot, gcl);

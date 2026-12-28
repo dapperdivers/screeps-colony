@@ -32,18 +32,20 @@ async function buildRoom(world, room) {
   }
 }
 
+const RIVAL = 'rival'; // owns a room on a poor map, and does nothing
+
 // The rooms of a generated map or arena.
 async function buildMap(world, map) {
   const homes = map.homes ? map.homes.map((h) => h.room) : [ROOM];
   for (const [room, { terrain, objects }] of Object.entries(map.rooms)) {
     await world.addRoom(room);
     await world.setTerrain(room, TerrainMatrix.unserialize(terrain));
-    for (const { type, x, y } of objects) {
+    for (const { type, x, y, taken } of objects) {
       // A source in a room nobody owns holds half as much.
       const energy = homes.includes(room) ? 3000 : 1500;
       const attributes = {
         source: { energy, energyCapacity: energy, ticksToRegeneration: 300 },
-        controller: { level: 0 },
+        controller: taken ? { level: 4, user: RIVAL, progress: 0, downgradeTime: 1e9 } : { level: 0 },
         mineral: { mineralType: 'H', density: 3, mineralAmount: 70000 },
       }[type];
       await world.addRoomObject(room, type, x, y, attributes);
@@ -56,13 +58,13 @@ async function buildMap(world, map) {
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, poor = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed, { wide });
+    const map = seed === null ? null : generateMap(seed, { wide, poor });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const spawn = map ? map.spawn : { x: 25, y: 25 };
@@ -71,6 +73,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false }) {
     // A real account lists the rooms it owns, and the engine counts them before a claim. The mockup leaves the list out,
     // so claimController throws. The engine adds and removes rooms from then on.
     const { db } = await server.world.load();
+    if (poor) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
     await db.users.update({ _id: bot.id }, { $set: { rooms: [ROOM] } });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
     if (prepare) await prepare(server.world, spawn);
