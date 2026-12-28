@@ -49,6 +49,16 @@ const BOTS = {
     integrity: 'sha512-L4yxJ066uQfShMOV0hlcuPMFVaQO3MbpBgPvpMPDVaIfRQVWtyb5Feb3D7T+3gfMBweZ+5T30kPi3kcMeSN98g==',
     src: 'package/dist',
   },
+  kasamibot: {
+    npm: 'screeps-bot-kasamibot@1.0.2',
+    integrity: 'sha512-6Wfkwoqkoh8ty+VUasHgSx0krPoY8x5HScPKaNFtVCJtvYg2ZOrsFgFR/VaP/G0PGlJ3TghYxnaMXcu8kiWPIA==',
+    src: 'package/dist',
+  },
+  overmind: {
+    npm: 'screeps-bot-overmind@1.0.0',
+    integrity: 'sha512-UgU7rye8MrFJu5y7kDC4p5u3Gp9yRameTo+muId4OatN735d6QO1uVTqdq4Vn8is7IaXFKKGfbQmhOv17mDTug==',
+    src: 'package/src',
+  },
 };
 
 // Throws on bad input, so main can exit 2.
@@ -203,4 +213,4 @@ async function main(argv, { fetchBot = download, playSide = play } = {}) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => (process.exitCode = code));
 
-module.exports = { BOTS, download, main, parseArgs, report, verify };
+module.exports = { BOTS, download, main, parseArgs, report, run, verify };

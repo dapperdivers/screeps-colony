@@ -17,11 +17,13 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
+| `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
-| Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
+| Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
+| Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
 | Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
@@ -32,6 +34,17 @@ sha=<full commit sha>   # the pull request's head, or a merge commit on main
 gh api "repos/dapperdivers/screeps-colony/commits/$sha/check-runs" --jq '.check_runs[] | "\(.id) \(.name): \(.status) \(.conclusion)"'
 gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[] | select(.title == "Scores") | .message'
 ```
+
+Versus and Duel don't run for your pull request or your merge. Use the latest results on `main`, and say which commit
+they are from, since it can be older than the last merge:
+
+```
+gh run list --repo dapperdivers/screeps-colony --workflow versus.yaml --branch main --status completed --limit 5 \
+  --json headSha,createdAt,event,conclusion      # the same with duel.yaml; then read the notices of a headSha as above
+```
+
+Their notices are titled "Scores" (Versus) and "Duel". A run that says main has not changed played nothing: take the one
+before. What your own change does to the score is the lab's and Compare's job, not theirs.
 
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 The Compare job is green even when the score drops, so never report green as a score.
@@ -105,6 +118,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - Remote mining (`src/remote.js`) starts at 550 energy capacity, long after tick 2,000 from a fresh start. To see it in
   a short run, start at level 3 and finish sites quickly in a scratch copy of `sim/`. Starting it while extensions are
   still being built beat waiting for them on map 1 (#33).
+- A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
+  the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
+  tick is kept in `Memory.remote` (#44).
 
 ## Rebuilding a spawn
 
@@ -120,6 +136,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `global` and module variables survive between ticks but can vanish at any time. Use them only as a cache.
 - `Game.getObjectById` returns `null` for something that died or that you can't see.
 - One narrow path and two creeps make a traffic jam. Watch for it when creeps never move.
+- A tower short of 10 energy after a repair is "hungry". Without a minimum (`TOWER_ROOM` in `roles.js`) every loaded
+  hauler walks to it and the upgraders starve.
 
 ## Judging a result
 

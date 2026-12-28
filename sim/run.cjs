@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|wipe|wipe-creeps]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed] [--scenario raid|siege|wipe|wipe-creeps]
 // [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
+// --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps (sim/wipe.cjs). Both also fail if the
 // colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
 const raids = require('./raid.cjs');
+const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
 const { ROOM, startColony, stopColony } = require('./world.cjs');
 
@@ -29,6 +31,8 @@ const scenario = opt('--scenario', null);
 const wipe = (name) => ({ minTicks: wipes.TICKS, prepare: wipes.prepare, create: (world) => wipes.createWipe(world, ROOM, name) });
 const SCENARIOS = {
   raid: { minTicks: raids.MIN_TICKS, prepare: raids.prepare, create: (world) => raids.createRaid(world, ROOM) },
+  // The siege starts like the raid.
+  siege: { minTicks: sieges.MIN_TICKS, prepare: raids.prepare, create: (world, run) => sieges.createSiege(world, ROOM, run) },
   wipe: wipe('wipe'),
   'wipe-creeps': wipe('wipe-creeps'),
 };
@@ -45,13 +49,13 @@ if (chosen && ticks < chosen.minTicks) {
 async function main() {
   // A scenario changes the colony after the bot is added and before the server starts.
   const prepare = chosen ? (world, spawn) => chosen.prepare(world, ROOM, spawn) : null;
-  const { server, bot, errors } = await startColony({ src, seed, prepare });
+  const { server, bot, errors, rooms } = await startColony({ src, seed, prepare });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
   let last = null;
   try {
-    const played = chosen ? chosen.create(server.world) : null;
+    const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       await server.tick();

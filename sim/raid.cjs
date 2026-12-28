@@ -27,8 +27,8 @@ module.exports.loop = function () {
 };
 `;
 
-/** The tiles where raiders appear, per entrance: just inside each exit, or a far corner if the room is closed. */
-function entrances(terrain) {
+/** The tiles where `count` raiders appear, per entrance: just inside each exit, or a far corner if the room is closed. */
+function entrances(terrain, count = RAIDERS) {
   const free = (x, y) => terrain[y * 50 + x] !== '1';
   const sides = [
     (i) => ({ edge: [i, 0], x: i, y: 1 }),
@@ -38,8 +38,37 @@ function entrances(terrain) {
   ];
   const found = sides
     .map((side) => Array.from({ length: 48 }, (_, i) => side(i + 1)).filter(({ edge, x, y }) => free(...edge) && free(x, y)))
-    .filter((tiles) => tiles.length >= RAIDERS);
-  return found.length > 0 ? found : [[{ x: 2, y: 2 }, { x: 3, y: 2 }]];
+    .filter((tiles) => tiles.length >= count);
+  return found.length > 0 ? found : [Array.from({ length: count }, (_, i) => ({ x: 2 + i, y: 2 }))];
+}
+
+/** Adds the player who owns the raiders. */
+async function addRaider(world, code) {
+  const { db, env } = await world.load();
+  const user = await db.users.insert({ username: 'raider', cpu: 20, cpuAvailable: 10000, gcl: 1, active: 10000 });
+  await env.set(env.keys.MEMORY + user._id, '{}');
+  await db['users.code'].insert({ user: user._id, branch: 'default', modules: { main: code }, activeWorld: true });
+  return user;
+}
+
+/** Puts creeps side by side in the middle of a gate. Each is { name, body, boosts }, with a boost per part type. */
+async function addCreeps(world, room, user, gate, creeps) {
+  const first = Math.floor((gate.length - creeps.length) / 2);
+  for (const [i, { name, body, boosts = {} }] of creeps.entries()) {
+    const { x, y } = gate[first + i];
+    await world.addRoomObject(room, 'creep', x, y, {
+      user: user._id,
+      name,
+      body: body.map((type) => ({ type, hits: 100, ...(boosts[type] && { boost: boosts[type] }) })),
+      hits: body.length * 100,
+      hitsMax: body.length * 100,
+      store: {},
+      storeCapacity: 0,
+      fatigue: 0,
+      spawning: false,
+      notifyWhenAttacked: false,
+    });
+  }
 }
 
 /** Turns the fresh colony into the one that gets raided. Call it after the bot is added. */
@@ -63,30 +92,12 @@ function createRaid(world, room) {
   let progress = 0;
 
   async function enter(wave) {
-    const { db, env } = await world.load();
     if (!user) {
-      user = await db.users.insert({ username: 'raider', cpu: 20, cpuAvailable: 10000, gcl: 1, active: 10000 });
-      await env.set(env.keys.MEMORY + user._id, '{}');
-      await db['users.code'].insert({ user: user._id, branch: 'default', modules: { main: RAIDER_CODE }, activeWorld: true });
+      user = await addRaider(world, RAIDER_CODE);
       gates = entrances((await world.getTerrain(room)).serialize());
     }
-    const gate = gates[wave % gates.length];
-    const first = Math.floor((gate.length - RAIDERS) / 2);
-    for (let i = 0; i < RAIDERS; i++) {
-      const { x, y } = gate[first + i];
-      await world.addRoomObject(room, 'creep', x, y, {
-        user: user._id,
-        name: `raider-${wave}-${i}`,
-        body: BODY.map((type) => ({ type, hits: 100 })),
-        hits: BODY.length * 100,
-        hitsMax: BODY.length * 100,
-        store: {},
-        storeCapacity: 0,
-        fatigue: 0,
-        spawning: false,
-        notifyWhenAttacked: false,
-      });
-    }
+    const creeps = Array.from({ length: RAIDERS }, (_, i) => ({ name: `raider-${wave}-${i}`, body: BODY }));
+    await addCreeps(world, room, user, gates[wave % gates.length], creeps);
   }
 
   async function tick(i) {
@@ -119,4 +130,4 @@ function createRaid(world, room) {
   return { tick, result };
 }
 
-module.exports = { MIN_TICKS, RAIDERS, RECOVERY, WAVES, createRaid, entrances, prepare };
+module.exports = { MIN_TICKS, RAIDERS, RECOVERY, WAVES, addCreeps, addRaider, createRaid, entrances, prepare };

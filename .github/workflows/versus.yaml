@@ -2,16 +2,17 @@
 # Our colony against open-source bots (GOALS.md). Too slow for a knight's
 # sandbox. The bots are downloaded at pinned versions and never committed here.
 #
-# After every merge: 20,000 ticks against each bot on the three fixed maps.
-# Every night: 100,000 ticks on map 1, where bots that expand pull ahead.
+# Every two hours, when main has changed: 20,000 ticks against each bot on the
+# three fixed maps. Every night: 100,000 ticks on map 1, where bots that expand
+# pull ahead. Not after every merge (owner decision 2026-12-27): 18 long jobs
+# per merge kept the Lab's runs waiting for a runner. Read the latest results
+# as the screeps-colony skill shows.
 name: Versus
 on:
-  push:
-    branches: [main]
-    paths: [src/**, sim/**]
   pull_request:
-    paths: [sim/versus.cjs, sim/score.cjs, .github/workflows/versus.yaml]
+    paths: [sim/versus.cjs, sim/score.cjs, sim/invaders.cjs, .github/workflows/versus.yaml]
   schedule:
+    - cron: "53 */2 * * *"
     - cron: "23 6 * * *"
   workflow_dispatch:
     inputs:
@@ -24,15 +25,42 @@ concurrency:
   group: versus-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The two-hourly run is skipped when main has not changed since the last one.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: seen
+        if: github.event.schedule == '53 */2 * * *'
+        with:
+          path: seen.txt
+          key: versus-seen-${{ github.sha }}
+      - id: decide
+        env:
+          SEEN: ${{ steps.seen.outputs.cache-hit }}
+        run: |
+          if [ "$SEEN" = true ]; then
+            echo "::notice title=Versus::main has not changed since the last run, so nothing was played."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            date -u > seen.txt
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
   versus:
     name: Versus ${{ matrix.bot }} (map ${{ matrix.map }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        bot: [hivemind, tooangel, choreographer, quorum]
-        map: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1, 2, 3]') }}
+        bot: [hivemind, tooangel, choreographer, quorum, kasamibot, overmind]
+        map: ${{ fromJSON(github.event.schedule == '23 6 * * *' && '[1]' || '[1, 2, 3]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +81,7 @@ jobs:
         env:
           MAP: ${{ matrix.map }}
           BOT: ${{ matrix.bot }}
-          TICKS: ${{ github.event_name == 'schedule' && '100000' || inputs.ticks || '20000' }}
+          TICKS: ${{ github.event.schedule == '23 6 * * *' && '100000' || inputs.ticks || '20000' }}
         run: |
           code=0
           npm run versus -- "$BOT" --ticks "$TICKS" --map "$MAP" > out.txt 2>&1 || code=$?

@@ -5,6 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { addInvaders } = require('./invaders.cjs');
 const { HOME, generateMap } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
 const { buildMap, loadModules } = require('./world.cjs');
@@ -58,6 +59,7 @@ async function score(src, ticks, seed) {
       const { error } = JSON.parse(event);
       if (error) errors.add(tick, error);
     });
+    await addInvaders(server, seed);
     await server.start();
     const started = Date.now();
     const { db } = server.common.storage;
