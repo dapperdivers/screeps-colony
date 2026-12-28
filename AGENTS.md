@@ -4,6 +4,10 @@ The code in `src/` runs a live Screeps colony. A bad change can kill it, and a d
 
 - Run `npm run check`, `npm test` and `npm run sim` before you open a pull request. Paste the `RESULT` line into it, with the one from `main`.
 - `src/` is flat. Screeps modules load each other by bare name: `require('roles')`, not `./roles`.
+- One module per role. A new role goes in its own `src/role.<name>.js`: what its creeps do, when one is ordered and its
+  body. `roles.js` only picks the module, and `nextCreep` in `spawning.js` only holds the order of the orders.
+- A rule for one role goes in that role's module. What several roles do goes in `energy.js` (picking up) or
+  `delivery.js` (unloading). Require one way only, never in a circle.
 - Only what Screeps provides exists at runtime: no npm packages, no Node modules, no network.
 - The budget is 20 CPU per tick. Say what your change does to `cpuMax`.
 - A rule that depends on the situation (safe mode, defense, threat, economy) reads it from `src/situation.js`. New facts

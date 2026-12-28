@@ -61,6 +61,21 @@ hostiles, or a state other than "ok" matters more than a benchmark score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
+## Where the code is
+
+Plan and split work by file: two changes to different files don't collide.
+
+| Area | Files in `src/` |
+|---|---|
+| A home role: behavior, when to order one, body | `role.miner.js`, `role.hauler.js`, `role.upgrader.js`, `role.builder.js`, `role.harvester.js` |
+| Picking up energy; delivering it | `energy.js`; `delivery.js` |
+| Which role acts; the order of spawn orders | `roles.js`; `spawning.js` |
+| Reading the room for the spawn | `survey.js` |
+| Drop spot, containers, hauler size | `economy.js` |
+| Neighbor rooms; fighters | `remote.js`; `fighter.js` |
+| Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
+| Postures; stats | `situation.js`; `stats.js` |
+
 ## Measuring an idea: the lab
 
 When you don't know which of several designs or numbers is best, don't guess and don't measure them one after another
@@ -158,7 +173,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `global` and module variables survive between ticks but can vanish at any time. Use them only as a cache.
 - `Game.getObjectById` returns `null` for something that died or that you can't see.
 - One narrow path and two creeps make a traffic jam. Watch for it when creeps never move.
-- A tower short of 10 energy after a repair is "hungry". Without a minimum (`TOWER_ROOM` in `roles.js`) every loaded
+- A tower short of 10 energy after a repair is "hungry". Without a minimum (`TOWER_ROOM` in `delivery.js`) every loaded
   hauler walks to it and the upgraders starve.
 
 ## Judging a result

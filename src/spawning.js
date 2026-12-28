@@ -1,22 +1,17 @@
-// Decides which creep to build next, and how big.
-const economy = require('economy');
+// Decides which creep to build next, and how big. The order is here; what a role wants is in its role.<name>.js.
 const remote = require('remote');
+const survey = require('survey');
+const miner = require('role.miner');
+const hauler = require('role.hauler');
+const upgrader = require('role.upgrader');
+const builder = require('role.builder');
+const harvester = require('role.harvester');
 
-const MAX_BUILDERS = 4;
-const PLENTY_BUILDERS = 8; // while PLENTY waits at the controller: 4 can't spend what remote mining brings
-const TOWER_BUILDERS = 3; // while a tower is unbuilt
-const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const SITE_UPGRADERS = 4; // upgraders at most while a site is open
-const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 800; // energy capacity from which this is done
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
-const UNIT = [WORK, CARRY, MOVE]; // 200 energy
-// 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
-const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
-const MAX_UNITS = 3;
 
 /** @param {Room} room */
 function run(room) {
@@ -25,7 +20,7 @@ function run(room) {
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
-  const home = nextCreep({ ...economy.survey(room, spawn), remoteIncome: income }, capacity);
+  const home = nextCreep({ ...survey.survey(room, spawn), remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet.
   const away = home ? null : remote.nextCreep(abroad, capacity);
   const next = home || away;
@@ -40,65 +35,36 @@ function run(room) {
   if (away && result === OK) remote.ordered(room.name, away);
 }
 
-// colony comes from economy.survey(). Bodies are sized for a full spawn, so something must always be
+// colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof economy.survey> & { remoteIncome?: number }} colony
+ * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
-  // No energy arrives unless one source has both a miner and a hauler. The harvester does both jobs for 200 energy,
-  // which the spawn regenerates by itself, so the colony restarts from nothing.
   const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
-  if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
+  const restart = harvester.restart(colony, supplied);
+  if (restart) return restart;
 
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // Until there is a real income, waiting for a full spawn costs more than small haulers do.
   const budget = mined < STARTED ? Math.min(capacity, Math.max(100, colony.energy)) : capacity;
   const split = mined >= STARTED && capacity >= SPLIT_CAPACITY;
-  const biggest = Math.min(25, Math.floor(capacity / 100)); // CARRY in the biggest hauler
   for (const s of colony.sources) {
-    if (s.miners === 0) {
-      const energy = supplied ? capacity : Math.max(200, budget); // the first one can be small too
-      return { role: 'miner', source: s.id, body: economy.minerBody(energy) };
-    }
-    const need = economy.carryNeeded(s.distance, s.energyPerTick);
-    if (need > s.carry) {
-      const size = split ? Math.ceil(need / Math.ceil(need / biggest)) : need - s.carry;
-      return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
-    }
-    if (s.missingWork > 0 && s.miners < s.maxMiners) {
-      return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
-    }
-    // Without its tower the colony has no defense, so these don't wait for the second source. The cheap body gets
-    // them started sooner: with the other one the raid scenario arrives before the tower is up.
-    if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
+    const next =
+      miner.first(s, supplied, capacity, budget) ||
+      hauler.next(s, budget, split, capacity) ||
+      miner.more(s, capacity) ||
+      builder.forTower(colony, capacity);
+    if (next) return next;
   }
-  if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   // More than the colony spends waits at the controller: worth more builders, and all the upgraders beside them.
   const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
-  if (colony.hasSites && colony.builders < (plenty ? PLENTY_BUILDERS : MAX_BUILDERS)) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
-  // While something is being built, the builders get the energy that more upgraders would take. Remote mining can bring
-  // more than they use, and what doesn't fit into the container decays. A tower site keeps its limit even then.
-  const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : colony.places;
-  const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, colony.places);
-  const income = mined + (colony.remoteIncome || 0);
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < income && colony.upgraders < most) {
-    return { role: 'upgrader', body: economy.upgraderBody(capacity) };
-  }
-  return null;
+  return (
+    upgrader.first(colony, capacity) ||
+    builder.more(colony, capacity, plenty) ||
+    upgrader.more(colony, capacity, mined, plenty)
+  );
 }
 
-/**
- * @param {number} energy
- * @param {BodyPartConstant[]} unit
- */
-function bodyFor(energy, unit) {
-  const cost = unit.reduce((n, part) => n + (part === WORK ? 100 : 50), 0);
-  const units = Math.min(Math.floor(energy / cost), MAX_UNITS);
-  let body = [];
-  for (let i = 0; i < units; i++) body = body.concat(unit);
-  return body;
-}
-
-module.exports = { run, nextCreep, bodyFor };
+module.exports = { run, nextCreep };

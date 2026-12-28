@@ -24,6 +24,7 @@ Object.assign(globalThis, {
   RoomPosition: Pos,
 });
 const economy = require('economy');
+const survey = require('survey');
 const remote = require('remote');
 const spawning = require('spawning');
 
@@ -67,14 +68,14 @@ test('home creeps come first, and a remote one is ordered only when home wants n
     sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry }],
     harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, energy: 550, pile: 0, hasSites: false, towerSite: false,
   });
-  const { survey } = economy;
+  const original = survey.survey;
   try {
-    economy.survey = () => colony(3);
+    survey.survey = () => colony(3);
     spawning.run(room);
-    economy.survey = () => colony(4);
+    survey.survey = () => colony(4);
     spawning.run(room);
   } finally {
-    economy.survey = survey;
+    survey.survey = original;
   }
   assert.deepEqual(orders, [
     { role: 'hauler', working: false, source: 'h' },
@@ -545,13 +546,13 @@ test('home creeps come before a fighter, and none is ordered before the first to
   const orders = [];
   const found = { spawns: [{ spawnCreep: (parts, name, opts) => (orders.push(opts.memory.role), 0) }], sites: [], structures: [] };
   const room = { ...home(800, 3), find: (what) => found[what] || [] };
-  const { survey } = economy;
+  const original = survey.survey;
   try {
-    economy.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 800, pile: 0 });
+    survey.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 800, pile: 0 });
     spawning.run(room);
     assert.deepEqual(orders, ['harvester']);
   } finally {
-    economy.survey = survey;
+    survey.survey = original;
   }
   found.sites = [{ structureType: 'tower' }];
   assert.equal(remote.nextCreep(remote.survey(room), 800), null);

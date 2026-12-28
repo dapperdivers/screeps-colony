@@ -1,0 +1,70 @@
+// The upgrader parks beside the energy at the controller. When to order one, and how big.
+const economy = require('economy');
+const { choose, take } = require('energy');
+
+const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
+const SITE_UPGRADERS = 4; // upgraders at most while a site is open
+const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
+
+// Stands on one of the upgraders' places and refills in the same tick as it upgrades.
+/** @param {Creep} creep */
+function upgradeAtPile(creep) {
+  const { places } = economy.dropRing(creep.room);
+  if (!places.some((p) => creep.pos.isEqualTo(p))) {
+    const free = places.find((p) => p.lookFor(LOOK_CREEPS).length === 0);
+    if (free) creep.moveTo(free, { reusePath: 10 });
+    else waitForPlace(creep);
+  }
+  if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
+  if (creep.store[RESOURCE_ENERGY] <= creep.getActiveBodyparts(WORK)) {
+    const [pile] = economy.pilesBeside(creep.pos);
+    const from = choose(pile, economy.controllerContainer(creep.room));
+    if (from) take(creep, from);
+  }
+}
+
+// Stays 3 or 4 tiles from the drop spot, out of the haulers' way.
+/** @param {Creep} creep */
+function waitForPlace(creep) {
+  const spot = economy.dropSpot(creep.room);
+  const distance = creep.pos.getRangeTo(spot);
+  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+  if (distance > 4) creep.moveTo(spot, { range: 4, reusePath: 10 });
+  else if (distance < 3 && spawn) creep.moveTo(spawn, { reusePath: 0 });
+}
+
+/**
+ * @param {ReturnType<typeof import('survey').survey>} colony
+ * @param {number} capacity
+ */
+function first(colony, capacity) {
+  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity) } : null;
+}
+
+/**
+ * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number }} colony
+ * @param {number} capacity
+ * @param {number} mined energy per tick at home
+ * @param {boolean} plenty more than the colony spends waits at the controller
+ */
+function more(colony, capacity, mined, plenty) {
+  // While something is being built, the builders get the energy that more upgraders would take. Remote mining can bring
+  // more than they use, and what doesn't fit into the container decays. A tower site keeps its limit even then.
+  const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : colony.places;
+  const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, colony.places);
+  const income = mined + (colony.remoteIncome || 0);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < income && colony.upgraders < most) {
+    return { role: 'upgrader', body: upgraderBody(capacity) };
+  }
+  return null;
+}
+
+// An upgrader parks beside the energy pile, so it needs little CARRY or MOVE.
+/** @param {number} energy */
+function upgraderBody(energy) {
+  let work = 0;
+  while (work < 8 && (work + 1) * 100 + 50 + 50 * Math.ceil((work + 1) / 4) <= energy) work++;
+  return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, Math.ceil(work / 4))) : [];
+}
+
+module.exports = { run: upgradeAtPile, first, more, upgraderBody };

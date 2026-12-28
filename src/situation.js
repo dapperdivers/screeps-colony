@@ -4,7 +4,7 @@
 const economy = require('economy');
 
 const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a danger
-const SPARE_PILE = 200; // as in spawning.js: less than this at the controller is short of energy
+const SPARE_PILE = 200; // as in role.upgrader.js: less than this at the controller is short of energy
 const PLENTY = 1000; // as in spawning.js: this much waiting there is more than is being used
 const WAIT = 5; // ticks without a reason before the posture goes down to a less safe one
 
@@ -90,7 +90,7 @@ function threatOf(room, spawn) {
   return hostiles.some(armed) ? 'armed' : 'unarmed';
 }
 
-// Without economy.survey(): that costs too much for this.
+// Without survey.survey(): that costs too much for this.
 /**
  * @param {Room} room
  * @param {StructureSpawn | undefined} spawn
