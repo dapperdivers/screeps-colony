@@ -5,6 +5,7 @@ const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const SITE_UPGRADERS = 2; // upgraders at most while a site is open
+const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
@@ -33,23 +34,27 @@ function nextCreep(colony, capacity) {
   const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
   if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
 
+  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
+  // Until there is a real income, waiting for a full spawn costs more than small haulers do.
+  const budget = mined < STARTED ? Math.min(capacity, Math.max(100, colony.energy)) : capacity;
   for (const s of colony.sources) {
-    if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };
+    if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(supplied ? capacity : Math.max(200, budget)) };
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
-    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(capacity, missing) };
-    if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
+    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, missing) };
+    if (s.missingWork > 0 && s.miners < s.maxMiners) {
+      return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
+    }
     // Without its tower the colony has no defense, so these don't wait for the second source. The cheap body gets
     // them started sooner: with the other one the raid scenario arrives before the tower is up.
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
-  // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
-  for (const s of colony.level > 1 ? colony.sources : []) {
+  if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
+  for (const s of colony.sources) {
     if (s.missingWork > 0 && s.miners < s.maxMiners) {
       return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
     }
   }
   if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
-  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // While something is being built, the builders get the energy that more upgraders would take.
   const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
   if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {

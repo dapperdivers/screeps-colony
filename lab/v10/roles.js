@@ -40,6 +40,7 @@ function idle(creep) {
 /** @param {Creep} creep */
 function mine(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+  if (source && handOver(creep)) return void creep.harvest(source);
   const container = source && economy.sourceContainer(source);
   const site = source && !container && economy.sourceSite(source);
   const middle = container || site;
@@ -58,6 +59,16 @@ function mine(creep) {
   creep.moveTo(place || source, { reusePath: 10, range: place ? 0 : 1 });
 }
 
+// Gives what this miner holds to a hauler beside it. Energy that never touches the ground doesn't decay.
+/** @param {Creep} creep */
+function handOver(creep) {
+  if (creep.store[RESOURCE_ENERGY] === 0) return false;
+  const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'hauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
+  });
+  return Boolean(hauler) && creep.transfer(hauler, RESOURCE_ENERGY) === OK;
+}
+
 // Returns false when the miner should harvest: the spawn comes first, and a build tick needs energy for every WORK.
 /**
  * @param {Creep} creep
@@ -65,7 +76,6 @@ function mine(creep) {
  */
 function buildUnderneath(creep, site) {
   if (creep.store.getCapacity() === 0 || creep.room.energyAvailable < creep.room.energyCapacityAvailable) {
-    if (creep.store[RESOURCE_ENERGY] > 0) creep.drop(RESOURCE_ENERGY);
     return false;
   }
   const [pile] = creep.pos.lookFor(LOOK_ENERGY);
@@ -83,7 +93,11 @@ function collect(creep) {
   const container = economy.sourceContainer(source);
   const from = choose(pile, container);
   if (from) return take(creep, from);
+  const [miner] = source.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'miner' && c.store[RESOURCE_ENERGY] > 0,
+  });
   if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
+  else if (miner) creep.moveTo(miner, { reusePath: 10 });
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 

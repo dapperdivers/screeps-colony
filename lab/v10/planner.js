@@ -143,9 +143,7 @@ function run(room) {
   // Containers come before the extensions: they stop decay, and extensions don't. The sources' own come first, because
   // the miners build them where the energy already is. The one on the drop spot follows.
   let waiting = building;
-  // Level 1 needs only 200 energy to end, so nothing is built there.
-  if (room.controller.level > 1) {
-    for (let left = bare; left.length > 0; left = left.filter((s) => !parked.some((p) => range(p, s) <= 1))) {
+  for (let left = bare; left.length > 0; left = left.filter((s) => !parked.some((p) => range(p, s) <= 1))) {
       const next = planSourceContainer({
         spawn: spawn.pos,
         sources: left,
@@ -160,8 +158,8 @@ function run(room) {
       occupied.add(key(next.x, next.y));
       parked.push(next);
     }
-    if (!waiting && spotEmpty && room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK) waiting = true;
-  }
+  // Level 1 needs only 200 energy to end, so nobody builds for it.
+  if (!waiting && room.controller.level > 1 && spotEmpty && room.createConstructionSite(spot.x, spot.y, STRUCTURE_CONTAINER) === OK) waiting = true;
 
   for (const { type, count } of missing) {
     if (type === STRUCTURE_EXTENSION && waiting) continue;

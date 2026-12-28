@@ -199,7 +199,6 @@ function survey(room, spawn) {
   const miners = role('miner');
   const haulers = role('hauler');
   const upgraders = role('upgrader');
-  const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
   const container = controllerContainer(room);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source);
@@ -217,6 +216,10 @@ function survey(room, spawn) {
       carry: haulers.filter((c) => c.memory.source === source.id).reduce((n, c) => n + parts(c, CARRY), 0),
     };
   });
+  // The miners build their own source's container, so it needs no builder unless none of them can carry.
+  const own = room.find(FIND_SOURCES).filter((source) =>
+    miners.some((c) => c.memory.source === source.id && parts(c, CARRY) > 0)).map(sourceSite);
+  const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !own.some((o) => o && o.id === s.id));
   return {
     sources: sources.sort((a, b) => a.distance - b.distance),
     harvesters: role('harvester').length,
@@ -226,6 +229,7 @@ function survey(room, spawn) {
     places: dropRing(room).places.length,
     // What waits for the upgraders, on the ground and in their container.
     pile: pilesBeside(dropSpot(room)).reduce((n, r) => n + r.amount, container ? container.store[RESOURCE_ENERGY] : 0),
+    energy: room.energyAvailable,
     level: room.controller.level,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),

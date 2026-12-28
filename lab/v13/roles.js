@@ -35,15 +35,54 @@ function idle(creep) {
   if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
-// The first miner at a source stands on its container, so what it harvests falls in. Any other one mines from
-// beside it, and takes over the container when it comes free.
+// The first miner at a source stands on its container, so what it harvests falls in. The others stand beside it and hand
+// their energy over, because every extra pile decays. While the container is being built, the first one builds it.
 /** @param {Creep} creep */
 function mine(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+  if (source && handOver(creep)) return void creep.harvest(source);
   const container = source && economy.sourceContainer(source);
-  if (!container || creep.pos.isEqualTo(container.pos) || container.pos.lookFor(LOOK_CREEPS).length > 0) return harvest(creep);
+  const site = source && !container && economy.sourceSite(source);
+  const middle = container || site;
+  if (!middle) return harvest(creep);
+  if (creep.pos.isEqualTo(middle.pos)) return site && buildUnderneath(creep, site) ? undefined : harvest(creep);
+  const holder = middle.pos.lookFor(LOOK_CREEPS)[0];
   creep.harvest(source);
-  creep.moveTo(container, { reusePath: 10 });
+  if (!holder) return void creep.moveTo(middle, { reusePath: 10 });
+  if (creep.pos.isNearTo(middle)) {
+    if (creep.pos.isNearTo(source)) {
+      if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
+      return;
+    }
+  }
+  const place = economy.openAround(creep.room, source.pos).find((p) => p.isNearTo(middle.pos) && p.lookFor(LOOK_CREEPS).length === 0);
+  creep.moveTo(place || source, { reusePath: 10, range: place ? 0 : 1 });
+}
+
+// Gives what this miner holds to a hauler beside it. Energy that never touches the ground doesn't decay.
+/** @param {Creep} creep */
+function handOver(creep) {
+  if (creep.store[RESOURCE_ENERGY] === 0) return false;
+  const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'hauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
+  });
+  return Boolean(hauler) && creep.transfer(hauler, RESOURCE_ENERGY) === OK;
+}
+
+const extending = (room) => room.find(FIND_MY_CONSTRUCTION_SITES).some((s) => s.structureType === STRUCTURE_EXTENSION);
+
+// Returns false when the miner should harvest: the spawn comes first, and a build tick needs energy for every WORK.
+/**
+ * @param {Creep} creep
+ * @param {ConstructionSite} site
+ */
+function buildUnderneath(creep, site) {
+  if (creep.store.getCapacity() === 0 || creep.room.energyAvailable < creep.room.energyCapacityAvailable || extending(creep.room)) {
+    return false;
+  }
+  const [pile] = creep.pos.lookFor(LOOK_ENERGY);
+  if (pile && creep.store.getFreeCapacity() > 0) creep.pickup(pile);
+  return creep.store[RESOURCE_ENERGY] >= BUILD_POWER * creep.getActiveBodyparts(WORK) && creep.build(site) === OK;
 }
 
 // Fill up from what the miner left at this hauler's source.
@@ -56,7 +95,11 @@ function collect(creep) {
   const container = economy.sourceContainer(source);
   const from = choose(pile, container);
   if (from) return take(creep, from);
+  const [miner] = source.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'miner' && c.store[RESOURCE_ENERGY] > 0,
+  });
   if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
+  else if (miner) creep.moveTo(miner, { reusePath: 10 });
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 
@@ -194,11 +237,12 @@ function deliver(creep) {
 function build(creep) {
   // The tower protects everything else, so it is built first, then containers, also when one has to be replaced while
   // extensions are waiting. Of the rest the site that is furthest along: only a finished one is of use.
-  const first = (type) => creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === type });
+  const parked = creep.room.find(FIND_SOURCES).map(economy.sourceSite).filter(Boolean).map((s) => s.id);
+  const first = (type) => creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === type && !parked.includes(s.id) });
   const site =
     first(STRUCTURE_TOWER) ||
     first(STRUCTURE_CONTAINER) ||
-    creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => b.progress - a.progress)[0];
+    creep.room.find(FIND_MY_CONSTRUCTION_SITES).sort((a, b) => Number(parked.includes(a.id)) - Number(parked.includes(b.id)) || b.progress - a.progress)[0];
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });
   return true;
