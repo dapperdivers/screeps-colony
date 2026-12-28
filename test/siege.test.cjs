@@ -55,7 +55,7 @@ test('a colony that clears every wave and upgrades after it passes', async () =>
   assert.ok(pass);
   assert.deepEqual(waves.map((w) => [w.clearedAt, w.recoveredAt]), WAVES.map((w) => [w.tick + 100, w.tick + 101]));
   assert.deepEqual(remotes.map((r) => [r.tick, r.room, r.mined]), [[4000, 'W0N2', false], [7000, 'W0N2', false]]);
-  assert.equal(added.filter((c) => c.room === HOME && c.tick === 8500).length, 3);
+  assert.equal(added.filter((c) => c.room === HOME && c.tick === 8500).length, 5);
 });
 
 test('losing the spawn, leaving a raider alive or not upgrading after any one wave fails', async () => {

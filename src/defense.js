@@ -42,8 +42,9 @@ function healing(hostile, hostiles) {
   return total;
 }
 
-// All towers shoot at one hostile: the one that is dead first, counting what its healers give back. One they can't
-// kill only costs energy, so they wait for it to come closer, unless it threatens the spawn already.
+// All towers shoot at one hostile: the one that is dead first, counting what its healers can give back. Healers don't
+// always manage that, so with none to kill they shoot at the best one anyway. Away from the spawn that may not take
+// the energy they need when it comes closer.
 /**
  * @param {Room} room
  * @param {StructureTower[]} towers
@@ -55,13 +56,15 @@ function pickTarget(room, towers, hostiles) {
   if (loaded.length === 0 || hostiles.length === 0) return null;
   const rated = hostiles.map((hostile) => {
     const damage = loaded.reduce((n, t) => n + towerDamage(range(t.pos, hostile.pos)), 0);
-    return { hostile, damage, net: damage - healing(hostile, hostiles) };
+    return { hostile, net: damage - healing(hostile, hostiles) };
   });
   const killable = rated.filter(({ net }) => net > 0).sort((a, b) => a.hostile.hits / a.net - b.hostile.hits / b.net);
   if (killable.length > 0) return killable[0].hostile;
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   const close = rated.filter(({ hostile }) => spawn && spawn.pos.inRangeTo(hostile, THREAT_RANGE));
-  return close.length > 0 ? close.sort((a, b) => b.net - a.net)[0].hostile : null;
+  const spare = loaded.every((t) => t.store[RESOURCE_ENERGY] > t.store.getCapacity(RESOURCE_ENERGY) / 2);
+  const worth = close.length > 0 ? close : spare ? rated : [];
+  return worth.length > 0 ? worth.sort((a, b) => b.net - a.net)[0].hostile : null;
 }
 
 /**

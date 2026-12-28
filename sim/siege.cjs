@@ -18,15 +18,16 @@ const BODIES = {
 // What the same file boosts invaders with outside the center rooms.
 const BOOSTS = { heal: 'LO', ranged_attack: 'KO', work: 'ZH', attack: 'UH', tough: 'GO' };
 
-// The groups are ones the game sends too: up to 5 small creeps, or 2 big ones at level 4 and 3 at level 6. A `+` marks
-// a boosted creep. The colony is still at level 3 or 4 when the big ones come, so this is harder than the real server.
+// The first four groups are ones the game sends too: up to 5 small creeps, or 2 big ones at level 4. The last two are
+// what players can send: one big healer behind more fighters than a tower kills before they reach the spawn. A `+`
+// marks a boosted creep. The colony is still at level 3 or 4 by then, so this is harder than the real server's raids.
 const WAVES = [
   { tick: 1000, home: ['smallMelee', 'smallRanged'] },
   { tick: 2500, home: ['smallMelee', 'smallRanged', 'smallHealer'] },
   { tick: 4000, home: ['smallMelee', 'smallRanged', 'smallRanged', 'smallHealer', 'smallHealer'], neighbor: ['smallMelee'] },
   { tick: 5500, home: ['bigMelee', 'bigHealer'] },
-  { tick: 7000, home: ['bigMelee', 'bigRanged', 'bigHealer'], neighbor: ['smallMelee', 'smallRanged'] },
-  { tick: 8500, home: ['bigMelee+', 'bigRanged+', 'bigHealer'] },
+  { tick: 7000, home: ['bigMelee', 'bigRanged', 'bigRanged', 'bigHealer'], neighbor: ['smallMelee', 'smallRanged'] },
+  { tick: 8500, home: ['bigMelee+', 'bigMelee', 'bigRanged', 'bigRanged', 'bigHealer'] },
 ];
 const INTERVAL = WAVES[1].tick - WAVES[0].tick;
 const MIN_TICKS = WAVES[WAVES.length - 1].tick + INTERVAL;

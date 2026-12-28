@@ -65,15 +65,17 @@ test('all towers shoot at the hostile that dies first, counting what healers giv
   assert.deepEqual(setUp({ energy: [1000], hostiles }), [['attack', 'bare']]);
 });
 
-test('towers save their energy on what they cannot kill, until it threatens the spawn', () => {
+test('towers keep half their energy from what they cannot kill, until it threatens the spawn', () => {
   const pair = (x, boost) => [hostile('fighter', x, 25), hostile('healer', x + 1, 25, 'heal', { parts: 25, hits: 5000, boost })];
-  assert.deepEqual(setUp({ energy: [1000], hostiles: pair(45) }), []);
+  assert.deepEqual(setUp({ energy: [500], hostiles: pair(45) }), []);
+  assert.deepEqual(setUp({ energy: [510], hostiles: pair(45) }).length, 1); // healers may slip, so it uses what it can spare
   assert.deepEqual(setUp({ energy: [1000, 1000, 1000], hostiles: pair(45) }).length, 3);
   assert.deepEqual(setUp({ energy: [1000], hostiles: pair(27, 'LO') }).length, 1);
+  assert.deepEqual(setUp({ energy: [10], hostiles: pair(27, 'LO') }).length, 1);
 });
 
 test('no energy goes into repairs while a hostile is in the room', () => {
-  assert.deepEqual(setUp({ energy: [1000], hostiles: [hostile('healer', 45, 45, 'heal', { parts: 25 })], structures: [damaged], ramparts: [1] }), []);
+  assert.deepEqual(setUp({ energy: [1000, 500], hostiles: [hostile('healer', 45, 45, 'heal', { parts: 25 })], structures: [damaged], ramparts: [1] }), []);
 });
 
 test('a nearly lost rampart is repaired first, and the others after everything else', () => {
