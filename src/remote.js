@@ -204,9 +204,11 @@ function poorNeighbors(home) {
   return near.length > 0 && farLevel(roomsOf(home), near) === POOR_FAR_LEVEL;
 }
 
-// Whether the extensions a reserver needs should come first: a neighbor we mine is free to be reserved by anybody, and
-// whoever does it first keeps it. The tower waits only while safe mode lasts. The way to a controller is not searched
-// below RESERVE_CAPACITY, so a known way to a source tells that the room is mined.
+// Whether the extensions should come first, only while safe mode lasts. At level 2 they do once the neighbors are known
+// to offer FEW_SOURCES or more: that income makes a bigger spawn pay more than containers. With less they lost 3% on the
+// poor maps (#134). From level 3 on the tower waits only for the extensions a reserver needs, while a neighbor we mine is
+// free to be reserved by anybody: whoever does it first keeps it. The way to a controller is not searched below
+// RESERVE_CAPACITY, so a known way to a source tells that the room is mined.
 /** @param {Room} room */
 function racing(room) {
   if (raceTick !== Game.time) {
@@ -219,8 +221,12 @@ function racing(room) {
 /** @param {Room} room */
 function race(room) {
   const { controller } = room;
-  if (!controller || controller.level < 3 || room.energyCapacityAvailable >= RESERVE_CAPACITY) return false;
+  if (!controller || controller.level < 2 || room.energyCapacityAvailable >= RESERVE_CAPACITY) return false;
   if (!(controller.safeMode > RACE_SAFE)) return false;
+  if (controller.level === 2) {
+    const near = Object.values(roomsOf(room.name)).filter((record) => !record.via && mineable(record));
+    return near.flatMap((record) => Object.values(record.sources || {})).filter((source) => source.distance).length >= FEW_SOURCES;
+  }
   return Object.entries(roomsOf(room.name)).some(
     ([name, record]) =>
       !record.via &&
