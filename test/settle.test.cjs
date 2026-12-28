@@ -92,6 +92,16 @@ test('no claimer is ordered when any one condition fails', () => {
   assert.equal(wish().role, 'claimer'); // no scout ever got there
 });
 
+test('a room behind a closed neighbor, where no scout is sent, does not hold up the claim', () => {
+  for (const closed of [{ taken: true }, { hostile: 990 }]) {
+    world({ WEST: seen(closed), BEYOND: { scouts: 0, via: 'WEST' } });
+    assert.equal(wish()?.room, 'FAR', JSON.stringify(closed));
+  }
+  // Through an open neighbor a scout still gets there.
+  world({ WEST: seen({ sources: sources(1) }), BEYOND: { scouts: 0, via: 'WEST' } });
+  assert.equal(wish(), null);
+});
+
 test('after three lost claimers a room is left alone for 5,000 ticks', () => {
   world();
   for (let i = 0; i < 3; i++) {

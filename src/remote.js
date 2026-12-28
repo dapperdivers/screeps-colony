@@ -90,9 +90,12 @@ const closed = (rooms, record) => !mineable(record) || shut(rooms, record);
  */
 const passable = (rooms, name) => !rooms[name].hostile && !shut(rooms, rooms[name]);
 
-// A room that no scout has reached yet, and one still may.
-/** @param {any} record */
-const unseen = (record) => !record.seen && !(record.scouts >= MAX_SCOUTS);
+// A room that no scout has reached yet, and one still may. None is sent past a neighbor that is closed.
+/**
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {any} record
+ */
+const unseen = (rooms, record) => !record.seen && !(record.scouts >= MAX_SCOUTS) && !shut(rooms, record);
 
 // Steps to the nearest source of a room, once the way to each has been searched. Kept as it was then: new buildings
 // change a route a little, and the room must not go back and forth between two homes.

@@ -39,7 +39,7 @@ function choose(room) {
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my).length;
   if (Game.gcl.level <= mine) return null;
   // A room nobody has seen yet may be nearer.
-  if (Object.values(rooms).some(remote.unseen)) return null;
+  if (Object.values(rooms).some((record) => remote.unseen(rooms, record))) return null;
   const [best] = Object.keys(rooms)
     .filter((name) => worth(rooms, name))
     .sort((a, b) => rooms[a].controller.distance - rooms[b].controller.distance);
