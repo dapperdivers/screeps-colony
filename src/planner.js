@@ -142,10 +142,11 @@ function shield(room, structures) {
   if (bare) room.createConstructionSite(bare.pos.x, bare.pos.y, STRUCTURE_RAMPART);
 }
 
-// Levels 4 and 5 keep the ten extensions of level 3: more cost energy that the controller needs more. Ten more at level 4
-// did not pay back (#45), and at level 5 keeping ten gave 7.6% more over 40,000 ticks (#73).
+// Levels 4 to 6 keep the ten extensions of level 3: more cost energy that the controller needs more. Ten more at level 4
+// did not pay back (#45). Over thirty, ten gave 8.8% more at level 5 (40,000 ticks); over forty, 0.1% more at level 6
+// (60,000 ticks from level 6, the forty built for free), at half as many actions again (#73).
 /** @param {string} type @param {number} level */
-const limit = (type, level) => (type === STRUCTURE_EXTENSION && level >= 4 && level <= 5
+const limit = (type, level) => (type === STRUCTURE_EXTENSION && level >= 4 && level <= 6
   ? CONTROLLER_STRUCTURES[type][3]
   : CONTROLLER_STRUCTURES[type][level]);
 

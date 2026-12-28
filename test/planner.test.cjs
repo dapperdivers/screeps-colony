@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2 } },
+  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
   FIND_DROPPED_RESOURCES: 'dropped', RESOURCE_ENERGY: 'energy', LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -154,11 +154,15 @@ test('a level 5 room that already has 30 extensions is left alone', () => {
   assert.deepEqual(r.created.map((c) => c.type), ['tower']);
 });
 
-test('level 6 allows all its extensions', () => {
-  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }];
-  const r = fakeRoom(6, extensions(10), towers);
-  run(r);
-  assert.equal(r.created.filter((c) => c.type === 'extension').length, 30);
+test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
+  const towers = () => [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }];
+  const placed = (level) => {
+    const r = fakeRoom(level, extensions(10), towers());
+    run(r);
+    return r.created.filter((c) => c.type === 'extension').length;
+  };
+  assert.equal(placed(6), 0);
+  assert.equal(placed(7), 40);
 });
 
 test('a second tower is not placed, and a lost one is replaced', () => {
