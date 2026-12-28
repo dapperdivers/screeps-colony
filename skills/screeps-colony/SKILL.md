@@ -190,7 +190,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   any free tile at its source gave +1.3% on the normal and +0.9% on the poor maps. Swapping anywhere (+0.1%, -0.5%),
   haulers standing aside (-1.1%, +1.5%), swapping beside the source (poor -1.5%) and letting a blocked empty hauler make
   way (poor +0.1%) were worse. `lateMinerTicks` in `RESULT` counts the ticks a mined, open neighbor source had a miner
-  older than its walk and none beside it: 0 on the normal maps, still 260 and 770 on poor maps 1 and 3.
+  older than its walk and none beside it: 260 and 770 are left on poor maps 1 and 3. Those normal numbers are from before
+  #136; on top of it the same code gave -2.6% on the normal maps (without the miner rule -1.2%), with 410 on map 3.
 
 ## Rebuilding a spawn
 
