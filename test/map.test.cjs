@@ -135,31 +135,37 @@ test('a wide map keeps the home room and the neighbors, and adds a room to mine 
   }
 });
 
-// Walks over the borders like a creep, with a search of its own.
-test('on a wide map every source and controller, and every empty room, can be reached from the spawn', () => {
+// Walks over the borders like a creep, with a search of its own. Returns the tiles reached in each room.
+function reach(seed, { spawn, rooms }) {
   const step = (name, dx, dy) => {
-    const [, we, x, ns, y] = name.match(/^([WE])(\d+)([NS])(\d+)$/);
-    const nx = (we === 'E' ? Number(x) : -1 - x) + dx;
-    const ny = (ns === 'S' ? Number(y) : -1 - y) + dy;
-    return `${nx >= 0 ? `E${nx}` : `W${-1 - nx}`}${ny >= 0 ? `S${ny}` : `N${-1 - ny}`}`;
+  const [, we, x, ns, y] = name.match(/^([WE])(\d+)([NS])(\d+)$/);
+  const nx = (we === 'E' ? Number(x) : -1 - x) + dx;
+  const ny = (ns === 'S' ? Number(y) : -1 - y) + dy;
+  return `${nx >= 0 ? `E${nx}` : `W${-1 - nx}`}${ny >= 0 ? `S${ny}` : `N${-1 - ny}`}`;
   };
-  for (const seed of SEEDS) {
-    const { spawn, rooms } = generateMap(seed, { wide: true });
-    const reached = {}; // room -> the tiles a creep can stand on
-    const queue = [[HOME, spawn.x, spawn.y]];
-    while (queue.length) {
-      const [name, x, y] = queue.pop();
-      if (reached[name] && reached[name].has(`${x},${y}`)) continue;
-      const seen = walkable(rooms[name], { x, y });
-      reached[name] = new Set([...(reached[name] || []), ...seen]);
-      for (const [ex, ey] of openEdges(rooms[name]).filter(([ex, ey]) => seen.has(`${ex},${ey}`))) {
-        const [dx, dy] = [ex === 0 ? -1 : ex === 49 ? 1 : 0, ey === 0 ? -1 : ey === 49 ? 1 : 0];
-        const next = step(name, dx, dy);
-        assert.ok(rooms[next], `seed ${seed}: ${name} opens to ${next}`);
-        assert.ok(!wall(rooms[next], ex - 49 * dx, ey - 49 * dy), `seed ${seed}: ${name} and ${next} do not match`);
-        queue.push([next, ex - 49 * dx, ey - 49 * dy]);
-      }
+  const reached = {}; // room -> the tiles a creep can stand on
+  const queue = [[HOME, spawn.x, spawn.y]];
+  while (queue.length) {
+    const [name, x, y] = queue.pop();
+    if (reached[name] && reached[name].has(`${x},${y}`)) continue;
+    const seen = walkable(rooms[name], { x, y });
+    reached[name] = new Set([...(reached[name] || []), ...seen]);
+    for (const [ex, ey] of openEdges(rooms[name]).filter(([ex, ey]) => seen.has(`${ex},${ey}`))) {
+      const [dx, dy] = [ex === 0 ? -1 : ex === 49 ? 1 : 0, ey === 0 ? -1 : ey === 49 ? 1 : 0];
+      const next = step(name, dx, dy);
+      assert.ok(rooms[next], `seed ${seed}: ${name} opens to ${next}`);
+      assert.ok(!wall(rooms[next], ex - 49 * dx, ey - 49 * dy), `seed ${seed}: ${name} and ${next} do not match`);
+      queue.push([next, ex - 49 * dx, ey - 49 * dy]);
     }
+  }
+  return reached;
+}
+
+test('on a wide map every source and controller, and every empty room, can be reached from the spawn', () => {
+  for (const seed of SEEDS) {
+    const map = generateMap(seed, { wide: true });
+    const { rooms } = map;
+    const reached = reach(seed, map);
     assert.deepEqual(Object.keys(reached).sort(), Object.keys(rooms).sort(), seed);
     for (const [name, { objects }] of Object.entries(rooms)) {
       for (const { type, x, y } of objects) {
@@ -230,8 +236,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
-  // The run with GCL follows the long runs. Five start at a level, always on map 1, and the last three on the wide fixed maps.
-  assert.deepEqual(started, ['bad', 'good', '1', 'bad', 'good', '1', '1', '1', '1', '1', '1', '2', '3']);
+  // The run with GCL follows the long runs. Five start at a level, always on map 1, then three on the wide fixed maps and three on the poor ones.
+  assert.deepEqual(started, ['bad', 'good', '1', 'bad', 'good', '1', '1', '1', '1', '1', '1', '2', '3', '1', '2', '3']);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -291,7 +297,8 @@ test('the bench runs the raid on every map after the long runs, at a fixed lengt
   assert.deepEqual(runs.slice(2, 4).sort(), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
   assert.deepEqual(runs.slice(4, 9), ['4', '5', '6', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]));
   // The wide maps are the fixed seeds, whatever maps the other runs got.
-  assert.deepEqual(runs.slice(9), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
+  assert.deepEqual(runs.slice(9, 12), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
+  assert.deepEqual(runs.slice(12), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
 });
 
 test('the run with GCL has its own heading, and says so when it crashes', async (t) => {
@@ -324,8 +331,58 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn), 1);
-  assert.equal(finished, 15);
+  assert.equal(finished, 18);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( raid| level \d( wide)?( gcl \d)?)?\n/g).length, 15);
+  assert.equal(printed.match(/map \d+( raid| poor| level \d( wide)?( gcl \d)?)?\n/g).length, 18);
   assert.ok(printed.includes('map 1 raid\n'));
+});
+
+test('a poor map is the same for the same seed', () => {
+  for (const seed of SEEDS) assert.deepEqual(generateMap(seed, { poor: true }), generateMap(seed, { poor: true }));
+  assert.equal(new Set(SEEDS.map((seed) => generateMap(seed, { poor: true }).rooms[HOME].terrain)).size, SEEDS.length);
+});
+
+test('a poor map has a taken neighbor with two sources, a free one with one, and a room to mine behind that', () => {
+  for (const seed of SEEDS) {
+    const { rooms } = generateMap(seed, { poor: true });
+    const neighbors = Object.keys(rooms).filter((name) => NEIGHBORS[name]);
+    assert.equal(neighbors.length, 2, seed);
+    const count = (name, type) => rooms[name].objects.filter((o) => o.type === type).length;
+    const taken = neighbors.filter((name) => rooms[name].objects.some((o) => o.taken));
+    assert.equal(taken.length, 1, seed);
+    const [rival] = taken;
+    const [free] = neighbors.filter((name) => name !== rival);
+    assert.deepEqual([count(rival, 'source'), count(rival, 'controller'), count(free, 'source'), count(free, 'controller')], [2, 1, 1, 1], seed);
+    assert.deepEqual(rooms[OUTER[rival]].objects, [], seed);
+    assert.ok([1, 2].includes(count(OUTER[free], 'source')), seed);
+    assert.equal(count(OUTER[free], 'controller'), 1, seed);
+    assert.deepEqual(rooms[FAR[free]].objects, [], seed);
+    assert.deepEqual(Object.keys(rooms).sort(), [HOME, rival, free, OUTER[rival], OUTER[free], FAR[free]].sort(), seed);
+  }
+});
+
+test("on a poor map every source and controller outside the rival's room can be reached from the spawn", () => {
+  for (const seed of SEEDS) {
+    const map = generateMap(seed, { poor: true });
+    const reached = reach(seed, map);
+    for (const [name, { objects }] of Object.entries(map.rooms)) {
+      if (objects.some((o) => o.taken)) continue;
+      for (const { type, x, y } of objects.filter((o) => o.type !== 'mineral')) {
+        const near = [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => reached[name]?.has(`${x + dx},${y + dy}`)));
+        assert.ok(near, `seed ${seed}: ${type} in ${name}`);
+      }
+    }
+  }
+});
+
+test('a reserved poor map is the poor map with the free neighbor reserved', () => {
+  for (const seed of SEEDS) {
+    const [poor, reserved] = [generateMap(seed, { poor: true }), generateMap(seed, { poor: true, reserved: true })];
+    const marked = Object.entries(reserved.rooms).filter(([, room]) => room.objects.some((o) => o.reserved));
+    assert.equal(marked.length, 1, seed);
+    const [name, room] = marked[0];
+    assert.equal(room.objects.filter((o) => o.type === 'source').length, 1, `seed ${seed}: ${name}`);
+    for (const object of room.objects) delete object.reserved;
+    assert.deepEqual(reserved, poor, seed);
+  }
 });

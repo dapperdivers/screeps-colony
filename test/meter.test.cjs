@@ -38,3 +38,20 @@ test('--wide without a map exits 2', () => {
     );
   }
 });
+
+test('--poor without a map, or with --wide or a scenario, exits 2', () => {
+  for (const [script, args, message] of [
+    ['run.cjs', ['--poor'], /--poor needs --map/],
+    ['run.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
+    ['run.cjs', ['--map', '1', '--poor', '--scenario', 'raid'], /--poor cannot be combined with --scenario/],
+    ['run.cjs', ['--map', '1', '--reserved'], /--reserved needs --poor/],
+    ['inspect.cjs', ['--map', '1', '--reserved'], /--reserved needs --poor/],
+    ['inspect.cjs', ['--poor'], /--poor needs --map/],
+    ['inspect.cjs', ['--map', '1', '--poor', '--wide'], /--poor cannot be combined with --wide/],
+  ]) {
+    assert.throws(
+      () => execFileSync(process.execPath, [path.join(root, 'sim', script), '100', ...args], { cwd: root, stdio: 'pipe', encoding: 'utf8' }),
+      (err) => err.status === 2 && message.test(err.stderr),
+    );
+  }
+});

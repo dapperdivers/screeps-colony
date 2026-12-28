@@ -175,7 +175,8 @@ function addOuterExit(rng, room, { side, from }) {
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
 // With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
 // behind it. The home room and the neighbors are the same either way.
-function generateMap(seed, { wide = false } = {}) {
+function generateMap(seed, { wide = false, poor = false, reserved = false } = {}) {
+  if (poor) return generatePoor(seed, reserved);
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -209,6 +210,43 @@ function generateMap(seed, { wide = false } = {}) {
     rooms[outer] = wide ? mineable(wideRng, wideRng, next) : behind;
     if (wide) rooms[far] = addOuterExit(wideRng, rooms[outer], next).behind;
   }
+  return { spawn: { x: spawn.x, y: spawn.y }, rooms };
+}
+
+// Two neighbors: one with two sources that another player owns, one with one free source. Behind the free one lies a
+// room to mine, as on a wide map. With `reserved` the rival reserves the free neighbor too, and the terrain is the same.
+function generatePoor(seed, reserved = false) {
+  const rng = random(`${seed}/poor`);
+  const mineralRng = random(`${seed}/poor/minerals`);
+  const sides = Object.keys(SIDES);
+  for (let i = sides.length - 1; i > 0; i--) {
+    const j = between(rng, 0, i);
+    [sides[i], sides[j]] = [sides[j], sides[i]];
+  }
+  const [rival, free] = sides.slice(0, 2).map((side) => {
+    const from = between(rng, 5, 33);
+    return { side, from, to: from + between(rng, 4, 11) };
+  });
+  const home = buildRoom(rng, [rival, free], ['source', 'source', 'controller', 'mineral'], true);
+  const [spawn, ...objects] = home.objects;
+  const rooms = { [HOME]: { terrain: home.terrain, objects } };
+  const mineable = (exit, sources) => {
+    const entrance = [{ ...exit, side: SIDES[exit.side].opposite }];
+    const room = buildRoom(rng, entrance, [...new Array(sources).fill('source'), 'controller']);
+    addMineral(mineralRng, room, entrance);
+    return room;
+  };
+  const taken = mineable(rival, 2);
+  taken.objects.find((o) => o.type === 'controller').taken = true;
+  rooms[SIDES[rival.side].room] = taken;
+  rooms[SIDES[rival.side].outer] = addOuterExit(rng, taken, rival).behind;
+  const near = mineable(free, 1);
+  if (reserved) near.objects.find((o) => o.type === 'controller').reserved = true;
+  rooms[SIDES[free.side].room] = near;
+  const { exit: next } = addOuterExit(rng, near, free);
+  const outer = mineable(next, between(rng, 1, 2));
+  rooms[SIDES[free.side].outer] = outer;
+  rooms[SIDES[free.side].far] = addOuterExit(rng, outer, next).behind;
   return { spawn: { x: spawn.x, y: spawn.y }, rooms };
 }
 

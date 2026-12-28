@@ -8,7 +8,7 @@ const source = { _id: 's', type: 'source', room: 'W0N1', x: 10, y: 25, energy: 3
 const creep = (energy, x = 11, name = 'harvester-1') => ({
   _id: name, type: 'creep', name, room: 'W0N1', x, y: 25, store: { energy }, body: [{ type: 'work' }, { type: 'carry' }, { type: 'move' }],
 });
-const pile = (energy) => ({ _id: 'e', type: 'energy', room: 'W0N1', x: 12, y: 25, energy });
+const pile = (energy) => ({ _id: 'e', type: 'energy', resourceType: 'energy', room: 'W0N1', x: 12, y: 25, energy });
 const event = (type, objectId, data) => ({ event: type, objectId, data });
 
 test('the constants match the engine', () => {
@@ -129,4 +129,14 @@ test('the report fits in 80 lines', () => {
   assert.ok(lines.length <= 80, `${lines.length} lines`);
   assert.ok(lines.includes('  8 in other rooms: 16 / 24000 (0.1%)'));
   assert.match(lines.at(-25), /^\.{10}Shubmhdcs\./);
+});
+
+// A dead invader drops minerals: the same type of object as an energy pile, with another field.
+test('a drop that is not energy counts nowhere', () => {
+  const mineral = { _id: 'm', type: 'energy', resourceType: 'H', room: 'W0N1', x: 13, y: 25, H: 40 };
+  const tracker = createTracker([source, spawn(300)]);
+  tracker.tick([source, spawn(300), mineral, pile(5)], []);
+  tracker.tick([source, spawn(300), { ...mineral, H: 39 }, pile(4)], []);
+  const { used } = tracker.summary();
+  assert.deepEqual([used.decayed, used.stored], [2, 304]);
 });

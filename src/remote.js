@@ -1,8 +1,8 @@
 // Mines the sources of neighbor rooms. A scout finds them once; then each gets one miner and enough haulers for its
 // distance, nearest source first. Everything known about these rooms is in Memory.remote[home], because a room without
 // a creep in it can't be seen.
-// From level 4 on the rooms behind the neighbors are mined too. Such a record keeps `via`, the neighbor on the way, and
-// is shut while that one is closed.
+// From level 4 on, or 3 where the neighbors offer little, the rooms behind them are mined too. Such a record keeps `via`, the neighbor on the way, and
+// is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
@@ -14,6 +14,8 @@ const situation = require('situation');
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined too
+const POOR_FAR_LEVEL = 3; // and from here on where the neighbors have few sources to offer
+const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
@@ -31,7 +33,7 @@ const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source:
 const RESERVER_BODY = [CLAIM, MOVE];
 /** @type {BodyPartConstant[]} */
 const BIG_RESERVER_BODY = [CLAIM, CLAIM, MOVE, MOVE];
-const RESERVE_CAPACITY = 800; // all ten extensions of level 3
+const RESERVE_CAPACITY = 650; // what a reserver costs, and the bigger miner for a reserved source
 const BIG_RESERVER_CAPACITY = 1300;
 const RESERVE_MARGIN = 100; // ticks a reservation should have left when the next reserver arrives
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
@@ -69,13 +71,25 @@ const mineable = (record) => Boolean(record.seen) && !record.taken && !record.ho
 /** @param {string} name */
 const owned = (name) => Boolean(Game.rooms[name] && Game.rooms[name].controller && Game.rooms[name].controller.my);
 
+// Whether a creep can walk through a neighbor: somebody else's reservation stops nobody, an owner has towers. A record
+// from before `claimed` says neither, so it is closed until a scout has looked again.
+/** @param {any} record */
+const walkable = (record) => Boolean(record.seen) && !record.hostile && (!record.taken || record.claimed === false);
+
+// Whether a neighbor stays closed until somebody gives it up, which a raid doesn't.
+/**
+ * @param {string} name
+ * @param {any} record
+ */
+const lost = (name, record) => Boolean(record.taken) && record.claimed !== false && !owned(name);
+
 // Whether the way to a room behind a neighbor is closed. Worked out when asked, so it can't go stale. A neighbor that is
 // ours counts as taken, but only hostiles close it.
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {any} record
  */
-const shut = (rooms, record) => Boolean(record.via) && !mineable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
+const shut = (rooms, record) => Boolean(record.via) && !walkable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
 
 /**
  * @param {Record<string, any>} rooms
@@ -131,7 +145,8 @@ function ceded(home, name) {
 function needsScout(record) {
   if (record.scouts >= MAX_SCOUTS) return false;
   if (record.hostile) return Game.time > record.hostile + AVOID_TICKS;
-  return !record.seen || (record.taken && Game.time > record.seen + RECHECK_TICKS);
+  if (!record.seen) return true;
+  return Boolean(record.taken) && (record.claimed === undefined || Game.time > record.seen + RECHECK_TICKS);
 }
 
 /** @param {Room} room */
@@ -148,6 +163,25 @@ function growing(room) {
   }
 }
 
+// The controller level from which the rooms behind the neighbors are mined. Invaders don't count: a room they close for a
+// while is still free, or the answer would change with every raid. Until every neighbor has been seen, it is the usual one.
+/**
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {string[]} near the neighbors of the home
+ */
+function farLevel(rooms, near) {
+  if (!near.every((name) => rooms[name]?.seen)) return FAR_LEVEL;
+  const free = near.filter((name) => !rooms[name].taken).reduce((n, name) => n + Object.keys(rooms[name].sources || {}).length, 0);
+  return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
+}
+
+// Whether the neighbors are known to offer little. A room without exits has none to judge by.
+/** @param {string} home */
+function poorNeighbors(home) {
+  const near = Object.values(Game.map.describeExits(home) || {});
+  return near.length > 0 && farLevel(roomsOf(home), near) === POOR_FAR_LEVEL;
+}
+
 // Keeps the records of the remote rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
@@ -155,11 +189,14 @@ function run(room) {
   const rooms = roomsOf(room.name);
   const near = Object.values(Game.map.describeExits(room.name) || {});
   for (const name of near) rooms[name] = rooms[name] || { scouts: 0 };
-  if (room.controller.level >= FAR_LEVEL) {
+  if (room.controller.level >= farLevel(rooms, near)) {
     for (const via of near) {
       if (!rooms[via].seen) continue;
       for (const name of Object.values(Game.map.describeExits(via) || {})) {
-        if (name !== room.name && !near.includes(name)) rooms[name] = rooms[name] || { scouts: 0, via };
+        if (name === room.name || near.includes(name)) continue;
+        const record = (rooms[name] = rooms[name] || { scouts: 0, via });
+        // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
+        if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
       }
     }
   }
@@ -183,6 +220,22 @@ function run(room) {
   }
 }
 
+// The old routes cross the old neighbor, so they are searched again.
+/**
+ * @param {any} record
+ * @param {string} via
+ */
+function reroute(record, via) {
+  record.via = via;
+  record.scouts = 0;
+  delete record.reach;
+  for (const plan of [...Object.values(record.sources || {}), record.controller || {}]) {
+    delete plan.made;
+    delete plan.path;
+    delete plan.distance;
+  }
+}
+
 // Writes down what can be seen in a remote room.
 /**
  * @param {Room} room
@@ -199,6 +252,7 @@ function look(room, record) {
     return;
   }
   record.taken = Boolean(controller && (controller.owner || (controller.reservation && !isMe(controller.reservation.username))));
+  record.claimed = Boolean(controller && controller.owner);
   // Unarmed creeps of other players pass through all the time and hurt nobody.
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   if (hostiles.some(defense.armed)) {
@@ -289,6 +343,7 @@ const parts = (creep, type) => creep.body.filter((p) => p.type === type).length;
 function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
+  const farFrom = farLevel(rooms, Object.values(Game.map.describeExits(room.name) || {}));
   /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
   const sources = [];
   /** @type {string[]} */
@@ -302,7 +357,7 @@ function survey(room) {
   for (const name in rooms) {
     const record = rooms[name];
     if (record.via) {
-      if (room.controller.level < FAR_LEVEL || shut(rooms, record)) continue;
+      if (room.controller.level < farFrom || shut(rooms, record)) continue;
       far.add(name);
     }
     // The other home's room is only looked at again after hostiles, as the way to others may cross it.
@@ -473,7 +528,11 @@ function act(creep) {
   if (role === 'scout') {
     // The room is on record from the first tick in it.
     if (creep.room.name === room) creep.suicide();
-    else creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 50 });
+    // To a room behind a neighbor by way of that one: the game's own path may cross a room with towers.
+    else {
+      const goal = record.via && creep.room.name === home ? record.via : room;
+      creep.moveTo(new RoomPosition(25, 25, goal), { range: 20, reusePath: 50 });
+    }
     return true;
   }
   if (role === 'fighter') {
@@ -678,5 +737,5 @@ function follow(creep, { tiles, index }, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel,
+  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors,
 };
