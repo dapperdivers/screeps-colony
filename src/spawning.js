@@ -3,6 +3,7 @@ const economy = require('economy');
 const remote = require('remote');
 
 const MAX_BUILDERS = 4;
+const PLENTY_BUILDERS = 8; // while PLENTY waits at the controller: 4 can't spend what remote mining brings
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
@@ -11,7 +12,7 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 800; // energy capacity from which this is done
-const PLENTY = 1000; // energy waiting at the controller that is enough for builders and all upgraders, with remote income
+const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
@@ -74,10 +75,11 @@ function nextCreep(colony, capacity) {
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
   if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
-  if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
+  // More than the colony spends waits at the controller: worth more builders, and all the upgraders beside them.
+  const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
+  if (colony.hasSites && colony.builders < (plenty ? PLENTY_BUILDERS : MAX_BUILDERS)) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
   // While something is being built, the builders get the energy that more upgraders would take. Remote mining can bring
   // more than they use, and what doesn't fit into the container decays. A tower site keeps its limit even then.
-  const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
   const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : colony.places;
   const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, colony.places);
   const income = mined + (colony.remoteIncome || 0);

@@ -9,12 +9,13 @@ require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2 } },
-  LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
+  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
+  FIND_DROPPED_RESOURCES: 'dropped', RESOURCE_ENERGY: 'energy', LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
     getRangeTo(t) { return Math.max(Math.abs(t.x - this.x), Math.abs(t.y - this.y)); }
     lookFor() { return []; }
+    findInRange() { return []; }
   },
 });
 const economy = require('economy');
@@ -137,11 +138,31 @@ test('level 4 allows one tower', () => {
   assert.deepEqual(r.created.map((c) => c.type), ['tower']);
 });
 
-test('level 5 allows a second tower and the extensions beyond ten', () => {
-  const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }];
-  const r = fakeRoom(5, extensions(10), towers);
+test('level 5 keeps ten extensions, gets its second tower, and replaces a lost extension', () => {
+  const towers = () => [{ structureType: 'tower', pos: { x: 23, y: 23 } }];
+  const full = fakeRoom(5, extensions(10), towers());
+  run(full);
+  assert.deepEqual(full.created.map((c) => c.type), ['tower']);
+  const lost = fakeRoom(5, extensions(9), towers());
+  run(lost);
+  assert.deepEqual(lost.created.map((c) => c.type), ['tower', 'extension']);
+});
+
+test('a level 5 room that already has 30 extensions is left alone', () => {
+  const r = fakeRoom(5, extensions(30), [{ structureType: 'tower', pos: { x: 23, y: 23 } }]);
   run(r);
-  assert.deepEqual(r.created.map((c) => c.type), ['tower', ...new Array(20).fill('extension')]);
+  assert.deepEqual(r.created.map((c) => c.type), ['tower']);
+});
+
+test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
+  const towers = () => [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }];
+  const placed = (level) => {
+    const r = fakeRoom(level, extensions(10), towers());
+    run(r);
+    return r.created.filter((c) => c.type === 'extension').length;
+  };
+  assert.equal(placed(6), 0);
+  assert.equal(placed(7), 40);
 });
 
 test('a second tower is not placed, and a lost one is replaced', () => {
@@ -179,6 +200,22 @@ test('containers come before the extensions: both sources first, then the drop s
   assert.equal(range(near, { x: 32, y: 14 }), 1);
   assert.equal(range(far, { x: 8, y: 25 }), 1);
   assert.equal(far.x, 9); // the side facing the spawn
+});
+
+test('while a container is still built, extensions start once 1000 energy waits at the controller', () => {
+  const placed = (dropped, stored) => {
+    const r = fakeRoom(3, [], [container(9, 25)], { x: 35, y: 33 });
+    const spot = economy.dropSpot(r); // cached by room name, so every call below sets both
+    spot.findInRange = () => [{ resourceType: 'energy', amount: dropped }];
+    spot.lookFor = () => [{ structureType: 'container', store: { energy: stored } }];
+    run(r);
+    return r.created.map((c) => c.type);
+  };
+  const extensionsToo = ['tower', ...new Array(10).fill('extension')];
+  assert.deepEqual(placed(999, 0), ['tower']);
+  assert.deepEqual(placed(1000, 0), extensionsToo);
+  assert.deepEqual(placed(400, 599), ['tower']);
+  assert.deepEqual(placed(400, 600), extensionsToo);
 });
 
 test('ramparts cover the spawn, then each tower, and only once a tower stands', () => {
