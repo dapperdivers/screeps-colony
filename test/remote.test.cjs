@@ -1351,3 +1351,51 @@ test('a room behind a neighbor with more sources does not get its reserver befor
   const next = remote.nextCreep(abroad, 800);
   assert.deepEqual([next.role, next.room], ['reserver', 'EAST']);
 });
+
+// A player's creep that hits `ours` in the tick of this look.
+const hitBy = (...ids) => ({ creeps: [{ id: 'ours', memory: { role: 'remoteMiner' } }], events: ids.map((objectId) => ({ event: 1, objectId, data: { targetId: 'ours' } })) });
+const raiderAs = (id) => ({ ...foreign('move', 'attack', 'move'), id });
+
+test('the mark of a raider that hurt us stays when it leaves the room and comes back', () => {
+  world();
+  meet([raiderAs('a')], hitBy('a'));
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet([raiderAs('a')]); // still there at the next look
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet([]);
+  assert.equal(rooms.EAST.threat, undefined);
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  assert.equal(next(800).role, 'fighter');
+});
+
+test('a second armed creep is fought only once both have hurt us', () => {
+  world();
+  meet([raiderAs('a')], hitBy('a'));
+  const pair = [raiderAs('a'), { ...foreign('move', 'ranged_attack'), id: 'b' }];
+  meet(pair);
+  assert.equal(rooms.EAST.threat.hurt, false); // the second has hurt nobody
+  assert.equal(next(800), null);
+  meet([raiderAs('a')]); // it leaves again
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet(pair, hitBy('b'));
+  assert.equal(rooms.EAST.threat.hurt, true);
+  meet([...pair, { ...raiderAs('c') }], hitBy('c'));
+  assert.equal(rooms.EAST.threat, null); // still not more than two
+});
+
+test('the mark ends 1,500 ticks after the last hit, and a creep that never hit is never marked', () => {
+  world();
+  meet([raiderAs('a')], hitBy('a'));
+  Game.time += 1000;
+  meet([raiderAs('a')], hitBy('a'));
+  Game.time += 1499;
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  Game.time += 1;
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.threat.hurt, false);
+  assert.equal(rooms.EAST.hurtBy, undefined);
+  meet([raiderAs('new')]);
+  assert.equal(rooms.EAST.threat.hurt, false);
+});

@@ -45,15 +45,32 @@ function healing(creeps) {
   return heals.reduce((n, { boost }) => n + HEAL_POWER * (boost ? BOOSTS[HEAL][boost].heal : 1), 0);
 }
 
+// The players' creeps that have hurt one of ours, id to the tick until which that counts: as long as one can live after its
+// last hit. Kept in the room's record, so it stays when the creep steps out or another joins it, while `threat` doesn't.
+/**
+ * @param {Room} room
+ * @param {Creep[]} fighting
+ * @param {any} record
+ */
+function remember(room, fighting, record) {
+  const kept = Object.fromEntries(Object.entries(record.hurtBy || {}).filter(([, until]) => until > Game.time));
+  for (const c of fighting) if (c.owner.username !== INVADER && hasHurt(room, c)) kept[c.id] = Game.time + CREEP_LIFE_TIME;
+  if (Object.keys(kept).length) record.hurtBy = kept;
+  else delete record.hurtBy;
+  return kept;
+}
+
 // The enemies in a room, as Memory keeps them after our creeps have fled, or null when nothing should fight them:
 // the melee one, the one that only shoots, or both. `hits` and `heal` are the one to kill, `damage` is what all do.
 /**
  * @param {Room} room
  * @param {Creep[]} hostiles
- * @param {any} before what was written down the last time
+ * @param {any} record the room's: `threat` is what was written down the last time
  */
-function assess(room, hostiles, before) {
+function assess(room, hostiles, record) {
+  const before = record.threat;
   const fighting = hostiles.filter(armed);
+  const kept = remember(room, fighting, record);
   if (fighting.length > MAX_ENEMIES) return null;
   const known = (c) => Boolean(before && before.id === c.id);
   // One that has lost its ATTACK in a fight is finished off.
@@ -61,7 +78,8 @@ function assess(room, hostiles, before) {
   if (melee.length > 1) return null;
   const [shooter] = fighting.filter((c) => !melee.includes(c));
   const [first] = [...melee, shooter];
-  const hurt = fighting.every((c) => c.owner.username === INVADER) || (fighting.length === 1 && ((known(first) && before.hurt) || hasHurt(room, first)));
+  // Every one of them must be the game's own or have hurt us.
+  const hurt = fighting.every((c) => c.owner.username === INVADER || c.id in kept);
   const all = fighting.reduce((n, c) => n + damage(c), 0);
   const heal = healing(hostiles);
   return {
