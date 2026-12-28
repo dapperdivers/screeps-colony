@@ -8,7 +8,8 @@ const settler = require('role.settler');
 
 const MIN_LEVEL = 4; // of home's controller
 const MIN_BUCKET = 5000; // two rooms share the CPU of one, so there must be some saved up
-const MIN_SOURCES = 2; // in the room to claim
+const MIN_SOURCES = 2; // a room with this many is claimed whatever else there is
+const KEEP_SOURCES = 1; // what the other free neighbors must still offer before a room with one source is claimed
 const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is left alone for RECHECK_TICKS
 const RECHECK_TICKS = 5000;
 
@@ -42,19 +43,56 @@ function choose(room) {
   if (Object.values(rooms).some((record) => remote.unseen(rooms, record))) return null;
   const [best] = Object.keys(rooms)
     .filter((name) => worth(rooms, name))
-    .sort((a, b) => rooms[a].controller.distance - rooms[b].controller.distance);
-  return best ? claimer.next(best, capacity) : null;
+    .sort((a, b) => count(rooms[b]) - count(rooms[a]) || rooms[a].controller.distance - rooms[b].controller.distance);
+  if (!best) return null;
+  // The claim is for good, so a better room that is only out of reach for now is waited for.
+  if (count(rooms[best]) < MIN_SOURCES && Object.keys(rooms).some((name) => later(rooms, name))) return null;
+  return claimer.next(best, capacity);
 }
+
+/** @param {any} record */
+const count = (record) => Object.keys(record.sources || {}).length;
+
+// Whether too many claimers in a row never arrived, only for a while.
+/** @param {any} record */
+const givenUp = ({ claimers, claimerAt }) => claimers >= MAX_CLAIMERS && Game.time < claimerAt + RECHECK_TICKS;
 
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {string} name
  */
 function worth(rooms, name) {
-  const { sources, controller, claimers, claimerAt } = rooms[name];
-  if (remote.closed(rooms, rooms[name]) || !controller || !controller.distance) return false;
-  if (claimers >= MAX_CLAIMERS && Game.time < claimerAt + RECHECK_TICKS) return false;
-  return Object.keys(sources).length >= MIN_SOURCES;
+  const record = rooms[name];
+  if (remote.closed(rooms, record) || !record.controller || !record.controller.distance || givenUp(record)) return false;
+  return count(record) >= MIN_SOURCES || (count(record) > 0 && staying(rooms, name) >= KEEP_SOURCES);
+}
+
+// The sources home can still mine once it has given this room away: of its free neighbors, those with a known way.
+/**
+ * @param {Record<string, any>} rooms
+ * @param {string} claimed
+ */
+function staying(rooms, claimed) {
+  return Object.keys(rooms)
+    .filter((name) => name !== claimed && !rooms[name].via && !remote.owned(name) && !remote.closed(rooms, rooms[name]))
+    .flatMap((name) => Object.values(rooms[name].sources || {}))
+    .filter((source) => source.distance).length;
+}
+
+// Whether a room with two sources may still be claimed later: invaders are in it or in the neighbor on the way, or the way
+// to its controller has not been searched yet.
+/**
+ * @param {Record<string, any>} rooms
+ * @param {string} name
+ */
+function later(rooms, name) {
+  const record = rooms[name];
+  const { controller, via } = record;
+  if (count(record) < MIN_SOURCES || !controller || record.taken || remote.owned(name) || givenUp(record)) return false;
+  // A neighbor that another player owns stays closed.
+  if (via && rooms[via].taken && rooms[via].claimed !== false && !remote.owned(via)) return false;
+  if (!controller.made) return true;
+  return Boolean(controller.distance && (record.hostile || (via && rooms[via].hostile)));
 }
 
 // What to order for the new room, when home itself wants nothing.
