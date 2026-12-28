@@ -5,7 +5,9 @@ const remote = require('remote');
 const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-const SITE_UPGRADERS = 2; // upgraders at most while a site is open
+const SITE_UPGRADERS = 4; // upgraders at most while a site is open
+const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
+const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 const PLENTY = 1000; // energy waiting at the controller that is enough for builders and all upgraders, with remote income
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
@@ -46,28 +48,32 @@ function nextCreep(colony, capacity) {
   const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
   if (!supplied && colony.harvesters === 0) return { role: 'harvester', body: UNIT };
 
+  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
+  // Until there is a real income, waiting for a full spawn costs more than small haulers do.
+  const budget = mined < STARTED ? Math.min(capacity, Math.max(100, colony.energy)) : capacity;
   for (const s of colony.sources) {
-    if (s.miners === 0) return { role: 'miner', source: s.id, body: economy.minerBody(capacity) };
+    if (s.miners === 0) {
+      const energy = supplied ? capacity : Math.max(200, budget); // the first one can be small too
+      return { role: 'miner', source: s.id, body: economy.minerBody(energy) };
+    }
     const missing = economy.carryNeeded(s.distance, s.energyPerTick) - s.carry;
-    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(capacity, missing) };
-    if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
+    if (missing > 0) return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, missing) };
+    if (s.missingWork > 0 && s.miners < s.maxMiners) {
+      return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
+    }
     // Without its tower the colony has no defense, so these don't wait for the second source. The cheap body gets
     // them started sooner: with the other one the raid scenario arrives before the tower is up.
     if (colony.towerSite && colony.builders < TOWER_BUILDERS) return { role: 'builder', body: bodyFor(capacity, UNIT) };
   }
+  if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
-  // Level 1 needs only 200 energy, and more miners there would keep it all in the spawn.
-  for (const s of colony.level > 1 ? colony.sources : []) {
-    if (s.missingWork > 0 && s.miners < s.maxMiners) {
-      return { role: 'miner', source: s.id, body: economy.minerBody(capacity, s.missingWork) };
-    }
-  }
-  const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, colony.remoteIncome || 0);
   // While something is being built, the builders get the energy that more upgraders would take. Remote mining can bring
-  // more than they use, and what doesn't fit into the container decays.
+  // more than they use, and what doesn't fit into the container decays. A tower site keeps its limit even then.
   const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
-  const allowed = colony.hasSites && !plenty ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {
+  const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : colony.places;
+  const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, colony.places);
+  const income = mined + (colony.remoteIncome || 0);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < income && colony.upgraders < most) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;

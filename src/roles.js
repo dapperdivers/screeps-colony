@@ -7,6 +7,7 @@ const remote = require('remote');
 const MAX_WAIT = 3;
 // Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
 const MAX_IDLE = 100;
+const ENOUGH_HAULERS = 4; // from here on the spawn can do without the harvester
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep prefers it or walks across the room for it
 
 /** @param {Creep} creep */
@@ -25,7 +26,15 @@ function run(creep) {
   }
   // The harvester restarts a colony that has no miner or no hauler, so it depends on no other creep.
   if (!creep.memory.working) return harvest(creep);
-  if (!deliver(creep)) upgrade(creep);
+  if (startsLevel2(creep.room) || !deliver(creep)) upgrade(creep);
+}
+
+// Whether the harvester's energy should go to the controller. Level 1 needs only 200 energy, but the haulers bring none
+// there while the spawn is hungry, and it stays hungry until all sources are filled.
+/** @param {Room} room */
+function startsLevel2(room) {
+  if (room.controller.level > 1) return false;
+  return room.find(FIND_MY_CREEPS, { filter: (c) => c.memory.role === 'hauler' }).length >= ENOUGH_HAULERS;
 }
 
 // A builder without work upgrades for a while. Then it is recycled: it has one WORK and takes an upgrader's place.
@@ -37,15 +46,64 @@ function idle(creep) {
   if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
-// The first miner at a source stands on its container, so what it harvests falls in. Any other one mines from
-// beside it, and takes over the container when it comes free.
+// The first miner at a source stands on its container, so what it harvests falls in. The others stand beside it and hand
+// their energy over, because every extra pile decays. While the container is being built, the first one builds it.
 /** @param {Creep} creep */
 function mine(creep) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
-  const container = source && economy.sourceContainer(source);
-  if (!container || creep.pos.isEqualTo(container.pos) || container.pos.lookFor(LOOK_CREEPS).length > 0) return harvest(creep);
+  if (!source) return harvest(creep);
+  if (handOver(creep)) return void creep.harvest(source);
+  const container = economy.sourceContainer(source);
+  const site = container ? undefined : economy.sourceSite(source);
+  const middle = container || site;
+  if (!middle) return harvest(creep);
+  if (creep.pos.isEqualTo(middle.pos)) {
+    if (!site || !buildUnderneath(creep, site)) harvest(creep);
+    return;
+  }
   creep.harvest(source);
-  creep.moveTo(container, { reusePath: 10 });
+  const [holder] = middle.pos.lookFor(LOOK_CREEPS);
+  if (!holder) creep.moveTo(middle, { reusePath: 10 });
+  else if (!creep.pos.isNearTo(middle) || !creep.pos.isNearTo(source)) moveBeside(creep, source, middle.pos);
+  else if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
+}
+
+// Walks to a free tile that touches both the source and its container. Without one, any tile at the source will do.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ * @param {RoomPosition} middle
+ */
+function moveBeside(creep, source, middle) {
+  const place = economy
+    .openAround(creep.room, source.pos)
+    .find((p) => p.isNearTo(middle) && p.lookFor(LOOK_CREEPS).length === 0);
+  if (place) creep.moveTo(place, { reusePath: 10 });
+  else creep.moveTo(source, { range: 1, reusePath: 10 });
+}
+
+// Gives what this miner holds to a hauler beside it. Energy that never touches the ground doesn't decay.
+/** @param {Creep} creep */
+function handOver(creep) {
+  if (!creep.store[RESOURCE_ENERGY]) return false;
+  const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'hauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
+  });
+  return Boolean(hauler) && creep.transfer(hauler, RESOURCE_ENERGY) === OK;
+}
+
+// Returns false when the miner should harvest: the spawn comes first, and a build tick needs energy for every WORK.
+/**
+ * @param {Creep} creep
+ * @param {ConstructionSite} site
+ */
+function buildUnderneath(creep, site) {
+  // Without a spawn all energy is for the new one (recovery.js). The extensions don't say: none may be left.
+  if (creep.room.find(FIND_MY_SPAWNS).length === 0) return false;
+  if (creep.room.energyAvailable < creep.room.energyCapacityAvailable) return false;
+  const [pile] = creep.pos.lookFor(LOOK_ENERGY);
+  if (pile && creep.store.getFreeCapacity() > 0) creep.pickup(pile);
+  return creep.store[RESOURCE_ENERGY] >= BUILD_POWER * creep.getActiveBodyparts(WORK) && creep.build(site) === OK;
 }
 
 // Fill up from what the miner left at this hauler's source.
@@ -58,7 +116,11 @@ function collect(creep) {
   const container = economy.sourceContainer(source);
   const from = choose(pile, container);
   if (from) return take(creep, from);
+  const [miner] = source.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'miner' && c.store[RESOURCE_ENERGY] > 0,
+  });
   if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
+  else if (miner) creep.moveTo(miner, { reusePath: 10 });
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 
