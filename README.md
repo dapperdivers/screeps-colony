@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on each of four generated maps, then the raid on each
+npm run bench   # 20,000 ticks on each of four generated maps, then the raid on each, then 5,000 from levels 4 to 8
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -43,6 +43,31 @@ By default it runs one closed room, the same every time. `--map <seed>` (`node s
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. Then it runs the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
+Last come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
+An average over the benchmark leaves out the lines with `scenario` or `level`.
+
+### Start at a controller level
+
+```
+node sim/run.cjs 5000 --level 6 --map 1              # from level 6
+npm run compare -- origin/main --level 6 --ticks 5000
+npm run inspect -- 2000 --level 6 --map 1
+```
+
+`--level <n>` (2 to 8) starts the colony at that controller level. First comes a warm-up of 1,500 ticks that no
+result counts and `<ticks>` doesn't include. The colony's own code plays it, and each site its planner places in the home
+room is finished at once for free. New spawns, extensions and towers are full, and a storage gets 50,000 energy. Then the level goes
+back to `n` with no progress, and from there on everything costs what it costs. So the start is one this code could have
+reached, and a building the planner doesn't know is missing in the result. It can't be combined with `--scenario`.
+
+Every `RESULT` line, with or without `--level`, ends with three fields to read above level 4:
+
+- `controllerPerTick`: energy into the controller per tick of the run. It goes on at level 8, where `progress` stays 0.
+- `storage`: energy in the storage at the end, 0 without one.
+- `buildings`: what stands in the home room at the end, by type. A type that is missing was never built.
+
+With `--level` a run only passes if the controller also gained energy in the last 500 ticks, and `npm run compare` counts
+the energy of the run alone, without the cost of the levels below.
 
 ### See where the energy goes
 
@@ -74,6 +99,7 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `[ref]` is any commit-ish; it may come before or after the options. The default is `origin/main`.
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
+- `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
 - `--json <file>` writes both results, the verdict and the reasons to a file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 

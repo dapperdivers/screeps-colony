@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--level 2-8] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
+// With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
 // Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
 // energy is more than 5% below the ref, on any map played. Exits 2 if the arguments are bad, the ref is unknown or its
 // simulator run does not finish on any map. Runs go side by side, never more than MAX_PARALLEL or the number of cores.
@@ -11,6 +12,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, execFileSync } = require('child_process');
+
+const { parseLevel } = require('./level.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
@@ -34,13 +37,16 @@ function parseArgs(argv) {
     } else if (a === '--map') {
       opts.map = value(i, '--map');
       i++;
+    } else if (a === '--level') {
+      opts.level = parseLevel(argv[i + 1]);
+      i++;
     } else if (a === '--ticks') {
       const v = value(i, '--ticks');
       if (!/^[1-9]\d*$/.test(v)) throw new Error(`--ticks must be a positive whole number, got "${v}"`);
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --level <n> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -55,7 +61,9 @@ function parseArgs(argv) {
 const LEVEL_COST = { 1: 200, 2: 45000, 3: 135000, 4: 405000, 5: 1215000, 6: 3645000, 7: 10935000 };
 
 // Raw progress resets at each level, so score the energy of every level already reached plus progress.
+// A run with --level got the levels below for free, so only what it added counts.
 function controllerEnergy(result) {
+  if (result.level) return Math.round(result.controllerPerTick * result.ticks);
   let total = result.progress || 0;
   for (let level = 1; level < (result.rcl || 0); level++) total += LEVEL_COST[level] || 0;
   return total;
@@ -96,10 +104,10 @@ function run(command, args, options) {
 }
 
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-async function runSim(label, srcDir, jsonFile, ticks, spawn, map) {
+async function runSim(label, srcDir, jsonFile, ticks, spawn, map, level) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : [])],
+    [path.join(__dirname, 'run.cjs'), String(ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(level ? ['--level', String(level)] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -119,7 +127,7 @@ async function runPool(jobs, ticks, spawn) {
     while (next < jobs.length) {
       const i = next++;
       const job = jobs[i];
-      results[i] = await runSim(job.label, job.srcDir, job.jsonFile, ticks, spawn, job.map);
+      results[i] = await runSim(job.label, job.srcDir, job.jsonFile, ticks, spawn, job.map, job.level);
     }
   };
   await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, os.availableParallelism()) }, worker));
@@ -140,10 +148,10 @@ async function main(argv, spawn = run) {
   try {
     opts = parseArgs(argv);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--level 2-8] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map } = opts;
+  const { ref, ticks, jsonOut, map, level } = opts;
 
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: ROOT, stdio: 'ignore' });
@@ -160,8 +168,8 @@ async function main(argv, spawn = run) {
   try {
     const baseSrc = exportRef(ref, path.join(tmp, 'base'));
     const jobs = maps.flatMap((m, i) => [
-      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m },
-      { label: `head (working tree)${tag(m)}`, srcDir: path.join(ROOT, 'src'), jsonFile: path.join(tmp, `head-${i}.json`), map: m },
+      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m, level },
+      { label: `head (working tree)${tag(m)}`, srcDir: path.join(ROOT, 'src'), jsonFile: path.join(tmp, `head-${i}.json`), map: m, level },
     ]);
     // Every run finishes before any verdict, so a base that did not finish gives exit 2 even if a head also failed.
     const results = await runPool(jobs, ticks, spawn);
@@ -180,7 +188,7 @@ async function main(argv, spawn = run) {
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${level ? `, from level ${level}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
     console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
@@ -207,6 +215,7 @@ async function main(argv, spawn = run) {
     const entry = (s) => ({
       ref,
       ...(s.map && { map: s.map }),
+      ...(level && { level }),
       ticks,
       base: s.base,
       head: s.head,
