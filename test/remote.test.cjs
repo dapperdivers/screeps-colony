@@ -17,10 +17,10 @@ class Pos {
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
-  BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } } },
+  BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
-  BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600 },
+  BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
 });
 const economy = require('economy');
@@ -38,10 +38,10 @@ function world(record = { seen: 990, scouts: 0, taken: false, sources: { s: plan
   globalThis.Game = { time, creeps, rooms: {}, spawns: { a: { owner: { username: 'me' } } }, map: { describeExits: () => exits }, getObjectById: () => null };
 }
 const home = (capacity = 550, level = 2) => ({ name: 'HOME', energyCapacityAvailable: capacity, controller: { level }, find: () => [] });
-const body = (...parts) => parts.flatMap(([type, n]) => new Array(n).fill({ type }));
+const body = (...parts) => parts.flatMap(([type, n]) => new Array(n).fill({ type, hits: 100 }));
 const add = (role, over = {}) => (creeps[`${role}-${Object.keys(creeps).length}`] = {
   memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1400,
-  body: { remoteMiner: body(['work', 3], ['move', 2]), reserver: body(['claim', 1], ['move', 1]) }[role] || body(['carry', 13], ['move', 13]), ...over,
+  body: { remoteMiner: body(['work', 3], ['move', 2]), reserver: body(['claim', 1], ['move', 1]), fighter: body(['attack', 6], ['move', 6]) }[role] || body(['carry', 13], ['move', 13]), ...over,
 });
 const next = (capacity = 550) => remote.nextCreep(remote.survey(home(capacity)), capacity);
 const visible = (over = {}) => {
@@ -104,7 +104,6 @@ test('without neighbor rooms, or before level 2 or 300 capacity, nothing is orde
 });
 
 test('at 300 capacity a scout, a small miner and then haulers are ordered, each affordable', () => {
-  const cost = (parts) => parts.reduce((n, part) => n + BODYPART_COST[part], 0);
   world(null);
   remote.run(home(300));
   const scout = next(300);
@@ -486,6 +485,9 @@ test('the small miner leaves when the bigger one for the reserved source is ther
 });
 
 const invader = (over = {}, ...more) => ({ ...foreign('tough', 'tough', 'move', 'move', 'move', 'move', 'ranged_attack', 'work', 'attack', 'move', ...more), owner: { username: 'Invader' }, ...over });
+const shooter = (over = {}, ...more) => ({ ...foreign('tough', 'tough', 'move', 'move', 'move', 'move', 'ranged_attack', 'ranged_attack', 'ranged_attack', 'move', ...more), id: 'shooter', owner: { username: 'Invader' }, ...over });
+const healer = () => ({ ...foreign('move', 'move', 'move', 'move', 'heal', 'heal', 'heal', 'heal', 'heal', 'move'), id: 'healer', owner: { username: 'Invader' } });
+const cost = (parts) => parts.reduce((n, part) => n + BODYPART_COST[part], 0);
 const meet = (hostiles, over = {}) => {
   visible({ hostiles, ...over });
   remote.run(home());
@@ -532,10 +534,9 @@ test('home creeps come before a fighter, and none is ordered before the first to
   assert.equal(remote.nextCreep(remote.survey(room), 800), null);
 });
 
-test('no fighter for a group, a healer, a shooter, a strong creep, or a room we do not mine', () => {
-  const strong = new Array(20).fill('attack');
-  const groups = [[invader(), invader()], [invader(), foreign('heal')], [invader({}, 'heal')], [invader({}, ...strong)], [{ ...foreign('ranged_attack', 'move'), owner: { username: 'Invader' } }]];
-  for (const hostiles of groups) {
+test('no fighter for a crowd, enemies too strong for us, or a room we do not mine', () => {
+  const strong = invader({}, ...new Array(20).fill('attack'));
+  for (const hostiles of [[invader(), shooter(), shooter()], [invader(), invader()], [strong], [strong, healer()], [shooter({}, ...new Array(3).fill('ranged_attack'))]]) {
     world();
     meet(hostiles);
     assert.equal(next(800), null);
@@ -547,6 +548,50 @@ test('no fighter for a group, a healer, a shooter, a strong creep, or a room we 
   }
   world();
   meet([invader()], { controller: { owner: { username: 'other' } } });
+  assert.equal(next(800), null);
+});
+
+test('a melee invader with a healer takes one fighter that outdoes the healing', () => {
+  world();
+  meet([invader(), healer()]);
+  assert.equal(next(550), null); // 4 ATTACK do 120 damage per tick and the healer gives 60 back
+  const { role, body: parts } = next(800);
+  assert.deepEqual([role, parts.filter((p) => p === 'attack').length], ['fighter', 6]);
+  const boosted = healer();
+  meet([invader(), { ...boosted, body: boosted.body.map((p) => (p.type === 'heal' ? { ...p, boost: 'LO' } : p)) }]);
+  assert.equal(next(800).body.filter((p) => p === 'attack').length, 6);
+});
+
+test('against a melee invader with a shooter one fighter of each kind goes, one after the other', () => {
+  world();
+  meet([invader(), shooter()]);
+  assert.equal(next(799), null); // the second one could not be paid for, so the first would be wasted
+  assert.ok(next(800).body.includes('attack'));
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  const first = add('fighter');
+  assert.equal(next(800), null);
+  meet([shooter()]);
+  const second = next(800);
+  assert.ok(second.body.includes('ranged_attack') && !second.body.includes('attack'));
+  assert.ok(cost(second.body) <= 800);
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  add('fighter', { body: second.body.map((type) => ({ type, hits: 100 })) });
+  assert.equal(next(800), null);
+  // Both are lost. One more of the second kind, then no more.
+  creeps = Game.creeps = {};
+  assert.equal(next(800).role, 'fighter');
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  meet([shooter()]);
+  assert.equal(next(800), null);
+  assert.ok(first);
+});
+
+test('a fighter that has lost its weapons does not hold up the next one', () => {
+  world();
+  meet([invader()]);
+  const broken = add('fighter', { body: [{ type: 'attack', hits: 0 }, { type: 'move', hits: 50 }] });
+  assert.equal(next(800).role, 'fighter');
+  broken.body[0].hits = 1;
   assert.equal(next(800), null);
 });
 
@@ -598,14 +643,15 @@ test('a room is mined again as soon as the fighter has cleared it', () => {
 });
 
 // Where a fighter goes and what it hits.
-function fight(at, { hostiles = [], memory = {} } = {}) {
+function fight(at, { hostiles = [], memory = {}, weapon = 'attack', range = 1 } = {}) {
   const did = [];
   const found = { hostiles };
   const pick = (type, { filter }) => found[type].filter(filter);
   const creep = {
-    memory: { role: 'fighter', home: 'HOME', room: 'EAST', ...memory }, room: { name: at, find: pick },
-    pos: { findClosestByRange: (type, opts) => pick(type, opts)[0] || null },
-    attack: (c) => did.push(`attack ${c.id}`), moveTo: (to) => did.push(`to ${to.id || to.roomName}`),
+    memory: { role: 'fighter', home: 'HOME', room: 'EAST', ...memory }, room: { name: at, find: pick }, body: body([weapon, 1]),
+    getActiveBodyparts: (type) => Number(type === weapon),
+    pos: { findClosestByRange: (type, opts) => pick(type, opts)[0] || null, inRangeTo: (to, n) => range <= n },
+    attack: (c) => did.push(`attack ${c.id}`), rangedAttack: (c) => did.push(`shoot ${c.id}`), moveTo: (to) => did.push(`to ${to.id || to.roomName}`),
   };
   assert.equal(remote.act(creep), true);
   return did;
@@ -623,10 +669,22 @@ test('a fighter goes to its room, fights, finishes a disarmed enemy, and guards 
 
 test('a fighter goes home from what it must not fight, and helps another room when its own is clear', () => {
   world();
-  meet([invader(), invader()]);
+  meet([invader(), invader({ id: 'second' })]);
   assert.deepEqual(fight('EAST', { hostiles: [invader()] }), ['to HOME']);
   assert.deepEqual(fight('HOME'), ['to HOME']);
   delete rooms.EAST.hostile;
-  rooms.WEST = { hostile: 1000, threat: { id: 'x', hits: 1000, damage: 40, hurt: true }, sources: {} };
+  rooms.WEST = { hostile: 1000, threat: { id: 'x', melee: { hits: 1000, damage: 40, heal: 0 }, hurt: true }, sources: {} };
   assert.deepEqual(fight('EAST'), ['to WEST']);
+});
+
+test('of a pair the melee fighter takes the melee one, and leaves the shooter to one that shoots', () => {
+  world();
+  meet([shooter(), invader({ id: 'inv' })]);
+  assert.deepEqual(fight('EAST', { hostiles: [shooter(), invader({ id: 'inv' })] }), ['attack inv', 'to inv']);
+  meet([shooter()]);
+  assert.deepEqual(fight('EAST', { hostiles: [shooter()] }), ['to HOME']);
+  // It stops at the distance where the enemy stands still.
+  const armedWith = { hostiles: [shooter()], weapon: 'ranged_attack' };
+  assert.deepEqual(fight('EAST', { ...armedWith, range: 5 }), ['shoot shooter', 'to shooter']);
+  assert.deepEqual(fight('EAST', { ...armedWith, range: 3 }), ['shoot shooter']);
 });

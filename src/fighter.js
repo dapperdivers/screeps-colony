@@ -141,12 +141,13 @@ function wanted({ threat, fighters = 0 }, capacity) {
 
 const weaponAgainst = (threat) => (threat.melee ? ATTACK : RANGED_ATTACK);
 
-// Whether this fighter can do something about the enemies on record.
+// Whether this fighter can do something about the enemies on record. One that has lost its weapons can't: it goes home,
+// where the tower heals it.
 /**
  * @param {Creep} creep
  * @param {any} threat
  */
-const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst(threat));
+const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst(threat) && p.hits > 0);
 
 // Goes to its room and attacks the enemy there that it is made for. With none left it stays as a guard, until another
 // room needs it. From an enemy it must not fight it goes home.
