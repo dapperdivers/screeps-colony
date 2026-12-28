@@ -109,7 +109,11 @@ function look(room, record) {
   for (const { id, pos } of room.find(FIND_SOURCES)) record.sources[id] = { x: pos.x, y: pos.y };
 }
 
-const isMe = (username) => Object.values(Game.spawns).some((s) => s.owner.username === username);
+// Without a spawn a creep tells who we are, or our own reserved rooms would count as taken after the spawn is lost.
+const isMe = (username) => {
+  const mine = Object.values(Game.spawns)[0] || Object.values(Game.creeps)[0];
+  return Boolean(mine) && mine.owner.username === username;
+};
 
 // The way from the drop spot to a source, or from the spawn to a controller. In Memory it is one string of 4 digits per
 // tile for each room it crosses.

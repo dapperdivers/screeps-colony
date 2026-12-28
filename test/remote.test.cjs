@@ -370,6 +370,15 @@ test('the end of our reservation is written down, also in a room that was on rec
   assert.equal(rooms.EAST.reserved, 1100);
 });
 
+test('a room we reserved stays ours when the spawn is lost', () => {
+  world(claimable());
+  visible({ controller: { reservation: { username: 'me', ticksToEnd: 300 } } });
+  Game.spawns = {};
+  add('remoteMiner', { owner: { username: 'me' } });
+  remote.run(home());
+  assert.deepEqual([rooms.EAST.taken, rooms.EAST.reserved], [false, 1300]);
+});
+
 test('a reserver walks to the controller, reserves it, and goes home from a hostile', () => {
   world(claimable());
   const did = [];
