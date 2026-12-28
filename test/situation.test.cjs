@@ -30,11 +30,22 @@ test('rebuild: the spawn is lost, whatever else is true', () => {
 
 test('defend: armed hostiles without safe mode, before fortify', () => {
   for (const threat of ['armed', 'spawn']) {
-    assert.equal(name({ threat }), 'defend');
     assert.equal(name({ threat, defense: 'none' }), 'defend');
-    assert.equal(name({ threat, level: 1 }), 'defend');
+    assert.equal(name({ threat, defense: 'empty', level: 1 }), 'defend');
   }
+  assert.equal(name({ threat: 'spawn' }), 'defend');
   assert.equal(name({ threat: 'unarmed' }), 'grow');
+});
+
+test('defend: at the spawn whatever the tower does, away from it only without a ready one', () => {
+  for (const defense of ['ready', 'empty', 'building', 'none']) {
+    const otherwise = defense === 'ready' ? 'grow' : 'fortify';
+    assert.equal(name({ defense, threat: 'spawn' }), 'defend', defense);
+    assert.equal(name({ defense, threat: 'armed' }), defense === 'ready' ? 'grow' : 'defend', defense);
+    assert.equal(name({ defense, threat: 'unarmed' }), otherwise, defense);
+    assert.equal(name({ defense, threat: 'none' }), otherwise, defense);
+    for (const threat of ['spawn', 'armed', 'unarmed', 'none']) assert.equal(name({ defense, threat, protection: safe }), 'grow');
+  }
 });
 
 test('fortify: no safe mode and no ready tower from level 3 on', () => {
@@ -52,7 +63,7 @@ test('grow: everything else, and a safe mode charge is not protection', () => {
 });
 
 test('the same colony chooses differently with and without safe mode', () => {
-  for (const over of [{ threat: 'armed' }, { threat: 'spawn' }, { defense: 'none' }]) {
+  for (const over of [{ threat: 'armed', defense: 'empty' }, { threat: 'spawn' }, { defense: 'none' }]) {
     assert.notEqual(name(over), 'grow');
     assert.equal(name({ ...over, protection: safe }), 'grow');
   }
@@ -122,7 +133,7 @@ test('the facts are worked out once per room and tick', () => {
   assert.notEqual(read(home), first);
 });
 
-test('a safer posture counts at once, a less safe one after 50 ticks without a reason for the held one', () => {
+test('a safer posture counts at once, a less safe one after 5 ticks without a reason for the held one', () => {
   world();
   const calm = { towers: [tower(1000)] };
   const at = (time, over) => {
@@ -130,22 +141,40 @@ test('a safer posture counts at once, a less safe one after 50 ticks without a r
     return assess(room(over)).name;
   };
   assert.equal(at(1000, calm), 'grow');
-  assert.equal(at(1001, { ...calm, hostiles: [hostile(20)] }), 'defend');
-  assert.equal(at(1030, calm), 'defend');
-  assert.equal(at(1040, { ...calm, hostiles: [hostile(20)] }), 'defend'); // the wait starts over
-  assert.equal(at(1089, calm), 'defend');
-  assert.equal(at(1090, calm), 'grow');
-  assert.equal(at(1091, {}), 'fortify');
-  assert.equal(at(1092, { spawns: [] }), 'rebuild');
+  assert.equal(at(1001, { ...calm, hostiles: [hostile(5)] }), 'defend');
+  assert.equal(at(1003, calm), 'defend');
+  assert.equal(at(1004, { ...calm, hostiles: [hostile(5)] }), 'defend'); // the wait starts over
+  assert.equal(at(1008, calm), 'defend');
+  assert.equal(at(1009, calm), 'grow');
+  assert.equal(at(1010, {}), 'fortify');
+  assert.equal(at(1011, { spawns: [] }), 'rebuild');
   // What is asked for in the meantime is less safe, so it doesn't keep the held one.
-  assert.equal(at(1141, {}), 'rebuild');
-  assert.equal(at(1142, {}), 'fortify');
-  assert.deepEqual(Memory.situation.HOME, { name: 'fortify', why: 'no safe mode and no ready tower', last: 1142 });
+  assert.equal(at(1015, {}), 'rebuild');
+  assert.equal(at(1016, {}), 'fortify');
+  assert.deepEqual(Memory.situation.HOME, { name: 'fortify', why: 'no safe mode and no ready tower', last: 1016 });
+});
+
+test('safe mode fires when the economy fact throws', () => {
+  world();
+  const { controllerContainer } = economy;
+  const done = [];
+  const home = room({ towers: [tower(0)], hostiles: [hostile(3)], creeps: [worker('miner'), worker('hauler')] });
+  Object.assign(home.controller, { safeModeAvailable: 1, activateSafeMode: () => done.push('safeMode') });
+  try {
+    economy.controllerContainer = () => {
+      throw new Error('broken');
+    };
+    assert.throws(() => read(home), /broken/);
+    require('defense').run(home);
+    assert.deepEqual(done, ['safeMode']);
+  } finally {
+    Object.assign(economy, { controllerContainer });
+  }
 });
 
 test('what is held in Memory survives a new upload', () => {
   world();
-  Memory.situation = { HOME: { name: 'defend', why: 'armed hostiles and no safe mode', last: 990 } };
+  Memory.situation = { HOME: { name: 'defend', why: 'armed hostiles and no safe mode', last: 996 } };
   const home = room({ towers: [tower(1000)] });
   assert.equal(current(home), undefined);
   assert.equal(assess(home).name, 'defend');
