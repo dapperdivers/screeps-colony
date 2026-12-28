@@ -199,7 +199,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   normal -0.4%, poor +2.6% (the miner rule on every arrival: -1.1%, +3.1%). One start alone swings 1 to 3%. Single-start
   tries were worse: swapping anywhere, haulers standing aside, swapping beside the source, and letting a blocked empty
   hauler make way. `lateMinerTicks` in `RESULT` counts the ticks a mined, open neighbor source had a miner older than its
-  walk and none beside it. A miner without a working `MOVE` part counts too (#143).
+  walk and none beside it.
+- Damage destroys parts from the front of a body, so a miner without a working `MOVE` has no working `WORK` either. A
+  remote creep that can't do its work any more ends itself and isn't counted (#143): late ticks on normal map 1 from
+  300 to 0, mean +0.7%. Poor map 1's late miners were something else: empty haulers waiting on the only short way to
+  the source. Making way for the source's miner anywhere removed them (310 to 10) but lost on the poor maps (starts 0,
+  3 and 7: -3.2%, +0.1%, -1.7% against `main`), so it is not in `src/`. `CARRY` first in the miner's body: +0.2% from
+  one start, not in `src/` either.
 
 ## Rebuilding a spawn
 
