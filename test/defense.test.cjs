@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_STRUCTURES: 'structures', FIND_MY_CREEPS: 'creeps',
-  FIND_MY_SPAWNS: 'spawns', FIND_MY_CONSTRUCTION_SITES: 'sites', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart',
+  FIND_MY_SPAWNS: 'spawns', FIND_MY_CONSTRUCTION_SITES: 'sites', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container',
   RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10, ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
   WORK: 'work', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
@@ -162,4 +162,10 @@ test('during a raid healing stops at half a tower\'s energy, and in peace it doe
   assert.deepEqual(setUp({ energy: [500], hostiles, creeps: [wounded] }), []);
   assert.deepEqual(setUp({ energy: [510], hostiles: [hostile('far', 45, 45, 'move')], creeps: [wounded] }).length, 1);
   assert.deepEqual(setUp({ energy: [500], creeps: [wounded] }), [['heal', 'wounded']]);
+});
+
+test('a container is the creeps\' to repair until it is below half its hits', () => {
+  const container = (hits) => ({ id: 'container', structureType: 'container', pos: { x: 24, y: 22 }, hits, hitsMax: 250000 });
+  assert.deepEqual(setUp({ energy: [1000], structures: [container(125000)] }), []);
+  assert.deepEqual(setUp({ energy: [1000], structures: [container(124999)] }), [['repair', 'container']]);
 });

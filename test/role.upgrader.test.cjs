@@ -27,3 +27,21 @@ test('an upgrader takes a real pile first, then the container, then crumbs', () 
   assert.deepEqual(refill(500, null), [['withdraw', 'container']]);
   assert.deepEqual(refill(0, { id: 'pile', amount: 49 }), [['pickup', 'pile']]);
 });
+
+// An upgrader with 4 WORK on its place, and the container on the drop spot with `missing` hits.
+const repairing = (missing, energy) =>
+  parked('upgrader', 11, 10, [], 0, { ...box(500), hits: 250000 - missing, hitsMax: 250000 }, null, { energy, work: 4 });
+
+test('an upgrader upgrades and repairs the container on the drop spot in one tick', () => {
+  assert.deepEqual(repairing(2000, 50), [['upgrade'], ['repair', 'container']]);
+});
+
+test('an upgrader leaves a nearly whole container, and one it is too short of energy for', () => {
+  assert.deepEqual(repairing(1999, 50), [['upgrade']]);
+  assert.deepEqual(repairing(2000, 7), [['upgrade']]);
+});
+
+test('a repairing upgrader refills sooner, so it never misses an upgrade', () => {
+  assert.deepEqual(repairing(2000, 8), [['upgrade'], ['repair', 'container'], ['withdraw', 'container']]);
+  assert.deepEqual(repairing(1999, 8), [['upgrade']]);
+});
