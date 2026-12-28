@@ -11,7 +11,7 @@ const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
 const BACKLOG = 300; // energy waiting at the yard at which building is what falls behind, not mining
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep walks there
 const WORTH_HANDING = 25; // free capacity a builder must have before a hauler hands it energy
-const MAX_WAIT = 5; // ticks a hauler tries to get on the yard before it drops where it is
+const MAX_WAIT = 10; // ticks a hauler holds its load at the yard for the builders before it drops where it is
 const YARD_RANGE = 3; // from here a creep reaches the site, and a hauler counts as arrived
 const SAVE_BELOW = 1000; // ticks to the loss of a controller level at which a creep upgrades
 const SAVED_ABOVE = 2000; // and at which it stops. One upgrade adds 100.
@@ -207,7 +207,9 @@ function haul(creep, home, yard) {
     return true;
   }
   memory.waited = range(creep.pos, yard) <= YARD_RANGE ? (memory.waited || 0) + 1 : 0;
-  if (range(creep.pos, yard) === 0 || memory.waited > MAX_WAIT) {
+  // A pile costs 1 energy per tick whatever its size, so adding to one is free but starting one is not.
+  const onPile = range(creep.pos, yard) === 0 && yard.lookFor(LOOK_ENERGY).length > 0;
+  if (onPile || memory.waited > MAX_WAIT) {
     creep.drop(RESOURCE_ENERGY);
     memory.waited = 0;
   } else creep.moveTo(yard, { reusePath: 10 });
@@ -279,7 +281,8 @@ function collect(creep, yard) {
   if (other) return take(creep, other);
   const away = 2 * range(pos, yard);
   const worked = source && source.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.getActiveBodyparts(WORK) > 0 }).length > 0;
-  if (creep.store[RESOURCE_ENERGY] > 0 && (creep.ticksToLive <= away || (!worked && !biggest))) {
+  const half = creep.store[RESOURCE_ENERGY] >= creep.store.getCapacity(RESOURCE_ENERGY) / 2 && !beside;
+  if (creep.store[RESOURCE_ENERGY] > 0 && (half || creep.ticksToLive <= away || (!worked && !biggest))) {
     memory.working = true;
     creep.moveTo(yard, { reusePath: 10 });
   } else if (beside || biggest) take(creep, beside || biggest);

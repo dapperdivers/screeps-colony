@@ -75,7 +75,7 @@ function creep(role, x, y, { energy = 0, work = 1, capacity = 50, source } = {})
     name: `${role}-${x}-${y}`,
     memory: { role, source },
     did,
-    store: { energy, getFreeCapacity: () => capacity - energy },
+    store: { energy, getCapacity: () => capacity, getFreeCapacity: () => capacity - energy },
     getActiveBodyparts: () => work,
   });
   for (const what of ['moveTo', 'drop', 'build', 'upgradeController', 'harvest', 'pickup', 'withdraw']) self[what] = act(what);
@@ -178,8 +178,8 @@ test('miners keep their usual work, and upgraders take over a source that has lo
   const upgraders = [30, 31, 32].map((x) => creep('upgrader', x, 33, { work: 4 }));
   const home = rebuilding({ creeps: [miner, ...upgraders] });
   assert.equal(recovery.act(miner), false);
-  // One of the three stays: it can build with all the energy that comes in.
-  assert.deepEqual(Object.values(home.mines), ['north', 'north']);
+  // The others stay to build. Smaller gaps are left to builders on a trip.
+  assert.deepEqual(Object.values(home.mines), ['north']);
   const [name] = Object.keys(home.mines);
   assert.equal(recovery.act(Game.creeps[name]), true);
   assert.deepEqual(Game.creeps[name].did, ['harvest 36,12', 'moveTo 36,12']);
