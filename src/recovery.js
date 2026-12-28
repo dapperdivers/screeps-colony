@@ -4,7 +4,6 @@ const economy = require('economy');
 const planner = require('planner');
 
 const SOURCE_WORK = 5; // empties a source
-const YARD_WORK = 4; // builds with the 20 energy per tick of two sources
 const RETRY = 10; // ticks until the next try when no place was found: the search is heavy
 const ASSIGN_EVERY = 10; // ticks between two looks for sources without miners
 const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep walks there
@@ -92,7 +91,8 @@ function pickYard(room, site) {
   return { x, y };
 }
 
-// Miners die and can't be replaced. Then an upgrader or builder takes over, as long as enough stay to build.
+// Miners die and can't be replaced. Then an upgrader or builder takes over, as long as the others can build with all
+// that is mined.
 /**
  * @param {Room} room
  * @param {any} home
@@ -102,14 +102,17 @@ function assignMiners(room, home) {
   const creeps = room.find(FIND_MY_CREEPS);
   const work = (list) => list.reduce((n, c) => n + c.getActiveBodyparts(WORK), 0);
   const free = creeps.filter((c) => ['upgrader', 'builder'].includes(c.memory.role) && !home.mines[c.name]);
+  const mines = (c) => home.mines[c.name] || (c.memory.role === 'miner' && c.memory.source);
+  let mining = work(creeps.filter(mines));
   for (const source of room.find(FIND_SOURCES)) {
-    const there = creeps.filter((c) => home.mines[c.name] === source.id || (c.memory.role === 'miner' && c.memory.source === source.id));
+    const there = creeps.filter((c) => mines(c) === source.id);
     let missing = SOURCE_WORK - work(there);
     let tiles = economy.openAround(room, source.pos).length - there.length;
     // Upgraders first: they carry too little to be of use as anything else.
     free.sort((a, b) => Number(a.memory.role === 'builder') - Number(b.memory.role === 'builder') || range(a.pos, source.pos) - range(b.pos, source.pos));
-    while (missing > 0 && tiles > 0 && free.length > 1 && work(free.slice(1)) >= YARD_WORK) {
+    while (missing > 0 && tiles > 0 && free.length > 1 && work(free.slice(1)) * BUILD_POWER >= (mining + work(free.slice(0, 1))) * HARVEST_POWER) {
       const creep = free.shift();
+      mining += work([creep]);
       home.mines[creep.name] = source.id;
       missing -= work([creep]);
       tiles--;

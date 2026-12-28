@@ -9,7 +9,7 @@ const near = (a, b) => Math.max(Math.abs((a.pos || a).x - (b.pos || b).x), Math.
 let world; // the fake room under test
 
 Object.assign(globalThis, {
-  WORK: 'work', RESOURCE_ENERGY: 'energy', OK: 0, ERR_NOT_IN_RANGE: -9, ERR_INVALID_TARGET: -7, BUILD_POWER: 5, TERRAIN_MASK_WALL: 1,
+  WORK: 'work', RESOURCE_ENERGY: 'energy', OK: 0, ERR_NOT_IN_RANGE: -9, ERR_INVALID_TARGET: -7, BUILD_POWER: 5, HARVEST_POWER: 2, TERRAIN_MASK_WALL: 1,
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_MY_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites',
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources', FIND_SOURCES_ACTIVE: 'sources', FIND_MY_CREEPS: 'creeps',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_DROPPED_RESOURCES: 'dropped',
