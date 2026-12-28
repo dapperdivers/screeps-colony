@@ -17,7 +17,7 @@ class Pos {
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
-  FIND_MY_CREEPS: 'creeps', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  FIND_MY_CREEPS: 'creeps', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600 },
   RoomPosition: Pos,
 });
@@ -35,7 +35,7 @@ function world(record = { seen: 990, scouts: 0, taken: false, sources: { s: plan
   globalThis.Memory = { remote: { HOME: rooms } };
   globalThis.Game = { time, creeps, rooms: {}, spawns: { a: { owner: { username: 'me' } } }, map: { describeExits: () => exits }, getObjectById: () => null };
 }
-const home = (capacity = 550) => ({ name: 'HOME', energyCapacityAvailable: capacity });
+const home = (capacity = 550, level = 2) => ({ name: 'HOME', energyCapacityAvailable: capacity, controller: { level }, find: () => [] });
 const body = (...parts) => parts.flatMap(([type, n]) => new Array(n).fill({ type }));
 const add = (role, over = {}) => (creeps[`${role}-${Object.keys(creeps).length}`] = {
   memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1400,
@@ -83,17 +83,61 @@ test('remote income lets more upgraders work', () => {
   assert.equal(spawning.nextCreep({ ...colony, remoteIncome: 5 }, 550).role, 'upgrader');
 });
 
-test('without neighbor rooms, or before 550 capacity, nothing is ordered', () => {
+test('without neighbor rooms, or before level 2 or 300 capacity, nothing is ordered', () => {
   for (const exits of [{}, null]) {
     world(null, { exits });
     remote.run(home());
     assert.equal(next(), null);
   }
+  for (const early of [home(250), home(300, 1)]) {
+    world(null);
+    remote.run(early);
+    assert.deepEqual(rooms, {});
+    world();
+    assert.equal(remote.nextCreep(remote.survey(early), early.energyCapacityAvailable), null);
+  }
+});
+
+test('at 300 capacity a scout, a small miner and then haulers are ordered, each affordable', () => {
+  const cost = (parts) => parts.reduce((n, part) => n + BODYPART_COST[part], 0);
   world(null);
-  remote.run(home(500));
-  assert.deepEqual(rooms, {});
+  remote.run(home(300));
+  const scout = next(300);
+  assert.equal(scout.role, 'scout');
+  assert.ok(cost(scout.body) <= 300);
   world();
-  assert.equal(next(500), null);
+  const miner = next(300);
+  assert.deepEqual(miner, { role: 'remoteMiner', room: 'EAST', source: 's', body: ['work', 'work', 'move'] });
+  assert.ok(cost(miner.body) <= 300);
+  add('remoteMiner', { body: body(['work', 2], ['move', 1]) });
+  const hauler = next(300);
+  assert.equal(hauler.role, 'remoteHauler');
+  assert.equal(cost(hauler.body), 300);
+  assert.equal(next(399).role, 'remoteHauler'); // the miner is not ordered twice
+});
+
+test('a miner counts as enough from 1 energy per tick short of its source', () => {
+  for (const reserved of [false, true]) {
+    for (const work of [2, 3, 4, 5]) {
+      world();
+      if (reserved) rooms.EAST.reserved = Game.time + 1000;
+      add('remoteMiner', { body: body(['work', work], ['move', 3]) });
+      const [source] = remote.survey(home(800)).sources;
+      assert.equal(source.miners, work >= (reserved ? 5 : 2) ? 1 : 0, `${work} WORK, reserved: ${reserved}`);
+    }
+  }
+});
+
+test('while the first tower is a site nothing is ordered, while a second one is, mining goes on', () => {
+  const ordered = (sites, structures) => {
+    world();
+    const found = { sites, structures };
+    return remote.nextCreep(remote.survey({ ...home(), find: (what) => found[what] }), 550);
+  };
+  const tower = { structureType: 'tower' };
+  assert.equal(ordered([tower], []), null);
+  assert.equal(ordered([tower], [tower]).role, 'remoteMiner');
+  assert.equal(ordered([{ structureType: 'extension' }], []).role, 'remoteMiner');
 });
 
 test('an unknown neighbor gets one scout at a time, and is given up when none arrives', () => {

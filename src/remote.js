@@ -5,14 +5,18 @@
 const economy = require('economy');
 const defense = require('defense');
 
-const MIN_CAPACITY = 550; // energy capacity at which the home room can afford remote creeps
+const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
+const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
 const MINER_BODY = [WORK, WORK, WORK, MOVE, MOVE];
 /** @type {BodyPartConstant[]} */
 const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
-const MINER_TICKS_PER_TILE = 2; // with 3 WORK on 2 MOVE, or 5 on 3
+// Below 400 capacity: 4 of the 5 energy per tick of an unreserved source.
+/** @type {BodyPartConstant[]} */
+const SMALL_MINER_BODY = [WORK, WORK, MOVE];
+const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
 // One CLAIM holds a reservation level. Two build up a reserve, so one creep is enough for twice its life.
 /** @type {BodyPartConstant[]} */
@@ -60,10 +64,21 @@ function needsScout(record) {
   return !record.seen || (record.taken && Game.time > record.seen + RECHECK_TICKS);
 }
 
+/** @param {Room} room */
+const open = (room) => room.controller.level >= MIN_LEVEL && room.energyCapacityAvailable >= MIN_CAPACITY;
+
+// The first tower comes before remote creeps: they would take the spawn's energy from its builders, and until it stands
+// the colony has no defense.
+/** @param {Room} room */
+function awaitsTower(room) {
+  const tower = (s) => s.structureType === STRUCTURE_TOWER;
+  return room.find(FIND_MY_CONSTRUCTION_SITES).some(tower) && !room.find(FIND_MY_STRUCTURES).some(tower);
+}
+
 // Keeps the records of the neighbor rooms up to date. Searches at most one route per tick, in all rooms together.
 /** @param {Room} room */
 function run(room) {
-  if (room.energyCapacityAvailable < MIN_CAPACITY) return;
+  if (!open(room)) return;
   const rooms = roomsOf(room.name);
   for (const name of Object.values(Game.map.describeExits(room.name) || {})) {
     rooms[name] = rooms[name] || { scouts: 0 };
@@ -201,9 +216,10 @@ function survey(room) {
         room: name,
         distance,
         rate,
-        // As at home, a miner due for replacement doesn't count. Nor does one too small for the source.
+        // As at home, a miner due for replacement doesn't count. Nor does one too small for the source. 1 energy per
+        // tick short is not too small: that is the small miner at an unreserved source.
         miners: miners.filter(
-          (c) => !(c.ticksToLive <= replaceAhead(distance, c.body.length)) && HARVEST_POWER * parts(c, WORK) >= rate,
+          (c) => !(c.ticksToLive <= replaceAhead(distance, c.body.length)) && HARVEST_POWER * parts(c, WORK) >= rate - 1,
         ).length,
         carry,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
@@ -225,7 +241,7 @@ function survey(room) {
         gain(Object.values(record.sources), controller.distance) >= MIN_GAIN,
     });
   }
-  return { scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
+  return { open: open(room) && !awaitsTower(room), scout, sources: sources.sort((a, b) => a.distance - b.distance), reservations };
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
@@ -261,7 +277,7 @@ const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TI
  * @returns {{ role: string, body: BodyPartConstant[], room: string, source?: Id<Source> } | null}
  */
 function nextCreep(remote, capacity) {
-  if (capacity < MIN_CAPACITY) return null;
+  if (!remote.open) return null;
   if (remote.scout.length > 0) return { role: 'scout', room: remote.scout[0], body: [MOVE] };
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there.
@@ -275,7 +291,10 @@ function nextCreep(remote, capacity) {
   if (renew) return { role: 'reserver', room: renew.room, body: reserver };
   for (const { id, room, distance, rate, miners, carry } of remote.sources) {
     const reserved = rate > ENERGY_PER_TICK;
-    if (miners === 0) return { role: 'remoteMiner', room, source: id, body: reserved ? RESERVED_MINER_BODY : MINER_BODY };
+    if (miners === 0) {
+      const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
+      return { role: 'remoteMiner', room, source: id, body: reserved ? RESERVED_MINER_BODY : small };
+    }
     const missing = economy.carryNeeded(distance, rate) - carry;
     if (missing > 0) {
       const size = reserved ? Math.max(MIN_HAULER, missing) : missing;

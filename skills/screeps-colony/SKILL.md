@@ -115,9 +115,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   `RESULT` line lists the hits of each at the end.
 - Builders only get energy the upgraders leave. Building the containers first with 4 builders and at most 2 upgraders
   beat building extensions first on seeds 1, 2 and 3 (#27). Judge such trades on those seeds, not only the default room.
-- Remote mining (`src/remote.js`) starts at 550 energy capacity, long after tick 2,000 from a fresh start. To see it in
-  a short run, start at level 3 and finish sites quickly in a scratch copy of `sim/`. Starting it while extensions are
-  still being built beat waiting for them on map 1 (#33).
+- Remote mining (`src/remote.js`) starts at level 2 with 300 capacity, but waits while the first tower is a site:
+  without that the raid takes the spawn on maps 1 and 2 (#68). Starting it while
+  extensions are still being built beat waiting for them on map 1 (#33).
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
