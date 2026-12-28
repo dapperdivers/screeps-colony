@@ -4,6 +4,7 @@ const roles = require('roles');
 const defense = require('defense');
 const planner = require('planner');
 const recovery = require('recovery');
+const remote = require('remote');
 const stats = require('stats');
 
 module.exports.loop = function () {
@@ -15,6 +16,7 @@ module.exports.loop = function () {
     if (!room.controller || !room.controller.my) continue;
     guard('defense', () => defense.run(room));
     guard('recovery', () => recovery.run(room));
+    guard('remote', () => remote.run(room));
     guard('spawning', () => spawning.run(room));
     if (Game.time % 50 === 0) guard('planner', () => planner.run(room));
   }

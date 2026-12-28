@@ -64,6 +64,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   `RESULT` line lists the hits of each at the end.
 - Builders only get energy the upgraders leave. Building the containers first with 4 builders and at most 2 upgraders
   beat building extensions first on seeds 1, 2 and 3 (#27). Judge such trades on those seeds, not only the default room.
+- Remote mining (`src/remote.js`) starts at 550 energy capacity, long after tick 2,000 from a fresh start. To see it in
+  a short run, start at level 3 and finish sites quickly in a scratch copy of `sim/`. Starting it while extensions are
+  still being built beat waiting for them on map 1 (#33).
 
 ## Rebuilding a spawn
 
