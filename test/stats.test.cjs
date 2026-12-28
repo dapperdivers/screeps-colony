@@ -146,3 +146,9 @@ test('the old fields are the same on a tick without a count', () => {
   assert.equal(out.tick, 1001);
   assert.equal(out.creeps, 0);
 });
+
+test('lists only the rooms the colony owns now, not an old one from the last stats', () => {
+  const home = room('W1N1', { my: true });
+  const out = tick({ rooms: { W1N1: home }, previous: { time: 999, rooms: { W9N9: { rcl: 4, ground: 1, decay: 1, stored: 1 } } } });
+  assert.deepEqual(Object.keys(out.rooms), ['W1N1']);
+});
