@@ -30,6 +30,13 @@ jobs:
           key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
       - if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
+      # Experiments are measured on lab/ branches (npm run lab), never on what is merged.
+      - name: No lab files in a pull request
+        run: |
+          if [ -e lab.json ] || [ -e lab ] || [ -e src/.lab ]; then
+            echo "::error title=Lab::lab.json, lab/ and src/.lab belong on a lab/<issue>/<name> branch. See 'npm run lab' in the README."
+            exit 1
+          fi
       - run: npm run check
       - run: npm test
       - run: npm run sim

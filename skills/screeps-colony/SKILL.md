@@ -19,6 +19,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `npm test` plays both on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
+| `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
 | Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
@@ -42,6 +43,33 @@ from the simulator: other players, invaders, and a tick that takes about 3 secon
 hostiles, or a state other than "ok" matters more than a benchmark score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
+
+## Measuring an idea: the lab
+
+When you don't know which of several designs or numbers is best, don't guess and don't measure them one after another
+on the pull request. Measure them at once:
+
+```
+git checkout -b try-a origin/main      # one local branch per idea, each a normal commit
+# ...change src/, commit...
+npm run lab -- <issue> push a          # pushes HEAD as lab/<issue>/a and starts the Lab workflow
+# ...the next idea, commit...
+npm run lab -- <issue> push b
+npm run lab -- <issue> --wait          # one table when all have finished, best first
+```
+
+- Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
+  raid on each map. `better: yes` means it would pass Deploy's check.
+- Variants run side by side. Push every idea you have before you wait: five cost the same seven minutes as one.
+- For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
+  request: CI fails a pull request that has one.
+- Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
+  shows main beside the variant.
+- Open the pull request from the winner alone: `git checkout -b rt/<issue>-<slug> <winning commit>`. Put the lab table
+  in the body, under "Lab". Then `npm run lab -- <issue> clean`.
+- The pull request's branch gets only commits meant to be merged. No temporary scripts, no measuring commits and their
+  reverts, no copies of `src/`, and never a changed `package.json` script to make Compare run something else. Each
+  push there costs a Compare run of up to 16 minutes and tells the reviewer nothing.
 
 ## Playing against another bot
 

@@ -139,6 +139,12 @@ function shield(room, structures) {
   if (bare) room.createConstructionSite(bare.pos.x, bare.pos.y, STRUCTURE_RAMPART);
 }
 
+// Level 4 keeps the level 3 extension limit. The ten extra extensions cost 30,000 energy that the controller needs more.
+/** @param {string} type @param {number} level */
+const limit = (type, level) => (type === STRUCTURE_EXTENSION && level === 4
+  ? CONTROLLER_STRUCTURES[type][3]
+  : CONTROLLER_STRUCTURES[type][level]);
+
 /** @param {Room} room */
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS)[0];
@@ -156,7 +162,7 @@ function run(room) {
   const building = sites.some((s) => s.structureType === STRUCTURE_CONTAINER);
   const missing = STRUCTURES.map((type) => {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
-    return { type, count: CONTROLLER_STRUCTURES[type][room.controller.level] - placed };
+    return { type, count: limit(type, room.controller.level) - placed };
   }).filter(({ count }) => count > 0);
   if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 

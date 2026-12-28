@@ -13,7 +13,8 @@
     "bench": "node sim/bench.cjs",
     "versus": "node sim/versus.cjs",
     "check": "tsc -p .",
-    "api": "node tools/api.cjs"
+    "api": "node tools/api.cjs",
+    "lab": "node tools/lab.cjs"
   },
   "devDependencies": {
     "@screeps/common": "2.16.0",
