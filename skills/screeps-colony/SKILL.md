@@ -16,6 +16,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text | Sandbox, like `sim` |
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --level 6 --map 1` | Starts at controller level 6 (2 to 8), after a warm-up of 1,500 ticks in which the planner's sites are finished for free. Read `controllerPerTick`, `storage` and `buildings`; `compare` and `inspect` take `--level` too | Sandbox, a minute or two |
+| `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
@@ -75,7 +76,10 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   raid on each map. `better: yes` means it would pass Deploy's check.
 - Variants run side by side. Push every idea you have before you wait: five cost the same seven minutes as one.
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
-  request: CI fails a pull request that has one.
+  request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
+  the wide maps. The raid ignores both.
+- The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
+  (each costs 0.2 CPU); the mean CPU also moves with the machine. `-` means that a map didn't publish them.
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
   shows main beside the variant.
 - Open the pull request from the winner alone: `git checkout -b rt/<issue>-<slug> <winning commit>`. Put the lab table
@@ -153,6 +157,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   `screeps-sim-*` temp folder.
 - The simulator repeats exactly: any difference in energy, level or creeps comes from the change. `cpuMax` varies from
   run to run, by up to about 5.
+- For CPU, compare `actionsPerTick`: it repeats exactly, and each action costs 0.2 CPU. `cpuMean` and `bucketMin` depend on
+  the machine, so only compare them between runs on the same one.
+- `remoteRaids` and `closedTicks` say how often invaders closed a neighbor room and for how many ticks in all.
 - To judge a change for a level above 4, use `--level`. A type missing from `buildings` is one the planner doesn't place yet;
   `progress` stays 0 at level 8, so compare `controllerPerTick`.
 - Ask where the energy went. With two sources, 20 per tick is available: what isn't in the controller was never

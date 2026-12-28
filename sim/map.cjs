@@ -9,12 +9,12 @@ const SWAMP = 2;
 const HOME = 'W0N1';
 
 // Each side of the home room: the room behind it, the room behind that one, the side of both that faces home, and the
-// tile at position i.
+// tile at position i. `far` is one room farther still: only a wide map has it.
 const SIDES = {
-  top: { room: 'W0N2', outer: 'W0N3', opposite: 'bottom', tile: (i, depth) => [i, depth] },
-  right: { room: 'E0N1', outer: 'E1N1', opposite: 'left', tile: (i, depth) => [SIZE - 1 - depth, i] },
-  bottom: { room: 'W0N0', outer: 'W0S0', opposite: 'top', tile: (i, depth) => [i, SIZE - 1 - depth] },
-  left: { room: 'W1N1', outer: 'W2N1', opposite: 'right', tile: (i, depth) => [depth, i] },
+  top: { room: 'W0N2', outer: 'W0N3', far: 'W0N4', opposite: 'bottom', tile: (i, depth) => [i, depth] },
+  right: { room: 'E0N1', outer: 'E1N1', far: 'E2N1', opposite: 'left', tile: (i, depth) => [SIZE - 1 - depth, i] },
+  bottom: { room: 'W0N0', outer: 'W0S0', far: 'W0S1', opposite: 'top', tile: (i, depth) => [i, SIZE - 1 - depth] },
+  left: { room: 'W1N1', outer: 'W2N1', far: 'W3N1', opposite: 'right', tile: (i, depth) => [depth, i] },
 };
 
 const between = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
@@ -145,9 +145,10 @@ function buildRoom(rng, exits, wanted, spawn = false) {
   throw new Error('could not generate a room');
 }
 
-// An exit on the side of a neighbor room that faces away from home, and the room behind it. The game's invaders only come
+// An exit on the side of a room that faces away from home, and the empty room behind it. `from` is a tile of the
+// entrance on the side towards home. Returns the exit too. The game's invaders only come
 // through an exit to a room that nobody owns or reserves. Only tiles on the edge open, where a creep from home can reach
-// the tile inside, so nothing else in the room changes. The room behind it is empty.
+// the tile inside, so nothing else in the room changes.
 function addOuterExit(rng, room, { side, from }) {
   const tiles = [...room.terrain].map(Number);
   const at = ([x, y]) => y * SIZE + x;
@@ -167,12 +168,14 @@ function addOuterExit(rng, room, { side, from }) {
     behind[at(SIDES[SIDES[side].opposite].tile(i, 0))] = PLAIN;
   }
   room.terrain = tiles.join('');
-  return { terrain: behind.join(''), objects: [] };
+  return { exit: { side, from: start, to: start + size - 1 }, behind: { terrain: behind.join(''), objects: [] } };
 }
 
 // Returns { spawn: {x, y}, rooms: { name: { terrain, objects } } }. terrain has one character per tile,
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
-function generateMap(seed) {
+// With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
+// behind it. The home room and the neighbors are the same either way.
+function generateMap(seed, { wide = false } = {}) {
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -187,19 +190,24 @@ function generateMap(seed) {
   // Minerals have their own random numbers. Drawing from `rng` would move everything that comes after.
   const mineralRng = random(`${seed}/minerals`);
   const outerRng = random(`${seed}/outer`);
+  const wideRng = random(`${seed}/wide`);
   const home = buildRoom(rng, exits, ['source', 'source', 'controller', 'mineral'], true);
   const [spawn, ...objects] = home.objects;
   const rooms = { [HOME]: { terrain: home.terrain, objects } };
-  for (const exit of exits) {
-    const { room, opposite } = SIDES[exit.side];
+  // A room to mine, entered through the same tiles as `exit`, which leads there.
+  const mineable = (rng, mineralRng, exit) => {
     const wanted = between(rng, 1, 2) === 2 ? ['source', 'source', 'controller'] : ['source', 'controller'];
-    const entrance = [{ ...exit, side: opposite }];
-    rooms[room] = buildRoom(rng, entrance, wanted);
-    addMineral(mineralRng, rooms[room], entrance);
-  }
+    const entrance = [{ ...exit, side: SIDES[exit.side].opposite }];
+    const room = buildRoom(rng, entrance, wanted);
+    addMineral(mineralRng, room, entrance);
+    return room;
+  };
+  for (const exit of exits) rooms[SIDES[exit.side].room] = mineable(rng, mineralRng, exit);
   for (const exit of exits) {
-    const { room, outer } = SIDES[exit.side];
-    rooms[outer] = addOuterExit(outerRng, rooms[room], exit);
+    const { room, outer, far } = SIDES[exit.side];
+    const { exit: next, behind } = addOuterExit(outerRng, rooms[room], exit);
+    rooms[outer] = wide ? mineable(wideRng, wideRng, next) : behind;
+    if (wide) rooms[far] = addOuterExit(wideRng, rooms[outer], next).behind;
   }
   return { spawn: { x: spawn.x, y: spawn.y }, rooms };
 }

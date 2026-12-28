@@ -7,6 +7,7 @@
 // The Lab workflow plays each variant against the commit of main it started from. Results are read from its notice,
 // through api.github.com: job logs are out of a knight's reach.
 const { execFileSync } = require('child_process');
+const { LAB_TITLE } = require('../sim/compare.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
 const WAIT_MS = 20 * 60 * 1000;
@@ -42,22 +43,49 @@ function parseNotice(message) {
   }
 }
 
+// What sim/compare.cjs says about one map in its own notice, { map, main, variant }, or null when it says nothing usable.
+function parseNumbers(message) {
+  try {
+    const numbers = JSON.parse(message);
+    return numbers && numbers.main && numbers.variant ? numbers : null;
+  } catch {
+    return null;
+  }
+}
+
 const n = (value) => (typeof value === 'number' ? value.toLocaleString('en-US') : '-');
 const signed = (value) => (typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}%` : '-');
 
-// One line per variant, best first. `rows` are { name, state, lab }: lab is the parsed notice once it has finished.
+// CPU and raids of a variant over its maps, with main's in brackets. Only when every map told them: a mean or a sum over
+// some of the maps would look like the others.
+function numberCells({ lab, numbers = [] }) {
+  const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
+  const cell = (key, combine) => {
+    const [variant, main] = ['variant', 'main'].map((side) => all.map((m) => m && m[side][key]));
+    if (!all.length || ![...variant, ...main].every(Number.isFinite)) return '-';
+    return `${n(combine(variant))} (${n(combine(main))})`;
+  };
+  const sum = (values) => values.reduce((a, b) => a + b, 0);
+  const mean = (values) => Number((sum(values) / values.length).toFixed(2));
+  return [cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum)];
+}
+
+// One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has
+// finished, and numbers those of its maps, where there are any.
 function table(rows) {
   const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
-  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better'];
-  const body = done.map(({ name, lab }) => {
+  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'actions/tick', 'mean CPU', 'raids', 'closed ticks'];
+  const body = done.map((variant) => {
+    const { name, lab } = variant;
     const by = Object.fromEntries(lab.maps.map((m) => [m.map, m]));
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, n(lab.ticks), n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no'];
+    return [name, n(lab.ticks), n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = done.length ? [line(head), ...body.map(line)] : [];
+  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, raids of neighbor rooms and the ticks these were closed are sums.');
   if (done.some((r) => r.lab.maps.some((m) => !(m.pass && m.raid)))) out.push('! = the simulator or the raid failed on that map');
   for (const r of rows.filter((x) => !x.lab)) out.push(`${r.name}: ${r.state}`);
   return out.join('\n');
@@ -71,18 +99,29 @@ function variants(issue) {
   return refs.map((r) => ({ name: r.ref.replace(`refs/heads/lab/${issue}/`, ''), ref: r.ref, sha: r.object.sha }));
 }
 
+// The text of a check run's annotation with that title.
+function message(id, title) {
+  const notes = JSON.parse(gh(`repos/${REPO}/check-runs/${id}/annotations`));
+  return (notes.find((a) => a.title === title) || {}).message;
+}
+
 function read(variant) {
   const runs = JSON.parse(gh(`repos/${REPO}/commits/${variant.sha}/check-runs?per_page=100`)).check_runs;
-  const run = runs.filter((r) => r.name === 'Lab result').sort((a, b) => b.id - a.id)[0];
+  const newest = [...runs].sort((a, b) => b.id - a.id);
+  const run = newest.find((r) => r.name === 'Lab result');
   if (!run) {
     const any = runs.some((r) => r.name === 'Plan' || r.name.startsWith('Map '));
     return { ...variant, state: any ? 'running' : 'waiting for GitHub to start it' };
   }
   if (run.status !== 'completed') return { ...variant, state: 'running' };
-  const notes = JSON.parse(gh(`repos/${REPO}/check-runs/${run.id}/annotations`));
-  const lab = parseNotice((notes.find((a) => a.title === 'Lab') || {}).message);
-  return { ...variant, state: lab ? 'done' : 'finished without a result: read its check runs', lab };
+  const lab = parseNotice(message(run.id, 'Lab'));
+  // The newest `Map <n>` check of each map: a job that ran again has several.
+  const jobs = lab ? lab.maps.map(({ map }) => newest.find((r) => r.name === `Map ${map}`)) : [];
+  return { ...variant, state: lab ? 'done' : 'finished without a result: read its check runs', lab, jobs };
 }
+
+// Read once, for the table, and not every time that --wait looks whether the variants have finished.
+const withNumbers = (row) => ({ ...row, numbers: (row.jobs || []).map((job) => (job ? parseNumbers(message(job.id, LAB_TITLE)) : null)) });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -111,7 +150,7 @@ async function main(argv) {
     }
     const waiting = rows.some((r) => r.state === 'running' || r.state.startsWith('waiting'));
     if (!opts.wait || !waiting || Date.now() > until) {
-      console.log(table(rows));
+      console.log(table(rows.map(withNumbers)));
       return 0;
     }
     await sleep(POLL_MS);
@@ -128,4 +167,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { parseArgs, parseNotice, table };
+module.exports = { parseArgs, parseNotice, parseNumbers, table };

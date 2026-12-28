@@ -8,7 +8,7 @@ require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_MY_CREEPS: 'creeps', FIND_MY_SPAWNS: 'spawns',
-  FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_DROPPED_RESOURCES: 'dropped', STRUCTURE_TOWER: 'tower',
+  FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_DROPPED_RESOURCES: 'dropped', STRUCTURE_TOWER: 'tower', FIND_STRUCTURES: 'structures',
   STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container', RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10,
   ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', WORK: 'work', EVENT_ATTACK: 1,
 });
@@ -64,7 +64,7 @@ function room({ level = 3, controller = {}, spawns, towers = [], sites = [], hos
   const found = { spawns: spawns || [spawn], mine: towers, sites, hostiles, creeps };
   return {
     name: 'HOME', controller: { level, ...controller }, getEventLog: () => [],
-    find: (what, opts = {}) => found[what].filter(opts.filter || (() => true)),
+    find: (what, opts = {}) => (found[what] || []).filter(opts.filter || (() => true)),
   };
 }
 const tower = (energy) => ({ structureType: 'tower', store: { energy } });

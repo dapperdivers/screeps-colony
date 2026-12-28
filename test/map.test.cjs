@@ -108,6 +108,68 @@ test('the bench maps stay the same: terrain, spawn and everything but the neighb
   assert.deepEqual(['1', '2', '3'].map(hash), ['a0203f13cc1fa864', '52b3eec36391da5a', 'eacfe44b33b598c8']);
 });
 
+// The same world with nothing left out, taken before --wide was added (#76).
+test('without --wide nothing at all changes in the bench maps', () => {
+  const hash = (seed) => createHash('sha256').update(JSON.stringify(generateMap(seed))).digest('hex').slice(0, 16);
+  assert.deepEqual(['1', '2', '3'].map(hash), ['5d910451183ca964', 'f1341c42c289c2b5', '6f276766eb8c214c']);
+});
+
+const FAR = { W0N2: 'W0N4', E0N1: 'E2N1', W0N0: 'W0S1', W1N1: 'W3N1' };
+
+test('a wide map keeps the home room and the neighbors, and adds a room to mine and an empty one behind each', () => {
+  for (const seed of SEEDS) {
+    const [{ spawn, rooms }, wide] = [generateMap(seed), generateMap(seed, { wide: true })];
+    assert.deepEqual(wide, generateMap(seed, { wide: true }));
+    assert.deepEqual(wide.spawn, spawn);
+    const neighbors = Object.keys(rooms).filter((name) => NEIGHBORS[name]);
+    for (const name of [HOME, ...neighbors]) assert.deepEqual(wide.rooms[name], rooms[name], `seed ${seed}: ${name}`);
+    assert.deepEqual(Object.keys(wide.rooms).sort(), [...Object.keys(rooms), ...neighbors.map((name) => FAR[name])].sort());
+    for (const name of neighbors) {
+      const types = wide.rooms[OUTER[name]].objects.map((o) => o.type);
+      assert.ok([1, 2].includes(types.filter((type) => type === 'source').length), `seed ${seed}: ${name}`);
+      assert.deepEqual(types.filter((type) => type !== 'source'), ['controller', 'mineral']);
+      const far = wide.rooms[FAR[name]];
+      assert.deepEqual(far.objects, []);
+      assert.ok(openEdges(far).length >= 4);
+    }
+  }
+});
+
+// Walks over the borders like a creep, with a search of its own.
+test('on a wide map every source and controller, and every empty room, can be reached from the spawn', () => {
+  const step = (name, dx, dy) => {
+    const [, we, x, ns, y] = name.match(/^([WE])(\d+)([NS])(\d+)$/);
+    const nx = (we === 'E' ? Number(x) : -1 - x) + dx;
+    const ny = (ns === 'S' ? Number(y) : -1 - y) + dy;
+    return `${nx >= 0 ? `E${nx}` : `W${-1 - nx}`}${ny >= 0 ? `S${ny}` : `N${-1 - ny}`}`;
+  };
+  for (const seed of SEEDS) {
+    const { spawn, rooms } = generateMap(seed, { wide: true });
+    const reached = {}; // room -> the tiles a creep can stand on
+    const queue = [[HOME, spawn.x, spawn.y]];
+    while (queue.length) {
+      const [name, x, y] = queue.pop();
+      if (reached[name] && reached[name].has(`${x},${y}`)) continue;
+      const seen = walkable(rooms[name], { x, y });
+      reached[name] = new Set([...(reached[name] || []), ...seen]);
+      for (const [ex, ey] of openEdges(rooms[name]).filter(([ex, ey]) => seen.has(`${ex},${ey}`))) {
+        const [dx, dy] = [ex === 0 ? -1 : ex === 49 ? 1 : 0, ey === 0 ? -1 : ey === 49 ? 1 : 0];
+        const next = step(name, dx, dy);
+        assert.ok(rooms[next], `seed ${seed}: ${name} opens to ${next}`);
+        assert.ok(!wall(rooms[next], ex - 49 * dx, ey - 49 * dy), `seed ${seed}: ${name} and ${next} do not match`);
+        queue.push([next, ex - 49 * dx, ey - 49 * dy]);
+      }
+    }
+    assert.deepEqual(Object.keys(reached).sort(), Object.keys(rooms).sort(), seed);
+    for (const [name, { objects }] of Object.entries(rooms)) {
+      for (const { type, x, y } of objects) {
+        const near = [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => reached[name].has(`${x + dx},${y + dy}`)));
+        assert.ok(near, `seed ${seed}: ${type} in ${name}`);
+      }
+    }
+  }
+});
+
 test('every neighbor has one exit to an empty room behind it that nobody owns', () => {
   for (const seed of SEEDS) {
     const { rooms } = generateMap(seed);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed] [--level 2-8]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8]
 const path = require('path');
 const { parseLevel, setLevel, warmUp } = require('./level.cjs');
 const { ROOM, startColony, stopColony } = require('./world.cjs');
@@ -213,18 +213,21 @@ async function main(args) {
   let ticks = 1500;
   let seed = null;
   let level = null;
+  let wide = false;
   try {
     for (let i = 0; i < args.length; i++) {
       if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
       else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
       else if (args[i] === '--level') level = parseLevel(args[++i]);
+      else if (args[i] === '--wide') wide = true;
       else throw new Error(`can't use ${args[i]}`);
     }
+    if (wide && seed === null) throw new Error('--wide needs --map: the default room has no neighbors');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed] [--level 2-8]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8]`);
     return 2;
   }
-  const { server, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (level) await warmUp(server, ROOM, level);
     const { db, env } = server.common.storage;
