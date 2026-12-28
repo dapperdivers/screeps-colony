@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide]] [--level 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide]] [--level 2-8] [--gcl 2-8]
 // [--scenario raid|siege|wipe|wipe-creeps] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
+// --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps (sim/wipe.cjs). Both also fail if the
@@ -46,6 +47,16 @@ if (args.includes('--level')) {
     process.exit(2);
   }
 }
+let gcl = null;
+if (args.includes('--gcl')) {
+  try {
+    gcl = levels.parseGcl(opt('--gcl'));
+    if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
+  } catch (err) {
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide]] [--level 2-8] [--gcl 2-8] [--scenario name] [--src dir] [--json file]`);
+    process.exit(2);
+  }
+}
 const scenario = opt('--scenario', null);
 const wipe = (name) => ({ minTicks: wipes.TICKS, prepare: wipes.prepare, create: (world) => wipes.createWipe(world, ROOM, name) });
 const SCENARIOS = {
@@ -78,12 +89,15 @@ async function main() {
   try {
     if (level) await levels.warmUp(server, ROOM, level);
     const before = level ? levels.WARM_UP : 0; // ticks the game has played when the run starts
+    if (gcl) await levels.setGcl(server, bot, gcl);
     const energyAtStart = await levels.energySpent(server, bot);
+    let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const meter = await startMeter(bot);
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
+      if (i === ticks) energyScored = await levels.energySpent(server, bot);
       await server.tick();
       if (played) await played.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
@@ -100,10 +114,15 @@ async function main() {
     const room = last && last.rooms[ROOM];
     const energyAtEnd = await levels.energySpent(server, bot);
     const objects = await server.world.roomObjects(ROOM);
+    let owned = 0; // a reserved controller has no user
+    for (const name of rooms) {
+      owned += (await server.world.roomObjects(name)).filter((o) => o.type === 'controller' && o.user === bot.id).length;
+    }
     const result = {
       ...(seed !== null && { seed }),
       ...(wide && { wide }),
       ...(level && { level }),
+      ...(gcl && { gcl }),
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
       rcl: room ? room.rcl : 0,
@@ -117,6 +136,9 @@ async function main() {
       containers: objects.filter((o) => o.type === 'container').map((o) => o.hits),
       controllerPerTick: Number(((energyAtEnd - energyAtStart) / ticks).toFixed(3)),
       ...levels.standing(objects),
+      // All energy into the colony's controllers during the run, whichever room, and the rooms it owns at the end.
+      controllerEnergy: Math.round(energyScored - energyAtStart),
+      rooms: owned,
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades.
     result.pass = Boolean(room) && last.tick >= before + ticks - 20 && (result.rcl > 1 || result.progress > 0) && result.creeps >= 3 && maxDeadTicks < 50 && errors.length === 0;

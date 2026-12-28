@@ -56,7 +56,7 @@ function parseNumbers(message) {
 const n = (value) => (typeof value === 'number' ? value.toLocaleString('en-US') : '-');
 const signed = (value) => (typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}%` : '-');
 
-// CPU and raids of a variant over its maps, with main's in brackets. Only when every map told them: a mean or a sum over
+// CPU, raids and the raid's energy of a variant over its maps, with main's in brackets. Only when every map told them: a mean or a sum over
 // some of the maps would look like the others.
 function numberCells({ lab, numbers = [] }) {
   const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
@@ -67,7 +67,8 @@ function numberCells({ lab, numbers = [] }) {
   };
   const sum = (values) => values.reduce((a, b) => a + b, 0);
   const mean = (values) => Number((sum(values) / values.length).toFixed(2));
-  return [cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum)];
+  const energy = (values) => Math.round(sum(values) / values.length);
+  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum)];
 }
 
 // One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has
@@ -75,18 +76,23 @@ function numberCells({ lab, numbers = [] }) {
 function table(rows) {
   const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
-  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'actions/tick', 'mean CPU', 'raids', 'closed ticks'];
+  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'raids', 'closed ticks'];
+  const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const body = done.map((variant) => {
     const { name, lab } = variant;
     const by = Object.fromEntries(lab.maps.map((m) => [m.map, m]));
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, n(lab.ticks), n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
+    return [name, `${n(lab.ticks)}${siege(variant) ? ' siege' : ''}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = done.length ? [line(head), ...body.map(line)] : [];
-  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, raids of neighbor rooms and the ticks these were closed are sums.');
+  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; raids of neighbor rooms and the ticks these were closed are sums.');
   if (done.some((r) => r.lab.maps.some((m) => !(m.pass && m.raid)))) out.push('! = the simulator or the raid failed on that map');
+  for (const r of done.filter(siege)) {
+    const failed = r.numbers.filter((m) => m && m.main.pass === false).map((m) => m.map);
+    if (failed.length) out.push(`${r.name}: main failed the siege too on map ${failed.join(', ')}`);
+  }
   for (const r of rows.filter((x) => !x.lab)) out.push(`${r.name}: ${r.state}`);
   return out.join('\n');
 }

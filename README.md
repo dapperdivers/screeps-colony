@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, the raid on each, 5,000 from levels 4 to 8 and on three wide maps
+npm run bench   # 20,000 ticks on four generated maps, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -47,7 +47,8 @@ it, so the game's invaders can come there too. The same seed always gives the sa
 Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
 Last come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading.
-An average over the benchmark leaves out the lines with `scenario`, `level` or `wide`.
+Right after the long runs of the maps comes one more: map 1 `--wide --level 4 --gcl 2` for as many ticks, with `"gcl":2`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide` or `gcl`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### Rooms beyond the neighbors
@@ -102,6 +103,12 @@ Every `RESULT` line, with or without `--level`, ends with three fields to read a
 With `--level` a run only passes if the controller also gained energy in the last 500 ticks, and `npm run compare` counts
 the energy of the run alone, without the cost of the levels below.
 
+### Start with room for more colonies
+
+`--gcl <n>` (2 to 8) on `sim/run.cjs`, `compare` and `inspect` starts with that global control level, so the colony may
+own `n` rooms; it works with `--level` and `--wide`. Every `RESULT` line has `controllerEnergy`, the energy all the
+colony's controllers got during the run (`compare` scores this), and `rooms`, the number it owns at the end.
+
 ### See where the energy goes
 
 ```
@@ -142,7 +149,8 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level` and `wide`; the command line wins. Only a lab branch has that file.
+- A `lab.json` in the repository root can set `level`, `wide`, `gcl` and `scenario`; the command line wins. Only a lab
+  branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
 ### Try several ideas at once
@@ -156,8 +164,10 @@ npm run lab -- 37 clean                # delete them
 Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
-Add `"level": 5` to start both sides at a controller level, or `"wide": true` for rooms beyond the neighbors. The raid
-ignores these two.
+Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
+for a second room. The raid ignores these three. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
+The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
 The last columns show actions per tick, CPU, raids and closed ticks (see "CPU, and invaders next door"), with `main`'s in
