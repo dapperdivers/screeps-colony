@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped',
-  FIND_MY_CREEPS: 'creeps', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  FIND_MY_CREEPS: 'creeps', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
 });
@@ -37,7 +37,10 @@ function world(record = { seen: 990, scouts: 0, taken: false, sources: { s: plan
   globalThis.Memory = { remote: { HOME: rooms } };
   globalThis.Game = { time, creeps, rooms: {}, spawns: { a: { owner: { username: 'me' } } }, map: { describeExits: () => exits }, getObjectById: () => null };
 }
-const home = (capacity = 550, level = 2) => ({ name: 'HOME', energyCapacityAvailable: capacity, controller: { level }, find: () => [] });
+// It has a spawn, or the colony would be rebuilding.
+const home = (capacity = 550, level = 2) => ({
+  name: 'HOME', energyCapacityAvailable: capacity, controller: { level }, find: (what) => (what === 'spawns' ? [{}] : []),
+});
 const body = (...parts) => parts.flatMap(([type, n]) => new Array(n).fill({ type, hits: 100 }));
 const add = (role, over = {}) => (creeps[`${role}-${Object.keys(creeps).length}`] = {
   memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1400,
@@ -59,7 +62,7 @@ test('home creeps come first, and a remote one is ordered only when home wants n
   world();
   const orders = [];
   const spawn = { spawnCreep: (parts, name, opts) => (orders.push(opts.memory), 0) };
-  const room = { ...home(), find: () => [spawn] };
+  const room = { ...home(), find: (what) => (what === 'spawns' ? [spawn] : []) };
   const colony = (carry) => ({
     sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry }],
     harvesters: 0, builders: 0, upgraders: 1, upgraderWork: 2, places: 6, level: 2, energy: 550, pile: 0, hasSites: false, towerSite: false,
@@ -133,15 +136,16 @@ test('a miner counts as enough from 1 energy per tick short of its source', () =
 });
 
 test('while the first tower is a site nothing is ordered, while a second one is, mining goes on', () => {
-  const ordered = (sites, structures) => {
+  const ordered = (sites, structures, level = 3) => {
     world();
-    const found = { sites, structures };
-    return remote.nextCreep(remote.survey({ ...home(), find: (what) => found[what] }), 550);
+    const found = { sites, structures, spawns: [{}] };
+    const find = (what, opts = {}) => (found[what] || []).filter(opts.filter || (() => true));
+    return remote.nextCreep(remote.survey({ ...home(550, level), find }), 550);
   };
-  const tower = { structureType: 'tower' };
+  const tower = { structureType: 'tower', store: { energy: 1000 } };
   assert.equal(ordered([tower], []), null);
   assert.equal(ordered([tower], [tower]).role, 'remoteMiner');
-  assert.equal(ordered([{ structureType: 'extension' }], []).role, 'remoteMiner');
+  assert.equal(ordered([{ structureType: 'extension' }], [], 2).role, 'remoteMiner');
 });
 
 test('an unknown neighbor gets one scout at a time, and is given up when none arrives', () => {
@@ -521,7 +525,7 @@ test('home creeps come before a fighter, and none is ordered before the first to
   meet([invader()]);
   const orders = [];
   const found = { spawns: [{ spawnCreep: (parts, name, opts) => (orders.push(opts.memory.role), 0) }], sites: [], structures: [] };
-  const room = { ...home(800), find: (what) => found[what] || [] };
+  const room = { ...home(800, 3), find: (what) => found[what] || [] };
   const { survey } = economy;
   try {
     economy.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 800, pile: 0 });
