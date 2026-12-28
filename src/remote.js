@@ -2,7 +2,7 @@
 // distance, nearest source first. Everything known about these rooms is in Memory.remote[home], because a room without
 // a creep in it can't be seen.
 // From level 4 on, or 3 where the neighbors offer little, the rooms behind them are mined too. Such a record keeps `via`, the neighbor on the way, and
-// is shut while that one is closed.
+// is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
@@ -71,13 +71,25 @@ const mineable = (record) => Boolean(record.seen) && !record.taken && !record.ho
 /** @param {string} name */
 const owned = (name) => Boolean(Game.rooms[name] && Game.rooms[name].controller && Game.rooms[name].controller.my);
 
+// Whether a creep can walk through a neighbor: somebody else's reservation stops nobody, an owner has towers. A record
+// from before `claimed` says neither, so it is closed until a scout has looked again.
+/** @param {any} record */
+const walkable = (record) => Boolean(record.seen) && !record.hostile && (!record.taken || record.claimed === false);
+
+// Whether a neighbor stays closed until somebody gives it up, which a raid doesn't.
+/**
+ * @param {string} name
+ * @param {any} record
+ */
+const lost = (name, record) => Boolean(record.taken) && record.claimed !== false && !owned(name);
+
 // Whether the way to a room behind a neighbor is closed. Worked out when asked, so it can't go stale. A neighbor that is
 // ours counts as taken, but only hostiles close it.
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {any} record
  */
-const shut = (rooms, record) => Boolean(record.via) && !mineable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
+const shut = (rooms, record) => Boolean(record.via) && !walkable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
 
 /**
  * @param {Record<string, any>} rooms
@@ -133,7 +145,8 @@ function ceded(home, name) {
 function needsScout(record) {
   if (record.scouts >= MAX_SCOUTS) return false;
   if (record.hostile) return Game.time > record.hostile + AVOID_TICKS;
-  return !record.seen || (record.taken && Game.time > record.seen + RECHECK_TICKS);
+  if (!record.seen) return true;
+  return Boolean(record.taken) && (record.claimed === undefined || Game.time > record.seen + RECHECK_TICKS);
 }
 
 /** @param {Room} room */
@@ -173,7 +186,10 @@ function run(room) {
     for (const via of near) {
       if (!rooms[via].seen) continue;
       for (const name of Object.values(Game.map.describeExits(via) || {})) {
-        if (name !== room.name && !near.includes(name)) rooms[name] = rooms[name] || { scouts: 0, via };
+        if (name === room.name || near.includes(name)) continue;
+        const record = (rooms[name] = rooms[name] || { scouts: 0, via });
+        // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
+        if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
       }
     }
   }
@@ -197,6 +213,22 @@ function run(room) {
   }
 }
 
+// The old routes cross the old neighbor, so they are searched again.
+/**
+ * @param {any} record
+ * @param {string} via
+ */
+function reroute(record, via) {
+  record.via = via;
+  record.scouts = 0;
+  delete record.reach;
+  for (const plan of [...Object.values(record.sources || {}), record.controller || {}]) {
+    delete plan.made;
+    delete plan.path;
+    delete plan.distance;
+  }
+}
+
 // Writes down what can be seen in a remote room.
 /**
  * @param {Room} room
@@ -213,6 +245,7 @@ function look(room, record) {
     return;
   }
   record.taken = Boolean(controller && (controller.owner || (controller.reservation && !isMe(controller.reservation.username))));
+  record.claimed = Boolean(controller && controller.owner);
   // Unarmed creeps of other players pass through all the time and hurt nobody.
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   if (hostiles.some(defense.armed)) {
@@ -488,7 +521,11 @@ function act(creep) {
   if (role === 'scout') {
     // The room is on record from the first tick in it.
     if (creep.room.name === room) creep.suicide();
-    else creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 50 });
+    // To a room behind a neighbor by way of that one: the game's own path may cross a room with towers.
+    else {
+      const goal = record.via && creep.room.name === home ? record.via : room;
+      creep.moveTo(new RoomPosition(25, 25, goal), { range: 20, reusePath: 50 });
+    }
     return true;
   }
   if (role === 'fighter') {

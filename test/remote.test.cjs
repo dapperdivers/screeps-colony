@@ -385,7 +385,7 @@ test('one room is reserved at a time, nearest first, and only when all are staff
 });
 
 test('no reserver for a taken or hostile room, one without a way, or one too far to pay back', () => {
-  for (const over of [{ taken: true }, { hostile: 900 }, { controller: undefined }, { controller: { x: 9, y: 20 } }]) {
+  for (const over of [{ taken: true, claimed: false }, { hostile: 900 }, { controller: undefined }, { controller: { x: 9, y: 20 } }]) {
     world(claimable(over));
     staff(13);
     assert.equal(next(800), null);
@@ -926,4 +926,82 @@ test('a neighbor closed by hostiles still counts as free, so the rule does not f
 test('records from before the rule, without taken or hostile, count too', () => {
   assert.equal(farAt3({ seen: 990, scouts: 0, sources: two }), false);
   assert.equal(farAt3({ seen: 990, scouts: 0, sources: {} }), true);
+});
+
+// The live colony's rooms: NORTH has an owner, WEST is reserved by a player, and both border CORNER.
+const LIVE = { HOME: { 1: 'NORTH', 7: 'WEST' }, NORTH: { 5: 'HOME', 7: 'CORNER' }, WEST: { 1: 'CORNER', 3: 'HOME' } };
+const owner = (over = {}) => ({ seen: 990, scouts: 0, taken: true, claimed: true, sources: {}, ...over });
+const reservedBy = (over = {}) => ({ seen: 990, scouts: 0, taken: true, claimed: false, sources: { w: { x: 1, y: 1 } }, ...over });
+const corner = (via) => ({ ...farRecord(), via, reach: 110 });
+function live(records) {
+  world(null);
+  Game.map.describeExits = (name) => LIVE[name] || {};
+  Object.assign(rooms, records);
+}
+const cornerSources = () => remote.survey(at4(550, 3)).sources.map((s) => s.room);
+
+test('the way behind a neighbor that somebody only reserved is open, and nothing is done in that neighbor', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: corner('WEST') });
+  const survey = remote.survey(at4(800, 3));
+  assert.deepEqual(survey.sources.map((s) => s.room), ['CORNER']);
+  assert.ok(![...survey.scout, ...survey.reservations.map((r) => r.room), ...survey.fights.map((f) => f.room)].includes('WEST'));
+  assert.equal(remote.closedTo('HOME', 'CORNER'), false);
+});
+
+test('the way behind a neighbor with an owner is closed', () => {
+  live({ NORTH: owner(), WEST: owner(), CORNER: corner('WEST') });
+  assert.deepEqual(cornerSources(), []);
+});
+
+test('the way behind a reserved neighbor with armed hostiles is closed', () => {
+  live({ NORTH: owner(), WEST: reservedBy({ hostile: 990 }), CORNER: corner('WEST') });
+  assert.deepEqual(cornerSources(), []);
+});
+
+test('a record from before `claimed` stays closed, and a scout goes there at once', () => {
+  const old = reservedBy();
+  delete old.claimed;
+  live({ NORTH: owner(), WEST: old, CORNER: corner('WEST') });
+  assert.deepEqual(cornerSources(), []);
+  assert.deepEqual(remote.survey(at4(550, 3)).scout, ['WEST']);
+});
+
+test('a scout that sees a room writes down whether it has an owner', () => {
+  for (const [controller, claimed] of [[{ owner: { username: 'other' } }, true], [{ reservation: { username: 'other', ticksToEnd: 100 } }, false]]) {
+    live({ NORTH: owner(), WEST: { scouts: 1 } });
+    Game.rooms.WEST = { name: 'WEST', controller: { pos: { x: 9, y: 20 }, ...controller }, find: () => [], getEventLog: () => [] };
+    remote.run(at4(550, 3));
+    assert.deepEqual([rooms.WEST.taken, rooms.WEST.claimed], [true, claimed]);
+  }
+});
+
+test('a far room takes the open neighbor as its way in, not the first one', () => {
+  live({ NORTH: owner(), WEST: reservedBy() });
+  remote.run(at4(550, 3));
+  assert.deepEqual(rooms.CORNER, { scouts: 0, via: 'WEST' });
+});
+
+test('the way in changes when an owner closes it, and the routes are searched again', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { ...corner('NORTH'), scouts: 3, controller: { x: 9, y: 20, made: 990, distance: 5, path: [] } } });
+  remote.run(at4(550, 3));
+  const record = rooms.CORNER;
+  assert.deepEqual([record.via, record.scouts, record.reach], ['WEST', 0, undefined]);
+  assert.deepEqual(record.sources.f, { x: 9, y: 10 });
+  assert.deepEqual(record.controller, { x: 9, y: 20 });
+});
+
+test('a raid does not change the way in', () => {
+  const free = { seen: 990, scouts: 0, taken: false, sources: {} };
+  live({ NORTH: { ...free, hostile: 990 }, WEST: { ...free }, CORNER: corner('NORTH') });
+  remote.run(at4(550, 3));
+  assert.equal(rooms.CORNER.via, 'NORTH');
+});
+
+test('a scout for a far room leaves home by way of the neighbor, not by a path of the game\'s choice', () => {
+  live({ NORTH: owner(), WEST: reservedBy(), CORNER: { scouts: 1, via: 'WEST' } });
+  const goals = [];
+  const at = (room) => remote.act({ memory: { role: 'scout', home: 'HOME', room: 'CORNER' }, room: { name: room }, moveTo: (pos) => goals.push(pos.roomName) });
+  at('HOME');
+  at('WEST');
+  assert.deepEqual(goals, ['WEST', 'CORNER']);
 });
