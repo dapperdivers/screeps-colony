@@ -6,11 +6,15 @@ const hauler = require('role.hauler');
 const upgrader = require('role.upgrader');
 const builder = require('role.builder');
 const harvester = require('role.harvester');
+const claimer = require('role.claimer');
+const settler = require('role.settler');
 
 /** @param {Creep} creep */
 function run(creep) {
   if (creep.memory.role === 'miner') return miner.run(creep);
   if (creep.memory.role === 'upgrader') return upgrader.run(creep);
+  if (creep.memory.role === 'claimer') return claimer.run(creep);
+  if (creep.memory.role === 'settler') return settler.run(creep);
   if (creep.memory.working && creep.store[RESOURCE_ENERGY] === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
 

@@ -3,6 +3,8 @@
 // a creep in it can't be seen.
 // From level 4 on the rooms behind the neighbors are mined too. Such a record keeps `via`, the neighbor on the way, and
 // is shut while that one is closed.
+// A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
+// A room that two homes could mine belongs to the one with the shorter route.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
 const defense = require('defense');
@@ -64,18 +66,66 @@ function roomsOf(home) {
 /** @param {any} record */
 const mineable = (record) => Boolean(record.seen) && !record.taken && !record.hostile;
 
-// Whether the way to a room behind a neighbor is closed. Worked out when asked, so it can't go stale.
+/** @param {string} name */
+const owned = (name) => Boolean(Game.rooms[name] && Game.rooms[name].controller && Game.rooms[name].controller.my);
+
+// Whether the way to a room behind a neighbor is closed. Worked out when asked, so it can't go stale. A neighbor that is
+// ours counts as taken, but only hostiles close it.
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {any} record
  */
-const shut = (rooms, record) => Boolean(record.via) && !mineable(rooms[record.via]);
+const shut = (rooms, record) => Boolean(record.via) && !mineable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
 
 /**
  * @param {Record<string, any>} rooms
  * @param {any} record
  */
 const closed = (rooms, record) => !mineable(record) || shut(rooms, record);
+
+// Whether a creep of the home can get to a room of ours and work there.
+/**
+ * @param {Record<string, any>} rooms
+ * @param {string} name
+ */
+const passable = (rooms, name) => !rooms[name].hostile && !shut(rooms, rooms[name]);
+
+// A room that no scout has reached yet, and one still may. None is sent past a neighbor that is closed.
+/**
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {any} record
+ */
+const unseen = (rooms, record) => !record.seen && !(record.scouts >= MAX_SCOUTS) && !shut(rooms, record);
+
+// Steps to the nearest source of a room, once the way to each has been searched. Kept as it was then: new buildings
+// change a route a little, and the room must not go back and forth between two homes.
+/** @param {any} record */
+function reach(record) {
+  if (record.reach === undefined && record.sources) {
+    const plans = Object.values(record.sources);
+    const found = plans.filter((plan) => plan.distance).map((plan) => plan.distance);
+    if (found.length > 0 && plans.every((plan) => plan.made)) record.reach = Math.min(...found);
+  }
+  return record.reach;
+}
+
+// Whether another home of ours mines this room: one with a shorter route, or the lower name if both are as long. A home
+// that doesn't know its way yet, or can't mine abroad, takes nothing.
+/**
+ * @param {string} home
+ * @param {string} name
+ */
+function ceded(home, name) {
+  const mine = reach(Memory.remote[home][name]);
+  return Object.keys(Memory.remote).some((other) => {
+    const record = Memory.remote[other][name];
+    if (other === home || !record || !owned(other)) return false;
+    const room = Game.rooms[other];
+    const theirs = reach(record);
+    if (theirs === undefined || !open(room) || room.find(FIND_MY_SPAWNS).length === 0) return false;
+    return mine === undefined || theirs < mine || (theirs === mine && other < home);
+  });
+}
 
 /** @param {any} record */
 function needsScout(record) {
@@ -255,8 +305,11 @@ function survey(room) {
       if (room.controller.level < FAR_LEVEL || shut(rooms, record)) continue;
       far.add(name);
     }
+    // The other home's room is only looked at again after hostiles, as the way to others may cross it.
+    const theirs = ceded(room.name, name);
     // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
     if (
+      !theirs &&
       Game.time <= record.hostile + FIGHT_TICKS &&
       !record.taken &&
       Object.values(record.sources).some((s) => s.distance) &&
@@ -266,7 +319,7 @@ function survey(room) {
       if (body) fights.push({ room: name, body });
     }
     if (needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
-    if (!mineable(record)) continue;
+    if (theirs || !mineable(record)) continue;
     const reservers = creeps.filter((c) => c.memory.role === 'reserver' && c.memory.room === name);
     const active =
       room.energyCapacityAvailable >= RESERVE_CAPACITY &&
@@ -428,9 +481,10 @@ function act(creep) {
     return true;
   }
   const plan = role === 'reserver' ? record.controller : record.sources[source];
-  const route = plan && plan.path && routeOf(source || `${room} controller`, plan);
+  const route = plan && plan.path && routeOf(home, source || `${room} controller`, plan);
   if (!route) return true;
   const atHome = creep.room.name === home;
+  if (owned(room) && handOver(creep, route)) return true;
   // Beyond a neighbor with hostiles in it, the way home is the dangerous one: the miner keeps mining, the others wait.
   const cutOff = mineable(record) && creep.room.name === room && Boolean(rooms[record.via]?.hostile);
   if (cutOff && role !== 'remoteMiner') {
@@ -474,7 +528,40 @@ function setOut(creep) {
   if (!record || closed(rooms, record)) return;
   const plan = record.sources[source];
   if (!plan || !plan.path || creep.ticksToLive - 1 < 2 * plan.distance) return;
-  follow(creep, routeOf(source, plan), 1);
+  follow(creep, routeOf(home, source, plan), 1);
+}
+
+// Once its room is claimed, home has no more use for a miner or hauler there. The new room has, for its spawn: they get
+// the roles they would have at home. A loaded hauler brings its load home first.
+/**
+ * @param {Creep} creep
+ * @param {ReturnType<typeof routeOf>} route
+ */
+function handOver(creep, route) {
+  const { memory } = creep;
+  const role = { remoteMiner: 'miner', remoteHauler: 'hauler' }[memory.role];
+  const there = creep.room.name === memory.room;
+  if (!role || (!there && creep.store[RESOURCE_ENERGY] > 0) || !passable(roomsOf(memory.home), memory.room)) return false;
+  if (there && !nearExit(creep.pos)) {
+    memory.role = role;
+    for (const name of ['home', 'room', 'last', 'stuck', 'detour']) delete memory[name];
+  } else follow(creep, route, 1);
+  return true;
+}
+
+// Whether a creep sent to a room should stay away from it: from one that isn't ours, and from one that is.
+/** @param {string} home @param {string} room */
+const closedTo = (home, room) => closed(roomsOf(home), roomsOf(home)[room]);
+/** @param {string} home @param {string} room */
+const shutTo = (home, room) => !passable(roomsOf(home), room);
+
+// One step on the way to the controller of the creep's room, or back home. At home it waits off the exit.
+/** @param {Creep} creep @param {1 | -1} way */
+function travel(creep, way) {
+  const { home, room } = creep.memory;
+  const plan = roomsOf(home)[room].controller;
+  if (way < 0 && creep.room.name === home && !nearExit(creep.pos)) return;
+  if (plan && plan.path) follow(creep, routeOf(home, `${room} controller`, plan), way);
 }
 
 // Walks to the controller and keeps the room reserved.
@@ -537,11 +624,14 @@ function collect(creep, route, plan, atHome) {
 
 const nearExit = ({ x, y }) => x < 2 || x > 47 || y < 2 || y > 47;
 
+// Two homes have two routes to the same source.
 /**
- * @param {string} id
+ * @param {string} home
+ * @param {string} target
  * @param {any} plan
  */
-function routeOf(id, plan) {
+function routeOf(home, target, plan) {
+  const id = `${home} ${target}`;
   if (routes[id] && routes[id].made === plan.made) return routes[id];
   const tiles = [];
   for (const [room, digits] of plan.path) {
@@ -587,4 +677,6 @@ function follow(creep, { tiles, index }, way) {
   else creep.moveTo(new RoomPosition(25, 25, memory.home), { range: 20, reusePath: 20 });
 }
 
-module.exports = { ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead };
+module.exports = {
+  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel,
+};

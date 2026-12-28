@@ -73,6 +73,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Reading the room for the spawn | `survey.js` |
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters | `remote.js`; `fighter.js` |
+| A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | Postures; stats | `situation.js`; `stats.js` |
 
@@ -149,6 +150,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).
+- A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
+  has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
+  source gave +17%, and helping until level 3 lost.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
