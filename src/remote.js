@@ -298,13 +298,15 @@ function survey(room) {
   const far = new Set();
   for (const name in rooms) {
     const record = rooms[name];
-    if (ceded(room.name, name)) continue;
     if (record.via) {
       if (room.controller.level < FAR_LEVEL || shut(rooms, record)) continue;
       far.add(name);
     }
+    // The other home's room is only looked at again after hostiles, as the way to others may cross it.
+    const theirs = ceded(room.name, name);
     // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
     if (
+      !theirs &&
       Game.time <= record.hostile + FIGHT_TICKS &&
       !record.taken &&
       Object.values(record.sources).some((s) => s.distance) &&
@@ -314,7 +316,7 @@ function survey(room) {
       if (body) fights.push({ room: name, body });
     }
     if (needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
-    if (!mineable(record)) continue;
+    if (theirs || !mineable(record)) continue;
     const reservers = creeps.filter((c) => c.memory.role === 'reserver' && c.memory.room === name);
     const active =
       room.energyCapacityAvailable >= RESERVE_CAPACITY &&

@@ -286,6 +286,16 @@ test('a room both homes could mine is staffed by the one with the shorter route'
   assert.equal(remote.survey(Game.rooms.NEXT).sources.length, 0);
 });
 
+test('a room of the other home is still scouted after hostiles, since the way to others may cross it', () => {
+  world();
+  delete rooms.FAR;
+  owned('NEXT', { level: 2, capacity: 550 });
+  Memory.remote.NEXT = { EAST: seen({ sources: sources(1, 20) }) };
+  rooms.EAST.hostile = 700;
+  const { scout, fights, sources: mined } = remote.survey(Game.rooms.HOME);
+  assert.deepEqual([scout, fights, mined], [['EAST'], [], []]);
+});
+
 test('home orders its own creeps first, and its harvester with 200 energy and no creeps, while a room waits for settlers', () => {
   claimed();
   const original = survey.survey;
