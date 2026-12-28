@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
 // energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8]
+// [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const { parseLevel, setLevel, warmUp } = require('./level.cjs');
 const { ROOM, startColony, stopColony } = require('./world.cjs');
@@ -19,6 +20,8 @@ const bodyCost = (parts) => parts.reduce((sum, type) => sum + BODY_COST[type], 0
 const energyOf = (o) => (o.type === 'energy' ? o.energy : o.store && o.store.energy) || 0;
 const isPool = (o) => o && (o.type === 'spawn' || o.type === 'extension');
 const at = (o) => `${o.room},${o.x},${o.y}`;
+// The names are `<role>-<tick>`.
+const roleOf = (creep) => String(creep.name).split('-')[0];
 
 // All energy outside the sources.
 const storedIn = (objects) => objects.filter((o) => o.type !== 'source').reduce((sum, o) => sum + energyOf(o), 0);
@@ -43,6 +46,9 @@ function createTracker(objects, running = false) {
   const roles = {}; // role -> { working, moving, neither }
   const creeps = new Map(); // id -> { name, streak, longest }
   let ticks = 0;
+  // Added up over the ticks: the share of the home spawns that were busy, and the upgraders' WORK parts.
+  let busy = 0;
+  let upgradeWork = 0;
   for (const o of objects) if (o.type === 'source') sources.set(o._id, { source: o, harvested: 0 });
 
   function tick(current, events) {
@@ -85,11 +91,14 @@ function createTracker(objects, running = false) {
     }
     for (const o of before.values()) if (o.type === 'energy' && o.energy === 1 && !now.has(o._id)) totals.decayed += 1;
 
+    const spawns = current.filter((o) => o.type === 'spawn' && o.room === ROOM);
+    if (spawns.length) busy += spawns.filter((o) => o.spawning).length / spawns.length;
+
     for (const o of current) {
       if (o.type !== 'creep' || o.spawning) continue;
       const old = before.get(o._id);
-      // The names are `<role>-<tick>`.
-      const role = String(o.name).split('-')[0];
+      const role = roleOf(o);
+      if (role === 'upgrader') upgradeWork += o.body.filter((p) => p.type === 'work').length;
       const share = (roles[role] = roles[role] || { working: 0, moving: 0, neither: 0 });
       const creep = creeps.get(o._id) || { name: o.name, streak: 0, longest: null };
       creeps.set(o._id, creep);
@@ -105,16 +114,40 @@ function createTracker(objects, running = false) {
     before = now;
   }
 
-  function summary() {
-    const stored = storedIn([...before.values()]) - start;
-    const used = {
-      controller: totals.controller,
-      // Less the energy that was never harvested, and what dead creeps gave back.
-      creeps: totals.bodies - freeAtStart - totals.free - totals.recovered,
-      buildings: totals.buildings,
-      decayed: totals.decayed,
-      stored,
+  // Where the energy has gone since the start.
+  const spentSoFar = () => ({
+    controller: totals.controller,
+    // Less the energy that was never harvested, and what dead creeps gave back.
+    creeps: totals.bodies - freeAtStart - totals.free - totals.recovered,
+    buildings: totals.buildings,
+    decayed: totals.decayed,
+    stored: storedIn([...before.values()]) - start,
+  });
+
+  /** The run so far: what `between` takes. The sums count from the start, the rest is the state after the last tick. */
+  function snapshot() {
+    const objects = [...before.values()];
+    const home = objects.filter((o) => o.room === ROOM);
+    const count = (type) => home.filter((o) => o.type === type).length;
+    const controller = home.find((o) => o.type === 'controller');
+    const byRole = {};
+    for (const o of objects) if (o.type === 'creep') byRole[roleOf(o)] = (byRole[roleOf(o)] || 0) + 1;
+    return {
+      ticks,
+      mined: totals.harvested,
+      ...spentSoFar(),
+      busy,
+      upgradeWork,
+      level: controller ? controller.level : 0,
+      capacity: home.filter(isPool).reduce((sum, o) => sum + o.storeCapacityResource.energy, 0),
+      extensions: count('extension'),
+      sites: count('constructionSite'),
+      roles: byRole,
     };
+  }
+
+  function summary() {
+    const used = spentSoFar();
     const imbalance = totals.harvested - Object.values(used).reduce((a, b) => a + b, 0);
     return {
       ticks,
@@ -136,7 +169,37 @@ function createTracker(objects, running = false) {
     };
   }
 
-  return { tick, summary };
+  return { tick, snapshot, summary };
+}
+
+// What adds up over a run, in the order of the columns.
+const FLOWS = ['mined', 'controller', 'creeps', 'buildings', 'decayed', 'stored'];
+
+/**
+ * The window between two snapshots of one tracker; without `from`, from the start of the run. It is their difference,
+ * so the windows of a run add up to its totals. `busy` and `upgradeWork` are averages over the window.
+ */
+function between(from, to) {
+  const since = (key) => to[key] - (from ? from[key] : 0);
+  const length = since('ticks');
+  return {
+    ...to,
+    ...Object.fromEntries(FLOWS.map((key) => [key, since(key)])),
+    end: to.ticks,
+    ticks: length,
+    busy: since('busy') / length,
+    upgradeWork: since('upgradeWork') / length,
+  };
+}
+
+const WIDTHS = [6, 5, 8, 7, 7, 8, 8, 8, 8, 10, 9, 10, 5];
+const columns = (values) => values.map((value, i) => String(value).padStart(WIDTHS[i])).join(' ');
+const WINDOW_HEADER = `${columns(['tick', 'level', 'capacity', 'mined/t', 'ctrl/t', 'creeps/t', 'build/t', 'decay/t', 'stored/t', 'spawn busy', 'upg WORK', 'extensions', 'sites'])}  creeps`;
+
+function windowLine(w) {
+  const roles = Object.entries(w.roles).map(([role, n]) => `${role} ${n}`).join(', ');
+  return `${columns([w.end, w.level, w.capacity, ...FLOWS.map((key) => (w[key] / w.ticks).toFixed(2)),
+    percent(w.busy, 1), w.upgradeWork.toFixed(1), w.extensions, w.sites])}  ${roles || '-'}`;
 }
 
 const SYMBOLS = {
@@ -214,17 +277,22 @@ async function main(args) {
   let seed = null;
   let level = null;
   let wide = false;
+  let every = null;
   try {
     for (let i = 0; i < args.length; i++) {
       if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
       else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
       else if (args[i] === '--level') level = parseLevel(args[++i]);
       else if (args[i] === '--wide') wide = true;
+      else if (args[i] === '--every') {
+        if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--every needs a whole number of ticks, 1 or more');
+        every = Number(args[i]);
+      }
       else throw new Error(`can't use ${args[i]}`);
     }
     if (wide && seed === null) throw new Error('--wide needs --map: the default room has no neighbors');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide]] [--level 2-8] [--every n]`);
     return 2;
   }
   const { server, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, prepare: level && ((world) => setLevel(world, ROOM, level)) });
@@ -234,13 +302,20 @@ async function main(args) {
     const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
     let objects = await read();
     const tracker = createTracker(objects, level !== null);
-    for (let i = 0; i < ticks; i++) {
+    let last = null; // the snapshot the next window starts at
+    if (every) console.log(WINDOW_HEADER);
+    for (let i = 1; i <= ticks; i++) {
       await server.tick();
       // A room keeps its last log while nothing happens in it, so only rooms with creeps are read.
       const busy = [...new Set(objects.filter((o) => o.type === 'creep').map((o) => o.room))];
       objects = await read();
       const logs = busy.length ? await env.hmget(env.keys.ROOM_EVENT_LOG, busy) : [];
       tracker.tick(objects, logs.flatMap((log) => JSON.parse(log || '[]')));
+      if (every && (i % every === 0 || i === ticks)) {
+        const now = tracker.snapshot();
+        console.log(windowLine(between(last, now)));
+        last = now;
+      }
     }
     const [{ terrain }] = await db['rooms.terrain'].find({ room: ROOM });
     console.log(report(tracker.summary(), terrain, errors));
@@ -250,7 +325,7 @@ async function main(args) {
   }
 }
 
-module.exports = { BODY_COST, EVENT, createTracker, corpseEnergy, drawRoom, report };
+module.exports = { BODY_COST, EVENT, createTracker, between, windowLine, WINDOW_HEADER, corpseEnergy, drawRoom, report };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (err) => { console.error(err); process.exit(1); });

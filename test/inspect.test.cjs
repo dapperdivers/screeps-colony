@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('@screeps/common/lib/constants');
-const { BODY_COST, EVENT, createTracker, corpseEnergy, report } = require('../sim/inspect.cjs');
+const { BODY_COST, EVENT, createTracker, between, windowLine, WINDOW_HEADER, corpseEnergy, report } = require('../sim/inspect.cjs');
 
 const spawn = (energy) => ({ _id: 'p', type: 'spawn', room: 'W0N1', x: 25, y: 25, store: { energy } });
 const source = { _id: 's', type: 'source', room: 'W0N1', x: 10, y: 25, energy: 3000, energyCapacity: 3000 };
@@ -55,6 +55,49 @@ test('a colony that already runs counts only what it stores more than at the sta
   assert.deepEqual(result.used, { controller: 16, creeps: 0, buildings: 0, decayed: 0, stored: -6 });
   assert.deepEqual([result.free, result.imbalance], [0, 0]);
   assert.match(report(result, '0'.repeat(2500)), /stored more +-6/);
+});
+
+test('the windows of a run add up to its totals', () => {
+  const pool = (energy, spawning) => ({ ...spawn(energy), spawning, storeCapacityResource: { energy: 300 } });
+  const extension = { _id: 'x', type: 'extension', room: 'W0N1', x: 24, y: 24, store: { energy: 20 }, storeCapacityResource: { energy: 50 } };
+  const home = { _id: 'c', type: 'controller', room: 'W0N1', x: 5, y: 5, level: 3 };
+  const site = { _id: 'b', type: 'constructionSite', room: 'W0N1', x: 6, y: 6 };
+  const upgrader = creep(5, 13, 'upgrader-9');
+  const harvest = event(EVENT.harvest, 'harvester-1', { targetId: 's', amount: 10 });
+  const upgrade = event(EVENT.upgrade, 'upgrader-9', { energySpent: 3 });
+
+  // From nothing, and from a colony that already runs (--level).
+  for (const running of [false, true]) {
+    const tracker = createTracker([source, home, pool(300), creep(5)], running);
+    const snapshots = [];
+    // Five ticks in windows of two, so the last one is shorter.
+    const ticks = [
+      [[pool(101, { name: 'upgrader-9' }), creep(9), { ...upgrader, spawning: true }], [harvest]],
+      [[pool(102), creep(7), upgrader, pile(1200)], [harvest, upgrade]],
+      [[pool(103), creep(1), upgrader, pile(1198)], [event(EVENT.build, 'harvester-1', { amount: 5 })]],
+      [[pool(104), creep(11), upgrader, pile(1196)], [harvest, upgrade]],
+      [[pool(105), creep(21), upgrader, extension, site], [harvest]],
+    ];
+    ticks.forEach(([objects, events], i) => {
+      tracker.tick([source, home, ...objects], events);
+      if (i % 2 === 1 || i === ticks.length - 1) snapshots.push(tracker.snapshot());
+    });
+    const windows = snapshots.map((now, i) => between(snapshots[i - 1], now));
+    assert.deepEqual(windows.map((w) => [w.end, w.ticks]), [[2, 2], [4, 2], [5, 1]]);
+
+    const { harvested, used } = tracker.summary();
+    const sum = (key) => windows.reduce((total, w) => total + w[key], 0);
+    assert.equal(sum('mined'), harvested);
+    for (const key of Object.keys(used)) assert.equal(sum(key), used[key], `${key}, running ${running}`);
+
+    // The spawn was busy in the first tick; the upgrader has one WORK once it is out.
+    assert.deepEqual(windows.map((w) => [w.busy, w.upgradeWork]), [[0.5, 0.5], [0, 1], [0, 1]]);
+    const last = windows[2];
+    assert.deepEqual([last.level, last.capacity, last.extensions, last.sites], [3, 350, 1, 1]);
+    assert.deepEqual(last.roles, { harvester: 1, upgrader: 1 });
+    assert.match(windowLine(last), /^ +5 +3 +350 +10\.00 .* harvester 1, upgrader 1$/);
+    assert.equal(windowLine(last).indexOf('  harvester'), WINDOW_HEADER.indexOf('  creeps'));
+  }
 });
 
 test('a creep is working, moving or neither, and the longest stop is kept', () => {
