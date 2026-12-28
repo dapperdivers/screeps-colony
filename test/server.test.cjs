@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const { connectStorage, copy } = require('../sim/server.cjs');
+const { connectStorage, copy, rememberPaths } = require('../sim/server.cjs');
+const Module = require('module');
 
 // Runs a colony with this main.js through the real simulator.
 function simulate(t, main, ticks) {
@@ -26,6 +27,58 @@ test('copy gives what JSON over a socket would', () => {
   assert.deepEqual(copied, { a: 1, list: [1, null, null], nested: { b: 'x' } });
   assert.notEqual(copied.nested, original.nested);
   for (const value of [null, undefined, '', 'text', true, 0, 1.5]) assert.equal(copy(value), value);
+});
+
+test('copy matches a JSON round trip and shares nothing with the original', () => {
+  const original = {
+    nested: { list: [{ deep: { n: 1 } }, [2, [3]]] },
+    holes: [1, undefined, () => 1, , 5],
+    numbers: [NaN, Infinity, -Infinity, -0],
+    zero: -0,
+    date: new Date(0),
+    nothing: null,
+    empty: {},
+    none: [],
+    gone: undefined,
+    method() {},
+    own: { toJSON: () => ({ kept: [new Date(1)], lost: undefined }) },
+  };
+  const copied = copy(original);
+  assert.deepStrictEqual(copied, JSON.parse(JSON.stringify(original)));
+  copied.nested.list[0].deep.n = 2;
+  copied.nested.list[1][1].push(4);
+  copied.empty.added = true;
+  assert.equal(original.nested.list[0].deep.n, 1);
+  assert.deepEqual(original.nested.list[1], [2, [3]]);
+  assert.deepEqual(original.empty, {});
+});
+
+test('a relative require is looked up once, a failed one again, and other names go to Node', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paths-'));
+  const resolve = Module._resolveFilename;
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Count what reaches Node. rememberPaths() has not run in this process, so it wraps the counter.
+  const asked = [];
+  Module._resolveFilename = function (request, ...rest) {
+    asked.push(request);
+    return resolve.call(this, request, ...rest);
+  };
+  t.after(() => (Module._resolveFilename = resolve));
+  rememberPaths();
+  const wrapped = Module._resolveFilename;
+  rememberPaths();
+  assert.equal(Module._resolveFilename, wrapped);
+
+  const from = Module.createRequire(path.join(dir, 'main.js'));
+  assert.throws(() => from.resolve('./late'), { code: 'MODULE_NOT_FOUND' });
+  fs.writeFileSync(path.join(dir, 'late.js'), '');
+  const found = path.join(fs.realpathSync(dir), 'late.js');
+  assert.equal(from.resolve('./late'), found);
+  assert.equal(from.resolve('./late'), found);
+  assert.deepEqual(asked, ['./late', './late']);
+  from.resolve('fs');
+  from.resolve('fs');
+  assert.deepEqual(asked.slice(2), ['fs', 'fs']);
 });
 
 test('a storage request copies both ways, and an error rejects', async () => {

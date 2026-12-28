@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Runs sim/run.cjs on several maps, as many at once as there are cores: three fixed seeds and one made from today's date (UTC),
-// so there is always a map nobody has tuned for. Each map runs the long colony first, then the raid scenario (fixed at
-// RAID_TICKS, whatever ticks are asked for). Then come runs that start at each of LEVELS, on one map, LEVEL_TICKS long, and last the wide maps of the fixed
-// seeds from level WIDE_LEVEL, as long. After the long runs of the maps comes one long wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a
-// second room. Last come long runs from level 1 on the poor maps of the fixed seeds, and one more
-// on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). Prints one RESULT line per run. Usage: node sim/bench.cjs [ticks]
+// so there is always a map nobody has tuned for. The runs as long as asked for come first, the longest first, so that no
+// core stands idle at the end: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, then the maps
+// from level 1, then the poor maps of the fixed seeds, and one more
+// on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). The short runs follow: the wide maps of the fixed seeds from level
+// WIDE_LEVEL and runs that start at each of LEVELS on one map, LEVEL_TICKS long, then the raid scenario on each map (fixed
+// at RAID_TICKS, whatever ticks are asked for). Prints one RESULT line per run. Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have finished, if any of them fails.
 const os = require('os');
 const path = require('path');
@@ -47,13 +48,13 @@ function runMap(job, start = spawn) {
 async function main(ticks, maps = seeds(), start = spawn) {
   let failed = 0;
   const queue = [
-    ...maps.map((seed) => ({ seed, ticks })),
     { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true, gcl: GCL },
-    ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
-    ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
-    ...FIXED_SEEDS.map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
+    ...maps.map((seed) => ({ seed, ticks })),
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
     { seed: LEVEL_SEED, ticks, poor: true, contest: CONTEST_FROM },
+    ...FIXED_SEEDS.map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
+    ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
+    ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
   ];
   const worker = async () => {
     while (queue.length) if (!(await runMap(queue.shift(), start))) failed++;

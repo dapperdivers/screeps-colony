@@ -46,14 +46,16 @@ By default it runs one closed room, the same every time. `--map <seed>` (`node s
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. Each of those has one more exit to an empty room behind
 it, so the game's invaders can come there too. The same seed always gives the same world.
-`npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. Then it runs the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
-Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
+`npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. It starts the
+runs in the order of the paragraphs below, the long ones first, and prints each line when its run ends.
+The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. Then come the maps from level 1, and seeds 1, 2 and 3 with
+`--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading.
 Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
-`map <seed> level 4 wide` heading.
-Right after the long runs of the maps comes one more: map 1 `--wide --level 4 --gcl 2` for as many ticks, with `"gcl":2`.
-Last of all come seeds 1, 2 and 3 with `--poor` from level 1, as many ticks as the first runs, with `"poor":true` in their
-`RESULT` lines and a `map <seed> poor` heading. After them, map 1 `--poor` once more with `--contest 6700`, with
-`"contest":6700` and `"rivalFrom"` in its `RESULT` line.
+`map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
+Last is the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
+`"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
+Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--contest 6700`, with `"contest":6700` and
+`"rivalFrom"` in its `RESULT` line.
 An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl` or `poor`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
