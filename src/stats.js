@@ -24,14 +24,33 @@ function energyIn(room) {
   return { ground, decay, stored };
 }
 
-// A home room's numbers include the rooms next to it that we can see and don't own:
-// their piles decay too, and their owner has no row here. Rooms we own have their own row.
+/** @param {Room} room */
+function isOurs(room) {
+  return Boolean(room.controller && room.controller.my);
+}
+
+// Owned by another player, or reserved by one: the home room's owner is us.
+/**
+ * @param {Room} room
+ * @param {string} me
+ */
+function heldByOther(room, me) {
+  const controller = room.controller;
+  if (!controller) return false;
+  if (controller.owner) return true;
+  return Boolean(controller.reservation && controller.reservation.username !== me);
+}
+
+// A home room's numbers include the rooms next to it that we can see and that nobody else holds:
+// their piles decay too. Rooms we own have their own row; rooms another player owns or reserves
+// are left out, since their piles and containers are that player's.
 function energyAround(home) {
   const total = { ground: 0, decay: 0, stored: 0 };
+  const me = home.controller && home.controller.owner && home.controller.owner.username;
   const names = [home.name, ...Object.values(Game.map.describeExits(home.name) || {})];
   for (const name of names) {
     const room = name === home.name ? home : Game.rooms[name];
-    if (!room || (name !== home.name && room.controller && room.controller.my)) continue;
+    if (!room || (name !== home.name && (isOurs(room) || heldByOther(room, me)))) continue;
     const part = energyIn(room);
     total.ground += part.ground;
     total.decay += part.decay;

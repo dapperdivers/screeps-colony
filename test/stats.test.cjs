@@ -13,13 +13,24 @@ Object.assign(globalThis, {
 const stats = require('stats');
 
 // A room with its piles, structures and hostiles. `find` honours the filter option.
-function room(name, { my = false, owned = my, piles = [], structures = [], hostiles = 0, level = 2, progress = 5, energy = 300, capacity = 300 } = {}) {
+// `owner` and `reservation` are usernames; a room of ours is owned by "me".
+function room(name, { my = false, owned = my, owner, reservation, piles = [], structures = [], hostiles = 0, level = 2, progress = 5, energy = 300, capacity = 300 } = {}) {
   const lists = { dropped: piles, structures, hostiles: Array.from({ length: hostiles }, () => ({})) };
+  const holder = owner || (my ? 'me' : undefined);
+  const hasController = owned || my || owner || reservation;
   return {
     name,
     energyAvailable: energy,
     energyCapacityAvailable: capacity,
-    controller: owned || my ? { my, level, progress } : undefined,
+    controller: hasController
+      ? {
+        my,
+        level,
+        progress,
+        owner: holder ? { username: holder } : undefined,
+        reservation: reservation ? { username: reservation, ticksToEnd: 300 } : undefined,
+      }
+      : undefined,
     find(type, opts) {
       const list = lists[type === FIND_DROPPED_RESOURCES ? 'dropped' : type === FIND_STRUCTURES ? 'structures' : 'hostiles'];
       return opts && opts.filter ? list.filter(opts.filter) : list;
@@ -83,6 +94,29 @@ test('neighbors: a visible unowned room counts, an owned one has its own row, an
   // Our neighbor is counted on its own row only.
   assert.equal(out.rooms.W0N1.ground, 3000);
   assert.equal(out.rooms.W0N1.stored, 4000);
+});
+
+test('neighbors held by another player are left out: owned, or reserved by someone else (Invader too)', () => {
+  const home = room('W1N1', { my: true, piles: [pile(100)] });
+  const owned = room('W2N1', { owner: 'them', piles: [pile(1000)], structures: [box('container', 800)] });
+  const reserved = room('W1N2', { reservation: 'them', piles: [pile(2000)], structures: [box('container', 600)] });
+  const invaded = room('W0N1', { reservation: 'Invader', piles: [pile(4000)], structures: [box('container', 400)] });
+  const out = tick({
+    rooms: { W1N1: home, W2N1: owned, W1N2: reserved, W0N1: invaded },
+    exits: { W1N1: { 1: 'W2N1', 3: 'W1N2', 5: 'W0N1' } },
+  });
+  assert.deepEqual([out.rooms.W1N1.ground, out.rooms.W1N1.decay, out.rooms.W1N1.stored], [100, 1, 0]);
+});
+
+test('a neighbor we reserve is counted, and so is one held by nobody', () => {
+  const home = room('W1N1', { my: true, piles: [pile(100)] });
+  const ours = room('W2N1', { reservation: 'me', piles: [pile(700)], structures: [box('container', 900)] });
+  const empty = room('W1N2', { owned: true, piles: [pile(300)] });
+  const out = tick({
+    rooms: { W1N1: home, W2N1: ours, W1N2: empty },
+    exits: { W1N1: { 1: 'W2N1', 3: 'W1N2' } },
+  });
+  assert.deepEqual([out.rooms.W1N1.ground, out.rooms.W1N1.decay, out.rooms.W1N1.stored], [1100, 3, 900]);
 });
 
 test('the numbers are kept between counts and refreshed on the tenth tick', () => {
