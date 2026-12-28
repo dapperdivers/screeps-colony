@@ -193,3 +193,17 @@ test('while the tower is a site there are at most 2 upgraders, so it stands befo
   assert.equal(s({ upgraders: 1 }).role, 'upgrader');
   assert.equal(s({ upgraders: 2 }), null);
 });
+
+test('while a site is open, remote energy that piles up brings more upgraders than 4', () => {
+  const s = (over) => nextCreep(colony({ upgraders: 4, upgraderWork: 4, hasSites: true, builders: 4, ...over }), 300);
+  assert.equal(s({ pile: 1000 }), null);
+  assert.equal(s({ pile: 999, remoteIncome: 5 }), null);
+  assert.equal(s({ pile: 1000, remoteIncome: 5 }).role, 'upgrader');
+  assert.equal(s({ pile: 1000, remoteIncome: 5, upgraders: 6 }), null);
+});
+
+test('a tower site still limits upgraders to 2 when remote energy piles up', () => {
+  const s = (over) => nextCreep(colony({ pile: 1000, remoteIncome: 5, upgraderWork: 4, hasSites: true, towerSite: true, builders: 4, ...over }), 300);
+  assert.equal(s({ upgraders: 1 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 2 }), null);
+});

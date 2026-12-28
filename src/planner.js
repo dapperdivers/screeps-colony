@@ -36,6 +36,22 @@ function nextTo(tiles, pos) {
   return false;
 }
 
+// Whether creeps can still get around a tile once it is closed: the open tiles beside it touch each other. Then no
+// path is cut, and the room doesn't have to be numbered again.
+function canGoAround(open, pos) {
+  const beside = [];
+  for (let x = pos.x - 1; x <= pos.x + 1; x++) {
+    for (let y = pos.y - 1; y <= pos.y + 1; y++) {
+      if ((x !== pos.x || y !== pos.y) && open[key(x, y)]) beside.push({ x, y });
+    }
+  }
+  const linked = beside.splice(0, 1);
+  for (const tile of linked) {
+    for (let i = beside.length - 1; i >= 0; i--) if (range(tile, beside[i]) === 1) linked.push(...beside.splice(i, 1));
+  }
+  return beside.length === 0;
+}
+
 function closedTiles(isWall, tiles) {
   const closed = new Uint8Array(2500);
   for (let tile = 0; tile < 2500; tile++) {
@@ -63,16 +79,19 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = 
   candidates.sort((a, b) => range(a, spawn) - range(b, spawn));
 
   const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
-  const open = reachable(spawn, closed);
+  let open = reachable(spawn, closed);
   // Targets that have a path now must keep it.
   const targets = [controller, ...sources, ...parked].filter((target) => nextTo(open, target));
   const picked = [];
   for (const pos of candidates) {
     if (picked.length >= count) break;
     closed[key(pos.x, pos.y)] = 1;
-    const after = reachable(spawn, closed);
-    if (targets.every((target) => nextTo(after, target))) picked.push(pos);
-    else closed[key(pos.x, pos.y)] = 0;
+    const after = canGoAround(open, pos) ? open.slice() : reachable(spawn, closed);
+    after[key(pos.x, pos.y)] = 0;
+    if (targets.every((target) => nextTo(after, target))) {
+      picked.push(pos);
+      open = after;
+    } else closed[key(pos.x, pos.y)] = 0;
   }
   return picked;
 }

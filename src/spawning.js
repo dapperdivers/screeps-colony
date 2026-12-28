@@ -1,5 +1,6 @@
 // Decides which creep to build next, and how big.
 const economy = require('economy');
+const remote = require('remote');
 
 const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
@@ -7,6 +8,7 @@ const SPARE_PILE = 200; // energy waiting at the controller that justifies one m
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
+const PLENTY = 1000; // energy waiting at the controller that is enough for builders and all upgraders, with remote income
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
@@ -16,17 +18,28 @@ const MAX_UNITS = 3;
 function run(room) {
   const spawn = room.find(FIND_MY_SPAWNS).find((s) => !s.spawning);
   if (!spawn) return;
-  const next = nextCreep(economy.survey(room, spawn), room.energyCapacityAvailable);
+  const capacity = room.energyCapacityAvailable;
+  const abroad = remote.survey(room);
+  const income = abroad.sources.reduce((n, s) => n + s.income, 0);
+  const home = nextCreep({ ...economy.survey(room, spawn), remoteIncome: income }, capacity);
+  // Home comes first, also while its next creep is not affordable yet.
+  const away = home ? null : remote.nextCreep(abroad, capacity);
+  const next = home || away;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
-  const memory = Object.assign({ role: next.role, working: false }, next.source && { source: next.source });
-  spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
+  const memory = Object.assign(
+    { role: next.role, working: false },
+    next.source && { source: next.source },
+    away && { home: room.name, room: away.room },
+  );
+  const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
+  if (away && result === OK) remote.ordered(room.name, away);
 }
 
 // colony comes from economy.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof economy.survey>} colony
+ * @param {ReturnType<typeof economy.survey> & { remoteIncome?: number }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -54,9 +67,13 @@ function nextCreep(colony, capacity) {
   }
   if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
-  // While something is being built, the builders get the energy that more upgraders would take.
-  const most = colony.towerSite ? TOWER_UPGRADERS : colony.hasSites ? SITE_UPGRADERS : colony.places;
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < Math.min(most, colony.places)) {
+  // While something is being built, the builders get the energy that more upgraders would take. Remote mining can bring
+  // more than they use, and what doesn't fit into the container decays. A tower site keeps its limit even then.
+  const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
+  const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : colony.places;
+  const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, colony.places);
+  const income = mined + (colony.remoteIncome || 0);
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < income && colony.upgraders < most) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;
