@@ -187,3 +187,9 @@ test('while a site is open there are at most 4 upgraders, so the builders get th
   assert.equal(s({ upgraders: 4 }), null);
   assert.equal(s({ upgraders: 4, hasSites: false }).role, 'upgrader');
 });
+
+test('while the tower is a site there are at most 2 upgraders, so it stands before a raid', () => {
+  const s = (over) => nextCreep(colony({ pile: 500, upgraderWork: 0, hasSites: true, towerSite: true, builders: 4, ...over }), 300);
+  assert.equal(s({ upgraders: 1 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 2 }), null);
+});

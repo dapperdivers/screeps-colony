@@ -5,6 +5,7 @@ const MAX_BUILDERS = 4;
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
+const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 const UNIT = [WORK, CARRY, MOVE]; // 200 energy
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
@@ -54,8 +55,8 @@ function nextCreep(colony, capacity) {
   if (colony.upgraders === 0) return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   if (colony.hasSites && colony.builders < MAX_BUILDERS) return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
   // While something is being built, the builders get the energy that more upgraders would take.
-  const allowed = colony.hasSites ? Math.min(SITE_UPGRADERS, colony.places) : colony.places;
-  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < allowed) {
+  const most = colony.towerSite ? TOWER_UPGRADERS : colony.hasSites ? SITE_UPGRADERS : colony.places;
+  if (colony.pile >= SPARE_PILE && colony.upgraderWork < mined && colony.upgraders < Math.min(most, colony.places)) {
     return { role: 'upgrader', body: economy.upgraderBody(capacity) };
   }
   return null;
