@@ -20,7 +20,7 @@ function run(creep) {
     // At home there is a miner and a hauler for each source already.
     if (lost && as !== 'builder') return void creep.suicide();
     creep.memory.role = as;
-    for (const key of ['home', 'room', 'as', 'last', 'stuck', 'detour']) delete creep.memory[key];
+    for (const key of ['home', 'room', 'as', 'last', 'stuck', 'detour', 'at']) delete creep.memory[key];
     if (lost) delete creep.memory.settles;
     return;
   }
