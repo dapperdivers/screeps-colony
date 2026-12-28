@@ -87,3 +87,7 @@ seeds 1, 2 and 3 at 20,000 ticks, no map more than 5% worse, and the raid surviv
 It needs a Screeps auth token in the `SCREEPS_TOKEN` Actions secret, and does nothing without one.
 
 To roll back, run Deploy by hand with an older commit and "skip checks".
+
+The Live workflow reads the colony's `Memory.stats` from the server every hour and writes it to issue #48: level,
+energy, creeps, hostiles, CPU and bucket per room, with the last four days below. It uses the same secret. It fails when
+the colony has no room left or the code has stopped writing its numbers.
