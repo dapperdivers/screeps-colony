@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { execFile, execFileSync } = require('child_process');
 const { BOTS, download, main, parseArgs, report } = require('../sim/versus.cjs');
+const { notice } = require('../tools/notice.cjs');
 const { ErrorLog, isError, ownedState } = require('../sim/score.cjs');
 const { controllerEnergy } = require('../sim/compare.cjs');
 
@@ -158,6 +159,11 @@ test('both sides get the same map and ticks, and losing is not a failure', async
   assert.deepEqual(played, [[500, '7'], [500, '7']]);
   assert.match(log.mock.calls[0].arguments[0], /total controller energy +1,100 +300 +-800\n[^]*WINNER: tooangel/);
   assert.equal(await main(['tooangel'], { ...deps, playSide: async () => null }), 1);
+});
+
+test('the rooms line reaches the notice', () => {
+  const text = report('tooangel', side(1, 50), side(2, 100)).join('\n');
+  assert.match(notice('Versus', text), /%0Arooms owned +\d/);
 });
 
 test('the report shows progress over time and the errors', () => {

@@ -158,7 +158,7 @@ function report(bot, theirs, ours) {
     row('level (rcl)', theirs.rcl, ours.rcl, ours.rcl - theirs.rcl),
     row('controller progress', n(theirs.progress), n(ours.progress), n(ours.progress - theirs.progress)),
     row('total controller energy', n(theirEnergy), n(ourEnergy), n(ourEnergy - theirEnergy)),
-    row('rooms', theirs.rooms, ours.rooms, ours.rooms - theirs.rooms),
+    row('rooms owned', theirs.rooms, ours.rooms, ours.rooms - theirs.rooms),
     row('creeps', theirs.creeps, ours.creeps, ours.creeps - theirs.creeps),
     row('max CPU', theirs.cpuMax, ours.cpuMax, (ours.cpuMax - theirs.cpuMax).toFixed(2)),
     row('errors', theirs.errors, ours.errors, ours.errors - theirs.errors),
