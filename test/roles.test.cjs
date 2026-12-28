@@ -26,6 +26,9 @@ const position = (x, y) => ({
   isNearTo: (t) => Math.max(Math.abs((t.pos || t).x - x), Math.abs((t.pos || t).y - y)) <= 1,
 });
 
+// What haulers move is booked for one tick, so each fake creep acts in its own unless a test says otherwise.
+let tick = 0;
+
 // The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
 function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }) {
   const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
@@ -34,6 +37,7 @@ function parked(role, x, y, taken = [], waited = 0, container = undefined, pile 
   economy.pilesBeside = () => (pile ? [pile] : []);
   economy.controllerContainer = () => container && { ...container, pos: tile(12, 10) };
   const did = [];
+  Game.time = ++tick;
   roles.run({
     memory: { role, working: true, waited },
     pos: { ...position(x, y), findClosestByPath: () => null },
@@ -158,6 +162,7 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
   economy.pilesBeside = () => [];
   economy.controllerContainer = () => container && { ...box(0), pos: tile(12, 10) };
   remote.act = () => false;
+  Game.time = ++tick;
   roles.run({
     memory: { role, working: true, waited: 0 },
     pos: { ...position(x, 10), findClosestByPath: (list) => list[0] || null },
@@ -197,7 +202,7 @@ test('an upgrader takes a real pile first, then the container, then crumbs', () 
 function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false } = {}) {
   const did = [];
   const source = { id: 'source', pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
-  globalThis.Game = { getObjectById: () => source };
+  globalThis.Game = { getObjectById: () => source, time: ++tick };
   const holder = { id: 'holder' };
   const placed = (o) => o && { ...o, pos: { ...o.pos, lookFor: () => (taken ? [holder] : []) } };
   economy.sourceContainer = () => placed(container);
@@ -321,8 +326,11 @@ test('in peace a tower short of less than a load draws no hauler, and under atta
 });
 
 // A working hauler at 13,10, its source at 30,10 with a pile of 80, and the controller container at 12,10.
-// `extensions` lists [x, free capacity]. `held` is what it carries of 100. Returns what it called.
-function hauling(extensions, { role = 'hauler', held = 50, working = true, pile = 80, container = true } = {}) {
+// `extensions` lists [x, free capacity]. `held` is what it carries of 100, `stored` what the container holds of 2000.
+// Haulers given the same `now` act in the same tick. Returns what it called.
+function hauling(extensions, over = {}) {
+  const { role = 'hauler', held = 50, working = true, pile = 80, container = true } = over;
+  const { x = working ? 13 : 28, stored = 0, energy = 0, now = ++tick } = over;
   const did = [];
   const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => [] });
   const structures = extensions.map(([x, free]) => ({
@@ -333,18 +341,20 @@ function hauling(extensions, { role = 'hauler', held = 50, working = true, pile 
   }));
   const found = { id: 'pile', amount: pile, pos: position(29, 10) };
   globalThis.Game = {
+    time: now,
     getObjectById: () => ({ pos: { ...position(30, 10), findInRange: (what) => (what === 'dropped' ? [found] : []) } }),
   };
   economy.sourceContainer = () => undefined;
   economy.dropSpot = () => tile(12, 10);
-  economy.controllerContainer = () => (container ? { ...box(0), id: 'box', pos: tile(12, 10) } : undefined);
-  const at = position(working ? 13 : 28, 10);
+  economy.controllerContainer = () => (container ? { ...box(stored), id: 'box', pos: tile(12, 10) } : undefined);
+  const at = position(x, 10);
+  remote.act = () => false;
   roles.run({
     memory: { role, source: 'source', working },
     pos: { ...at, findClosestByPath: (list) => list[0] || null, inRangeTo: () => false },
     room: {
       controller: { level: 2 },
-      energyAvailable: 0,
+      energyAvailable: energy,
       energyCapacityAvailable: 300,
       find: (what, { filter = () => true } = {}) => (what === 'structures' ? structures.filter(filter) : []),
     },
@@ -392,4 +402,45 @@ test('what a pile or the container does not fill, the other one does in the same
   // 50 free: the pile's 50 need no container, and 5 from a pile leave the container's 20 short of a load.
   assert.deepEqual(names({ container: box(500), pile: { ...pile, amount: 50 } }), ['pickup', 'moveTo']);
   assert.deepEqual(names({ container: box(20), pile: { ...pile, amount: 5 } }), ['withdraw', 'pickup']);
+});
+
+test('a remote hauler that unloads at home sets out in the same tick', (t) => {
+  const setOut = t.mock.method(remote, 'setOut', () => {});
+  loaded('remoteHauler', 13, { energy: 300 });
+  assert.equal(setOut.mock.callCount(), 1);
+});
+
+test('a hauler stays at a container that cannot take its whole load', () => {
+  assert.deepEqual(hauling([], { stored: 1950 }), [['transfer', 'box'], ['move', 29]]);
+  assert.deepEqual(hauling([], { stored: 1951 }), [['transfer', 'box']]);
+});
+
+test('a hauler that drops its load on the spot heads for the next one', () => {
+  assert.deepEqual(hauling([], { container: false, x: 12 }), [['drop'], ['move', 29]]);
+});
+
+test('energy just delivered counts when a remote hauler decides whether to skip the spawn', () => {
+  const at = (energy) => hauling([[15, 50], [20, 50]], { role: 'remoteHauler', held: 100, x: 14, energy });
+  assert.deepEqual(at(100), [['transfer', 'extension 15'], ['move', 12]]);
+  assert.deepEqual(at(99), [['transfer', 'extension 15'], ['move', 20]]);
+});
+
+test('two haulers at one container in one tick count on its space only once', () => {
+  const at = (now) => hauling([], { stored: 1930, now });
+  assert.deepEqual(at(-1), [['transfer', 'box'], ['move', 29]]);
+  assert.deepEqual(at(-1), [['transfer', 'box']]);
+  // The next tick the store shows what was put in, so nothing is booked any more.
+  assert.deepEqual(at(-2), [['transfer', 'box'], ['move', 29]]);
+});
+
+test('the second hauler at one extension in one tick goes on to the next with its load', () => {
+  const at = () => hauling([[14, 50], [20, 50]], { now: -3 });
+  assert.deepEqual(at(), [['transfer', 'extension 14'], ['move', 29]]);
+  assert.deepEqual(at(), [['transfer', 'extension 14'], ['move', 20]]);
+});
+
+test('two haulers at one pile in one tick do not both count on it', () => {
+  const at = () => hauling([[20, 50]], { working: false, held: 0, pile: 150, now: -4 });
+  assert.deepEqual(at(), [['pickup'], ['move', 20]]);
+  assert.deepEqual(at(), [['pickup']]);
 });
