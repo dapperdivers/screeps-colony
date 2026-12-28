@@ -214,3 +214,43 @@ test('only when the controller is about to lose a level does the creep nearest t
   recovery.run(world);
   assert.equal(Memory.homes[world.name].saving, undefined);
 });
+
+const drop = (x, y, amount) => at(x, y, { id: `${x},${y}`, resourceType: 'energy', amount });
+
+test('haulers at a source take different piles, and wait there until they are full', () => {
+  const miner = creep('miner', 9, 26, { work: 5, source: 'west' });
+  const haulers = [creep('hauler', 11, 25, { source: 'west' }), creep('hauler', 12, 25, { source: 'west', energy: 20 })];
+  rebuilding({ creeps: [miner, ...haulers], dropped: [drop(11, 24, 6), drop(11, 26, 4)] });
+  for (const h of haulers) assert.equal(recovery.act(h), true);
+  assert.deepEqual(haulers.map((h) => h.did), [['pickup 11,24'], ['pickup 11,26']]);
+  Game.time++;
+  world.found.dropped.length = 0;
+  haulers[1].did.length = 0;
+  recovery.act(haulers[1]);
+  assert.deepEqual(haulers[1].did, []);
+  // Without the miner nothing more will come.
+  world.found.creeps.shift();
+  recovery.act(haulers[1]);
+  assert.match(haulers[1].did[0] || 'nothing', /^moveTo 2/);
+});
+
+test('a hauler fetches a full load from elsewhere when its source has none', () => {
+  const hauler = creep('hauler', 20, 25, { source: 'west' });
+  rebuilding({ creeps: [hauler], dropped: [drop(11, 24, 6), drop(33, 33, 400)] });
+  recovery.act(hauler);
+  assert.deepEqual(hauler.did, ['pickup 33,33', 'moveTo 33,33']);
+});
+
+test('a builder at an empty yard fetches stock, and comes back when energy waits at the yard', () => {
+  const builder = creep('builder', 26, 27);
+  const hauler = creep('hauler', 26, 28, { source: 'west' });
+  const home = rebuilding({ creeps: [builder, hauler], dropped: [drop(33, 33, 400)] });
+  recovery.act(builder);
+  assert.deepEqual(builder.did, ['pickup 33,33', 'moveTo 33,33']);
+  builder.did.length = 0;
+  world.found.dropped.push(drop(home.yard.x, home.yard.y, 400));
+  builder.pos = new RoomPosition(30, 30);
+  recovery.act(builder);
+  assert.equal(builder.did.length, 1);
+  assert.ok(builder.did[0].startsWith('moveTo') && builder.did[0] !== 'moveTo 33,33');
+});

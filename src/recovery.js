@@ -212,8 +212,8 @@ function build(creep, site, yard) {
   else if (!creep.pos.inRangeTo(site, YARD_RANGE)) creep.moveTo(site, { range: YARD_RANGE, reusePath: 10 });
 }
 
-// Gets energy from the nearest stock. Upgraders are slow, so they only do it when nobody else is left who can. Those who
-// are the last to carry anything also mine for themselves. False when there is nothing to do but wait at the yard.
+// Gets energy from the nearest stock, or straight from a source: what a creep mines into its own store doesn't decay.
+// Upgraders are slow, so they only do it when nobody else is left who can. False when there is nothing to do but wait.
 /**
  * @param {Creep} creep
  * @param {RoomPosition} yard
@@ -222,7 +222,7 @@ function fetch(creep, yard) {
   const others = (roles) => creep.room.find(FIND_MY_CREEPS).some((c) => roles.includes(c.memory.role));
   if (creep.memory.role === 'upgrader' && others(['hauler', 'builder', 'harvester'])) return false;
   const stock = creep.pos.findClosestByPath(stocks(creep.room, yard, WORTH_A_TRIP));
-  const source = !stock && !others(['hauler']) && creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
+  const source = !stock && creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
   if (stock) take(creep, stock);
   else if (source) mine(creep, source);
   return Boolean(stock || source);
