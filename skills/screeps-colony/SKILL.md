@@ -21,7 +21,8 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`: 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the raid (2,000 ticks) on each, after every merge. Raid lines have `"scenario":"raid"` | GitHub Actions |
-| Versus workflow | 20,000 ticks against Hivemind, TooAngel, Choreographer and Quorum on maps 1, 2 and 3 after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
+| Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
+| Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
 | Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
@@ -32,6 +33,17 @@ sha=<full commit sha>   # the pull request's head, or a merge commit on main
 gh api "repos/dapperdivers/screeps-colony/commits/$sha/check-runs" --jq '.check_runs[] | "\(.id) \(.name): \(.status) \(.conclusion)"'
 gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[] | select(.title == "Scores") | .message'
 ```
+
+Versus and Duel don't run for your pull request or your merge. Use the latest results on `main`, and say which commit
+they are from, since it can be older than the last merge:
+
+```
+gh run list --repo dapperdivers/screeps-colony --workflow versus.yaml --branch main --status completed --limit 5 \
+  --json headSha,createdAt,event,conclusion      # the same with duel.yaml; then read the notices of a headSha as above
+```
+
+Their notices are titled "Scores" (Versus) and "Duel". A run that says main has not changed played nothing: take the one
+before. What your own change does to the score is the lab's and Compare's job, not theirs.
 
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 The Compare job is green even when the score drops, so never report green as a score.
