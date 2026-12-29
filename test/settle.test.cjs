@@ -649,3 +649,23 @@ test('the second room searches the way to the first one, which lost its spawn, a
   remote.run(second);
   assert.equal(searches, 1);
 });
+
+test('the home that keeps a given room also clears its cores and takes it back from the invaders', () => {
+  const work = (capacity, over, what) => {
+    staffedBy(50, 60, { capacity });
+    for (const home of ['HOME', 'NEXT']) Object.assign(Memory.remote[home].FAR, over);
+    return ['HOME', 'NEXT'].filter((name) => remote.survey(Game.rooms[name])[what].length > 0);
+  };
+  const cored = { core: { x: 5, y: 5, hits: 100000 } };
+  assert.deepEqual(work(550, cored, 'cores'), ['HOME']);
+  assert.deepEqual(work(800, cored, 'cores'), ['NEXT']);
+  const invaders = { taken: true, claimed: false, invaded: true, until: 1010 };
+  assert.deepEqual(work(550, invaders, 'retake'), ['HOME']);
+});
+
+test('of two young homes, one of them not growing, the shorter route decides', () => {
+  assert.deepEqual(staffedBy(50, 60, { level: 2 }, 3), ['HOME']);
+  owned('HOME', { level: 3, found: { structures: [] } }); // no tower: it fortifies
+  Game.time = 2000;
+  assert.deepEqual(staffing(), ['HOME']);
+});
