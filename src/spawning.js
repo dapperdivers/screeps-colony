@@ -39,6 +39,7 @@ function run(room) {
     next.source && { source: next.source },
     away && { home: room.name, room: away.room },
     helping && { home: helping.home, room: helping.room },
+    away && 'pair' in away && { pair: away.pair, ...(away.second && { second: true }) },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
