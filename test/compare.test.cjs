@@ -110,6 +110,21 @@ test('a working tree run that does not finish is a failed result: table, JSON, e
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
 
+test('a side that died from a signal after its RESULT did not finish', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  // Every side writes its RESULT and JSON file; the one at `dies` then crashes.
+  const crashing = (dies) => {
+    const sim = fakeSim([result(2, 100, { ticks: 1500 }), result(2, 100, { ticks: 1500 })], []);
+    let n = 0;
+    return (cmd, args) => ({ ...sim(cmd, args), ...(n++ === dies && { status: null, signal: 'SIGSEGV' }) });
+  };
+
+  assert.equal(await main(['HEAD', '--map', '7'], crashing(1)), 1);
+  assert.match(error.mock.calls.map((c) => c.arguments[0]).join('\n'), /the simulator did not finish \(died from SIGSEGV\)/);
+  await assert.rejects(() => main(['HEAD', '--map', '7'], crashing(0)), /HEAD did not finish/);
+});
+
 test('a ref run that does not finish throws (exit 2) and leaves no temp directory', async (t) => {
   t.mock.method(console, 'error', () => {});
   const jsonFiles = [];

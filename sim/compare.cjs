@@ -224,12 +224,13 @@ function exportRef(ref, dir) {
   return dir;
 }
 
-// Runs a command without blocking, so both sides can run at once. Never rejects: a failure shows in `status`.
+// Runs a command without blocking, so both sides can run at once. Never rejects: a failure shows in `status`, or in
+// `signal` for a process that died from one.
 function run(command, args, options) {
   return new Promise((resolve) => {
     execFile(command, args, options, (err, stdout, stderr) => {
       if (stderr) process.stderr.write(stderr);
-      resolve({ status: err ? err.code : 0, stdout });
+      resolve({ status: err ? err.code : 0, signal: err && err.signal, stdout });
     });
   });
 }
@@ -240,11 +241,13 @@ function duelResult({ ticks, closedTicks, remoteRaids, sides: [ours] }) {
   return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks };
 }
 
+const howItEnded = ({ status, signal }) => (signal ? `died from ${signal}` : `exit ${status}`);
+
 // Returns null if the duel did not finish.
 async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, ticks, spawn) {
   const game = await spawn(process.execPath, duelSim().playArgs(srcDir, theirs, { ticks, map, safe }, jsonFile), { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (game.status || !fs.existsSync(jsonFile)) {
-    console.error(`${label}: the duel did not finish (exit ${game.status})`);
+  if (game.status || game.signal || !fs.existsSync(jsonFile)) {
+    console.error(`${label}: the duel did not finish (${howItEnded(game)})`);
     return null;
   }
   const played = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
@@ -260,8 +263,9 @@ async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserve
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
-  if (!resultLine || !fs.existsSync(jsonFile)) {
-    console.error(`${label}: the simulator did not finish (exit ${sim.status})`);
+  // A signal after the RESULT line is a crash in the shutdown: never a pass.
+  if (sim.signal || !resultLine || !fs.existsSync(jsonFile)) {
+    console.error(`${label}: the simulator did not finish (${howItEnded(sim)})`);
     return null;
   }
   console.log(`${label} ${resultLine}`);
