@@ -16,6 +16,17 @@ function loadModules(dir) {
   return modules;
 }
 
+// The most ticks a start can be late. A colony that is 50 ticks late fails the check "dead for 50 ticks" of run.cjs.
+const MAX_LATE = 30;
+
+// The modules of a bot that does nothing in the first `late` ticks of the game (the first tick is 1): another start of the
+// same code. Its own `main` keeps running under another name.
+function lateModules(modules, late) {
+  if (!late) return modules;
+  const main = `const colony = require('late_main');\nmodule.exports.loop = () => { if (Game.time > ${late}) colony.loop(); };\n`;
+  return { ...modules, late_main: modules.main, main };
+}
+
 // One closed room with two sources and some walls: small, fast and the same every run.
 async function buildRoom(world, room) {
   const terrain = new TerrainMatrix();
@@ -108,7 +119,7 @@ async function buildMap(world, map) {
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false, contest = null, split = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false, contest = null, split = false, late = 0 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
@@ -119,7 +130,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     else await buildRoom(server.world, ROOM);
     const spawn = map ? map.spawn : { x: 25, y: 25 };
     // 20 CPU: what an account without a CPU unlock gets on the official server.
-    const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: loadModules(src) });
+    const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: lateModules(loadModules(src), late) });
     // A real account lists the rooms it owns, and the engine counts them before a claim. The mockup leaves the list out,
     // so claimController throws. The engine adds and removes rooms from then on.
     const { db } = await server.world.load();
@@ -143,4 +154,4 @@ function stopColony(server) {
   server.stop();
 }
 
-module.exports = { ROOM, addContest, addLapse, buildMap, lapseLeft, loadModules, rivalTakes, startColony, stopColony };
+module.exports = { MAX_LATE, ROOM, addContest, addLapse, buildMap, lapseLeft, lateModules, loadModules, rivalTakes, startColony, stopColony };
