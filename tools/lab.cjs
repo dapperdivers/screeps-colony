@@ -283,11 +283,14 @@ function labFile(sha) {
 
 const checkRuns = (sha) => JSON.parse(gh(`repos/${REPO}/commits/${sha}/check-runs?per_page=100`)).check_runs;
 
+// The checks of a lab's own jobs. A push also gets the skipped one of the nightly sweep, which says nothing.
+const labRuns = (runs) => runs.filter((r) => r.name === 'Plan' || r.name === 'Lab result' || r.name.startsWith('Map '));
+
 // What the check runs of a variant's commit say: its state, the notice once it has finished, its map jobs for the
 // numbers, and when those that run or ran had started. A queued check run has a `started_at` too, the time it was
 // created, so it doesn't count.
 function status(runs, notice) {
-  const newest = [...runs].sort((a, b) => b.id - a.id);
+  const newest = labRuns(runs).sort((a, b) => b.id - a.id);
   const started = newest
     .filter((r) => r.name.startsWith('Map ') && (r.status === 'in_progress' || r.status === 'completed') && !['cancelled', 'skipped'].includes(r.conclusion))
     .map((r) => Date.parse(r.started_at))
@@ -295,10 +298,11 @@ function status(runs, notice) {
   const cancelled = newest.some((r) => r.conclusion === 'cancelled');
   const run = newest.find((r) => r.name === 'Lab result');
   if (!run) {
-    const any = runs.some((r) => r.name === 'Plan' || r.name.startsWith('Map '));
-    const over = runs.length && runs.every((r) => r.status === 'completed');
+    if (!newest.length) return { state: 'waiting for GitHub to start it', started };
+    // After a Plan that passed come the maps and the result, even where GitHub has not made their checks yet.
+    const over = newest.every((r) => r.status === 'completed') && newest.some((r) => r.conclusion !== 'success');
     if (over) return { state: cancelled ? 'cancelled' : 'finished without a result: read its check runs', started };
-    return { state: any ? 'running' : 'waiting for GitHub to start it', started };
+    return { state: 'running', started };
   }
   if (run.status !== 'completed') return { state: 'running', started };
   if (run.conclusion === 'cancelled') return { state: 'cancelled', started };
@@ -480,9 +484,9 @@ async function clean(issue) {
   let left = stopped;
   while (left.length) {
     left = left.filter((r) => {
-      const old = checkRuns(r.sha);
+      const old = labRuns(checkRuns(r.sha));
       // An old commit without any check run has nothing to cancel once the new one has its own.
-      return old.length ? !old.every((c) => c.status === 'completed') : !checkRuns(r.stop).length;
+      return old.length ? !old.every((c) => c.status === 'completed') : !labRuns(checkRuns(r.stop)).length;
     });
     if (!left.length || Date.now() > until) break;
     await sleep(POLL_MS / 2);

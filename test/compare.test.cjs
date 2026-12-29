@@ -441,6 +441,26 @@ test('one map prints a notice for the lab, several maps print none', async (t) =
   assert.deepEqual(notices(await printed(t, ['HEAD'], [1, 2, 3, 4].map(() => result(2, 100)))), []);
 });
 
+test('alone plays only the working tree and its raid, says so in the notice, and never leaves out the base energy', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alone-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'out.json');
+  for (const [head, code, energy] of [[result(2, 100), 0, 300], [null, 1, 0]]) {
+    const found = await asked(t, ['HEAD', '--map', '1', '--json', out], [head, result(2, 100)], '{"alone":true}');
+    assert.equal(found.code, code);
+    // The variant and its raid, nothing of main.
+    assert.equal(found.runs.length, 2);
+    assert.equal(found.notice.alone, true);
+    assert.equal('main' in found.notice, false);
+    assert.equal(found.notice.variant && found.notice.variant.scores[0], head ? energy : null);
+    const json = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.deepEqual([json.baseEnergy, json.headEnergy, json.head.pass], [0, energy, Boolean(head)]);
+  }
+  assert.throws(() => parseArgs([], '{"alone":true}'), /alone.*--map/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"alone":true,"scenario":"duel","bot":"tooangel"}'), /duel/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"alone":1}'), /true or false/);
+});
+
 test('the notice has the decay, and what the run added to the storage', async (t) => {
   const kept = (storage, decayPerTick) => result(4, 100, { level: 4, controllerPerTick: 1, storage, storageStart: 50000, decayPerTick });
   const lines = await printed(t, ['HEAD', '--map', '1'], [kept(50000, 6.1), kept(47500, 4.2)]);
