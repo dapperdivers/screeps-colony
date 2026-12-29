@@ -783,6 +783,9 @@ function nextCreep(remote, capacity) {
       .sort((a, b) => a.lapsesIn - b.lapsesIn)[0];
   if (thin) return { role: 'reserver', room: thin.room, body: reserver };
   const spare = spread();
+  // One more room at a time, because its bigger creeps have to be paid for before they pay back.
+  const starts = capacity >= RESERVE_CAPACITY && !reservations.some((r) => r.starting);
+  const startable = starts ? reservations.filter((r) => !r.active && r.allowed) : [];
   for (const { id, room, distance, rate, miners, carry } of sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
@@ -791,13 +794,14 @@ function nextCreep(remote, capacity) {
     }
     const body = haulerFor(capacity, distance, rate, carry, spare);
     if (body) return { role: 'remoteHauler', room, source: id, body };
+    // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
+    // time per energy than another source does.
+    if (!remote.far.has(room) && sources.filter((s) => s.room === room).pop().id === id && startable.some((r) => r.room === room)) {
+      return { role: 'reserver', room, body: reserver };
+    }
   }
-  // Everything is staffed. One more room at a time, because its bigger creeps have to be paid for before they pay back.
-  if (capacity < RESERVE_CAPACITY || reservations.some((r) => r.starting)) return null;
-  // The neighbor with the most sources first, then by distance. The rooms behind them come after: nobody races us there.
-  const offers = (room) => (remote.far.has(room) ? 0 : sources.filter((s) => s.room === room).length);
-  const startable = reservations.filter((r) => !r.active && r.allowed);
-  for (const { room } of [...sources].sort((a, b) => offers(b.room) - offers(a.room))) {
+  // Everything is staffed: the rooms behind the neighbors, where nobody races us, and then those of a young home.
+  for (const { room } of sources) {
     if (startable.some((r) => r.room === room)) return { role: 'reserver', room, body: reserver };
   }
   const given = startable.find((r) => r.given);
