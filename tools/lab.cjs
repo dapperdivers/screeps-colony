@@ -78,6 +78,24 @@ function numberCells({ lab, numbers = [] }) {
 
 const total = (values) => values.reduce((a, b) => a + b, 0);
 
+// The columns of the market and of cut ticks, which a table has only when some variant has them: [head, key, has].
+const EXTRA_COLUMNS = [
+  ['compound bought', 'compoundBought', Number.isFinite],
+  ['compound used', 'compoundUsed', Number.isFinite],
+  ['energy traded', 'energyTraded', Number.isFinite],
+  ['cut ticks', 'cutTicks', (value) => value > 0],
+];
+
+// Sums over the maps, with main's in brackets, as numberCells.
+function extraCells({ lab, numbers = [] }, columns) {
+  const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
+  return columns.map(([, key]) => {
+    const [variant, main] = ['variant', 'main'].map((side) => all.map((m) => m && m[side] && m[side][key]));
+    if (!all.length || ![...variant, ...main].every(Number.isFinite)) return '-';
+    return `${n(Math.round(total(variant)))} (${n(Math.round(total(main)))})`;
+  });
+}
+
 // How far apart the runs of one side are: the sample variance.
 const variance = (values) => total(values.map((v) => (v - total(values) / values.length) ** 2)) / (values.length - 1);
 
@@ -127,6 +145,8 @@ function table(rows) {
   const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
   const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'error', 'clear', 'healthy', 'better', 'raid energy', 'actions/tick', 'moves/tick', 'mean CPU', 'bucket min', 'low bucket ticks', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks', 'cores killed', 'core ticks', 'spawn busy', 'remote hauler parts', 'ticks ours', 'ticks others', 'rooms lost'];
+  const extra = EXTRA_COLUMNS.filter(([, key, has]) => done.some(({ numbers = [] }) => numbers.some((m) => m && [m.main, m.variant].some((side) => side && has(side[key])))));
+  head.push(...extra.map(([title]) => title));
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
   const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
@@ -138,7 +158,7 @@ function table(rows) {
       return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
     };
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy ? 'yes' : 'NO', `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant)];
+    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy ? 'yes' : 'NO', `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra)];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();

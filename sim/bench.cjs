@@ -6,12 +6,13 @@
 // the free neighbor reserved by the other player (`"reserved"`), and one more
 // on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`), and RICH_SEED, the same map every day, whose neighbors offer more than the
 // colony can use (`"rich"`). Then LEVEL_SEED poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow: the wide maps of the fixed seeds from level
-// WIDE_LEVEL and runs that start at each of LEVELS on one map, LEVEL_TICKS long, one from STOCK_LEVEL with a terminal full of STOCK (`"stock"`), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map (fixed
+// WIDE_LEVEL and runs that start at each of LEVELS on one map, LEVEL_TICKS long, one from STOCK_LEVEL with a terminal full of STOCK (`"stock"`), one from there that has to buy it at MARKET with a book of BOOK (`"market"`, sim/market.cjs), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map (fixed
 // at RAID_TICKS, whatever ticks are asked for). Prints one RESULT line per run. Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have finished, if any of them fails.
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { parseMarket, prices } = require('./market.cjs');
 
 const TICKS = 20000;
 const RAID_TICKS = 2000;
@@ -25,6 +26,8 @@ const CONTEST_FROM = 6700; // the tick from which the rival of the contest line 
 const CORES_FROM = 500; // the tick from which invader cores take the neighbors, on LEVEL_SEED from WIDE_LEVEL (#51)
 const STOCK_LEVEL = 6;
 const STOCK = 'GH'; // the cheapest compound that boosts upgraders (#181)
+const MARKET = 'GH=9.15'; // the price the market line sells the compound at (#188)
+const BOOK = 1000; // worse orders per resource there: more slow the simulator down
 const FIXED_SEEDS = ['1', '2', '3'];
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
@@ -33,11 +36,11 @@ const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0
 // Each run gets its own process, so a crash on one cannot stop the others. Its output is
 // printed in one piece when it ends, so runs living side by side don't mix.
 function runMap(job, start = spawn) {
-  const { seed, ticks, raid, level, wide, poor, reserved, contest, cores, rich, gcl, stock } = job;
-  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(reserved ? ['--reserved'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
+  const { seed, ticks, raid, level, wide, poor, reserved, contest, cores, rich, gcl, stock, market, book } = job;
+  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(reserved ? ['--reserved'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
   return new Promise((resolve) => {
     const sim = start(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
-    let output = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
+    let output = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
     sim.stdout.on('data', (chunk) => (output += chunk));
     sim.on('error', (err) => console.error(err.message));
     sim.on('close', (code) => {
@@ -45,7 +48,7 @@ function runMap(job, start = spawn) {
       if (rich) output = output.replace(/^RESULT \{/m, 'RESULT {"rich":true,');
       const line = output.split('\n').slice(0, -1).find((l) => l.startsWith('RESULT '));
       if (!line) {
-        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(level && { level }), ...(stock && { stock }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
+        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(level && { level }), ...(stock && { stock }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(crashed)}\n`;
       }
       process.stdout.write(output);
@@ -68,6 +71,7 @@ async function main(ticks, maps = seeds(), start = spawn) {
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, stock: STOCK },
+    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, market: MARKET, book: BOOK },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
   ];

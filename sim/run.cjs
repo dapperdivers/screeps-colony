@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
@@ -16,6 +16,8 @@
 // --cores, with --map, puts an invader core into one neighbor after the other from that tick of the run on, one every 500 ticks.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --stock, from level 6 on, starts the run with a terminal and a lab, and that compound in the terminal (sim/level.cjs).
+// --market, with --map and from level 5 on, gives a neighbor room an NPC terminal that sells those compounds and buys
+// energy, and --book adds worse orders (sim/market.cjs). Not with --stock.
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
@@ -36,6 +38,7 @@ if (wantsParent(process.env)) {
   return;
 }
 const levels = require('./level.cjs');
+const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { bucketOk, startMeter } = require('./meter.cjs');
@@ -115,13 +118,28 @@ if (args.includes('--stock')) {
     process.exit(2);
   }
 }
+let market = null;
+let book = 0;
+if (args.includes('--market') || args.includes('--book')) {
+  try {
+    if (args.includes('--market')) {
+      market = markets.parseMarket(opt('--market'), level);
+      if (args.includes('--stock')) throw new Error('--market and --stock cannot be combined');
+      if (seed === null) throw new Error('--market needs --map: the default room has no neighbors');
+    }
+    if (args.includes('--book')) book = markets.parseBook(opt('--book'), market);
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
+}
 let gcl = null;
 if (args.includes('--gcl')) {
   try {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -182,7 +200,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, rival: poorRival, rooms, leftovers: left } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split, late, leftovers });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split, late, leftovers });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -190,8 +208,13 @@ async function main() {
   try {
     const warmed = level || (chosen && chosen.level); // the level the warm-up is played at
     if (stock) await levels.wantStock(server, bot, ROOM, stock);
+    if (market) await markets.wantMarket(server, bot, ROOM, level);
     if (warmed) await levels.warmUp(server, ROOM, warmed);
     if (stock) await levels.fillStock(server, ROOM, stock, ticks, levels.isOwn(src));
+    if (market) {
+      await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src) });
+    }
+    const compoundAtStart = market || stock ? await markets.compoundInRooms(server, rooms) : 0;
     const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
     const cores = coresFrom && (await addCores(server, seed, neighborsOf(rooms), Number(coresFrom)));
@@ -206,6 +229,7 @@ async function main() {
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1 });
     const started = Date.now();
+    const cutBefore = bucket.cutTicks; // the warm-up's don't count
     for (let i = 1; i <= ticks; i++) {
       if (i === ticks) energyScored = await levels.energySpent(server, bot);
       await server.tick();
@@ -233,6 +257,8 @@ async function main() {
     for (const name of rooms) {
       owned += (await server.world.roomObjects(name)).filter((o) => o.type === 'controller' && o.user === bot.id).length;
     }
+    const trade = market ? await markets.deals(server, bot) : null;
+    const compoundUsed = market || stock ? compoundAtStart + (trade ? trade.compoundBought : 0) - (await markets.compoundInRooms(server, rooms)) : null;
     const result = {
       ...(seed !== null && { seed }),
       ...(wide && { wide }),
@@ -245,6 +271,8 @@ async function main() {
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(level && { level }),
       ...(stock && { stock }),
+      ...(market && { market: true, prices: markets.prices(market) }),
+      ...(book && { book }),
       ...(gcl && { gcl }),
       ...(late && { late }),
       ticks,
@@ -256,6 +284,9 @@ async function main() {
       ...meter.result(),
       maxDeadTicks,
       errors: errors.length,
+      cutTicks: bucket.cutTicks - cutBefore,
+      ...trade,
+      ...(compoundUsed !== null && { compoundUsed }),
       // Hits of every container that stands at the end, to see whether repairs keep up. A new one has 250,000.
       containers: objects.filter((o) => o.type === 'container').map((o) => o.hits),
       controllerPerTick: Number(((energyAtEnd - energyAtStart) / ticks).toFixed(3)),
@@ -277,6 +308,7 @@ async function main() {
       'dead for 50 ticks': maxDeadTicks < 50,
       'CPU bucket empty': bucketOk(result.bucketMin),
       errors: errors.length === 0,
+      'tick cut off': result.cutTicks === 0,
     };
     // A colony that starts above level 1 has not proved anything by its level.
     if (level) checks['no upgrading at the end'] = energyAtEnd > energyBeforeLast;

@@ -59,6 +59,7 @@ same three play again with `--reserved`, with `"reserved":true` too and a `map <
 Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines,
 one from level 6 with `--stock GH`, with `"stock":"GH"` too and a `map 1 level 6 stock GH` heading,
+one from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` too and a `map 1 level 6 market` heading,
 and one from level 4 with `--cores 500`, with `"cores":true` too and a `map 1 level 4 cores` heading.
 Last is the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
 `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
@@ -67,7 +68,7 @@ Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--
 After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
 `map 20261228 rich` heading. It plays every day, also when today's map is the same one. It is the one to compare with
 older results; the rich line with `"gcl"` is another run.
-An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `gcl`, `poor`, `rich` or `cores`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich` or `cores`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map
@@ -155,6 +156,8 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
   A run whose `bucketMin` is below 1,000 fails (`CPU bucket empty`), whatever it scores.
 - What still depends on the machine: `cpuMean`, `cpuMax`, `seconds`, and a tick that the engine cuts because its real time
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
+- `cutTicks`: ticks of the run that the engine cut because their time ran out, so `Memory.stats` was not written. A run
+  with one fails (`tick cut off`).
 - `spawnBusy`: the share of ticks in which the home spawn was making a creep, 0 to 1. `spawnParts`: the body parts it
   made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333. Both come from the
   creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
@@ -194,6 +197,25 @@ another version of the code, such as `main` in `compare`, just plays without the
 A price is no part of this. In the game, `src/market.js` measures the energy per tick that reaches the controller, and
 builds only when a boost would gain at least 4.4 per tick after paying for its compound from that income. It trades for
 buildings that stand while the gain is above 0.
+
+### Start with a market
+
+```
+node sim/run.cjs 5000 --level 6 --map 1 --market GH=9.15 --book 1000
+```
+
+`--market <compound>=<price>[,...]` (`run`, `compare` and `inspect`, with `--map` and `--level` 5 or more, not with
+`--stock`; `"market": "GH=9.15"` in `lab.json`) shows whether a boost pays. After the warm-up a wall tile of a neighbor
+room gets an NPC terminal that sells each compound at its price and buys energy at 1 credit. From level 6 the colony
+starts with its own terminal and lab, as with `--stock`, but with no compound, so it has to trade. `Memory.market` gets
+the income of a grown colony at that level (38.1 energy per tick at 5 and 6, 37.2 at 7, 15 at 8, measured on map 1; a
+poorer map has less), because the warm-up is too short to measure it. `--book <n>` (`"book"` in `lab.json`) adds `n` worse
+orders for energy, the home's mineral, `GH`, `GH2O` and `XGH2O`, always the same ones, spread over the rooms around home.
+The engine knows nothing of terminal connections, so `hasTerminalConnection` is not tested.
+
+`RESULT` has `"market":true`, `prices`, `book`, and from the engine's records of the deals `compoundBought` and
+`energyTraded` (energy sold and the cost of every transfer). `compoundUsed` (also with `--stock`) is what was there at the
+start and bought, less what is left in any store or pile at the end.
 
 ### All levels
 
@@ -266,7 +288,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 

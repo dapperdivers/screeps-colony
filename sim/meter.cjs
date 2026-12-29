@@ -44,7 +44,7 @@ function nextBucket(bucket, limit, actions, creeps) {
  * Makes the bot's CPU bucket repeat. The driver charges it the time the code took, which depends on the machine, so after
  * every tick this sets it from the bot's actions and creeps. A tick that the engine cut because its time ran out keeps
  * the driver's value: an endless loop has no actions and would cost nothing. `afterTick` holds one function, so the one
- * before is kept. Call it once, before the server starts.
+ * before is kept. Call it once, before the server starts. Returns { cutTicks }, the ticks cut so far.
  */
 async function addBucket(server, bot) {
   // Loaded here, because the server sets it up.
@@ -54,6 +54,7 @@ async function addBucket(server, bot) {
   let bucket = cpuAvailable;
   let actions = 0;
   let cut = false;
+  const seen = { cutTicks: 0 };
   config.on('runnerLoopStage', (stage, result) => {
     // A raider and a rival run too. A tick that the engine skipped has no name, and costs no actions.
     if (stage !== 'saveResultStart' || !result || result.username !== bot.username) return;
@@ -65,6 +66,7 @@ async function addBucket(server, bot) {
   server.afterTick = async () => {
     if (before) await before();
     if (cut) {
+      seen.cutTicks++;
       bucket = Math.max(0, Math.min(BUCKET_SIZE, await bot.cpuAvailable));
     } else {
       // Counted by the database, which is much cheaper than reading the creeps.
@@ -75,6 +77,7 @@ async function addBucket(server, bot) {
     actions = 0;
     cut = false;
   };
+  return seen;
 }
 
 /**
