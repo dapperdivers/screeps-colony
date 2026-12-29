@@ -46,8 +46,8 @@ test('variants are listed best first, unfinished ones below', () => {
     { name: 'fast', state: 'done', lab: lab(120000, 20) },
   ]).split('\n');
   assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+error\s+clear\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+bucket min\s+low bucket ticks\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks\s+cores killed\s+core ticks$/);
-  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+-\s+-\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
-  assert.match(out[2], /^slow .* -10%\s+-\s+-\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+-\s+-\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[2], /^slow .* -10%\s+-\s+-\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   assert.match(out[3], /^In brackets: main/);
   assert.equal(out[4], 'pending: running');
 });
@@ -132,7 +132,7 @@ test('storage and decay are means with main in brackets, and older notices witho
   };
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [with101(1, 3000, 4), with101(2, -1000, 5)] };
   assert.match(table([row]).split('\n')[1], /0 \(3,000\)\s+1,000 \(0\)\s+4\.5 \(6\)\s+-\s+-\s+-$/);
-  assert.match(table([{ ...row, numbers: [with101(1, 3000, 4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /0 \(3,000\)\s+-\s+-\s+-$/);
+  assert.match(table([{ ...row, numbers: [with101(1, 3000, 4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /0 \(3,000\)\s+-\s+-\s+-\s+-\s+-$/);
 });
 
 test('a duel names the bot in the ticks column, and the maps where main lost its spawn too', () => {

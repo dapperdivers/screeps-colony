@@ -290,6 +290,21 @@ test('a wide run has its own heading, and says it was wide when it crashes', asy
   assert.ok(printed.includes('map 2 level 4 wide\nRESULT {"seed":"2","wide":true,"level":4,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
+test('the run with invader cores has its own heading, and says so when it crashes', async (t) => {
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  const fakeSpawn = (cmd, args) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
+    setImmediate(() => {
+      if (!args.includes('--cores')) child.stdout.emit('data', 'RESULT {"pass":true}\n');
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  assert.equal(await main(100, ['1'], fakeSpawn), 1);
+  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.ok(printed.includes('map 1 level 4 cores\nRESULT {"seed":"1","cores":true,"coresFrom":500,"level":4,"ticks":5000,"pass":false,"crashed":true}\n'));
+});
+
 test('the bench runs the long runs first and the raid on every map last, at a fixed length', async (t) => {
   t.mock.method(process.stdout, 'write', () => true);
   const runs = [];

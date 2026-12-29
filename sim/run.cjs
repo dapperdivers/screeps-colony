@@ -215,7 +215,7 @@ async function main() {
       ...(rival && { contest, rivalFrom: rival.rivalFrom }),
       ...(split && { split }),
       ...(leftovers && { leftovers: left }),
-      ...(cores && { cores: Number(coresFrom), ...cores.result() }),
+      ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(level && { level }),
       ...(gcl && { gcl }),
       ...(late && { late }),

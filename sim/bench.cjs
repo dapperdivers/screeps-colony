@@ -43,7 +43,7 @@ function runMap(job, start = spawn) {
       if (rich) output = output.replace(/^RESULT \{/m, 'RESULT {"rich":true,');
       const line = output.split('\n').slice(0, -1).find((l) => l.startsWith('RESULT '));
       if (!line) {
-        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores }), ...(rich && { rich }), ...(level && { level }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
+        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(level && { level }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(crashed)}\n`;
       }
       process.stdout.write(output);
