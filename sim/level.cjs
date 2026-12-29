@@ -146,4 +146,4 @@ async function energySpent(server, bot) {
   return (await server.common.storage.db.users.findOne({ _id: bot.id })).gcl;
 }
 
-module.exports = { RECENT, STOCKS, STORAGE_START, WARM_UP, energySpent, fillStock, finish, isOwn, parseGcl, parseLevel, parseStock, setGcl, setLevel, standing, wantStock, warmUp };
+module.exports = { RECENT, STOCKS, STOCK_LEVEL, STORAGE_START, WARM_UP, energySpent, fillStock, finish, isOwn, parseGcl, parseLevel, parseStock, setGcl, setLevel, standing, wantStock, warmUp };

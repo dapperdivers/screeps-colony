@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O]]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
+const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { fillStock, parseStock, wantStock, parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
@@ -321,6 +322,8 @@ async function main(args) {
   let cores = null;
   let gcl = null;
   let stock = null;
+  let market = null;
+  let book = null;
   let every = null;
   try {
     for (let i = 0; i < args.length; i++) {
@@ -342,6 +345,8 @@ async function main(args) {
       }
       else if (args[i] === '--gcl') gcl = parseGcl(args[++i]);
       else if (args[i] === '--stock') stock = args[++i] || '';
+      else if (args[i] === '--market') market = args[++i] || '';
+      else if (args[i] === '--book') book = args[++i] || '';
       else if (args[i] === '--every') {
         if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--every needs a whole number of ticks, 1 or more');
         every = Number(args[i]);
@@ -349,6 +354,12 @@ async function main(args) {
       else throw new Error(`can't use ${args[i]}`);
     }
     if (stock !== null) parseStock(stock, level);
+    if (market !== null) {
+      market = markets.parseMarket(market, level);
+      if (stock !== null) throw new Error('--market and --stock cannot be combined');
+      if (seed === null) throw new Error('--market needs --map: the default room has no neighbors');
+    }
+    if (book !== null) book = markets.parseBook(book, market);
     if (wide && seed === null) throw new Error('--wide needs --map: the default room has no neighbors');
     if (poor && seed === null) throw new Error('--poor needs --map: the default room has no neighbors');
     if (cores && seed === null) throw new Error('--cores needs --map: the default room has no neighbors');
@@ -360,14 +371,16 @@ async function main(args) {
     if (contest && seed === null) throw new Error('--contest needs --map: the default room has no neighbors');
     if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--every n]`);
     return 2;
   }
   const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, reserved, lapse, contest, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (stock) await wantStock(server, bot, ROOM, stock);
+    if (market) await markets.wantMarket(server, bot, ROOM, level);
     if (level) await warmUp(server, ROOM, level);
     if (stock) await fillStock(server, ROOM, stock, ticks, true);
+    if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true });
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
     if (contest && !poor) addRival(server, bot, neighborsOf(rooms), contest);

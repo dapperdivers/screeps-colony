@@ -261,9 +261,9 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     if (map) await addInvaders(server, seed);
     if (map && map.lapse) addLapse(server, map.lapse);
     const rival = map && map.contest ? addContest(server, map.contest, contest) : null;
-    await addBucket(server, bot);
+    const bucket = await addBucket(server, bot);
     await server.start();
-    return { server, bot, errors, rival, leftovers: left, rooms: map ? Object.keys(map.rooms) : [ROOM] };
+    return { server, bot, errors, bucket, rival, leftovers: left, rooms: map ? Object.keys(map.rooms) : [ROOM] };
   } catch (err) {
     stopColony(server);
     throw err;
