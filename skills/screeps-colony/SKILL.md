@@ -173,6 +173,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 ## The numbers that decide most designs
 
+- A second spawn at level 7 (#195; 20,000 ticks, `"level": 7`). Always used: wide +30.8%, not wide -5.4%, two rooms +8.9%
+  at a `bucketMin` of 4,316; a third at level 8 gave nothing over two. Built and used only while the first is busy
+  (`shortOfTime`): at 85% over 1,000 ticks wide +12.5%, not wide -2.3% (bursts built it on map 2), two rooms -2.3%; at
+  92% over 1,500 ticks (in `src/`) wide +16.0%, not wide 0.0%, two rooms -1.6% with map 2 -7% (one start), `bucketMin`
+  8,410. One start said +24.1% wide at 85%, three said +12.5%.
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
