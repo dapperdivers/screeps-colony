@@ -560,3 +560,14 @@ test('a record of an older version has one income, and the next window joins it'
   w.after(28);
   assert.deepEqual([w.known().incomes.length, w.known().income], [2, 38]);
 });
+
+test('lab and terminal are low with less than two upgraders’ compound, and never without a compound to buy', () => {
+  const low = (terminal, lab, price = 10) => {
+    const w = world([order('sell', 'GH', price), order('buy', 'energy', 1)], { terminal, lab });
+    w.check();
+    return market.low(w.room, w.terminal);
+  };
+  assert.equal(low({ energy: 0, GH: 100 }, { GH: 259 }), true);
+  assert.equal(low({ energy: 0, GH: 100 }, { GH: 260 }), false);
+  assert.equal(low({ energy: 0 }, {}, 30), false); // too dear: nothing is bought
+});

@@ -194,6 +194,12 @@ test('the terminal gets energy when nothing is hungry, then not again until that
   assert.deepEqual(supplying({ pile: 1000, terminal: { energy: 300 } }).did, ['move', 30]);
 });
 
+test('no rest while lab and terminal have less than two upgraders’ compound', () => {
+  const rested = () => ({ known: { energy: 13000, rest: 1e9, compound: 'GH' } });
+  assert.deepEqual(supplying({ lab: { GH: 100, energy: 600 } }, rested()).did, ['transfer', 'terminal', 'energy', 200]);
+  assert.deepEqual(supplying({ lab: { GH: 360, energy: 600 } }, rested()).did, ['move', 30]);
+});
+
 test('energy for the terminal counts as used by the upgraders only while they could miss it', () => {
   const taken = (pile) => supplying({ hungry: false, pile }, { known: { energy: 13000, from: { time: 1, used: 500 } } }).known.from.used;
   assert.deepEqual([taken(0), taken(999), taken(1000)], [700, 700, 500]);
