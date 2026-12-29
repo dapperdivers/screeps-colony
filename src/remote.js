@@ -1,8 +1,8 @@
 // Mines the sources of neighbor rooms. A scout finds them once; then each gets one miner and enough haulers for its
 // distance, nearest source first. Everything known about these rooms is in Memory.remote[home], because a room without
 // a creep in it can't be seen.
-// From level 4 on, or 3 where the neighbors offer little, the rooms behind them are mined too. Such a record keeps `via`, the neighbor on the way, and
-// is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
+// From level 4 on, 3 where the neighbors offer little and 2 where they offer nothing, the rooms behind them are mined too. Such a record keeps `via`,
+// the neighbor on the way, and is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
@@ -15,6 +15,7 @@ const MIN_CAPACITY = 300; // energy capacity at which the home room can afford r
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
 const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined too
 const POOR_FAR_LEVEL = 3; // and from here on where the neighbors have few sources to offer
+const NONE_FAR_LEVEL = 2; // and from here on where they have none: before level 3 there is nothing else to mine
 const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
@@ -194,14 +195,26 @@ function growing(room) {
 function farLevel(rooms, near) {
   if (!near.every((name) => rooms[name]?.seen)) return FAR_LEVEL;
   const free = near.filter((name) => !rooms[name].taken).reduce((n, name) => n + Object.keys(rooms[name].sources || {}).length, 0);
+  if (free === 0) return NONE_FAR_LEVEL;
   return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
+}
+
+// Whether a room behind a neighbor is mined, `from` being what farLevel() gives. One with a known source stays so: a
+// reservation next door that lapses raises that level again, and would leave the room and its creeps behind.
+/**
+ * @param {Room} room the home
+ * @param {number} from
+ * @param {any} record
+ */
+function farOpen(room, from, record) {
+  return room.controller.level >= from || Object.keys(record.sources || {}).length > 0;
 }
 
 // Whether the neighbors are known to offer little. A room without exits has none to judge by.
 /** @param {string} home */
 function poorNeighbors(home) {
   const near = Object.values(Game.map.describeExits(home) || {});
-  return near.length > 0 && farLevel(roomsOf(home), near) === POOR_FAR_LEVEL;
+  return near.length > 0 && farLevel(roomsOf(home), near) < FAR_LEVEL;
 }
 
 // Whether the extensions should come first, only while safe mode lasts. At level 2 they do once the neighbors are known
@@ -245,24 +258,26 @@ function run(room) {
   const rooms = roomsOf(room.name);
   const near = Object.values(Game.map.describeExits(room.name) || {});
   for (const name of near) rooms[name] = rooms[name] || { scouts: 0 };
-  if (room.controller.level >= farLevel(rooms, near)) {
-    for (const via of near) {
-      if (!rooms[via].seen) continue;
-      for (const name of Object.values(Game.map.describeExits(via) || {})) {
-        if (name === room.name || near.includes(name)) continue;
-        const record = (rooms[name] = rooms[name] || { scouts: 0, via });
-        // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
-        if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
-      }
+  const listFrom = farLevel(rooms, near);
+  for (const via of near) {
+    if (!rooms[via].seen) continue;
+    for (const name of Object.values(Game.map.describeExits(via) || {})) {
+      if (name === room.name || near.includes(name)) continue;
+      if (!rooms[name] && room.controller.level < listFrom) continue;
+      const record = (rooms[name] = rooms[name] || { scouts: 0, via });
+      if (!farOpen(room, listFrom, record)) continue;
+      // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
+      if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
     }
   }
   for (const name in rooms) if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
   // The planner has its own heavy tick.
   if (lastSearch === Game.time || Game.time % 50 === 0) return;
   // The ways of the scouts come first: none is ordered without one.
-  if (room.controller.level >= farLevel(rooms, near) && room.find(FIND_MY_SPAWNS).length > 0) {
+  if (room.find(FIND_MY_SPAWNS).length > 0) {
+    const from = farLevel(rooms, near); // what was just looked at may have changed it
     for (const name in rooms) {
-      if (!wantsWay(room.name, rooms, name)) continue;
+      if (!farOpen(room, from, rooms[name]) || !wantsWay(room.name, rooms, name)) continue;
       lastSearch = Game.time;
       return findWay(room, rooms, name);
     }
@@ -492,7 +507,7 @@ function survey(room) {
   for (const name in rooms) {
     const record = rooms[name];
     if (record.via) {
-      if (room.controller.level < farFrom || shut(rooms, record)) continue;
+      if (!farOpen(room, farFrom, record) || shut(rooms, record)) continue;
       far.add(name);
     }
     // The other home's room is only looked at again after hostiles, as the way to others may cross it.

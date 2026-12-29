@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, three poor ones and one contest, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
+npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -49,7 +49,8 @@ it, so the game's invaders can come there too. The same seed always gives the sa
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. It starts the
 runs in the order of the paragraphs below, the long ones first, and prints each line when its run ends.
 The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. Then come the maps from level 1, and seeds 1, 2 and 3 with
-`--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading.
+`--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. The
+same three play again with `--reserved`, with `"reserved":true` too and a `map <seed> poor reserved` heading.
 Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
 Last is the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
