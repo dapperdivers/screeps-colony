@@ -198,12 +198,14 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
-- More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks, #148; not in `src/`): a second row of four, fed by
-  `transfer` from the first and ordered at 1,800 waiting, gave +2.2% (means of starts 0, 3 and 7: 612,380 against 599,405). At 1,000
-  waiting its one start gave +4.1%, but close relatives -1.6% to +3%: one start says little here. Also one start each: 8 `WORK` with 12
-  extensions +0.5%, with a second row -1.1% to -2.3%, a second drop spot -1.4% (-0.8% with 1,000 waiting). Early in level 4 more `WORK`
-  pays (8 `WORK`: +8% in 5,000 ticks from level 4, +4.7% in 12,000). In `inspect` 5,000 then lay at the neighbor sources while the
-  container ran empty at times, so the haulers look like the next limit.
+- More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks; #148 and #153, not in `src/`): a second row of
+  four, fed by `transfer` from the first. Means of starts 0, 3 and 7, ordered at 1,000 waiting: rich +3.3% (619,287), maps 1 to 3
+  -0.8%, poor -1.8%. Ordered only when the second room and the neighbors want nothing: at 1,000 +3.8%, -0.6%, -1.8%; at 1,800
+  +4.2%, -0.05%, -1.3% (error 0.6%, 0.35%, 1.1%), so it did not ship. A second-row order only while income covers its `WORK`
+  changed nothing on the poor maps. A reserver before the home upgraders lost (-1.9% rich, -0.5% maps 1 to 3). One start says
+  little here. Also one start each: 8 `WORK` with 12 extensions +0.5%, with a second row -1.1% to -2.3%, a second drop spot -1.4%.
+  Early in level 4 more `WORK` pays (+8% in 5,000 ticks from level 4). In `inspect` 5,000 then lay at the neighbor sources while
+  the container ran empty at times, so the haulers look like the next limit.
 - A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
   has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
   source gave +17%, and helping until level 3 lost.
