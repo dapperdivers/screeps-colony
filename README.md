@@ -42,6 +42,10 @@ again within 3,000 ticks (with a new spawn) or 1,500 ticks. `--scenario wipe-lat
 four maps, in CI only; `wipe-late` must also have its spawn within 600 ticks on maps 1, 2 and 3, and only reports the
 default room.
 
+`--scenario wipe-second` needs `--map` and 3,800 ticks. It plays `--level 4 --gcl 2 --wide`, and 200 ticks after the first
+spawn of the second room stood it removes that room's spawn, extensions and creeps. It fails unless a spawn stands there
+again within 2,000 ticks. `npm test` plays it on map 1, in CI only.
+
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. Each of those has one more exit to an empty room behind

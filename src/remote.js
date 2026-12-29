@@ -282,10 +282,16 @@ function run(room) {
       return findWay(room, rooms, name);
     }
   }
+  const old = (plan) => !plan.made || Game.time >= plan.made + ROUTE_AGE;
   for (const name in rooms) {
+    if (stranded(rooms, name) && old(rooms[name].controller)) {
+      const spawn = room.find(FIND_MY_SPAWNS)[0];
+      if (!spawn) continue;
+      lastSearch = Game.time;
+      return search(room, name, rooms[name].controller, spawn.pos, rooms[name].via);
+    }
     if (closed(rooms, rooms[name])) continue;
     const { sources, controller, via } = rooms[name];
-    const old = (plan) => !plan.made || Game.time >= plan.made + ROUTE_AGE;
     const source = Object.values(sources).find(old);
     if (source) {
       lastSearch = Game.time;
@@ -297,6 +303,18 @@ function run(room) {
       return search(room, name, controller, spawn.pos, via);
     }
   }
+}
+
+// A room of ours that lost its spawn, and no way to its controller is known here: it was the home that claimed this one,
+// so none was ever searched. Its settlers need one (settle.js).
+/**
+ * @param {Record<string, any>} rooms
+ * @param {string} name
+ */
+function stranded(rooms, name) {
+  const { controller } = rooms[name];
+  if (!controller || controller.distance || !owned(name) || !passable(rooms, name)) return false;
+  return Game.rooms[name].find(FIND_MY_SPAWNS).length === 0;
 }
 
 // Whether to search the way of a scout: for a room behind a neighbor that needs one. An old way is searched again, but

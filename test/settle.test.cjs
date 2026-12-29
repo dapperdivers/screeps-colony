@@ -257,7 +257,7 @@ test('home\'s miners in the claimed room are counted, and what home can\'t pay f
   assert.equal(wish(), null);
 });
 
-test('no settlers without bucket, past hostiles, or once the spawn stands, even if it is lost later', () => {
+test('no settlers without bucket, past hostiles, or once the spawn stands', () => {
   claimed();
   Game.cpu.bucket = 4999;
   owned('HOME'); // its facts are kept for the tick
@@ -269,8 +269,6 @@ test('no settlers without bucket, past hostiles, or once the spawn stands, even 
   assert.equal(wish(), null);
   delete rooms.EAST.hostile;
   owned('FAR', { level: 1 });
-  assert.equal(wish(), null);
-  owned('FAR', { level: 1, spawn: false });
   assert.equal(wish(), null);
 });
 
@@ -387,4 +385,128 @@ test('home orders its own creeps first, and its harvester with 200 energy and no
   } finally {
     survey.survey = original;
   }
+});
+
+const at = (id, steps) => ({ id, pos: { findPathTo: () => new Array(steps) } });
+// FAR had its spawn and has lost it since.
+function lost(level = 1, found = {}) {
+  claimed();
+  owned('FAR', { level });
+  assert.equal(wish(), null);
+  assert.equal(rooms.FAR.settling, undefined);
+  return owned('FAR', { level, capacity: 0, spawn: false, found: { sources: [at('far', 30), at('near', 10)], ...found } });
+}
+
+test('a room of ours that lost its spawn is settled again, a young one at once, counting who is still there', () => {
+  lost();
+  assert.equal(wish().as, 'miner');
+  assert.equal(rooms.FAR.settling, true);
+  // Its own miner, haulers and a builder that lived through it, without \`settles\`, are not ordered again.
+  const room = { name: 'FAR' };
+  add('miner', { room }, { source: 'near' });
+  add('hauler', { room, body: new Array(10).fill({ type: 'carry' }) }, { source: 'near' });
+  add('builder', { room });
+  owned('FAR', { level: 1, spawn: false, found: { sources: [at('far', 30), at('near', 10)], creeps: Object.values(creeps) } });
+  assert.deepEqual([wish().as, wish().source], ['miner', 'far']);
+});
+
+test('from level 4 on a room is settled again only when no creep of it is there or on the way', () => {
+  const stays = {
+    'one of its own in it': () => owned('FAR', { spawn: false, found: { creeps: [{ memory: {} }] } }),
+    'one of its own abroad': () => add('remoteHauler', {}, { home: 'FAR' }),
+    'a settler on the way': () => add('settler', {}, { home: 'HOME', settles: 'FAR' }),
+  };
+  for (const [name, stay] of Object.entries(stays)) {
+    lost(4);
+    stay();
+    wish();
+    assert.equal(rooms.FAR.settling, undefined, name);
+  }
+  // Another home's creep only passes through.
+  lost(4, { creeps: [{ memory: { home: 'HOME' } }] });
+  assert.equal(wish().role, 'settler');
+  // Once set it stays until a spawn stands.
+  add('settler', {}, { settles: 'FAR' });
+  wish();
+  assert.equal(rooms.FAR.settling, true);
+});
+
+test('a home that lost its spawn and still has creeps gets no settlers', () => {
+  world();
+  owned('FAR', { spawn: false, found: { creeps: [{ memory: {} }], sources: [at('far', 30)] } });
+  rooms.FAR.taken = true;
+  assert.equal(settle.run(Game.rooms.HOME), undefined);
+  assert.equal(settle.nextCreep(Game.rooms.HOME), null);
+});
+
+test('no settlers for a room that is lost again while hostiles are in it or on the way', () => {
+  for (const name of ['FAR', 'EAST']) {
+    lost();
+    rooms[name].hostile = 990;
+    assert.equal(wish(), null, name);
+  }
+});
+
+test('after three crews without a spawn a room is left alone until 5,000 ticks after the last began', () => {
+  lost();
+  const order = () => settle.ordered('HOME', wish());
+  for (let crew = 1; crew <= 3; crew++) {
+    order();
+    Game.time += 1499;
+    order(); // the same crew
+    assert.equal(rooms.FAR.crews, crew);
+    Game.time += 1;
+    owned('HOME');
+  }
+  const last = rooms.FAR.crewAt;
+  assert.equal(wish(), null);
+  Game.time = last + 4999;
+  owned('HOME');
+  assert.equal(wish(), null);
+  Game.time++;
+  owned('HOME');
+  order();
+  assert.equal(rooms.FAR.crews, 1);
+  // A spawn starts the count over.
+  owned('FAR', { level: 1 });
+  wish();
+  assert.deepEqual([rooms.FAR.crews, rooms.FAR.crewAt, rooms.FAR.settling], [undefined, undefined, undefined]);
+});
+
+test('a room that rests does not hold up another one', () => {
+  lost();
+  Object.assign(rooms.FAR, { settling: true, crews: 3, crewAt: Game.time - 1500 });
+  Game.gcl.level = 4;
+  rooms.NEXT = seen({ taken: true });
+  owned('NEXT', { level: 1, spawn: false, found: { sources: [at('n', 10)] } });
+  Memory.homes.NEXT = { yard: { x: 20, y: 20 } };
+  assert.equal(wish().room, 'NEXT');
+});
+
+test('the second room searches the way to the first one, which lost its spawn, and then sends settlers there', () => {
+  world();
+  Game.time = 1001;
+  Game.map.describeExits = (name) => (name === 'FAR' ? { 7: 'HOME' } : { 3: 'FAR' });
+  let searches = 0;
+  globalThis.PathFinder = {
+    CostMatrix: class { set() {} },
+    search: (from, { pos }) => (searches++, { path: [new Pos(1, 1, from.roomName), new Pos(2, 2, pos.roomName)], cost: 2, incomplete: false }),
+  };
+  const second = owned('FAR');
+  const spawn = { pos: new Pos(25, 25, 'FAR') };
+  const find = second.find;
+  second.find = (what, opts) => (what === 'spawns' ? [spawn] : find(what, opts));
+  const first = owned('HOME', { level: 1, capacity: 0, spawn: false, found: { sources: [at('h', 10)] } });
+  first.controller.pos = new Pos(30, 30, 'HOME');
+  Memory.homes = { HOME: { yard: { x: 20, y: 20 } } };
+  Memory.remote = { FAR: {} };
+  const record = () => Memory.remote.FAR.HOME;
+  remote.run(second);
+  assert.equal(searches, 1);
+  assert.ok(record().controller.distance > 0 && record().controller.path);
+  assert.equal(wish(second).room, 'HOME');
+  // Known now: not searched again.
+  Game.time += 1001;
+  remote.run(second);
+  assert.equal(searches, 1);
 });

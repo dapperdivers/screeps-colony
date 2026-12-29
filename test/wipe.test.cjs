@@ -65,6 +65,31 @@ test('wipe-late takes the same as wipe, at tick 500, and passes within 1,500 tic
   assert.equal((await play('wipe-late', upgrading(500))).result.pass, false);
 });
 
+test('wipe-second takes the spawn, extensions and creeps of the second room 200 ticks after its spawn stood', async () => {
+  const play = async (back) => {
+    let now = 0;
+    const world = {
+      load: async () => ({ db: { 'rooms.objects': { removeWhere: async ({ _id }) => { second = second.filter((o) => o._id !== _id); } } } }),
+      roomObjects: async (name) => {
+        if (name === 'W0N1') return [{ type: 'controller', user: 'us' }, { type: 'spawn', user: 'us' }];
+        if (name === 'W1N1') return [{ type: 'spawn', user: 'other' }];
+        return [...(now >= 100 ? second : []), ...(back && now >= back ? [{ type: 'spawn', user: 'us' }] : [])];
+      },
+    };
+    let second = ['spawn', 'extension', 'creep', 'tower'].map((type) => ({ _id: type, type, user: 'us' }));
+    const wipe = createWipe(world, 'W0N1', 'wipe-second', ['W0N1', 'W1N1', 'E1N1']);
+    for (now = 1; now <= SCENARIOS['wipe-second'].ticks; now++) await wipe.tick(now);
+    return { result: wipe.result(), left: second.map((o) => o.type) };
+  };
+  const { result, left } = await play(2000);
+  assert.deepEqual(result, { scenario: 'wipe-second', room: 'E1N1', lost: 3, lostAt: 300, spawnAt: 2000, pass: true });
+  assert.deepEqual(left, ['tower']);
+  assert.equal((await play(2300)).result.pass, true);
+  assert.equal((await play(2301)).result.pass, false);
+  assert.deepEqual((await play(null)).result.spawnAt, null);
+  assert.equal((await play(null)).result.pass, false);
+});
+
 // The real thing: thousands of ticks on four maps. It runs in CI only, because it is far slower in a knight's sandbox.
 const SKIP = process.env.CI ? false : 'runs in CI';
 for (const scenario of ['wipe', 'wipe-creeps', 'wipe-late']) {
@@ -97,3 +122,12 @@ for (const scenario of ['wipe', 'wipe-creeps', 'wipe-late']) {
     assert.deepEqual(slow.map((r) => r.map), []);
   });
 }
+
+// On map 1 only: two rooms take long.
+test('a second room is settled again on --scenario wipe-second', { skip: SKIP }, async () => {
+  const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(SCENARIOS['wipe-second'].ticks), '--scenario', 'wipe-second', '--map', '1'];
+  const { err, stdout, stderr } = await child(args, { maxBuffer: 64 * 1024 * 1024 });
+  const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
+  console.log(`\n${annotation('wipe-second', line || `did not finish: ${stderr.slice(0, 500)}`)}`);
+  assert.ok(!err, line);
+});
