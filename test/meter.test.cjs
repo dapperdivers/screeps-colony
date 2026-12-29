@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { addBucket, countActions, lateSources, nextBucket, watchRemote } = require('../sim/meter.cjs');
+const { addBucket, countActions, lateSources, nextBucket, startMeter, watchRemote } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 
@@ -54,9 +54,25 @@ test('the hook sets the bucket from what the bot did, and keeps the driver\'s va
     assert.equal(await tick(123, ['colony', 120], ['raider', 500]), 9992);
     assert.equal(await tick(9999, ['colony', 120]), 9984);
     assert.equal(await tick(9500, ['colony', 0, 'Script execution timed out: CPU time limit reached']), 9500);
-    assert.equal(await tick(-30, ['colony', 0, 'CPU time limit reached']), 0);
+    assert.equal(await tick(-30, ['colony', 0, 'Script execution timed out.']), 0);
     assert.equal(await tick(7, ['colony', 0, 'TypeError: x']), 16);
     assert.equal(others, 5);
+  } finally {
+    for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
+  }
+});
+
+test('lowBucketTicks counts the ticks after which the bucket is below 5,000', async () => {
+  const { config } = require('@screeps/driver');
+  const listeners = config.listeners('runnerLoopStage');
+  let bucket = 10000;
+  const bot = { get memory() { return Promise.resolve('{}'); }, get cpuAvailable() { return Promise.resolve(bucket); } };
+  try {
+    const meter = await startMeter(bot, {});
+    // Under 10 ticks, so that the meter never reads the creeps.
+    for (bucket of [9000, 5000, 4999, 0, 6000, 100]) await meter.tick({}, false);
+    const { lowBucketTicks, bucketMin } = meter.result();
+    assert.deepEqual([lowBucketTicks, bucketMin], [3, 0]);
   } finally {
     for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
   }

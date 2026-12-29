@@ -109,6 +109,23 @@ test('a colony that throws every tick fails its run', async (t) => {
   assert.equal(result.pass, false);
 });
 
+test('the bot sees the bucket of its actions as Game.cpu.bucket, however long its code takes', async (t) => {
+  // Every tick 120 actions, 24 CPU, so 4 more than the limit: 100 road sites made or removed, and 20 notifications. The
+  // busy wait is time that the driver charges and the simulator doesn't.
+  const main = `module.exports.loop = () => {
+    console.log('ERROR bucket', Game.cpu.bucket);
+    const room = Game.spawns.Spawn1.room;
+    const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
+    if (sites.length) sites.forEach((site) => site.remove());
+    else for (let i = 0; i < 100; i++) room.createConstructionSite(2 + (i % 40), 2 + Math.floor(i / 40), STRUCTURE_ROAD);
+    for (let i = 0; i < 20; i++) Game.notify('n' + i);
+    while (Game.cpu.getUsed() < 60);
+  };`;
+  const { stdout, result } = await simulate(t, main, 5);
+  assert.deepEqual([...stdout.matchAll(/^ERROR bucket (\d+)$/gm)].map((m) => Number(m[1])), [10000, 9996, 9992, 9988, 9984]);
+  assert.equal(result.bucketMin, 9980);
+});
+
 test('a colony that loops forever is stopped by the CPU limit and fails its run', async (t) => {
   const main = `module.exports.loop = () => {
     console.log('ERROR cpu', Game.cpu.limit, Game.cpu.tickLimit, Game.cpu.bucket);

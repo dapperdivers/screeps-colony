@@ -53,7 +53,8 @@ async function addBucket(server, bot) {
     // A raider and a rival run too. A tick that the engine skipped has no name, and costs no actions.
     if (stage !== 'saveResultStart' || !result || result.username !== bot.username) return;
     actions += countActions(result.intentsList);
-    cut ||= /CPU time limit reached/.test(String(result.error));
+    // The engine words it in two ways, by where the time ran out.
+    cut ||= /Script execution timed out|CPU time limit reached/.test(String(result.error));
   });
   const before = server.afterTick;
   server.afterTick = async () => {
