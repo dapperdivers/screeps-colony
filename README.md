@@ -78,6 +78,7 @@ Then, 5,000 ticks on map 1 each: one from level 6 with `--market GH=9.15 --book 
 `map 1 level 6 market` heading; runs that start at controller levels 4, 5, 7 and 8, with `"level"` in their `RESULT` lines;
 one from level 6 with `--stock GH`, with `"stock":"GH"` and a `map 1 level 6 stock GH` heading; and one from level 4 with
 `--cores 500`, with `"cores":true` and a `map 1 level 4 cores` heading.
+Then map 1 `--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195).
 Last are seeds 2 and 3 with `--wide` from level 4, 5,000 ticks each, with a `map <seed> level 4 wide` heading.
 
 An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich`, `cores` or `long`.
@@ -173,8 +174,8 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
 - `cutTicks`: ticks of the run that the engine cut because their time ran out, so `Memory.stats` was not written. A run
   with one fails (`tick cut off`).
-- `spawnBusy`: the share of ticks in which the home spawn was making a creep, 0 to 1. `spawnParts`: the body parts it
-  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333. Both come from the
+- `spawnBusy`: the share of their time in which the home spawns were making a creep, the mean over them, 0 to 1. `spawnParts`: the body parts it
+  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333, two twice that. Both come from the
   creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
   `remoteHauler` in all parts.
 - `remoteRaids` and `closedTicks`: how often a neighbor room became closed to the colony because of armed hostiles, and
@@ -303,7 +304,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -312,12 +313,13 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 ```
 npm run lab -- 37 push four-builders   # the current commit becomes the variant lab/37/four-builders
 npm run lab -- 37 --wait               # one table of every variant of issue 37, once they have finished
-npm run lab -- 37 clean                # delete them
+npm run lab -- 37 stop four-builders   # cancel the run of a variant nobody needs any more
+npm run lab -- 37 clean                # stop what still runs, and delete them
 ```
 
 Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
-side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
+side. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level (from 6 on with `"stock": "GH"`, see "Start with a full terminal"), `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
 for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
@@ -328,7 +330,19 @@ normal run; `!` marks a map where the variant failed it, and a line below the ta
 are means. `ticks` then shows their number (`20,000 x3`; a single start other than 0 shows as `20,000 from 3`). `error` is the standard error of `change`, from how far the
 starts of each side are apart (not paired: a start number means nothing across two versions of the code), and `clear` is
 `yes` when the change, up or down, is more than twice as large. Both are `-` with one start, or when a map has no scores.
-The raid is played once. `--wait` gives up after 60 minutes.
+The raid is played once.
+
+From two starts on, `main` is played once for all variants with the same base and settings (with one start a job is not
+much shorter alone, so both sides play in it as before). `push` adds `"alone": true` to the variant's
+`lab.json`, so that only the variant is played, and pushes `main` to `lab/main/<base>-<hash of the settings and of sim/,
+tools/ and the package files>` unless that is there already. `main` is played with the variant's `sim/`, and the table
+joins the two. While `main`'s run is missing, under way or failed, the table shows `-` for `main`, `change`, `error`,
+`clear`, `healthy` and `better`, and says why. A duel always plays both sides. `"alone"` in `lab.json` wins over that rule:
+`true` shares `main` with one start too, `false` plays both sides in one job.
+
+`--wait` waits up to 60 minutes from when the first map job of an unfinished variant (or of its `main`) starts, and three
+hours in all, the queue included; run it again to go on. It and `push` say how many jobs of the repository are running
+and waiting. `stop` pushes a commit that the Plan step refuses, and GitHub then cancels the old run.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. `better` reads `yes (low bucket)` or `no (low bucket)` when on

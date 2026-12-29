@@ -1,5 +1,6 @@
 // Towers fight first. Safe mode is limited, so it is the last resort.
 const situation = require('situation');
+const economy = require('economy');
 const { THREAT_RANGE, armed } = situation;
 const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repaired: a new one has 1 and soon decays
 // Hits ramparts are kept at. Raiders with 1,000 damage per tick need 100 ticks for that. A tower gives 80 per energy.
@@ -72,7 +73,7 @@ function pickTarget(room, towers, hostiles) {
   });
   const killable = rated.filter(({ net }) => net > 0).sort((a, b) => a.hostile.hits / a.net - b.hostile.hits / b.net);
   if (killable.length > 0) return killable[0].hostile;
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const spawn = economy.mainSpawn(room);
   const close = rated.filter(({ hostile }) => spawn && spawn.pos.inRangeTo(hostile, THREAT_RANGE));
   const spare = loaded.every((t) => t.store[RESOURCE_ENERGY] > t.store.getCapacity(RESOURCE_ENERGY) / 2);
   const worth = close.length > 0 ? close : spare ? rated : [];
@@ -111,7 +112,7 @@ function needsSafeMode(room) {
   // The facts of this tick, never the posture that is held.
   const { protection, threat, defense } = situation.danger(room);
   if (!(protection.charges > 0) || protection.ticks || protection.cooldown || threat !== 'spawn') return false;
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const spawn = economy.mainSpawn(room);
   return defense !== 'ready' || spawn.hits < spawn.hitsMax / 2;
 }
 

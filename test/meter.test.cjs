@@ -274,3 +274,13 @@ test('a later ageTime counts as renew ticks of the spawn, by the size of the cre
   for (const ageTime of [2000, 2000, 2300, 2300]) spawn.read({}, [creep(ageTime)]);
   assert.equal(spawn.result(1000).renewTicks, 10);
 });
+
+test('with two spawns, spawnBusy is the share of their time', () => {
+  const spawn = watchSpawn('H', []);
+  const creep = (name, spawning, room = 'H') => ({ name, room, spawning, body: [{ type: 'move' }] });
+  spawn.read({}, [creep('a', true), creep('b', true)], 2);
+  spawn.read({}, [creep('c', true), creep('far', true, 'R')], 2);
+  spawn.read({}, [creep('d', false)], 2);
+  spawn.read({}, [], 0); // both lost
+  assert.equal(spawn.result(1000).spawnBusy, 0.38);
+});

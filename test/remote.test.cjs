@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
-  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
+  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
@@ -2126,6 +2126,36 @@ test('a young home with a full spawn builds a hauler for another home whose spaw
   });
 });
 
+test('a spawn that is off does not count as free', () => {
+  const spawns = [{ spawning: {}, isActive: () => true }, { spawning: null, isActive: () => false }];
+  assert.equal(remote.help(helping({ spawns }).young).home, 'HOME');
+});
+
+const onSpawn = (id, spawning) => ({ id, spawning, pos: { x: 1, y: 1 }, isActive: () => true });
+// A room behind EAST that HOME knows the way to: it mines it.
+const BEHIND = { seen: 990, via: 'EAST', taken: false, sources: { b: { distance: 40, made: 1 } } };
+
+test('another spawn than the first orders only while a room behind a neighbor is mined', () => {
+  world();
+  const [a, b] = [onSpawn('a', {}), onSpawn('b', null)];
+  const room = { name: 'HOME', controller: { level: 7 }, find: () => [b, a] };
+  assert.deepEqual(remote.orderingSpawns(room), [a]);
+  assert.equal(remote.shortOfTime(room), false);
+  Memory.remote.HOME.FAR = { ...BEHIND };
+  assert.equal(remote.shortOfTime(room), true);
+  assert.deepEqual(remote.orderingSpawns(room), [a, b]);
+  Memory.remote.HOME.FAR.hostile = true;
+  assert.deepEqual(remote.orderingSpawns(room), [a]);
+});
+
+test('a spawn that is held back does not count as free', () => {
+  const rooms = helping({ spawns: [onSpawn('a', {}), onSpawn('b', null)] });
+  rooms.grown.controller.level = 7;
+  assert.equal(remote.help(rooms.young).home, 'HOME');
+  Memory.remote.HOME.FAR = { ...BEHIND }; // now the second one orders, so the home has a free spawn
+  assert.equal(remote.help(rooms.young), null);
+});
+
 test('nobody is helped by a grown, unfilled or small home, at a bucket that is not full, or while it has a free spawn', () => {
   for (const over of [
     { level: 4 },
@@ -2133,11 +2163,13 @@ test('nobody is helped by a grown, unfilled or small home, at a bucket that is n
     { capacity: 250, energy: 250 },
     { bucket: 9999 },
     { spawns: [{ spawning: null }] },
-    { spawns: [{ spawning: {} }, { spawning: null }] },
+    { spawns: [{ spawning: {}, isActive: () => true }, { spawning: null, isActive: () => true }] },
     { spawns: [] },
     { miner: false },
   ]) {
-    assert.equal(remote.help(helping(over).young), null, JSON.stringify(over));
+    const rooms = helping(over);
+    Memory.remote.HOME.FAR = { ...BEHIND }; // short of time, so a second spawn that stands may order
+    assert.equal(remote.help(rooms.young), null, JSON.stringify(over));
   }
 });
 
@@ -2170,4 +2202,36 @@ test('the two homes do not order the same hauler, whichever runs first', () => {
   const order = remote.help(rooms.young);
   add('remoteHauler', { spawning: true, ticksToLive: 1500, body: order.body.map((type) => ({ type, hits: 100 })) });
   assert.equal(remote.nextCreep(remote.survey(rooms.grown), 800), null);
+});
+
+test('a raider with a broken weapon keeps the room closed and the count', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  const healed = next(800).body;
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  const broken = raider();
+  broken.body = broken.body.map((p) => (p.type === 'ranged_attack' ? { ...p, hits: 0 } : p));
+  broken.getActiveBodyparts = (type) => broken.body.filter((p) => p.type === type && p.hits > 0).length;
+  Game.time += 1;
+  meet([broken]);
+  assert.equal(rooms.EAST.hostile, Game.time);
+  assert.equal(rooms.EAST.fighters, 1);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  assert.deepEqual(next(800).body, healed); // not a smaller one: it counts as it will be once healed
+  meet([]);
+  assert.equal(rooms.EAST.fighters, undefined);
+});
+
+test('a melee raider with a broken ATTACK keeps the count, and one that never hurt us does not count', () => {
+  world();
+  const claws = { ...foreign('attack', 'heal', 'move'), ticksToLive: 1000 };
+  meet([claws], hitBy('foe'));
+  rooms.EAST.fighters = 2;
+  const broken = { ...claws, body: claws.body.map((p) => (p.type === 'attack' ? { ...p, hits: 0 } : p)), getActiveBodyparts: (t) => Number(t === 'heal' || t === 'move') };
+  meet([broken]);
+  assert.equal(rooms.EAST.fighters, 2);
+  assert.ok(rooms.EAST.threat.melee);
+  world();
+  meet([broken]);
+  assert.equal(rooms.EAST.hostile, undefined);
 });

@@ -340,6 +340,26 @@ test('with no creeps, or no miner or hauler, home comes first whatever the other
   }
 });
 
+test('of two free spawns one gets the order of the tick, and the survey measures from the main one', (t) => {
+  const orders = [];
+  const spawn = (id, x, spawning) => ({ id, pos: { x, y: 1 }, spawning, spawnCreep: (body, name) => (orders.push([id, name]), 0) });
+  globalThis.CONTROLLER_STRUCTURES = { spawn: { 7: 2 } };
+  globalThis.STRUCTURE_SPAWN = 'spawn';
+  const spawns = [spawn('b', 2, null), spawn('a', 1, null)];
+  const room = { name: 'R', controller: { level: 7 }, energyCapacityAvailable: 550, find: () => spawns };
+  Memory.homes = { R: { at: { x: 1, y: 1 } } };
+  t.mock.method(remote, 'orderingSpawns', () => [spawns[1], spawns[0]]); // the main one first
+  const measured = [];
+  t.mock.method(survey, 'survey', (r, from) => (measured.push(from.id), dead()));
+  t.mock.method(remote, 'survey', () => ({ sources: [] }));
+  run(room);
+  assert.deepEqual(orders.map(([id]) => id), ['a']);
+  spawns[1].spawning = {};
+  run(room);
+  assert.deepEqual(orders.map(([id]) => id), ['a', 'b']);
+  assert.deepEqual(measured, ['a', 'a']);
+});
+
 const hauler = { role: 'remoteHauler', body: ['carry', 'move'], room: 'EAST', source: 's', home: 'OTHER' };
 
 test('a spawn with nothing to order builds a hauler for another home, which the creep belongs to', (t) => {
@@ -357,4 +377,11 @@ test('nothing is built for another home while the spawn wants something, also wh
   t.mock.method(remote, 'help', () => hauler);
   assert.deepEqual(spawned(t, colony({ upgraders: 0 }), { affordable: false }).map((m) => m.role), ['upgrader']);
   assert.equal(asked.mock.callCount(), 0);
+});
+
+test('no order when the spawns that may order are busy, also with a free one beside them', (t) => {
+  const spawnCreep = () => assert.fail('ordered');
+  t.mock.method(remote, 'orderingSpawns', () => [{ spawning: {}, spawnCreep }]);
+  t.mock.method(remote, 'survey', () => assert.fail('surveyed'));
+  run({ name: 'R', controller: { level: 7 }, find: () => [] });
 });

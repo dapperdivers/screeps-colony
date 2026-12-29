@@ -453,7 +453,7 @@ test('once the foreign towers and extensions are gone, the planner places ours',
   t.mock.method(console, 'log', () => {});
   const planner = require('planner');
   const { room, tick } = claimed({ theirs: [['tower', 20], ...Array.from({ length: 10 }, (_, i) => ['extension', 30 + i])], spawn: true });
-  Object.assign(globalThis, { CONTROLLER_STRUCTURES: { extension: { 3: 10 }, tower: { 3: 1 } } });
+  Object.assign(globalThis, { CONTROLLER_STRUCTURES: { spawn: { 3: 1 }, extension: { 3: 10 }, tower: { 3: 1 } } });
   Game.map = { describeExits: () => ({}) };
   const placed = () => {
     room.found.sites.length = 0;
@@ -465,4 +465,19 @@ test('once the foreign towers and extensions are gone, the planner places ours',
   const after = placed();
   assert.ok(!before.includes('extension') && !before.includes('tower'), before.join());
   assert.ok(after.includes('extension') || after.includes('tower'), after.join());
+});
+
+test('when one of two spawns is lost, the other becomes the main one, without a yard or a site', () => {
+  const room = lose({ creeps: [creep('builder', 24, 24)] });
+  room.found.spawns.push(at(30, 30, { id: 'b' }));
+  recovery.run(room);
+  assert.deepEqual(Memory.homes[room.name], { at: { x: 30, y: 30 } });
+  assert.deepEqual(siteAt(), []);
+});
+
+test('a second spawn does not move the main place, whichever find lists first', () => {
+  const room = lose();
+  room.found.spawns.push(at(30, 30, { id: 'a' }), at(25, 25, { id: 'b' }));
+  recovery.run(room);
+  assert.deepEqual(Memory.homes[room.name], { at: { x: 25, y: 25 } });
 });

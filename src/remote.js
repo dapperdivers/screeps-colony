@@ -201,11 +201,24 @@ function minerOf(home, name, lead) {
  * @param {string} name
  */
 function minesBehind(home, name) {
-  const rooms = Memory.remote[home];
+  const rooms = (Memory.remote || {})[home] || {};
   return Object.entries(rooms).some(
     ([other, record]) =>
       other !== name && record.via && mineable(record) && !shut(rooms, record) && reach(record) !== undefined && minerOf(home, other, 0) === home,
   );
+}
+
+// Whether time is short for a home's spawn: it mines a room behind its neighbors, as beside wide maps, where one spawn is
+// busy nearly all the time (#195). Only then is a second spawn built (planner.js) and does another than the first order.
+// Without such rooms it would cost 15,000 and creeps that bring less than they cost.
+/** @param {Room} room */
+const shortOfTime = (room) => minesBehind(room.name, '');
+
+// The spawns that may order now: all that are on while time is short, else only the first.
+/** @param {Room} room */
+function orderingSpawns(room) {
+  const spawns = economy.workingSpawns(room);
+  return spawns.length < 2 || shortOfTime(room) ? spawns : spawns.slice(0, 1);
 }
 
 // Whether another home of ours mines this room.
@@ -356,7 +369,7 @@ function run(room) {
   const old = (plan) => !plan.made || Game.time >= plan.made + ROUTE_AGE;
   for (const name in rooms) {
     if (stranded(rooms, name) && old(rooms[name].controller)) {
-      const spawn = room.find(FIND_MY_SPAWNS)[0];
+      const spawn = economy.mainSpawn(room);
       if (!spawn) continue;
       lastSearch = Game.time;
       return search(room, name, rooms[name].controller, spawn.pos, rooms[name].via);
@@ -368,7 +381,7 @@ function run(room) {
       lastSearch = Game.time;
       return search(room, name, source, economy.dropSpot(room), via);
     }
-    const spawn = room.energyCapacityAvailable >= RESERVE_CAPACITY && controller && old(controller) && room.find(FIND_MY_SPAWNS)[0];
+    const spawn = room.energyCapacityAvailable >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
     if (spawn) {
       lastSearch = Game.time;
       return search(room, name, controller, spawn.pos, via);
@@ -417,7 +430,7 @@ function findWay(home, rooms, name) {
   // Nothing was found the last time, a while ago: every neighbor gets a new try.
   if (noWay(record)) delete record.failed;
   record.way = { x: 25, y: 25, via: record.via };
-  search(home, name, record.way, home.find(FIND_MY_SPAWNS)[0].pos, record.via, 24);
+  search(home, name, record.way, economy.mainSpawn(home).pos, record.via, 24);
   if (record.way.path) {
     delete record.failed;
     return;
@@ -481,7 +494,7 @@ function look(room, record) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   const claims = (c) => c.owner.username !== INVADER && c.getActiveBodyparts(CLAIM);
   if ((foreign && !controller.owner && foreign.username !== INVADER) || hostiles.some(claims)) record.rival = Game.time;
-  if (hostiles.some(defense.armed)) {
+  if (hostiles.some((c) => fighter.threatens(c, record))) {
     record.hostile = Game.time;
     const before = record.threat;
     record.threat = fighter.assess(room, hostiles, record);
@@ -849,7 +862,8 @@ function help(room) {
   const spare = spread();
   for (const home of Object.keys(Memory.remote)) {
     if (home === room.name || !owned(home)) continue;
-    const spawns = Game.rooms[home].find(FIND_MY_SPAWNS);
+    // A spawn that is off, or that is held back (orderingSpawns), orders nothing, so it doesn't count as free.
+    const spawns = orderingSpawns(Game.rooms[home]);
     if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
@@ -1257,5 +1271,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, help, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing,
+  ROLES, run, survey, nextCreep, help, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };

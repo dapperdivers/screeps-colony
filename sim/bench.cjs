@@ -15,7 +15,7 @@
 // scenario on each map (fixed at RAID_TICKS, whatever ticks are asked for), then, LEVEL_TICKS long, one from STOCK_LEVEL
 // that has to buy STOCK at MARKET with a book of BOOK (`"market"`, sim/market.cjs), runs that start at each of LEVELS on
 // one map, one from STOCK_LEVEL with a terminal full of STOCK (`"stock"`), one from WIDE_LEVEL whose neighbors invader
-// cores take (`"cores"`), and last the other wide maps of the fixed seeds. Prints one RESULT line per run.
+// cores take (`"cores"`), the wide map of LEVEL_SEED from SPAWNS_LEVEL, and last the other wide maps of the fixed seeds. Prints one RESULT line per run.
 // Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have ended, if any of them fails or timed out.
 const os = require('os');
@@ -34,6 +34,7 @@ const LEVELS = [4, 5, 7, 8]; // level 6 without stock or market scored what leve
 const LEVEL_TICKS = 5000;
 const LEVEL_SEED = '1';
 const WIDE_LEVEL = 4;
+const SPAWNS_LEVEL = 7; // on the wide map of LEVEL_SEED, where one spawn is the limit and a second one pays (#195)
 const GCL = 2;
 const TWO_POOR_TICKS = 8000; // a second room on a poor map, where a creep once walked out of it (#139)
 const CONTEST_FROM = 6700; // the tick from which the rival of the contest line comes for the free neighbor
@@ -159,6 +160,7 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, stock: STOCK },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
+    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
     ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
   ];
   const clock = deadline(limit, grace);

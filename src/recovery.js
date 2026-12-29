@@ -26,7 +26,8 @@ function run(room) {
   Memory.homes = Memory.homes || {};
   const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
   const cleared = clear(room);
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  // While the main spawn stands, its place stays. Once it is lost, another one becomes the main one.
+  const spawn = economy.mainSpawn(room);
   if (spawn) {
     const { x, y } = spawn.pos;
     if (home.site || !home.at || range(home.at, spawn.pos) > 0) Memory.homes[room.name] = { at: { x, y } };
