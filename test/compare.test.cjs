@@ -524,6 +524,19 @@ test('--contest and "contest" in lab.json take a tick, need the poor map, and go
   assert.throws(() => parseArgs(['--map', '1'], '{"contest":true}'), /contest in lab\.json/);
 });
 
+test('--cores and "cores" in lab.json take a tick, need a map, and go without a scenario', async (t) => {
+  assert.equal(parseArgs(['--map', '1', '--level', '4', '--cores', '500']).cores, 500);
+  assert.equal(parseArgs(['--map', '1'], '{"level":4,"cores":500}').cores, 500);
+  assert.throws(() => parseArgs(['--cores', '500']), /--cores needs --map/);
+  assert.throws(() => parseArgs(['--map', '1', '--cores', '0']), /--cores must be a tick/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"cores":true}'), /cores in lab\.json/);
+  assert.throws(() => parseArgs(['--map', '1', '--ticks', '10000'], '{"cores":500,"scenario":"siege"}'), /cannot be combined with cores/);
+  const lines = await printed(t, ['HEAD', '--map', '1', '--cores', '500'], [result(2, 100, { coresKilled: 0, coreTicks: 900 }), result(2, 100, { coresKilled: 4, coreTicks: 300 })]);
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([main.coresKilled, main.coreTicks, variant.coresKilled, variant.coreTicks], [0, 900, 4, 300]);
+  assert.ok(lines.some((l) => /^neighbor ticks held by invaders\s+900\s+300/.test(l)));
+});
+
 test('the lab notice of a contest map says when the rival got the room', async (t) => {
   const lines = await printed(t, ['HEAD', '--map', '1', '--poor', '--contest', '6700'], [result(2, 100, { rivalFrom: 6700 }), result(2, 100, { rivalFrom: null })]);
   const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);

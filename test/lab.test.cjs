@@ -45,7 +45,7 @@ test('variants are listed best first, unfinished ones below', () => {
     { name: 'pending', state: 'running' },
     { name: 'fast', state: 'done', lab: lab(120000, 20) },
   ]).split('\n');
-  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+error\s+clear\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+bucket min\s+low bucket ticks\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks$/);
+  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+error\s+clear\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+bucket min\s+low bucket ticks\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks\s+cores killed\s+core ticks$/);
   assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+-\s+-\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   assert.match(out[2], /^slow .* -10%\s+-\s+-\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   assert.match(out[3], /^In brackets: main/);
@@ -67,7 +67,7 @@ const numbers = (map, actionsPerTick, cpuMean, remoteRaids, closedTicks) => {
 
 test('CPU is the mean over the maps, raids and closed ticks are the sum, and main is in brackets', () => {
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [numbers(1, 30, 12, 0, 0), numbers(2, 31, 13, 3, 900)] };
-  assert.match(table([row]).split('\n')[1], /yes\s+yes\s+-\s+30\.5 \(20\)\s+12\.5 \(10\)\s+-\s+-\s+3 \(4\)\s+900 \(3,000\)\s+-\s+-\s+-$/);
+  assert.match(table([row]).split('\n')[1], /yes\s+yes\s+-\s+30\.5 \(20\)\s+12\.5 \(10\)\s+-\s+-\s+3 \(4\)\s+900 \(3,000\)\s+-\s+-\s+-\s+-\s+-$/);
 });
 
 test('the bucket is the lowest over the maps and its low ticks are the sum, and older notices show -', () => {
@@ -86,14 +86,14 @@ test('late miner ticks are listed for each map, with main in brackets', () => {
     return { ...m, main: { ...m.main, lateMinerTicks: main }, variant: { ...m.variant, lateMinerTicks: variant } };
   };
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [late(1, 0, 40), late(2, 90, 1300)] };
-  assert.match(table([row]).split('\n')[1], /0\/90 \(40\/1300\)$/);
+  assert.match(table([row]).split('\n')[1], /0\/90 \(40\/1300\)\s+-\s+-$/);
 });
 
 test('without a usable notice from every map, the numbers are left out and the rest still prints', () => {
   const broken = { map: '2', main: {}, variant: {} };
   for (const missing of [undefined, [], [null, null], [numbers(1, 30, 12, 0, 0), null], [numbers(1, 30, 12, 0, 0), broken]]) {
     const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: missing };
-    assert.match(table([row]).split('\n')[1], /^a\s+20,000\s.*yes\s+yes(\s+-){10}$/);
+    assert.match(table([row]).split('\n')[1], /^a\s+20,000\s.*yes\s+yes(\s+-){12}$/);
   }
 });
 
@@ -131,7 +131,7 @@ test('storage and decay are means with main in brackets, and older notices witho
     return { ...m, main: { ...m.main, storageGain: 0, decayPerTick: 6 }, variant: { ...m.variant, storageGain, decayPerTick } };
   };
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [with101(1, 3000, 4), with101(2, -1000, 5)] };
-  assert.match(table([row]).split('\n')[1], /0 \(3,000\)\s+1,000 \(0\)\s+4\.5 \(6\)\s+-$/);
+  assert.match(table([row]).split('\n')[1], /0 \(3,000\)\s+1,000 \(0\)\s+4\.5 \(6\)\s+-\s+-\s+-$/);
   assert.match(table([{ ...row, numbers: [with101(1, 3000, 4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /0 \(3,000\)\s+-\s+-\s+-$/);
 });
 
@@ -202,5 +202,5 @@ test('means over several starts are rounded in the table', () => {
   const side = { remoteRaids: 17.333, closedTicks: 915.666, lateMinerTicks: 113.333 };
   Object.assign(row.numbers[0].main, side);
   Object.assign(row.numbers[0].variant, side);
-  assert.match(table([row]).split('\n')[1], /17\.3 \(17\.3\)\s+916 \(916\)\s.*113 \(113\)$/);
+  assert.match(table([row]).split('\n')[1], /17\.3 \(17\.3\)\s+916 \(916\)\s.*113 \(113\)\s+-\s+-$/);
 });

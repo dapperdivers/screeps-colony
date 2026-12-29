@@ -330,4 +330,7 @@ function generateArena(seed) {
   return { homes, rooms };
 }
 
-module.exports = { HOME, generateArena, generateMap };
+/** Those of a map's rooms that border the home room. @param {string[]} rooms */
+const neighborsOf = (rooms) => rooms.filter((name) => Object.values(SIDES).some(({ room }) => room === name));
+
+module.exports = { HOME, generateArena, generateMap, neighborsOf };
