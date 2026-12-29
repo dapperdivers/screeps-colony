@@ -259,17 +259,25 @@ function lateSources(memory, creeps, time, seen = { shut: new Set(), opened: {} 
 
 /**
  * What the spawn of `home` is busy with. Call `read` with Memory and the colony's creeps, then `result` with the ticks
- * of the run. A creep of home's counts its parts once, when first seen. `known` are the names ordered before the run.
+ * of the run. A creep of home's counts its parts once, when first seen, and its renewals as they happen. `known` are the names ordered before the run.
  */
 function watchSpawn(home, known) {
   const seen = new Set(known);
   const parts = {};
+  const ages = {};
+  let renewed = 0;
   let busy = 0;
   let samples = 0;
   return {
     read({ creeps: memory = {} } = {}, creeps = []) {
       samples++;
       if (creeps.some((c) => c.spawning && c.room === home)) busy++;
+      // Only renewing moves a creep's `ageTime` later, by floor(600 / parts) each time.
+      for (const { name, room, body, ageTime } of creeps) {
+        if (!ageTime) continue;
+        if (ageTime > ages[name] && (memory[name]?.home || room) === home) renewed += (ageTime - ages[name]) / Math.floor(600 / body.length);
+        ages[name] = ageTime;
+      }
       for (const { name, room, body } of creeps) {
         if (seen.has(name)) continue;
         seen.add(name);
@@ -280,6 +288,8 @@ function watchSpawn(home, known) {
     },
     result: (ticks) => ({
       spawnBusy: Number((busy / (samples || 1)).toFixed(2)),
+      // Ticks the spawn renewed, which `spawnBusy` doesn't count.
+      renewTicks: Math.round(renewed),
       // Per 1,000 ticks.
       spawnParts: Object.fromEntries(Object.entries(parts).map(([role, n]) => [role, Math.round((1000 * n) / ticks)]).filter(([, n]) => n > 0)),
     }),

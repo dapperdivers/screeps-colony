@@ -335,6 +335,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `getAllOrders` copies every order: with 5,000 per resource one read took about 100 CPU, and sorting with
   `calcTransactionCost` in the comparison 450 more (#187). `src/market.js` reads one resource per tick and asks each
   room's distance once. It measures income as `energySpent` of the event log, which a boost doesn't change.
+- Renewing old, loaded remote haulers at the spawn (#206, not in `src/`; code on branch `rt/206-renew-haulers`) gains on the
+  wide maps from level 5 (+2.0%, starts 0, 3 and 7) but with two rooms (level 4, `gcl` 2: +1.2%) the lowest bucket fell
+  from 5,704 to 4,401, and poor map 2 lost 3.8% (normal maps 2 and 3: -1.1% and +0.3%). Next try: no renewing with a low
+  bucket, and only where the spawn is the limit. A renewing spawn isn't counted in `spawnBusy`: read `renewTicks`.
 
 ## Rebuilding a spawn
 
