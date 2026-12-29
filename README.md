@@ -46,6 +46,10 @@ default room.
 spawn of the second room stood it removes that room's spawn, extensions and creeps. It fails unless a spawn stands there
 again within 2,000 ticks. `npm test` plays it on map 1, in CI only.
 
+In CI, `npm test` also plays `4000 --map 1 --wide --level 4 --gcl 2` for its CPU: it must pass, claim a second room and
+keep `bucketMin` at 5,000 or more (notice `two-rooms`). That is for gross mistakes: 4,000 ticks don't show a slow drain,
+so a change that adds actions still needs the 20,000-tick two-room lab.
+
 By default it runs one closed room, the same every time. `--map <seed>` (`node sim/run.cjs 1500 --map 7`)
 generates a world from the seed instead: the colony's room with other walls, swamps and positions, a mineral, and
 exits to two to four neighboring rooms with sources and a mineral. Each of those has one more exit to an empty room behind
@@ -170,6 +174,8 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
 
 - `actionsPerTick`: actions per tick, counted as the engine does. It charges 0.2 CPU for each, so 20 actions cost 4 CPU.
   It is the same in every run of the same code, on any machine. `movesPerTick`: how many of them are `move`.
+- With `--gcl`, `actionsByRole`: the actions per tick of the five roles with the most, largest first. A creep without a
+  role is `unknown`; spawns, towers, links and the room itself are left out.
 - `cpuMean`: the mean of `Memory.stats.cpu`, read every tenth tick. `cpuMax` is the highest of the same samples. Both
   depend on the machine and its load, so code that got slow shows here.
 - `bucketMin`: the lowest CPU bucket after any tick. It starts at 10,000. The simulator sets the bucket itself after every
@@ -271,6 +277,8 @@ the harvest from each source, where the energy went, how each role spent its tic
 and the room as text. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
 controller), the rest of the home room and the other rooms, and says in what share of their ticks near the controller the
 upgraders had no energy. It doesn't pass or fail a change.
+After the report, outside those 80 lines, it prints the actions per tick of every role, split by action, with `other` for
+what is no creep. Their total, `actions per tick`, is `actionsPerTick` of the same run of the simulator.
 
 `--every <n>` also prints a line as soon as each `n` ticks have run, before the report; the last one is shorter if `n`
 doesn't divide the ticks. It has the tick it ends at, the level and energy capacity of the home room, the energy per tick
