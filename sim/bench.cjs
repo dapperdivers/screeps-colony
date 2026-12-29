@@ -17,6 +17,7 @@
 // sim/market.cjs), runs that start at each of LEVELS on one map, one from STOCK_LEVEL with a terminal full of STOCK
 // (`"stock"`), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map
 // (fixed at RAID_TICKS, whatever ticks are asked for), and last the run from LAST_LEVEL. Prints one RESULT line per run.
+// main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
 // Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have ended, if any of them fails or timed out.
@@ -75,7 +76,7 @@ function deadline(limit, grace) {
 // Each run gets its own process, so a crash on one cannot stop the others. Its output is
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
-function runMap(job, start, clock) {
+function runMap(job, start, clock, out) {
   const { seed, ticks, raid, level, wide, poor, reserved, contest, cores, rich, long, gcl, stock, market, book } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(reserved ? ['--reserved'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
   const heading = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
@@ -83,7 +84,7 @@ function runMap(job, start, clock) {
   const missing = (why) => ({ seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(long && { long }), ...(level && { level }), ...(stock && { stock }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
-    process.stdout.write(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
+    out(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
     return Promise.resolve({ passed: false, result, heading, seconds: 0, cut: 'neverStarted' });
   }
   return new Promise((resolve) => {
@@ -114,7 +115,7 @@ function runMap(job, start, clock) {
         result = missing(run.stopped ? 'timedOut' : 'crashed');
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(result)}\n`;
       }
-      process.stdout.write(output);
+      out(output);
       const seconds = result.seconds ?? (Date.now() - began) / 1000; // a stopped or crashed run has no line of its own
       resolve({ passed: Boolean(result.pass) && code === 0, result, heading, seconds, ...(run.stopped && { cut: 'stopped' }) });
     });
@@ -156,7 +157,7 @@ function summary(runs, atOnce, limit, took) {
   return `benchmark seconds: ${Math.round(sum)} summed over all runs, ${atOnce} at once; limit ${limit / 1000}, took ${Math.round(took / 1000)}; never started: ${cut('neverStarted')}; stopped: ${cut('stopped')}`;
 }
 
-async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grace = GRACE_MS) {
+async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grace = GRACE_MS, out = (text) => process.stdout.write(text)) {
   let failed = 0;
   // Whether the long run has an `energyAt` entry at `ticks`, so that its map needs no run of its own.
   const derive = maps.includes(LEVEL_SEED) && onCurve(ticks, LONG * ticks);
@@ -186,16 +187,16 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
   const worker = async () => {
     while (queue.length) {
       const job = queue.shift();
-      const run = await runMap(job, start, clock);
+      const run = await runMap(job, start, clock, out);
       const { passed, result } = run;
       runs.push(run);
       if (!passed) failed++;
-      if (job.long && derive) process.stdout.write(`map ${job.seed}\nRESULT ${JSON.stringify(fromLong(result, passed, ticks))}\n`);
+      if (job.long && derive) out(`map ${job.seed}\nRESULT ${JSON.stringify(fromLong(result, passed, ticks))}\n`);
     }
   };
   await Promise.all(Array.from({ length: atOnce }, worker));
   clock.clear();
-  process.stdout.write(`${summary(runs, atOnce, limit, Date.now() - began)}\n`);
+  out(`${summary(runs, atOnce, limit, Date.now() - began)}\n`);
   return failed ? 1 : 0;
 }
 

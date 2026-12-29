@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchGrowth, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
+const { addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
@@ -216,6 +216,74 @@ test('a spawn that works half the time gives 0.5, and the spawn of a second room
   spawn.read(memory, [creep('a', 'H', true), creep('far', 'R', true)]);
   spawn.read(memory, [creep('a', 'H', false), creep('far', 'R', true)]);
   assert.deepEqual(spawn.result(1000), { spawnBusy: 0.5, renewTicks: 0, spawnParts: { miner: 1 } });
+});
+
+test('a renewal counts for a creep of this home only, wherever it stands', () => {
+  const spawn = watchSpawn('H', ['ours', 'theirs']);
+  const creep = (name, ageTime) => ({ name, room: 'H', ageTime, body: new Array(6).fill({ type: 'move' }) });
+  const memory = { creeps: { ours: { role: 'remoteHauler', home: 'H' }, theirs: { role: 'remoteHauler', home: 'R' } } };
+  // A renewal of 6 parts adds 100 ticks to a life.
+  spawn.read(memory, [creep('ours', 1500), creep('theirs', 1500)]);
+  spawn.read(memory, [creep('ours', 1500), creep('theirs', 1700)]);
+  assert.equal(spawn.result(1000).renewTicks, 0);
+  spawn.read(memory, [creep('ours', 1800), creep('theirs', 1700)]);
+  assert.equal(spawn.result(1000).renewTicks, 3);
+});
+
+// A creep of each of six roles, one without a role, and a tower.
+const CHARGED = {
+  h1: { move: {}, harvest: {}, say: {}, pull: {} },
+  h2: { move: {} },
+  t1: { attack: [{}, {}] },
+  room: { createConstructionSite: [{}] },
+  a: { move: {}, harvest: {}, transfer: {}, drop: {}, pickup: {}, repair: {} },
+  b: { move: {}, harvest: {}, transfer: {}, drop: {}, pickup: {} },
+  c: { move: {}, harvest: {}, transfer: {}, drop: {} },
+  d: { move: {}, harvest: {}, transfer: {} },
+  e: { move: {}, harvest: {} },
+  f: { move: {} },
+  g: { say: {} },
+};
+const CHARGED_CREEPS = ['h1', 'h2', 'a', 'b', 'c', 'd', 'e', 'f', 'g'].map((_id) => ({ _id, name: `n${_id}` }));
+const CHARGED_MEMORY = { creeps: Object.fromEntries(Object.entries({ h1: 'hauler', h2: 'hauler', a: 'miner', b: 'upgrader', c: 'builder', d: 'scout', e: 'fighter', g: 'scout' }).map(([id, role]) => [`n${id}`, { role }])) };
+
+test('actions are charged to the role of the creep, and add up to all that countActions counts', () => {
+  const charged = watchActions();
+  charged.count(CHARGED);
+  charged.count(undefined);
+  // The roles may come after the actions, and a creep that died, with its memory gone, keeps its role.
+  charged.creeps(CHARGED_CREEPS, CHARGED_MEMORY);
+  charged.creeps(CHARGED_CREEPS.slice(0, 1), {});
+  // `other` (the tower and the room, 3 actions) is not listed, and only five roles are.
+  assert.deepEqual(Object.entries(charged.top(2)), [['miner', 3], ['upgrader', 2.5], ['builder', 2], ['hauler', 1.5], ['scout', 1.5]]);
+  const lines = charged.lines(1);
+  assert.equal(lines[0], 'Actions per tick by role');
+  assert.ok(lines.includes('  hauler             3.000  move 2.000, harvest 1.000'), lines.join('\n'));
+  assert.ok(lines.includes('  other              3.000  attack 2.000, createConstructionSite 1.000'), lines.join('\n'));
+  assert.ok(lines.some((l) => /^  unknown +1\.000  move 1\.000$/.test(l)), lines.join('\n'));
+  const sum = lines.slice(1, -1).reduce((total, line) => total + Number(line.trim().split(/ +/)[1]), 0);
+  assert.equal(sum, countActions(CHARGED));
+  assert.equal(lines.at(-1), `  actions per tick${countActions(CHARGED).toFixed(3).padStart(8)}`);
+});
+
+test('the meter has actionsByRole only when asked, with the roles of the creeps of the warm-up', async () => {
+  const { config } = require('@screeps/driver');
+  const listeners = config.listeners('runnerLoopStage');
+  let creeps = CHARGED_CREEPS;
+  const server = { common: { storage: { db: { 'rooms.objects': { find: async (query) => (query.$and[0].type === 'creep' ? creeps : []) } } } } };
+  const bot = { get memory() { return Promise.resolve(JSON.stringify(CHARGED_MEMORY)); }, get cpuAvailable() { return Promise.resolve(10000); } };
+  try {
+    const asked = await startMeter(bot, server, 'H', { byRole: true });
+    const unasked = await startMeter(bot, server, 'H');
+    creeps = []; // all die before the first sample
+    config.emit('runnerLoopStage', 'saveResultStart', { intentsList: CHARGED });
+    await asked.tick({}, false);
+    await unasked.tick({}, false);
+    assert.deepEqual(Object.keys(asked.result().actionsByRole), ['miner', 'upgrader', 'builder', 'hauler', 'scout']);
+    assert.equal('actionsByRole' in unasked.result(), false);
+  } finally {
+    for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
+  }
 });
 
 test('a lowest bucket of 999 fails, and 1,000 passes', () => {
