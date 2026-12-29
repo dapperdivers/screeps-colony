@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   STRUCTURE_STORAGE: 'storage', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_RAMPART: 'rampart',
   CONSTRUCTION_COST: { spawn: 1, extension: 1, tower: 1, road: 1, container: 1, storage: 1, terminal: 1, constructedWall: 1 },
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites', LOOK_CREEPS: 'creeps', LOOK_ENERGY: 'dropped',
-  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
+  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_ROAD: 'road',
   OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'constructedWall'],
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }

@@ -1,6 +1,7 @@
 // What the spawn decides on, read from the room.
 const economy = require('economy');
 const upgrader = require('role.upgrader');
+const { isRoad } = require('roads');
 
 const HARVEST_PER_WORK = 2;
 const MAX_MINERS = 3; // per source
@@ -96,7 +97,8 @@ function survey(room, spawn) {
     .find(FIND_SOURCES)
     .filter((source) => miners.some((c) => c.memory.source === source.id && parts(c, CARRY) > 0 && parts(c, WORK) < economy.MINER_WORK))
     .map(economy.sourceSite);
-  const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !own.some((o) => o && o.id === s.id));
+  // Roads have a worker of their own.
+  const sites = room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !isRoad(s) && !own.some((o) => o && o.id === s.id));
   return {
     sources: sources.sort((a, b) => a.distance - b.distance),
     harvesters: role('harvester').length,

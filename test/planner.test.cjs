@@ -10,7 +10,7 @@ Object.assign(globalThis, {
   Game: { map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
-  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
+  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_ROAD: 'road', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
   FIND_MINERALS: 'minerals', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab',
   CONTROLLER_STRUCTURES: { spawn: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 3 }, extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
   FIND_DROPPED_RESOURCES: 'dropped', RESOURCE_ENERGY: 'energy', LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',

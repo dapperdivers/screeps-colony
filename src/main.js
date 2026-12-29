@@ -5,6 +5,7 @@ const defense = require('defense');
 const planner = require('planner');
 const recovery = require('recovery');
 const remote = require('remote');
+const roads = require('roads');
 const settle = require('settle');
 const stats = require('stats');
 const situation = require('situation');
@@ -30,6 +31,7 @@ module.exports.loop = function () {
     guard('market', () => market.run(room));
     guard('spawning', () => spawning.run(room));
     if (Game.time % 50 === 0) guard('planner', () => planner.run(room));
+    if (Game.time % 50 === 25) guard('roads', () => roads.run(room, () => remote.survey(room), () => remote.shortOfTime(room)));
   }
   for (const name in Game.creeps) {
     guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));

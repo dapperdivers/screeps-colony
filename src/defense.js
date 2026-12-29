@@ -9,11 +9,14 @@ const RAMPART_HITS = 100000;
 const RAMPART_EVERY = 25;
 // Creeps repair the containers for a fraction of the energy, so a tower only does below this share of their hits.
 const CONTAINER_WORN = 0.5;
+const ROAD_WORN = 0.6; // and a road, before a road worker is sent for it (roads.js)
 
 // Walls and ramparts can take millions of hits, so they would empty the tower for good.
 /** @param {Structure} s */
 function worn(s) {
   if (s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART) return false;
+  // A road loses 100 hits at a time, and a shot gives back up to 800.
+  if (s.structureType === STRUCTURE_ROAD) return s.hits < s.hitsMax * ROAD_WORN;
   return s.hits < s.hitsMax * (s.structureType === STRUCTURE_CONTAINER ? CONTAINER_WORN : 1);
 }
 

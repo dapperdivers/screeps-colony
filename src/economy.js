@@ -39,12 +39,17 @@ function workingSpawns(room) {
   return [...on].sort((a, b) => Number(b === main) - Number(a === main));
 }
 
-// One MOVE per CARRY keeps a full hauler at one tile per tick without roads.
+// One MOVE per CARRY keeps a full hauler at one tile per tick without roads. On a road one for two is enough.
 /**
  * @param {number} energy
  * @param {number} carryParts
+ * @param {number} [perMove] CARRY for each MOVE
  */
-function haulerBody(energy, carryParts) {
+function haulerBody(energy, carryParts, perMove = 1) {
+  if (perMove === 2) {
+    const carry = Math.min(carryParts, 2 * Math.floor(energy / 150), 32);
+    return repeat(CARRY, carry).concat(repeat(MOVE, Math.ceil(carry / 2)));
+  }
   const pairs = Math.min(carryParts, Math.floor(energy / 100), 25);
   return repeat(CARRY, pairs).concat(repeat(MOVE, pairs));
 }

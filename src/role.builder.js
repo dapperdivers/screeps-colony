@@ -4,6 +4,11 @@ const economy = require('economy');
 const upgrader = require('role.upgrader');
 const { UNIT } = require('role.harvester');
 const remote = require('remote');
+const { isRoad } = require('roads');
+
+// Roads have a worker of their own (role.roadWorker.js).
+/** @param {Room} room */
+const sitesOf = (room) => room.find(FIND_MY_CONSTRUCTION_SITES).filter((s) => !isRoad(s));
 
 // Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
 const MAX_IDLE = 100;
@@ -16,7 +21,7 @@ const MAX_UNITS = 3;
 
 /** @param {Creep} creep */
 function run(creep) {
-  if (creep.room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) return idle(creep);
+  if (sitesOf(creep.room).length === 0) return idle(creep);
   creep.memory.idle = 0;
   return creep.memory.working ? build(creep) : pickUpNearest(creep);
 }
@@ -48,7 +53,7 @@ function build(creep) {
     first(STRUCTURE_RAMPART) ||
     first(STRUCTURE_CONTAINER) ||
     first(STRUCTURE_SPAWN) ||
-    furthest(creep.room.find(FIND_MY_CONSTRUCTION_SITES));
+    furthest(sitesOf(creep.room));
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });
   return true;

@@ -11,6 +11,7 @@ const claimer = require('role.claimer');
 const boost = require('boost');
 const mineral = require('role.mineral');
 const settler = require('role.settler');
+const roadWorker = require('role.roadWorker');
 
 /** @param {Creep} creep */
 function run(creep) {
@@ -19,6 +20,7 @@ function run(creep) {
   if (creep.memory.role === 'claimer') return claimer.run(creep);
   if (creep.memory.role === 'settler') return settler.run(creep);
   if (creep.memory.role === 'mineral') return mineral.run(creep);
+  if (creep.memory.role === 'roadWorker') return roadWorker.run(creep);
   // Before `working`, which counts energy only.
   if (creep.memory.role === 'hauler' && boost.carry(creep)) return;
   if (creep.memory.working && creep.store[RESOURCE_ENERGY] === 0) creep.memory.working = false;

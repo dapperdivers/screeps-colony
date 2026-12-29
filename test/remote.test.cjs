@@ -2271,3 +2271,17 @@ test('the mark of a raider ends when it can have no life left', () => {
   meet([breakParts(raider(), 'ranged_attack')]);
   assert.equal(rooms.EAST.threat, undefined);
 });
+
+test('beside an unfinished road the haulers of before count for their pace, so none is ordered in their place', () => {
+  world();
+  add('remoteMiner');
+  const hauler = add('remoteHauler');
+  assert.equal(next(1800), null);
+  Memory.roads = { HOME: { tiles: {}, routes: { s: { perMove: 2, distance: 78 } } } };
+  const [source] = remote.survey(home(1800)).sources;
+  assert.deepEqual([source.haul, source.perMove, source.distance], [78, 2, 60]);
+  assert.equal(next(1800), null);
+  // One with half the MOVE counts as it is.
+  hauler.body = body(['carry', 13], ['move', 7]);
+  assert.equal(next(1800).role, 'remoteHauler');
+});

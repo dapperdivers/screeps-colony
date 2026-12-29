@@ -8,7 +8,7 @@ require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles',
-  RESOURCE_ENERGY: 'energy', STRUCTURE_CONTAINER: 'container', STRUCTURE_STORAGE: 'storage',
+  RESOURCE_ENERGY: 'energy', STRUCTURE_CONTAINER: 'container', STRUCTURE_ROAD: 'road', STRUCTURE_STORAGE: 'storage',
 });
 const stats = require('stats');
 

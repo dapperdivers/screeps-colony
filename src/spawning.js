@@ -10,6 +10,7 @@ const upgrader = require('role.upgrader');
 const builder = require('role.builder');
 const mineral = require('role.mineral');
 const harvester = require('role.harvester');
+const roadWorker = require('role.roadWorker');
 
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
@@ -31,7 +32,9 @@ function run(room) {
   const first = home && !home.rear;
   const settling = first ? null : settle.nextCreep(room);
   const away = first ? null : settling || remote.nextCreep(abroad, capacity);
-  const own = away || home || mineral.next(room, capacity);
+  // After every remote creep that is missing: a road can wait.
+  const road = first || away ? null : roadWorker.next(room);
+  const own = away || road || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
   const next = own || helping;
@@ -43,6 +46,7 @@ function run(room) {
     { role: next.role, working: false },
     next.source && { source: next.source },
     away && { home: room.name, room: away.room },
+    road && { home: room.name },
     helping && { home: helping.home, room: helping.room },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );

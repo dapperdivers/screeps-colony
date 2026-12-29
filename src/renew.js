@@ -113,14 +113,17 @@ function run(creep) {
   return true;
 }
 
-// Whether the crew of its source would still order a body no longer than this one's, were it gone.
+// Whether the crew of its source would still order a body of this kind, no longer than this one's, were it gone.
 /** @param {Creep} creep @param {ReturnType<typeof remote.survey>} abroad */
 function fits(creep, abroad) {
   const source = abroad.sources.find((s) => s.id === creep.memory.source);
   if (!source) return false;
   const carry = source.carry - creep.body.filter((p) => p.type === CARRY).length;
-  const body = remote.haulerFor(creep.room.energyCapacityAvailable, source.distance, source.rate, carry, remote.spread());
-  return Boolean(body) && body.length <= creep.body.length;
+  const body = remote.haulerFor(creep.room.energyCapacityAvailable, { ...source, carry }, remote.spread());
+  if (!body || body.length > creep.body.length) return false;
+  // One with a MOVE for each CARRY is a waste on a road, and one with half of them crawls where the road is gone.
+  const forRoads = (list) => list.filter((p) => p === CARRY).length > list.filter((p) => p === MOVE).length;
+  return forRoads(body) === forRoads(creep.body.map((p) => p.type));
 }
 
 // Whether the spawn renews this tick. Call it only when nothing else is due but a remote hauler. `abroad` comes from

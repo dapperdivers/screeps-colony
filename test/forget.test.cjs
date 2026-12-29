@@ -27,9 +27,11 @@ test('forgets the records of a room the colony no longer owns, in every key', ()
       homes: { W2N1: { at: { x: 1, y: 1 } }, W1N1: { at: { x: 2, y: 2 } } },
       situation: { W2N1: { posture: 'grow' }, W1N1: { posture: 'grow' } },
       market: { W2N1: { next: 5, build: true }, W1N1: { next: 6 } },
+      roads: { W2N1: { tiles: {} }, W1N1: { tiles: {} } },
     },
   });
   assert.deepEqual(after.market, { W1N1: { next: 6 } });
+  assert.deepEqual(after.roads, { W1N1: { tiles: {} } });
   assert.deepEqual(after.remote, { W1N1: { W1N2: { seen: 1 } } });
   assert.deepEqual(after.homes, { W1N1: { at: { x: 2, y: 2 } } });
   assert.deepEqual(after.situation, { W1N1: { posture: 'grow' } });

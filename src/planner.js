@@ -1,6 +1,7 @@
 // Places spawn, tower, rampart, extension and container sites near the spawn whenever the controller level allows more, and at
 // level 6 what boosted upgraders need, if the market says that it pays.
 const economy = require('economy');
+const { isRoad } = require('roads');
 const market = require('market');
 const remote = require('remote');
 
@@ -296,6 +297,7 @@ function run(room) {
   const structures = room.find(FIND_STRUCTURES);
   shield(room, structures);
   const sites = room.find(FIND_CONSTRUCTION_SITES);
+  const unbuilt = sites.filter((s) => !isRoad(s)); // roads have a worker of their own
   const containers = [...structures, ...sites].filter((s) => s.structureType === STRUCTURE_CONTAINER);
   const spot = economy.dropSpot(room);
   const onSpot = (c) => range(c.pos, spot) === 0;
@@ -308,7 +310,7 @@ function run(room) {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
     return { type, count: limit(type, room) - placed };
   }).filter(({ count }) => count > 0);
-  if (missing.length === 0 && sites.length === 0) industry(room, structures);
+  if (missing.length === 0 && unbuilt.length === 0) industry(room, structures);
   if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 
   const { blocked, occupied, isWall } = tilesOf(room, [...structures, ...sites]);

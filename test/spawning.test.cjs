@@ -386,3 +386,23 @@ test('no order when the spawns that may order are busy, also with a free one bes
   t.mock.method(remote, 'survey', () => assert.fail('surveyed'));
   run({ name: 'R', controller: { level: 7 }, find: () => [] });
 });
+
+test('a road worker comes after every missing miner, hauler and reserver, and before the second row', (t) => {
+  const worker = { role: 'roadWorker', body: ['work', 'carry', 'move'] };
+  const order = (seen, wanted = {}) => {
+    const asked = t.mock.method(roadWorker, 'next', () => worker);
+    const got = spawned(t, seen, wanted).map((m) => [m.role, m.home]);
+    t.mock.restoreAll();
+    return [got, asked.mock.callCount()];
+  };
+  for (const [seen, role] of [
+    [dead({ rear: 2, pile: 2000 }), 'harvester'],
+    [colony({ rear: 2, pile: 2000, upgraders: 6, sources: [source({ miners: 0 })] }), 'miner'],
+    [colony({ rear: 2, pile: 2000, upgraders: 6, sources: [source({ carry: 3 })] }), 'hauler'],
+  ]) assert.deepEqual(order(seen), [[[role, undefined]], 0]);
+  for (const role of ['remoteMiner', 'remoteHauler', 'reserver']) {
+    assert.deepEqual(order(rear(), { away: { role, body: ['move'], room: 'EAST' } }), [[[role, 'HOME']], 0]);
+  }
+  assert.deepEqual(order(rear(), { settling: crew })[1], 0);
+  assert.deepEqual(order(rear()), [[['roadWorker', 'HOME']], 1]);
+});

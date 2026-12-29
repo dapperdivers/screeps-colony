@@ -10,7 +10,7 @@ require('node:module').Module._initPaths();
 const tiles = {};
 Object.assign(globalThis, {
   Game: { map: { describeExits: () => ({}) } }, Memory: {},
-  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
+  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_ROAD: 'road', FIND_STRUCTURES: 'allStructures',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, TERRAIN_MASK_SWAMP: 2, MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites',
@@ -169,4 +169,11 @@ test('one replacement is ordered for the last upgrader, and none early for upgra
   const staying = [upgrader(1000), upgrader(1000), upgrader(1000)];
   assert.equal(order(staying), null);
   assert.equal(order([...staying.slice(1), upgrader(100)]).role, 'upgrader');
+});
+
+test('the site of a road is no work for builders, and no reason to hold upgraders back', () => {
+  const at = (structureType) => ({ id: structureType, structureType });
+  const seen = (sites) => survey({ ...room('ROADS'), find: (what) => (what === 'mySites' ? sites : []) }, { pos: new RoomPosition(20, 10) });
+  assert.equal(seen([at('road')]).hasSites, false);
+  assert.equal(seen([at('road'), at('extension')]).hasSites, true);
 });

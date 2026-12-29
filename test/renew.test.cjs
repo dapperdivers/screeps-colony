@@ -181,3 +181,21 @@ test('a request ends when a second spawn starts to order', () => {
   assert.equal(renew.run(creep), false);
   assert.equal(creep.memory.renew, undefined);
 });
+
+test('on a road an old hauler with a MOVE for each CARRY is replaced, and one built for roads is renewed', () => {
+  const road = (carry) => ({ sources: [{ id: 's', distance: 60, haul: 60, perMove: 2, rate: 10, carry }] });
+  world();
+  const old = hauler('old', {}, 18);
+  renew.run(old);
+  assert.equal(renew.serve(spawn, road(18)), false);
+  assert.equal(old.memory.noRenew, true);
+  world();
+  const lean = [...new Array(16).fill({ type: 'carry' }), ...new Array(8).fill({ type: 'move' })];
+  renew.run(hauler('lean', { body: lean }));
+  assert.equal(renew.serve(spawn, road(16)), true);
+  // Where the road is gone it would crawl.
+  world();
+  const slow = hauler('slow', { body: [...lean, ...lean] });
+  renew.run(slow);
+  assert.equal(renew.serve(spawn, abroad(32)), false);
+});

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 Object.assign(globalThis, {
   Memory: {},
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_STRUCTURES: 'structures', FIND_MY_CREEPS: 'creeps',
-  FIND_MY_SPAWNS: 'spawns', FIND_MY_CONSTRUCTION_SITES: 'sites', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container',
+  FIND_MY_SPAWNS: 'spawns', FIND_MY_CONSTRUCTION_SITES: 'sites', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container', STRUCTURE_ROAD: 'road',
   RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10, ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
   WORK: 'work', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
@@ -110,6 +110,12 @@ test('walls, ramparts and undamaged structures are not repaired', () => {
     { ...damaged, hits: 1000 },
   ];
   assert.deepEqual(setUp({ energy: [1000], structures }), []);
+});
+
+test('a tower repairs a road only once a whole shot is of use', () => {
+  const road = { ...damaged, structureType: 'road', hitsMax: 5000 };
+  assert.deepEqual(setUp({ energy: [1000], structures: [{ ...road, hits: 3000 }] }), []);
+  assert.deepEqual(setUp({ energy: [1000], structures: [{ ...road, hits: 2900 }] }), [['repair', 'damaged']]);
 });
 
 test('safe mode is used when fighters are near the spawn and no tower can shoot', () => {
