@@ -51,6 +51,7 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const RETAKE = false;
+const EARLY = false;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
@@ -387,16 +388,16 @@ function look(room, record) {
     record.sources = {};
     return;
   }
-  // The engine leaves a reservation that has run out in place until it processes the room again.
+  attacker.look(room, record);
+  // The engine leaves a reservation that has run out in place until it processes the room again. A core renews its own.
   const held = controller && controller.reservation;
-  const foreign = held && !(held.ticksToEnd <= 1) && !isMe(held.username) ? held : null;
+  const foreign = held && (record.core || !(held.ticksToEnd <= 1)) && !isMe(held.username) ? held : null;
   record.taken = Boolean(controller && (controller.owner || foreign));
   if (foreign) record.until = Game.time + foreign.ticksToEnd;
   else delete record.until;
   record.claimed = Boolean(controller && controller.owner);
   if (foreign && foreign.username === INVADER) record.invaded = true;
   else delete record.invaded;
-  attacker.look(room, record);
   // Unarmed creeps of other players pass through all the time and hurt nobody.
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   if (hostiles.some(defense.armed)) {
@@ -621,6 +622,7 @@ const reservable = (record) =>
 function retakes(room, name, record, creeps) {
   if (!invaded(record) || record.hostile || room.energyCapacityAvailable < RESERVE_CAPACITY || !record.controller?.distance) return false;
   if (creeps.some((c) => c.memory.role === 'reserver' && c.memory.room === name) || !reservable(record)) return false;
+  if (EARLY && record.core) return creeps.some((c) => c.memory.role === 'attacker' && c.memory.room === name);
   return attacker.ticksLeft(name, record, creeps) <= 3 * RESERVER_BODY.length + record.controller.distance;
 }
 
