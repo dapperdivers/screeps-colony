@@ -14,13 +14,18 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 650; // energy capacity from which this is done
+const LOAD_TICKS = 1000; // the busy share of a spawn is averaged over about this many ticks
+const SHORT_LOAD = 0.85; // busy share from which time is short: about 0.98 beside wide maps, 0.67 without them (#195)
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
 /** @param {Room} room */
 function run(room) {
   // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
-  const spawn = economy.workingSpawns(room).find((s) => !s.spawning);
-  if (!spawn) return;
+  const spawns = economy.workingSpawns(room);
+  const short = spawns.length > 1 && shortOfTime(room, spawns[0]);
+  const spawn = spawns.find((s) => !s.spawning);
+  // Another spawn than the first orders only while time is short: elsewhere its creeps cost more than they bring.
+  if (!spawn || (spawn !== spawns[0] && !short)) return;
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
@@ -45,6 +50,18 @@ function run(room) {
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
   if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);
+}
+
+// Whether the first spawn has been busy nearly all of the time lately: then it delays orders, and another one pays.
+/**
+ * @param {Room} room
+ * @param {StructureSpawn} first
+ */
+function shortOfTime(room, first) {
+  const home = Memory.homes && Memory.homes[room.name];
+  if (!home) return false;
+  home.load = (home.load || 0) + ((first.spawning ? 1 : 0) - (home.load || 0)) / LOAD_TICKS;
+  return home.load > SHORT_LOAD;
 }
 
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
