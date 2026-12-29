@@ -141,9 +141,13 @@ test('no room with one source is claimed while one with two is only out of reach
     'invaders in it': () => (rooms.FAR.hostile = 990),
     'invaders in the neighbor on the way': () => (rooms.EAST.hostile = 990),
     'its way not searched yet': () => (rooms.FAR.controller = { x: 25, y: 25 }),
+    'an invader core in it, and nobody\'s reservation': () => (rooms.FAR.core = { x: 1, y: 1, hits: 100000 }),
+    'an invader core in it, reserved by the invaders': () => Object.assign(rooms.FAR, { taken: true, claimed: false, invaded: true, core: { x: 1, y: 1, hits: 100000 } }),
+    'reserved by the invaders, the core dead': () => Object.assign(rooms.FAR, { taken: true, claimed: false, invaded: true }),
   };
   const goes = {
     'taken': () => (rooms.FAR.taken = true),
+    'a stronghold, with its core': () => Object.assign(rooms.FAR, { taken: true, claimed: true, core: { x: 1, y: 1, hits: 100000 } }),
     'without a way': () => delete rooms.FAR.controller.distance,
     'without a controller': () => delete rooms.FAR.controller,
     'given up': () => Object.assign(rooms.FAR, { claimers: 3, claimerAt: Game.time }),
@@ -158,6 +162,45 @@ test('no room with one source is claimed while one with two is only out of reach
       assert.equal(wish()?.room, claims ? 'EAST' : undefined, name);
     }
   }
+});
+
+test('a neighbor on the way that the invaders reserved lets the claimer through, one with hostiles does not', () => {
+  const reserved = { taken: true, claimed: false, invaded: true };
+  singles({ NORTH: seen({ sources: {}, controller: undefined, ...reserved }), FAR: seen({ via: 'NORTH' }) });
+  assert.equal(wish().room, 'FAR');
+  rooms.NORTH.hostile = 990;
+  assert.equal(wish(), null);
+});
+
+const coreHeld = () => singles({ FAR: seen({ core: { x: 1, y: 1, hits: 100000 } }) });
+// What is worked out about home is kept for a tick, so each look is a new one.
+const at5000 = (time) => { Game.time = time; return wish(owned('HOME'))?.room; };
+
+test('a room that a core holds is waited for, but not for more than 5,000 ticks in a row', () => {
+  coreHeld();
+  assert.equal(at5000(1000), undefined);
+  assert.equal(at5000(5999), undefined);
+  assert.equal(at5000(6000), 'EAST');
+  // Free again, and taken by a core again: the count starts again.
+  const { core } = rooms.FAR;
+  delete rooms.FAR.core;
+  assert.equal(at5000(6001), 'FAR');
+  rooms.FAR.core = core;
+  assert.equal(at5000(7000), undefined);
+  assert.equal(at5000(11999), undefined);
+  assert.equal(at5000(12000), 'EAST');
+});
+
+test('every room that is waited for is marked, and the next global level waits afresh', () => {
+  coreHeld();
+  rooms.NORTH = seen({ core: { x: 1, y: 1, hits: 100000 } });
+  assert.equal(at5000(1000), undefined);
+  assert.deepEqual([rooms.FAR.waitedFrom, rooms.NORTH.waitedFrom], [1000, 1000]);
+  Game.gcl.level = 1;
+  at5000(2000);
+  assert.deepEqual([rooms.FAR.waitedFrom, rooms.NORTH.waitedFrom], [undefined, undefined]);
+  Game.gcl.level = 2;
+  assert.equal(at5000(9000), undefined);
 });
 
 test('after three lost claimers a room is left alone for 5,000 ticks', () => {
