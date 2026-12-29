@@ -264,6 +264,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   ticks. A room nobody clears stays closed for about 1,500 ticks (#70).
   The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` runs from what is closer than 3 tiles,
   so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
+- Against a player's shooter a fighter walks on until it is beside it (invaders and `ATTACK`: 3 tiles), and stays while the
+  enemy it hit is in sight, disarmed or not (#182): Hivemind duel +4.4% (three runs against seven of `main`'s), ticks closed
+  by a player who hurt us about halved. A small shooter's parts in turns (-6.5%) and leaving a lost fight for the tower
+  (+3.7% together with the two, against their +9.1% in their first run; one run each) are not in `src/`.
 - Invader cores (#51, `--level 4 --cores 500`, 5,000 ticks, starts 0, 3 and 7): a neighbor is lost 1 to 52 ticks after its core comes, as one
   reserver only keeps the level, and once the core is dead we wait about as long again as it held the room. Two attackers
   per core and a reserver that takes the rest down with `attackController` gave +60.4% (error 2.5%). One attacker gave +51.1%.
