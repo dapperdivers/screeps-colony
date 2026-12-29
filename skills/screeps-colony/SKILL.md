@@ -307,7 +307,15 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `--stock` skips the market. The simulator's engine has one: put a terminal without a user into a neighbor and orders into
   `db['market.orders']` (prices times 1,000), and `deal()` works. It knows nothing of terminal connections, so
   `hasTerminalConnection` stays untested. `--market` does all this (#188, `sim/market.cjs`). At level 6, 5,000 ticks on
-  map 1: `GH` 9.15 185,287, `GH` 5 197,583, `XGH2O` 18.57 187,652.
+  map 1: `GH` 9.15 185,287, `GH` 5 197,583, `XGH2O` 18.57 182,496 before #186 and 187,652 since.
+- The income that counts is the median of the last three checks (of two, the higher; #186), so one poor stretch doesn't
+  stop the boost. Level 6, 5,000 ticks, map 1: the higher of the last two, the last income from before the lab stood and
+  counting every load to the terminal all scored the same as the median or as `main`. At `GH` 9.15 the median is `main`.
+- Tried for #186, not in `src/`: two bad checks before the buying stops (same score; a real fall then takes 4,000 ticks);
+  no rest for the terminal's energy while lab and terminal hold under 360 compound (`GH` 9.15: map 1 +0.9%, maps 2 and 3
+  +4.3%, `compoundUsed` 2,190 to 3,270 on map 1; `XGH2O` 18.57: map 1 186,828, maps 2 and 3 -2%); unboosting a dying
+  upgrader from 5 tiles (no effect) and from 10 (`GH` +1.3%, `XGH2O` +0.8% against +2.8% without it). Why upgraders
+  went unboosted (2,000 ticks, `GH`): first nothing was bought yet, then the next batch came after the lab ran dry.
 - A warm-up of 1,500 ticks ends before the colony has grown: in its last 500 ticks at level 6, 13.7 energy per tick reach
   the controller, and 38 from about tick 3,000. Don't measure an income there.
 
