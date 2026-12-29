@@ -21,6 +21,8 @@
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
+// With `"alone": true` in lab.json only the working tree is played: `npm run lab` plays main once, on a branch of its own,
+// and joins the two. It needs --map and is not for a duel. The JSON then has `baseEnergy: 0`, and it exits 0 or 1.
 // A run that a signal of its own ended after it wrote its result is played once more, after all the others, if there is
 // still time (RETRY_BY). Only the second run's own end counts. Not for duels.
 // ("duel", with `bot`, a key of BOTS in sim/versus.cjs, and `safe`, 20,000 by default: both sides play that bot in one
@@ -75,7 +77,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, stock, market, book, wide, gcl, scenario, poor, reserved, lapse, contest, split, cores, bot, safe, starts } = lab;
+  const { level, stock, market, book, wide, gcl, scenario, poor, reserved, lapse, contest, split, cores, bot, safe, starts, alone } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -102,7 +104,9 @@ function parseLab(text) {
   if (split !== undefined && typeof split !== 'boolean') throw new Error(`split in lab.json must be true or false, got ${JSON.stringify(split)}`);
   if (cores !== undefined && !(Number.isInteger(cores) && cores >= 1)) throw new Error(`cores in lab.json must be a whole number from 1 up, got ${JSON.stringify(cores)}`);
   if (starts !== undefined) checkStarts(starts, 'starts in lab.json');
-  return Object.fromEntries(Object.entries({ level, stock, market, book, wide, gcl, scenario, poor, reserved, lapse, contest, split, cores, bot, safe, starts }).filter(([, value]) => value !== undefined));
+  if (alone !== undefined && typeof alone !== 'boolean') throw new Error(`alone in lab.json must be true or false, got ${JSON.stringify(alone)}`);
+  if (alone && scenario === 'duel') throw new Error('alone in lab.json cannot be combined with the duel: a rival does not play the same twice');
+  return Object.fromEntries(Object.entries({ level, stock, market, book, wide, gcl, scenario, poor, reserved, lapse, contest, split, cores, bot, safe, starts, alone }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -175,6 +179,7 @@ function parseArgs(argv, labText = null) {
     }
   }
   if (opts.ref === null) opts.ref = 'origin/main';
+  if (opts.alone && !opts.map) throw new Error('alone in lab.json needs --map');
   if (opts.stock !== undefined) parseStock(opts.stock, opts.level);
   if (opts.market !== undefined) {
     parseMarket(opts.market, opts.level);
@@ -421,12 +426,28 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
   });
   const side = (result, raided, own) => ({
     ...numbers(result, raided),
-    ...(starts && { scores: own.map(controllerEnergy) }),
+    scores: (own || [result]).map(controllerEnergy),
     ...(starts && own.some((r) => r.rivalFrom !== undefined) && { rivalFrom: own.map((r) => r.rivalFrom) }),
   });
-  const main = { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
+  // Alone there is no main: tools/lab.cjs takes it from the notice of main's own branch.
+  const main = base && { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
   const variant = head === UNFINISHED ? null : side(head, raid.head, runs && runs.head);
-  return annotation(LAB_TITLE, JSON.stringify({ map, ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), main, variant }));
+  return annotation(LAB_TITLE, JSON.stringify({ map, ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant }));
+}
+
+// One side only: no verdict against a base, and the run passes or not on its own.
+function reportAlone(s, { ref, ticks, jsonOut }) {
+  const head = s.head || UNFINISHED;
+  const energy = controllerEnergy(head);
+  console.log(`\nthe working tree alone ran for ${ticks} ticks on ${mapLabel(s.map)}: total controller energy ${energy.toLocaleString('en-US')}, level ${head.rcl}, simulator pass ${head.pass}`);
+  console.log(labNotice({ ...s, base: null, head }));
+  console.log(head.pass ? '\nOK: the simulator passes' : '\nFAIL: the new code fails the simulator');
+  if (jsonOut) {
+    // The Lab workflow divides by baseEnergy, so it is 0 and never missing.
+    const out = { ref, map: s.map, ticks, alone: true, ...(s.scenario && { scenario: s.scenario }), ...(s.starts && { starts: s.starts, runs: { head: s.runs.head } }), head, baseEnergy: 0, headEnergy: energy, drop: 0, ok: head.pass, reasons: head.pass ? [] : ['the new code fails the simulator'] };
+    fs.writeFileSync(jsonOut, JSON.stringify(out, null, 2) + '\n');
+  }
+  return head.pass ? 0 : 1;
 }
 
 function row(name, base, head, diff) {
@@ -444,7 +465,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, stock, wide, poor, reserved, lapse, contest, split, cores, gcl, scenario, bot, safe, starts, market, book } = opts;
+  const { ref, ticks, jsonOut, map, level, stock, wide, poor, reserved, lapse, contest, split, cores, gcl, scenario, bot, safe, starts, market, book, alone } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -461,7 +482,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
   let sides;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
-    const baseSrc = exportRef(ref, path.join(tmp, 'base'));
+    const baseSrc = alone ? null : exportRef(ref, path.join(tmp, 'base'));
     const headSrc = path.join(ROOT, 'src');
     // Downloaded and built once: both sides play against the same copy.
     let theirs;
@@ -476,7 +497,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     const played = [
       { side: 'base', name: `base (${ref})`, srcDir: baseSrc },
       { side: 'head', name: 'head (working tree)', srcDir: headSrc },
-    ];
+    ].slice(alone ? 1 : 0);
     const jobs = maps.flatMap((m, i) =>
       (starts || [0]).flatMap((start) =>
         played.map(({ side, name, srcDir }) => ({
@@ -489,7 +510,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     );
     // Like the Lab workflow's own raid, these ignore level, wide and gcl.
     if (raided) {
-      for (const [side, srcDir] of [['base', baseSrc], ['head', headSrc]]) {
+      for (const { side, srcDir } of played) {
         jobs.push({ label: `${side} raid`, side, raid: true, srcDir, jsonFile: path.join(tmp, `raid-${side}.json`), map, ticks: RAID_TICKS, scenario: 'raid' });
       }
     }
@@ -506,13 +527,15 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       const raidOf = (side) => results[jobs.findIndex((j) => j.raid && j.side === side)];
       sides[0].raid = { base: raidOf('base'), head: raidOf('head') };
     }
-    const unfinished = sides.filter((s) => !s.base).map((s) => mapLabel(s.map));
+    const unfinished = sides.filter((s) => !s.base && !alone).map((s) => mapLabel(s.map));
     if (unfinished.length) {
       throw new Error(`cannot compare: the simulator run of ${ref} did not finish${multi ? ` (${unfinished.join(', ')})` : ''}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+
+  if (alone) return reportAlone(sides[0], { ref, ticks, jsonOut });
 
   // A duel doesn't measure everything: what it leaves out shows as `-`.
   const n = (x) => (x === undefined ? '-' : Number(x).toLocaleString('en-US'));
@@ -632,4 +655,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { DEFAULT_MAPS, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, parseArgs, runPool, verdict, main };
+module.exports = { DEFAULT_MAPS, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, parseArgs, parseLab, runPool, verdict, main };

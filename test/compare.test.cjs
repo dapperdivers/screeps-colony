@@ -432,11 +432,33 @@ test('one map prints a notice for the lab, several maps print none', async (t) =
   const notices = (lines) => lines.filter((l) => l.startsWith('::')).map((l) => l.split(`::notice title=${LAB_TITLE}::`));
   const one = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]));
   assert.equal(one.length, 1);
-  assert.deepEqual(JSON.parse(one[0][1]), { map: '1', main: numbers, variant: numbers });
+  // One start has its score too: the lab's table may join this notice with another.
+  const side = { ...numbers, scores: [300] };
+  assert.deepEqual(JSON.parse(one[0][1]), { map: '1', main: side, variant: side });
   // A side that did not finish has no numbers. Zeros would look like a colony that costs nothing.
   const crashed = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), null]));
   assert.equal(JSON.parse(crashed[0][1]).variant, null);
   assert.deepEqual(notices(await printed(t, ['HEAD'], [1, 2, 3, 4].map(() => result(2, 100)))), []);
+});
+
+test('alone plays only the working tree and its raid, says so in the notice, and never leaves out the base energy', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alone-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'out.json');
+  for (const [head, code, energy] of [[result(2, 100), 0, 300], [null, 1, 0]]) {
+    const found = await asked(t, ['HEAD', '--map', '1', '--json', out], [head, result(2, 100)], '{"alone":true}');
+    assert.equal(found.code, code);
+    // The variant and its raid, nothing of main.
+    assert.equal(found.runs.length, 2);
+    assert.equal(found.notice.alone, true);
+    assert.equal('main' in found.notice, false);
+    assert.equal(found.notice.variant && found.notice.variant.scores[0], head ? energy : null);
+    const json = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.deepEqual([json.baseEnergy, json.headEnergy, json.head.pass], [0, energy, Boolean(head)]);
+  }
+  assert.throws(() => parseArgs([], '{"alone":true}'), /alone.*--map/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"alone":true,"scenario":"duel","bot":"tooangel"}'), /duel/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"alone":1}'), /true or false/);
 });
 
 test('the notice has the decay, and what the run added to the storage', async (t) => {

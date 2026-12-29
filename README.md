@@ -65,21 +65,27 @@ run has an `energyAt` entry for, map 1 is played like the others.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
 and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then map 1 `--wide` from
 level 4, with `"wide":true`, as many ticks as the others (20,000; until #201 it was 5,000 ticks and scored 167,438 on
-76d8e5e, so don't compare across that). Then come the maps from level 1, and seeds 1, 2 and 3 with `--poor` from level 1,
-with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. Seeds 1 and 3 play again with `--reserved`, with
-`"reserved":true` too and a `map <seed> poor reserved` heading. Map 1 `--poor` runs once more with `--contest 6700`, with
-`"contest":6700` and `"rivalFrom"` in its `RESULT` line.
-After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
-`map 20261228 rich` heading. It plays every day, also when today's map is the same one. It is the one to compare with
-older results; the rich line with `"gcl"` is another run. The last long one is map 1 `--poor --level 4 --gcl 2`, 8,000 ticks.
-Then the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
-`"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
+76d8e5e, so don't compare across that). Then come the maps from level 1, and seeds 1 and 2 with `--poor` from level 1,
+with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. Seed 1 plays again with `--reserved`, with
+`"reserved":true` too and a `map 1 poor reserved` heading. Map 1 `--poor` runs once more with `--contest 6700`, with
+`"contest":6700` and `"rivalFrom"` in its `RESULT` line. The last long one is map 1 `--poor --level 4 --gcl 2`, 8,000 ticks.
+Then come the short runs, those that hardly ever move last, so that they are the ones lost when the time runs out.
+First seeds 2 and 3 with `--wide` from level 4, 5,000 ticks each, with a `map <seed> level 4 wide` heading, and map 1
+`--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195).
 Then, 5,000 ticks on map 1 each: one from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
-`map 1 level 6 market` heading; runs that start at controller levels 4, 5, 7 and 8, with `"level"` in their `RESULT` lines;
+`map 1 level 6 market` heading; runs that start at controller levels 5 and 7, with `"level"` in their `RESULT` lines;
 one from level 6 with `--stock GH`, with `"stock":"GH"` and a `map 1 level 6 stock GH` heading; and one from level 4 with
 `--cores 500`, with `"cores":true` and a `map 1 level 4 cores` heading.
-Then map 1 `--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195).
-Last are seeds 2 and 3 with `--wide` from level 4, 5,000 ticks each, with a `map <seed> level 4 wide` heading.
+Then the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
+`"scenario":"raid"`; the raid runs print a `map <seed> raid` heading. Last is map 1 from level 8, 5,000 ticks.
+
+Since #207 the benchmark has no one-room line of map 20261228 (`"rich"` without `"gcl"`), no poor map 3, with or without
+`--reserved`, and no map 1 from level 4: none of them ever moved alone. An average of the poor maps from before includes
+map 3, so don't compare it with one from after.
+
+When all runs have ended, one line starting with `benchmark seconds` says how close it came to the limit: the seconds of
+all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
+the time taken, and the headings of the runs that never started and of those that were stopped.
 
 An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich`, `cores` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
@@ -304,7 +310,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -313,12 +319,13 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 ```
 npm run lab -- 37 push four-builders   # the current commit becomes the variant lab/37/four-builders
 npm run lab -- 37 --wait               # one table of every variant of issue 37, once they have finished
-npm run lab -- 37 clean                # delete them
+npm run lab -- 37 stop four-builders   # cancel the run of a variant nobody needs any more
+npm run lab -- 37 clean                # stop what still runs, and delete them
 ```
 
 Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
-side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
+side. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level (from 6 on with `"stock": "GH"`, see "Start with a full terminal"), `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
 for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
@@ -329,7 +336,19 @@ normal run; `!` marks a map where the variant failed it, and a line below the ta
 are means. `ticks` then shows their number (`20,000 x3`; a single start other than 0 shows as `20,000 from 3`). `error` is the standard error of `change`, from how far the
 starts of each side are apart (not paired: a start number means nothing across two versions of the code), and `clear` is
 `yes` when the change, up or down, is more than twice as large. Both are `-` with one start, or when a map has no scores.
-The raid is played once. `--wait` gives up after 60 minutes.
+The raid is played once.
+
+From two starts on, `main` is played once for all variants with the same base and settings (with one start a job is not
+much shorter alone, so both sides play in it as before). `push` adds `"alone": true` to the variant's
+`lab.json`, so that only the variant is played, and pushes `main` to `lab/main/<base>-<hash of the settings and of sim/,
+tools/ and the package files>` unless that is there already. `main` is played with the variant's `sim/`, and the table
+joins the two. While `main`'s run is missing, under way or failed, the table shows `-` for `main`, `change`, `error`,
+`clear`, `healthy` and `better`, and says why. A duel always plays both sides. `"alone"` in `lab.json` wins over that rule:
+`true` shares `main` with one start too, `false` plays both sides in one job.
+
+`--wait` waits up to 60 minutes from when the first map job of an unfinished variant (or of its `main`) starts, and three
+hours in all, the queue included; run it again to go on. It and `push` say how many jobs of the repository are running
+and waiting. `stop` pushes a commit that the Plan step refuses, and GitHub then cancels the old run.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. `better` reads `yes (low bucket)` or `no (low bucket)` when on

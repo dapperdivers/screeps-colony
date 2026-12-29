@@ -3,18 +3,37 @@
 //   npm run lab -- <issue> push <name>   push the current commit as the variant lab/<issue>/<name>
 //   npm run lab -- <issue>               one table of every variant of that issue
 //   npm run lab -- <issue> --wait        the same, once all of them have finished
-//   npm run lab -- <issue> clean         delete the issue's lab branches
+//   npm run lab -- <issue> stop <name>   cancel the run of a variant that nobody needs any more
+//   npm run lab -- <issue> clean         stop what still runs and delete the issue's lab branches
 // The Lab workflow plays each variant against the commit of main it started from. Results are read from its notice,
 // through api.github.com: job logs are out of a knight's reach.
+// main is played once for all variants with the same base and settings: `push` adds `"alone": true` to the variant's
+// lab.json, so that only the variant is played, and pushes main to lab/main/<base>-<hash>. The table joins the two.
+const { createHash } = require('crypto');
 const { execFileSync } = require('child_process');
-const { LAB_TITLE } = require('../sim/compare.cjs');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { LAB_TITLE, parseLab } = require('../sim/compare.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
-// Long enough for three starts and a queue: a job of the Lab workflow may take 45 minutes.
+// Long enough for three starts: a job of the Lab workflow may take 45 minutes. It counts from when the first map job
+// starts, because the queue before it can be longer than that. TOTAL_MS counts the queue too.
 const WAIT_MS = 60 * 60 * 1000;
+const TOTAL_MS = 3 * 60 * 60 * 1000;
 const POLL_MS = 20 * 1000;
+// Counting the jobs takes one request per workflow run, and the requests of an hour are shared by everybody.
+const COUNT_MS = 5 * 60 * 1000;
+// How long `clean` waits for the old runs to be cancelled before it deletes the branches anyway.
+const CANCEL_MS = 2 * 60 * 1000;
+// `push` adds "alone" from this many starts on. With one start a job has only two long runs for its four places, and
+// playing the variant alone did not make it a third shorter (#203), which is what main's own three jobs would cost.
+const ALONE_FROM_STARTS = 2;
+// What main is played with comes from the variant, so that both sides have the same simulator.
+const SIM_PATHS = ['sim', 'tools', 'package.json', 'package-lock.json', '.nvmrc'];
+const STOPPED = { ticks: 0, stopped: true }; // the Plan step refuses ticks below 100
 
-const USAGE = 'usage: npm run lab -- <issue> [push <name> | clean | --wait]';
+const USAGE = 'usage: npm run lab -- <issue> [push <name> | stop <name> | clean | --wait]';
 
 function parseArgs(argv) {
   const [issue, command, name, ...rest] = argv;
@@ -24,7 +43,7 @@ function parseArgs(argv) {
     return { issue, command: 'show', wait: command === '--wait' };
   }
   if (command === 'clean' && name === undefined) return { issue, command };
-  if (command === 'push' && rest.length === 0) {
+  if ((command === 'push' || command === 'stop') && rest.length === 0) {
     if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name || '')) {
       throw new Error('a variant name is lower-case letters, digits and dashes, like "four-builders"');
     }
@@ -44,14 +63,63 @@ function parseNotice(message) {
   }
 }
 
-// What sim/compare.cjs says about one map in its own notice, { map, main, variant }, or null when it says nothing usable.
+// What sim/compare.cjs says about one map in its own notice, { map, main, variant }, or { map, alone, variant } where only
+// one side was played, or null when it says nothing usable.
 function parseNumbers(message) {
   try {
     const numbers = JSON.parse(message);
-    return numbers && numbers.main && numbers.variant ? numbers : null;
+    // Alone, a `variant` of null says that the run did not finish.
+    return numbers && (numbers.alone || (numbers.main && numbers.variant)) ? numbers : null;
   } catch {
     return null;
   }
+}
+
+// Halves away from zero, as jq's round does in the Lab workflow, and never -0.
+const round = (value) => Math.sign(value) * Math.round(Math.abs(value)) || 0;
+const pct = (a, b) => (b > 0 ? round(((a - b) / b) * 1000) / 10 : 0);
+
+const UNDER_WAY = (state) => state === 'running' || String(state).startsWith('waiting');
+
+// Why main's run can't be compared with, or null when it has a score on each of the maps. An unfinished run has a score
+// of 0 in the workflow's notice and no numbers in its own: it must never count as a main of 0.
+function mainMissing(main, maps) {
+  if (!main) return 'missing';
+  if (UNDER_WAY(main.state)) return 'still running';
+  if (!main.lab) return `without a result (${main.state})`;
+  const whole = (map) =>
+    !(main.lab.failed || []).includes(map) &&
+    main.lab.maps.some((m) => m.map === map) &&
+    (main.numbers || []).some((m) => m && Number(m.map) === Number(map) && m.variant);
+  const failed = [...new Set([...maps, ...(main.lab.failed || [])])].filter((map) => !whole(map));
+  return failed.length ? `failed on map ${failed.join(', ')}` : null;
+}
+
+// A variant that was played alone and main's branch, each { lab, numbers }, as the { lab, numbers } of a run that played
+// both, with the arithmetic of the Lab workflow. Without a whole main there is no main, change, healthy or better, and
+// `why` says what is wrong.
+function join(variant, main) {
+  const why = mainMissing(main, variant.lab.maps.map((m) => m.map));
+  const theirs = (map) => (why ? undefined : main.lab.maps.find((m) => m.map === map));
+  const maps = variant.lab.maps.map(({ main: _main, change: _change, ...m }) => (why ? m : { ...m, main: theirs(m.map).variant, change: pct(m.variant, theirs(m.map).variant) }));
+  const { main: _main, change: _change, healthy: _healthy, better: _better, ...lab } = { ...variant.lab, maps };
+  if (!why) {
+    if (maps.length) {
+      lab.main = round(maps.reduce((sum, m) => sum + m.main, 0) / maps.length);
+      lab.change = pct(lab.average, lab.main);
+    }
+    lab.healthy = !(lab.failed || []).length && maps.every((m) => m.pass && m.raid && m.change >= -5);
+    lab.better = lab.healthy && (lab.average || 0) > (lab.main || 0);
+  }
+  const numbers = (variant.numbers || []).map((entry) => {
+    if (!entry || !entry.variant) return null;
+    const { alone: _alone, variant: own, ...rest } = entry;
+    if (why) return { ...rest, main: {}, variant: own };
+    const side = main.numbers.find((m) => m && Number(m.map) === Number(entry.map));
+    if (!side) return null;
+    return { ...rest, main: { ...side.variant, ...(entry.scenario && { pass: theirs(Number(entry.map)).pass }) }, variant: own };
+  });
+  return { lab, numbers, ...(why && { why }) };
 }
 
 const n = (value) => (typeof value === 'number' ? value.toLocaleString('en-US') : '-');
@@ -162,7 +230,7 @@ function table(rows) {
       return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
     };
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy ? 'yes' : 'NO', `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra)];
+    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra)];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
@@ -184,6 +252,7 @@ function table(rows) {
     if (cells) out.push(`${r.name}, closed ticks by reason: ${cells}`);
   }
   if (done.some(duel)) out.push('Closed ticks of a duel count each home and room: a second home counts the same room again.');
+  for (const r of done.filter((x) => x.why)) out.push(`${r.name}: no change shown, because main's run (${r.main}) is ${r.why}`);
   for (const r of rows.filter((x) => !x.lab)) out.push(`${r.name}: ${r.state}`);
   return out.join('\n');
 }
@@ -191,9 +260,9 @@ function table(rows) {
 const gh = (...args) => execFileSync('gh', ['api', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 
-function variants(issue) {
-  const refs = JSON.parse(gh(`repos/${REPO}/git/matching-refs/heads/lab/${issue}/`));
-  return refs.map((r) => ({ name: r.ref.replace(`refs/heads/lab/${issue}/`, ''), ref: r.ref, sha: r.object.sha }));
+function variants(prefix) {
+  const refs = JSON.parse(gh(`repos/${REPO}/git/matching-refs/heads/lab/${prefix}/`));
+  return refs.map((r) => ({ name: r.ref.replace(`refs/heads/lab/${prefix}/`, ''), ref: r.ref, sha: r.object.sha }));
 }
 
 // The text of a check run's annotation with that title.
@@ -202,53 +271,280 @@ function message(id, title) {
   return (notes.find((a) => a.title === title) || {}).message;
 }
 
-function read(variant) {
-  const runs = JSON.parse(gh(`repos/${REPO}/commits/${variant.sha}/check-runs?per_page=100`)).check_runs;
-  const newest = [...runs].sort((a, b) => b.id - a.id);
+// The lab.json of a commit, {} without one. A commit never changes, so it is read once.
+const labFiles = new Map();
+function labFile(sha) {
+  if (!labFiles.has(sha)) {
+    let lab = {};
+    try {
+      lab = JSON.parse(Buffer.from(JSON.parse(gh(`repos/${REPO}/contents/lab.json?ref=${sha}`)).content, 'base64').toString('utf8')) || {};
+    } catch (err) {
+      if (!/404/.test(`${err.stderr || ''}${err.message}`) && !(err instanceof SyntaxError)) throw err;
+    }
+    labFiles.set(sha, lab);
+  }
+  return labFiles.get(sha);
+}
+
+const checkRuns = (sha) => JSON.parse(gh(`repos/${REPO}/commits/${sha}/check-runs?per_page=100`)).check_runs;
+
+// The checks of a lab's own jobs. A push also gets the skipped one of the nightly sweep, which says nothing.
+const labRuns = (runs) => runs.filter((r) => r.name === 'Plan' || r.name === 'Lab result' || r.name.startsWith('Map '));
+
+// What the check runs of a variant's commit say: its state, the notice once it has finished, its map jobs for the
+// numbers, and when those that run or ran had started. A queued check run has a `started_at` too, the time it was
+// created, so it doesn't count.
+function status(runs, notice) {
+  const newest = labRuns(runs).sort((a, b) => b.id - a.id);
+  const started = newest
+    .filter((r) => r.name.startsWith('Map ') && (r.status === 'in_progress' || r.status === 'completed') && !['cancelled', 'skipped'].includes(r.conclusion))
+    .map((r) => Date.parse(r.started_at))
+    .filter(Number.isFinite);
+  const cancelled = newest.some((r) => r.conclusion === 'cancelled');
   const run = newest.find((r) => r.name === 'Lab result');
   if (!run) {
-    const any = runs.some((r) => r.name === 'Plan' || r.name.startsWith('Map '));
-    return { ...variant, state: any ? 'running' : 'waiting for GitHub to start it' };
+    if (!newest.length) return { state: 'waiting for GitHub to start it', started };
+    // After a Plan that passed come the maps and the result, even where GitHub has not made their checks yet.
+    const over = newest.every((r) => r.status === 'completed') && newest.some((r) => r.conclusion !== 'success');
+    if (over) return { state: cancelled ? 'cancelled' : 'finished without a result: read its check runs', started };
+    return { state: 'running', started };
   }
-  if (run.status !== 'completed') return { ...variant, state: 'running' };
-  const lab = parseNotice(message(run.id, 'Lab'));
+  if (run.status !== 'completed') return { state: 'running', started };
+  if (run.conclusion === 'cancelled') return { state: 'cancelled', started };
+  const lab = notice(run.id);
   // The newest `Map <n>` check of each map: a job that ran again has several.
   const jobs = lab ? lab.maps.map(({ map }) => newest.find((r) => r.name === `Map ${map}`)) : [];
-  return { ...variant, state: lab ? 'done' : 'finished without a result: read its check runs', lab, jobs };
+  const state = lab ? 'done' : cancelled ? 'cancelled' : 'finished without a result: read its check runs';
+  return { state, lab, jobs, started };
+}
+
+function read(variant) {
+  const { stopped, alone, main } = labFile(variant.sha);
+  if (stopped) return { ...variant, state: 'stopped', started: [] };
+  return { ...variant, ...status(checkRuns(variant.sha), (id) => parseNotice(message(id, 'Lab'))), ...(alone && { alone, main: String(main) }) };
 }
 
 // Read once, for the table, and not every time that --wait looks whether the variants have finished.
 const withNumbers = (row) => ({ ...row, numbers: (row.jobs || []).map((job) => (job ? parseNumbers(message(job.id, LAB_TITLE)) : null)) });
 
+// The variants of the issue, and the branches of main that they are compared with, each read once.
+function readAll(issue) {
+  const rows = variants(issue).map(read);
+  const wanted = new Set(rows.filter((r) => r.alone).map((r) => r.main));
+  const refs = wanted.size ? variants('main') : [];
+  const mains = new Map(refs.map((v) => [`lab/main/${v.name}`, v]).filter(([branch]) => wanted.has(branch)).map(([branch, v]) => [branch, read(v)]));
+  return { rows, mains };
+}
+
+function show({ rows, mains }) {
+  const numbered = new Map([...mains].map(([branch, row]) => [branch, withNumbers(row)]));
+  return table(rows.map((row) => (row.alone && row.lab ? { ...withNumbers(row), ...join(withNumbers(row), numbered.get(row.main)) } : withNumbers(row))));
+}
+
+// What `--wait` does next: 'finished' when there is nothing left to wait for, 'wait', or why it gives up. A finished
+// variant is waited for while main's run is under way. `mains` maps a branch of main to its row, `began` is when the
+// wait did.
+function waitState(rows, mains, now, began) {
+  const open = [];
+  for (const row of rows) {
+    const main = row.alone ? mains.get(row.main) : undefined;
+    const own = UNDER_WAY(row.state);
+    // A variant without a result has nothing to join, so main doesn't matter.
+    const theirs = Boolean(main) && UNDER_WAY(main.state) && (own || row.state === 'done');
+    if (own) open.push(row);
+    if (theirs) open.push(main);
+  }
+  if (!open.length) return 'finished';
+  if (now - began >= TOTAL_MS) return `gave up after ${TOTAL_MS / 3600000} hours`;
+  const started = open.flatMap((row) => row.started || []);
+  if (started.length && now - Math.min(...started) >= WAIT_MS) return `gave up ${WAIT_MS / 60000} minutes after the first map job started`;
+  return 'wait';
+}
+
+// The jobs of every queued and running workflow run of the repository: that is who we wait behind.
+function countJobs(api = gh) {
+  const count = { waiting: 0, running: 0 };
+  const runs = new Set(['queued', 'in_progress'].flatMap((state) => JSON.parse(api(`repos/${REPO}/actions/runs?status=${state}&per_page=100`)).workflow_runs.map((r) => r.id)));
+  for (const id of runs) {
+    for (const job of JSON.parse(api(`repos/${REPO}/actions/runs/${id}/jobs?per_page=100`)).jobs) {
+      if (job.status === 'in_progress') count.running++;
+      else if (job.status !== 'completed') count.waiting++;
+    }
+  }
+  return count;
+}
+
+function jobsLine() {
+  try {
+    const { waiting, running } = countJobs();
+    return `jobs of the repository: ${running} running, ${waiting} waiting`;
+  } catch (err) {
+    return `could not count the running and waiting jobs: ${String(err.stderr || err.message).trim()}`;
+  }
+}
+
+// Sorted, so that the same settings hash the same: the defaults of the Lab workflow filled in, without `alone` and what
+// is left at its default.
+function settings(lab) {
+  const { alone: _alone, main: _main, ...rest } = lab;
+  const all = { ...rest, ticks: rest.ticks ?? 20000, maps: [...new Set(rest.maps ?? [1, 2, 3])].sort((a, b) => a - b) };
+  if (all.starts) all.starts = [...all.starts].sort((a, b) => a - b);
+  if (String(all.starts) === '0') delete all.starts;
+  return Object.fromEntries(Object.keys(all).sort().filter((key) => all[key] !== false).map((key) => [key, all[key]]));
+}
+
+// The branch of main for a base commit, the settings, and the git ids of SIM_PATHS in the variant.
+function mainBranch(base, lab, ids) {
+  const hash = createHash('sha256').update(JSON.stringify([settings(lab), ids])).digest('hex').slice(0, 10);
+  return `lab/main/${base.slice(0, 8)}-${hash}`;
+}
+
+// Whether `push` plays only the variant. What lab.json says wins, so that both ways can be measured.
+function playsAlone(lab) {
+  if (lab.alone !== undefined) return lab.alone;
+  return lab.scenario !== 'duel' && (settings(lab).starts?.length ?? 1) >= ALONE_FROM_STARTS;
+}
+
+// A commit on `parent` with its tree, `files` taken from `from` and `lab` as lab.json, made with an index of its own: the
+// working tree and the local branch stay as they are. It has today's date, because the nightly sweep goes by it.
+function commit({ parent, lab, from, files = [], subject }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-'));
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(dir, 'index') };
+  delete env.GIT_AUTHOR_DATE;
+  delete env.GIT_COMMITTER_DATE;
+  const own = (args, input) => execFileSync('git', args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'inherit'] }).trim();
+  try {
+    own(['read-tree', parent]);
+    for (const file of files) {
+      own(['rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', file]);
+      const [mode, type, id] = own(['ls-tree', from, '--', file]).split(/\s+/);
+      if (type === 'tree') own(['read-tree', `--prefix=${file}/`, id]);
+      else if (type === 'blob') own(['update-index', '--add', '--cacheinfo', `${mode},${id},${file}`]);
+    }
+    const blob = own(['hash-object', '-w', '--stdin'], `${JSON.stringify(lab)}\n`);
+    own(['update-index', '--add', '--cacheinfo', `100644,${blob},lab.json`]);
+    return own(['commit-tree', own(['write-tree']), '-p', parent, '-m', subject]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Makes sure that main's branch is there and will have a result. A push to one that is under way would cancel it for
+// everybody, so only one whose run is over without a whole result is started again.
+function ensureMain(branch, make, maps) {
+  const find = () => variants('main').find((v) => `lab/main/${v.name}` === branch);
+  const there = find();
+  let old = '';
+  if (there) {
+    const row = read(there);
+    if (UNDER_WAY(row.state) || !mainMissing(withNumbers(row), maps)) return `main is shared: ${branch} (${row.state})`;
+    old = there.sha;
+  }
+  try {
+    git('push', `--force-with-lease=refs/heads/${branch}:${old}`, 'origin', `${make()}:refs/heads/${branch}`);
+  } catch (err) {
+    // Somebody else was faster, which is as good.
+    if (!find() || find().sha === old) throw err;
+    return `main is shared: ${branch}`;
+  }
+  return `${old ? 'started main again' : 'pushed main'} as ${branch}`;
+}
+
+function push({ issue, name }) {
+  if (git('status', '--porcelain')) throw new Error('commit your changes first: only commits are measured');
+  // Or the merge base can be an old one.
+  git('fetch', '--quiet', 'origin', 'main');
+  const head = git('rev-parse', 'HEAD');
+  const lab = git('ls-tree', head, '--', 'lab.json') ? JSON.parse(git('show', `${head}:lab.json`)) : {};
+  parseLab(JSON.stringify(lab));
+  const branch = `lab/${issue}/${name}`;
+  let sha = head;
+  if (playsAlone(lab)) {
+    const base = git('merge-base', 'origin/main', head);
+    const main = mainBranch(base, lab, SIM_PATHS.map((file) => git('ls-tree', head, '--', file)));
+    const make = () => commit({ parent: base, from: head, files: SIM_PATHS, lab: { ...settings(lab), alone: true }, subject: `chore(lab): main for ${main}` });
+    console.log(ensureMain(main, make, settings(lab).maps));
+    sha = commit({ parent: head, lab: { ...lab, alone: true, main }, subject: `chore(lab): ${branch} alone` });
+  }
+  git('push', '--force', 'origin', `${sha}:refs/heads/${branch}`);
+  console.log(`pushed ${git('rev-parse', '--short', head)} as ${branch}. See it with: npm run lab -- ${issue} --wait`);
+  console.log(jobsLine());
+}
+
+// Pushes a commit that the Plan step refuses: the workflow's concurrency group then cancels the old run.
+function pushStop(issue, row) {
+  git('fetch', '--quiet', 'origin', row.ref);
+  const sha = commit({ parent: row.sha, lab: STOPPED, subject: `chore(lab): stop lab/${issue}/${row.name}` });
+  git('push', `--force-with-lease=${row.ref}:${row.sha}`, 'origin', `${sha}:${row.ref}`);
+  return sha;
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function clean(issue) {
+  const rows = variants(issue).map(read);
+  const stopped = rows.filter((r) => UNDER_WAY(r.state)).map((r) => ({ ...r, stop: pushStop(issue, r) }));
+  // The new run is created a little after the push, and without its branch it may never be.
+  const until = Date.now() + CANCEL_MS;
+  let left = stopped;
+  while (left.length) {
+    left = left.filter((r) => {
+      const old = labRuns(checkRuns(r.sha));
+      // An old commit without any check run has nothing to cancel once the new one has its own.
+      return old.length ? !old.every((c) => c.status === 'completed') : !labRuns(checkRuns(r.stop)).length;
+    });
+    if (!left.length || Date.now() > until) break;
+    await sleep(POLL_MS / 2);
+  }
+  for (const r of stopped) console.log(left.some((l) => l.name === r.name) ? `lab/${issue}/${r.name}: its run was not cancelled within ${CANCEL_MS / 60000} minutes and may still run` : `stopped lab/${issue}/${r.name}`);
+  for (const r of rows) {
+    gh('-X', 'DELETE', `repos/${REPO}/git/${r.ref}`);
+    console.log(`deleted lab/${issue}/${r.name}`);
+  }
+}
 
 async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.command === 'push') {
-    if (git('status', '--porcelain')) throw new Error('commit your changes first: only commits are measured');
-    const branch = `lab/${opts.issue}/${opts.name}`;
-    git('push', '--force', 'origin', `HEAD:refs/heads/${branch}`);
-    console.log(`pushed ${git('rev-parse', '--short', 'HEAD')} as ${branch}. See it with: npm run lab -- ${opts.issue} --wait`);
+    push(opts);
+    return 0;
+  }
+  if (opts.command === 'stop') {
+    const variant = variants(opts.issue).find((v) => v.name === opts.name);
+    if (!variant) throw new Error(`there is no lab/${opts.issue}/${opts.name}`);
+    const row = read(variant);
+    if (!UNDER_WAY(row.state)) {
+      console.log(`lab/${opts.issue}/${opts.name} has nothing to stop: ${row.state}`);
+      return 0;
+    }
+    pushStop(opts.issue, row);
+    console.log(`stopped lab/${opts.issue}/${opts.name}: GitHub cancels its run`);
     return 0;
   }
   if (opts.command === 'clean') {
-    for (const v of variants(opts.issue)) {
-      gh('-X', 'DELETE', `repos/${REPO}/git/${v.ref}`);
-      console.log(`deleted lab/${opts.issue}/${v.name}`);
-    }
+    await clean(opts.issue);
     return 0;
   }
-  const until = Date.now() + WAIT_MS;
+  const began = Date.now();
+  let counted = 0;
+  let line = '';
   for (;;) {
-    const rows = variants(opts.issue).map(read);
-    if (!rows.length) {
+    const all = readAll(opts.issue);
+    if (!all.rows.length) {
       console.log(`no variants of issue ${opts.issue}. Push one with: npm run lab -- ${opts.issue} push <name>`);
       return 0;
     }
-    const waiting = rows.some((r) => r.state === 'running' || r.state.startsWith('waiting'));
-    if (!opts.wait || !waiting || Date.now() > until) {
-      console.log(table(rows.map(withNumbers)));
+    const next = opts.wait ? waitState(all.rows, all.mains, Date.now(), began) : 'finished';
+    if (next !== 'wait') {
+      console.log(show(all));
+      if (next !== 'finished') console.log(`--wait ${next}. Running it again goes on.`);
       return 0;
+    }
+    if (Date.now() - counted >= COUNT_MS) {
+      counted = Date.now();
+      const found = jobsLine();
+      if (found !== line) console.log(found);
+      line = found;
     }
     await sleep(POLL_MS);
   }
@@ -264,4 +560,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { WAIT_MS, noise, parseArgs, parseNotice, parseNumbers, table };
+module.exports = { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, playsAlone, settings, status, table, waitState };

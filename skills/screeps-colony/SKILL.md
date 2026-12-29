@@ -32,7 +32,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 3800 --scenario wipe-second --map 1` | Level 4, `gcl` 2, wide: the second room loses spawn, extensions and creeps 200 ticks after its spawn stood; passes with a spawn there again within 2,000 (`room`, `lostAt`, `spawnAt`). CI plays it on map 1 | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, by what matters and the long runs first: the long line, the GCL runs on wide map 1 and map 20261228 (`"rich":true`), 20,000 ticks on wide map 1 from level 4 (`"wide":true`; 5,000 ticks and 167,438 before #201), of `main` on seeds 2, 3 and today's date (map 1 is read off the long line, `"fromLong":true`) and on the poor maps 1, 2 and 3, with `--reserved` on poor maps 1 and 3, on poor map 1 with `--contest 6700`, on map 20261228 (six neighbor sources, `"rich":true`), 8,000 ticks on poor map 1 from level 4 with `--gcl 2`; then the raid (2,000 ticks) on each seed, then 5,000 ticks on map 1 from level 6 with `--market GH=9.15 --book 1000` (`"market":true`), from levels 4, 5, 7 and 8, from level 6 with `--stock GH` (`"stock":"GH"`), from level 4 with `--cores 500`, from level 7 on wide map 1, and last on the wide maps 2 and 3. After 50 minutes it stops: a run missing or stopped has `"pass":false,"timedOut":true` (#201), so never count its score as a full one. Raid lines have `"scenario":"raid"`, level lines `"level":<n>` (the stock and market lines have one too), wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (two of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`, and the long line `"long":true`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, by what matters and the long runs first: the long line, the GCL runs on wide map 1 and map 20261228 (`"rich":true`), 20,000 ticks on wide map 1 from level 4 (`"wide":true`; 5,000 ticks and 167,438 before #201), of `main` on seeds 2, 3 and today's date (map 1 is read off the long line, `"fromLong":true`) and on the poor maps 1 and 2 (averages of the poor maps from before #207 include map 3), with `--reserved` on poor map 1, on poor map 1 with `--contest 6700`, 8,000 ticks on poor map 1 from level 4 with `--gcl 2`; then, 5,000 ticks each, the wide maps 2 and 3 from level 4, wide map 1 from level 7, on map 1 from level 6 with `--market GH=9.15 --book 1000` (`"market":true`), from levels 5 and 7, from level 6 with `--stock GH` (`"stock":"GH"`) and from level 4 with `--cores 500`; then the raid (2,000 ticks) on each seed, and last map 1 from level 8. After 50 minutes it stops: a run missing or stopped has `"pass":false,"timedOut":true` (#201), so never count its score as a full one. Raid lines have `"scenario":"raid"`, level lines `"level":<n>` (the stock and market lines have one too), wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (one of them also `"reserved":true`, one `"contest":6700`), the rich line `"rich":true`, the cores line `"cores":true`, and the long line `"long":true`: leave all of these out of an average. The `benchmark seconds` notice line has the time taken, the limit and the runs not played | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -113,7 +113,11 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 
 - Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
   raid on each map. `better: yes` means it would pass Deploy's check.
-- Variants run side by side. Push every idea you have before you wait: five cost the same seven minutes as one.
+- Variants run side by side, but we share 20 runners: push the ideas you need, and `stop <name>` one that nobody needs any
+  more (`clean` stops what still runs, too).
+- From two starts on, `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings
+  share; the variant is played alone (`"alone": true`, added by `push`; `false` plays both in one job). The table shows no
+  change until `main`'s run has finished. With one start, and in duels, a job plays both sides.
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
@@ -131,10 +135,11 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   | normal, 0201301 and 1cb9eab | 1.2%, 2.6% | |
 
   So a gain has to be about 0.7% on the normal maps to be `clear`, and about 2.3% on the poor maps.
-  A job of one map takes 4 to 8 minutes with one start and 9 to 17 with three. With two rooms (`"level": 4, "gcl": 2`)
+  A job of one map takes 4 to 8 minutes with one start, and with three 6 to 10 alone (#203) or 9 to 17 playing both sides. With two rooms (`"level": 4, "gcl": 2`)
   three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
   may also queue for a runner.
-  Run `--wait` in the background: it waits up to 60 minutes, longer than a foreground command may.
+  Run `--wait` in the background: it waits up to 60 minutes from the first map job's start and three hours in all, longer
+  than a foreground command may.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
 - `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
   world (#138). It takes 10 to 20 minutes. The score is our controller energy, and a map passes when we keep our spawn.
@@ -174,8 +179,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 ## The numbers that decide most designs
 
 - A second spawn at level 7 (#195) is built and orders only while the home mines a room behind its neighbors
-  (`remote.shortOfTime`). The warm-up of `"level": 7` then finishes it for free: take 15,000 off. Wide maps +22.8% over
-  `main`, two rooms +4.1% (one start, `bucketMin` 7,330), without wide maps exactly `main`; the bench line (wide map 1,
+  (`remote.shortOfTime`). The warm-up of `"level": 7` then finishes it for free: take 15,000 off. Means of starts 0, 3 and 7 at 20,000 ticks
+  over `main`: wide maps +21.1% (error 1.02%), two rooms on wide maps +4.1% (error 0.52%, lowest bucket 5,901), without wide maps exactly `main`; the bench line (wide map 1,
   5,000 ticks) 202,509 to 262,849. Rejected: always using it (not wide -5.4%, two rooms `bucketMin` 4,316), and a rule on
   how busy the first spawn was (85%: not wide -2.3%; 92%: wide +16%, two rooms -1.6%, the bench line -15%, as the 15,000
   came late). A third spawn at level 8 gave nothing over two.
@@ -353,6 +358,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `getAllOrders` copies every order: with 5,000 per resource one read took about 100 CPU, and sorting with
   `calcTransactionCost` in the comparison 450 more (#187). `src/market.js` reads one resource per tick and asks each
   room's distance once. It measures income as `energySpent` of the event log, which a boost doesn't change.
+- Renewing old, loaded remote haulers at the spawn (#206, not in `src/`; code on branch `rt/206-renew-haulers`) gains on the
+  wide maps from level 5 (+2.0%, starts 0, 3 and 7) but with two rooms (level 4, `gcl` 2: +1.2%) the lowest bucket fell
+  from 5,704 to 4,401, and poor maps 2 and 3 lost 3.8% and 1.3% (normal maps +0.3%, not clear). Next try: no renewing with a low
+  bucket, and only where the spawn is the limit. A renewing spawn isn't counted in `spawnBusy`: read `renewTicks`.
 
 ## Rebuilding a spawn
 
