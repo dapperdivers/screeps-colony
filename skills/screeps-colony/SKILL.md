@@ -234,8 +234,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
   2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
 - With two rooms home's spawn is the limit and the young room's is idle (#172, level 4, `"gcl": 2`, wide). So a home below level
-  4 gets a room both can mine when its route is less than 25 tiles longer (`YOUNG_LEAD`): map 2 +3.0% (starts 0, 3 and 7),
-  map 1 +6.7% (one start), `bucketMin` 7,091 and up. Maps 3 and 20261228 share no room: exactly `main`. 60 tiles did the same
+  4 gets a room both can mine when its route is less than 25 tiles longer (`YOUNG_LEAD`): starts 0, 3 and 7 gave map 1
+  +3.6% and map 2 +3.0%, `bucketMin` 6,126 (one start alone said +6.7% on map 1). Maps 3 and 20261228 share no room: exactly `main`. 60 tiles did the same
   as 25. Counting the other home's crew too gave +1.8% on average instead of +2.4%; keeping reserved rooms changed nothing.
   Haulers for home from the idle spawn (not in `src/`) scored more, +4.4% and +8.6% on 20261228 (one start), but emptied the
   CPU bucket: `bucketMin` 0, or 3,437 and +3.1% from 550 capacity. Read `bucketMin` of a two-room variant, not only its score.
