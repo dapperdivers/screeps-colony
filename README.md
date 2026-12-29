@@ -191,6 +191,10 @@ free. When the run starts, the terminal gets 1.5 of the compound for each tick o
 the warm-up stay without a boost. `RESULT` has `stock`. If our own `src/` has no terminal and lab by then, the run fails;
 another version of the code, such as `main` in `compare`, just plays without them.
 
+A price is no part of this. In the game, `src/market.js` measures the energy per tick that reaches the controller, and
+builds only when a boost would gain at least 4.4 per tick after paying for its compound from that income. It trades for
+buildings that stand while the gain is above 0.
+
 ### All levels
 
 Every `RESULT` line, with or without `--level`, ends with three fields to read above level 4:
