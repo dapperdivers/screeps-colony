@@ -15,6 +15,9 @@ Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_MY_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites',
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources', FIND_SOURCES_ACTIVE: 'sources', FIND_MY_CREEPS: 'creeps',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_DROPPED_RESOURCES: 'dropped',
+  FIND_HOSTILE_STRUCTURES: 'theirs', FIND_HOSTILE_CONSTRUCTION_SITES: 'theirSites',
+  STRUCTURE_STORAGE: 'storage', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_RAMPART: 'rampart',
+  CONSTRUCTION_COST: { spawn: 1, extension: 1, tower: 1, road: 1, container: 1, storage: 1, terminal: 1, constructedWall: 1 },
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites', LOOK_CREEPS: 'creeps', LOOK_ENERGY: 'dropped',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
   OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'constructedWall'],
@@ -371,4 +374,95 @@ test('a builder that mines at a source comes back when it is the only one left',
   look();
   assert.deepEqual(home.mines, {});
   assert.equal(miner.memory.role, 'miner');
+});
+
+// A claimed room in which another player has left things. destroy() and remove() take effect when the tick ends, and the
+// game refuses our spawn site while their spawn stands.
+function claimed({ theirs = [], theirSites = [], ours = [], hostiles = [], owned = true, spawn = false } = {}) {
+  const room = lose({ hostiles, remembered: false });
+  room.controller.my = owned;
+  const gone = [];
+  const thing = (type, x, extra = {}) => {
+    const o = at(x, 25, { structureType: type, ...extra });
+    o.destroy = o.remove = () => (gone.push(o), OK);
+    return o;
+  };
+  room.found.theirs = theirs.map(([type, x, extra]) => thing(type, x, extra));
+  room.found.theirSites = theirSites.map(([type, x]) => thing(type, x));
+  room.found.structures.push(...room.found.theirs, ...ours.map(([type, x]) => thing(type, x)));
+  if (spawn) room.found.spawns.push(at(20, 20));
+  const create = room.createConstructionSite;
+  room.createConstructionSite = (...args) => {
+    if (room.found.theirs.some((s) => s.structureType === 'spawn')) return room.tried.push('refused'), ERR_INVALID_TARGET;
+    return create(...args);
+  };
+  const tick = () => {
+    recovery.run(room);
+    const left = gone.splice(0);
+    for (const list of ['theirs', 'theirSites', 'structures']) room.found[list] = room.found[list].filter((o) => !left.includes(o));
+    Game.time++;
+    return left.map((o) => o.structureType);
+  };
+  return { room, tick };
+}
+const holding = (amount) => ({ store: { getUsedCapacity: () => amount } });
+
+test('a foreign spawn is destroyed, and ours is placed in the next tick without waiting for a retry', (t) => {
+  const logged = t.mock.method(console, 'log', () => {});
+  const { room, tick } = claimed({ theirs: [['spawn', 20], ['tower', 22]] });
+  Memory.homes = { [room.name]: { retry: Game.time + 10 } };
+  assert.deepEqual(tick(), ['spawn', 'tower']);
+  assert.deepEqual(room.tried, []);
+  assert.deepEqual(tick(), []);
+  assert.equal(room.found.sites.length, 1);
+  assert.equal(logged.mock.callCount(), 1);
+});
+
+test('foreign sites are removed, even with a hostile creep in the room, and structures wait until it has gone', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const { room, tick } = claimed({ theirs: [['extension', 20]], theirSites: [['tower', 22]], hostiles: [at(2, 2)] });
+  assert.deepEqual(tick(), ['tower']);
+  assert.deepEqual(tick(), []);
+  room.found.hostiles.length = 0;
+  assert.deepEqual(tick(), ['extension']);
+});
+
+test('with a spawn of ours standing, what is foreign goes too, and an empty storage with it', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const { tick } = claimed({ theirs: [['tower', 20], ['extension', 21], ['storage', 22, holding(0)], ['terminal', 23, holding(0)]], spawn: true });
+  assert.deepEqual(tick(), ['tower', 'extension', 'storage', 'terminal']);
+});
+
+test('nothing of ours, without an owner, holding something or without a building cost is destroyed', () => {
+  const { room, tick } = claimed({
+    // A storage with only a mineral holds something too.
+    theirs: [['storage', 20, holding(5)], ['terminal', 21, holding(1)], ['invaderCore', 22]],
+    ours: [['road', 23], ['container', 24], ['constructedWall', 26], ['extension', 27]],
+  });
+  assert.deepEqual(tick(), []);
+  // And none of them keeps the spawn site away.
+  assert.equal(room.found.sites.length, 1);
+});
+
+test('nothing is touched in a room that is not ours', () => {
+  const { tick } = claimed({ theirs: [['spawn', 20]], theirSites: [['tower', 22]], owned: false });
+  assert.deepEqual(tick(), []);
+});
+
+test('once the foreign towers and extensions are gone, the planner places ours', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const planner = require('planner');
+  const { room, tick } = claimed({ theirs: [['tower', 20], ...Array.from({ length: 10 }, (_, i) => ['extension', 30 + i])], spawn: true });
+  Object.assign(globalThis, { CONTROLLER_STRUCTURES: { extension: { 3: 10 }, tower: { 3: 1 } } });
+  Game.map = { describeExits: () => ({}) };
+  const placed = () => {
+    room.found.sites.length = 0;
+    planner.run(room);
+    return room.found.sites.map((s) => s.structureType);
+  };
+  const before = placed();
+  tick();
+  const after = placed();
+  assert.ok(!before.includes('extension') && !before.includes('tower'), before.join());
+  assert.ok(after.includes('extension') || after.includes('tower'), after.join());
 });

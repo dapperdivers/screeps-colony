@@ -25,6 +25,7 @@ const isBuilder = (creep) => ['builder', 'upgrader', 'harvester'].includes(creep
 function run(room) {
   Memory.homes = Memory.homes || {};
   const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
+  const cleared = clear(room);
   const spawn = room.find(FIND_MY_SPAWNS)[0];
   if (spawn) {
     const { x, y } = spawn.pos;
@@ -34,7 +35,9 @@ function run(room) {
   const site = room.find(FIND_MY_CONSTRUCTION_SITES).find((s) => s.structureType === STRUCTURE_SPAWN);
   if (!site) {
     delete home.site;
-    if (!(home.retry > Game.time)) place(room, home);
+    // What was cleared counts until the tick ends, so the site goes down in the next one, without the wait of a retry.
+    if (cleared) delete home.retry;
+    else if (!(home.retry > Game.time)) place(room, home);
     return;
   }
   if (home.site !== site.id) Object.assign(home, { site: site.id, yard: pickYard(room, site.pos), mines: {} });
@@ -48,6 +51,25 @@ function run(room) {
     promote(room, home, site);
   }
   assignMiners(room, home);
+}
+
+// The game counts what another player left in a room against what our level allows, so a room with a former owner's
+// spawn never gets ours. Removes their sites and destroys their structures, and says whether there were any. A full
+// storage or terminal stays: it only stands in the way, and holds what we may want.
+/** @param {Room} room */
+function clear(room) {
+  if (!room.controller.my) return false;
+  let cleared = room.find(FIND_HOSTILE_CONSTRUCTION_SITES).filter((site) => site.remove() === OK).length;
+  // destroy() answers OK for what has no building cost, such as an invader core, and the engine then ignores it.
+  const theirs = room.find(FIND_HOSTILE_STRUCTURES).filter((s) => {
+    if (!(s.structureType in CONSTRUCTION_COST)) return false;
+    const holds = s.structureType === STRUCTURE_STORAGE || s.structureType === STRUCTURE_TERMINAL;
+    return !holds || /** @type {StructureStorage | StructureTerminal} */ (s).store.getUsedCapacity() === 0;
+  });
+  // The game refuses while a hostile creep is in the room.
+  if (theirs.length > 0 && room.find(FIND_HOSTILE_CREEPS).length === 0) cleared += theirs.filter((s) => s.destroy() === OK).length;
+  if (cleared > 0) console.log(`${room.name}: cleared ${cleared} left by another player`);
+  return cleared > 0;
 }
 
 // No home hauler can be spawned, so this room's remote haulers that are at home replace those that died.
