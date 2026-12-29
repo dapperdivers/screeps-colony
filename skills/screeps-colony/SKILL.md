@@ -194,8 +194,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   counted -1.7% (start 3: +0.3%), only while 1,000 waits at the controller -0.6%, every reserved route -1.3%, two roads
   at most -2.3%. Free roads gave +9.6% in 20,000 ticks. The spawn nearly always has a creep to order, so a road worker that
   comes after every missing miner, hauler and reserver is rarely ordered: maps 1, 2 and 3 had 21, 14 and 105 tiles at tick
-  20,000. Ordered before a missing hauler (one start), map 3 had 292 and then all 312: last 10,000 ticks +7.8%, whole run
-  +1.1%. But map 2, with 275 and then 385, lost 6.6%, and 8.8% in the last 10,000 ticks: more road didn't help there. A loaded hauler that passes can feed the worker by `transfer`, so it needn't walk for energy.
+  20,000. Ordered before a missing hauler, they had 293, 275 and 292, and it was worse: -3.9% (maps -5.1%, -6.6% and
+  +1.1%). Its last 10,000 ticks gave -6.0%, -8.8% and +7.8%, so waiting longer pays on map 3 at most. A loaded hauler
+  that passes can feed the worker by `transfer`, so it needn't walk for energy.
 - A creep lives 1,500 ticks and takes 3 ticks per body part to spawn. One spawn can keep about 500 parts alive.
 - Dropped energy decays, so a hauler must visit often. Every pile loses at least 1 per tick, however small: three
   miners at one source, or energy dropped in several places, cost as much as a small creep's whole output.
