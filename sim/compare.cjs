@@ -405,6 +405,8 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
   const raw = (x) => (x === undefined ? '-' : x);
   const less = (a, b, digits) => (a === undefined || b === undefined ? '-' : digits === undefined ? a - b : (a - b).toFixed(digits));
   const count = (a, b) => (a === undefined || b === undefined ? '-' : n(a - b));
+  // The difference of two means would otherwise end in 0000000001.
+  const diff = (a, b) => Number((a - b).toFixed(3));
   for (const s of sides) {
     s.head = s.head || UNFINISHED;
     s.v = verdict(s.base, s.head);
@@ -427,13 +429,13 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       console.log(row('controller progress', n(base.progress), n(head.progress), count(head.progress, base.progress)));
     }
     console.log(row('total controller energy', n(v.baseEnergy), n(v.headEnergy), n(v.headEnergy - v.baseEnergy)));
-    console.log(row('rooms owned', base.rooms || 0, head.rooms || 0, (head.rooms || 0) - (base.rooms || 0)));
-    console.log(row('creeps', base.creeps, head.creeps, head.creeps - base.creeps));
+    console.log(row('rooms owned', base.rooms || 0, head.rooms || 0, diff(head.rooms || 0, base.rooms || 0)));
+    console.log(row('creeps', base.creeps, head.creeps, diff(head.creeps, base.creeps)));
     console.log(row('max CPU', base.cpuMax, head.cpuMax, less(head.cpuMax, base.cpuMax, 2)));
     console.log(row('mean CPU', raw(base.cpuMean), raw(head.cpuMean), less(head.cpuMean, base.cpuMean, 2)));
     console.log(row('actions per tick', raw(base.actionsPerTick), raw(head.actionsPerTick), less(head.actionsPerTick, base.actionsPerTick, 3)));
     console.log(row('lowest bucket', n(base.bucketMin), n(head.bucketMin), count(head.bucketMin, base.bucketMin)));
-    console.log(row('neighbor raids', base.remoteRaids, head.remoteRaids, head.remoteRaids - base.remoteRaids));
+    console.log(row('neighbor raids', base.remoteRaids, head.remoteRaids, diff(head.remoteRaids, base.remoteRaids)));
     console.log(row('neighbor ticks closed', n(base.closedTicks), n(head.closedTicks), n(head.closedTicks - base.closedTicks)));
     console.log(row('late miner ticks', n(base.lateMinerTicks), n(head.lateMinerTicks), count(head.lateMinerTicks, base.lateMinerTicks)));
     console.log(row('simulator pass', base.pass, head.pass, ''));

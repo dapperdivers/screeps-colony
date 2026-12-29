@@ -19,6 +19,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --gcl 2` | May own two rooms (`--gcl` 2 to 8; `compare`, `inspect` and `"gcl"` in `lab.json` too). `RESULT` has `controllerEnergy` (all rooms) and `rooms` | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too; `--reserved` with it has the free neighbor reserved by that player, `--lapse` only from tick 5,000 to 6,600, with the far room owned; `--contest <tick>` has that player, with the far room owned, reserve the free neighbor from that tick on whenever we don't hold it (`rivalFrom` in `RESULT`, #124); `--split` cuts the free neighbor in two with walls (#120) | Sandbox, about a minute |
+| `node sim/run.cjs 1500 --map 1 --late 3` | The same code from another start: the bot does nothing in the first `n` ticks (0 to 30, not with `--scenario`) | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
@@ -101,6 +102,11 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
+- **One start decides nothing under 2%**: moving the start of the bot by a few ticks changes a score by up to 1.2%.
+  When the difference you expect is that small, put `"starts": [0, 3, 7]` into `lab.json` (one to five numbers from 0 to
+  30; not with a siege or a duel). The scores are then means, and you ship only what `clear` calls `yes` (the change is
+  more than twice its `error`). `better` alone says only that the mean is higher.
+  Run `--wait` in the background: it waits up to 60 minutes, longer than a foreground command may.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
 - `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
   world (#138). It takes 10 to 20 minutes. The score is our controller energy, and a map passes when we keep our spawn.
