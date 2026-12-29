@@ -189,6 +189,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
+- Roads on remote routes where the spawn is the limit (#218, not in `src/`; the code is on the branch `exp/roads-218`) don't pay:
+  wide maps, level 5, 40,000 ticks, start 0, against `main`'s 1,496,411. All that pay back within 45,000 ticks with spawn time
+  counted -1.7% (start 3: +0.3%), only while 1,000 waits at the controller -0.6%, every reserved route -1.3%, two roads
+  at most -2.3%. Free roads gave +9.6% in 20,000 ticks. The spawn nearly always has a creep to order, so a road worker that
+  comes after every missing miner, hauler and reserver is rarely ordered: on map 3, 105 tiles stood at tick 20,000 and
+  189 at 40,000. Ordered before a missing hauler, 292 and 312 did, and there the last 10,000 ticks gave +7.8%, but the
+  whole run +1.1% (one start). A loaded hauler that passes can feed the worker by `transfer`, so it needn't walk for energy.
 - A creep lives 1,500 ticks and takes 3 ticks per body part to spawn. One spawn can keep about 500 parts alive.
 - Dropped energy decays, so a hauler must visit often. Every pile loses at least 1 per tick, however small: three
   miners at one source, or energy dropped in several places, cost as much as a small creep's whole output.
