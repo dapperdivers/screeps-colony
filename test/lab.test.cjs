@@ -152,6 +152,23 @@ test('a duel says why the rooms of both sides were closed and how many creeps di
   assert.match(out, /^a, closed ticks by reason: invaders 2,000 \(2,000\), a player who hurt us 40 \(20\), one who did not 6 \(6\), creeps that died early 10 \(8\)$/m);
 });
 
+test('a duel says why closed rooms had no fighter and which were ordered, when both sides told', () => {
+  const side = (n) => ({
+    closedBy: { invaders: 1, hurt: 2, unhurt: 3 },
+    lost: 4,
+    closedWhy: { unhurt: n, taken: n + 1, noWay: n + 2, noBody: n + 3, usedUp: n + 4, notSeen: n + 5, notOrdered: n + 6 },
+    fighterOrders: { single: n + 7, pairsPlayer: n + 8, pairsInvader: n + 9 },
+  });
+  const duel = (map, variant = side(20)) => ({ map, scenario: 'duel', bot: 'hivemind', main: side(10), variant });
+  const line = (numbers) => table([{ name: 'a', lab: lab(200, 1), numbers }]).split('\n').find((l) => l.startsWith('a, closed ticks by reason'));
+  assert.ok(line([duel(1), duel(2)]).endsWith(
+    'creeps that died early 8 (8); without a fighter: never hurt us 40 (20), taken 42 (22), no way 44 (24), no body wins 46 (26), count used up 48 (28), not seen 50 (30), wanted, not ordered 52 (32); fighters ordered alone 54 (34), pairs against a player 56 (36), against invaders 58 (38)',
+  ));
+  // A result from before the reasons still has its line.
+  const { closedWhy, fighterOrders, ...old } = side(20);
+  assert.ok(line([duel(1), duel(2, old)]).endsWith('creeps that died early 8 (8)'));
+});
+
 // The scores of starts 0, 3 and 7 on maps 1, 2 and 3 (#142).
 const STARTS = {
   '1cb9eab': [[550021, 564334, 544527], [513976, 514752, 507882], [385971, 387791, 385130]],

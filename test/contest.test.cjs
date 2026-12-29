@@ -143,14 +143,33 @@ test('each closed tick without a fighter has one reason, and they add up to the 
     G: { ...open, threat: threat() },
     H: { ...open, threat: threat({ strong: true }) },
     I: { ...open, threat: threat(), fighters: 2, foughtAt: 600 },
+    J: { ...open, threat: threat({ hurt: false }), taken: true }, // never hurt us comes before taken
+    K: { ...open, threat: threat(), via: 'V' }, // the neighbor on the way is another player's
+    L: { ...open, threat: threat(), via: 'W' }, // and this one is open
+    V: { seen: 1, taken: true },
+    W: { seen: 1, taken: false },
   };
   const src = { game: {}, fighter: { wanted: ({ threat }) => (threat.strong ? null : ['attack']) } };
   const orders = watchOrders(src);
   orders.read({ remote: { H: rooms } }, [], () => 800, 1100);
-  assert.deepEqual(orders.why, { unhurt: 1, taken: 1, noWay: 1, noBody: 2, usedUp: 1, notSeen: 1, notOrdered: 2 });
-  assert.equal(Object.values(orders.why).reduce((a, b) => a + b), Object.keys(rooms).length);
+  assert.deepEqual(orders.why, { unhurt: 2, taken: 1, noWay: 2, noBody: 2, usedUp: 1, notSeen: 1, notOrdered: 3 });
+  assert.equal(Object.values(orders.why).reduce((a, b) => a + b), Object.values(rooms).filter((r) => r.hostile).length);
   orders.read({ remote: { H: { G: { ...open, threat: threat() } } } }, [], () => 800, 1201);
   assert.equal(orders.why.notSeen, 2);
+});
+
+test('a home with a living fighter has no reasons, so they add up to the ticks without a fighter', () => {
+  const room = { sources: { s: { distance: 9 } }, hostile: 1000, threat: { id: 'e', hurt: true } };
+  const memory = { remote: { H: { A: room, B: room } }, creeps: { f: { role: 'fighter', home: 'H' }, m: { role: 'remoteMiner', home: 'H' } } };
+  const fighters = watchFighters();
+  const orders = watchOrders({ game: {}, fighter: { wanted: () => ['attack'] } });
+  // A fighter in the room, one that spawns, none but a miner, none at all.
+  for (const creeps of [[{ name: 'f', room: 'A' }], [{ name: 'f', room: 'H', spawning: true }], [{ name: 'm', room: 'A' }], []]) {
+    fighters.read(memory, creeps);
+    orders.read(memory, creeps, () => 800, 1100);
+  }
+  assert.equal(fighters.seen.none, 4);
+  assert.equal(Object.values(orders.why).reduce((a, b) => a + b), fighters.seen.none);
 });
 
 test('the fighters ordered are counted once each, pairs apart by whom they go against', () => {
@@ -169,10 +188,16 @@ test('the fighters ordered are counted once each, pairs apart by whom they go ag
 
 test('the duel report says how the rooms were held and where the fighters were, and the notice keeps it', () => {
   const side = { energy: 1, rooms: 1, rcl: 1, spawns: 1, spawnLostAt: null, creeps: 1, lost: 0, damage: 0, cpuMax: 1, errors: 0, errorKinds: [] };
-  const lines = report('hivemind', { ticks: 5, seed: '1', safe: 0, closedFighters: { there: 1, coming: 2, none: 3 }, held: { W1N1: [1200, 30, 1] }, sides: [side, side] }).join('\n');
+  const closedWhy = { unhurt: 11, taken: 12, noWay: 13, noBody: 14, usedUp: 15, notSeen: 16, notOrdered: 17 };
+  const fighterOrders = { single: 21, pairsPlayer: 22, pairsInvader: 23 };
+  const lines = report('hivemind', { ticks: 5, seed: '1', safe: 0, closedFighters: { there: 1, coming: 2, none: 98 }, closedWhy, fighterOrders, held: { W1N1: [1200, 30, 1] }, sides: [side, side] }).join('\n');
   const kept = notice('Duel', lines);
   assert.match(kept, /room W1N1 reserved by our colony for 1,200 ticks, by others for 30, lost 1 times/);
   assert.match(kept, /neighbor ticks closed, no fighter/);
+  for (const [i, why] of ['never hurt us', 'taken', 'no way', 'no body wins', 'count used up', 'not seen', 'wanted, not ordered'].entries()) {
+    assert.match(kept, new RegExp(`neighbor ticks closed, no fighter: ${why} +- +${11 + i}(%0A|$)`, 'm'));
+  }
+  assert.match(kept, /fighters ordered alone: 21, pairs against a player: 22, pairs against invaders: 23/);
 });
 
 test('a room we win back while the rival still holds it stays ours, and is free for it again once ours runs out', async () => {

@@ -207,7 +207,7 @@ function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters,
     lines.push(row('neighbor ticks closed, a fighter elsewhere', '-', n(closedFighters.coming)));
     lines.push(row('neighbor ticks closed, no fighter', '-', n(closedFighters.none)));
   }
-  if (closedWhy) for (const [key, label] of Object.entries(WHY)) lines.push(row(`  no fighter: ${label}`, '-', n(closedWhy[key])));
+  if (closedWhy) for (const [key, label] of Object.entries(WHY)) lines.push(row(`neighbor ticks closed, no fighter: ${label}`, '-', n(closedWhy[key])));
   if (fighterOrders) {
     const { single, pairsPlayer, pairsInvader } = fighterOrders;
     lines.push(`fighters ordered alone: ${n(single)}, pairs against a player: ${n(pairsPlayer)}, pairs against invaders: ${n(pairsInvader)}`);
