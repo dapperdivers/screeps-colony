@@ -42,6 +42,9 @@ const BIG_RESERVER_BODY = [CLAIM, CLAIM, MOVE, MOVE];
 const RESERVE_CAPACITY = 650; // what a reserver costs, and the bigger miner for a reserved source
 const BIG_RESERVER_CAPACITY = 1300;
 const RESERVE_MARGIN = 100; // ticks a reservation should have left when the next reserver arrives
+// Once a rival was seen, every reservation is built up to this: one that runs out is theirs.
+const RIVAL_MARGIN = 1100;
+const RIVAL_WAITING = 2; // reservers on their way at most: the third one lost gives the room up (MAX_RESERVERS)
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
 const RACE_SAFE = 2000; // ticks of safe mode that must be left for the tower to wait
 const MIN_GAIN = 1; // energy per tick a reservation must bring beyond what its creeps cost
@@ -467,8 +470,10 @@ function look(room, record) {
   record.claimed = Boolean(controller && controller.owner);
   if (safe && foreign && foreign.username === INVADER) record.invaded = true;
   else delete record.invaded;
-  // Unarmed creeps of other players pass through all the time and hurt nobody.
+  // Unarmed creeps of other players pass through all the time and hurt nobody. But one with CLAIM is after the room.
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
+  const claims = (c) => c.owner.username !== INVADER && c.getActiveBodyparts(CLAIM);
+  if ((foreign && !controller.owner && foreign.username !== INVADER) || hostiles.some(claims)) record.rival = Game.time;
   if (hostiles.some(defense.armed)) {
     record.hostile = Game.time;
     const before = record.threat;
@@ -580,7 +585,7 @@ function survey(room) {
   const sources = [];
   /** @type {string[]} */
   const scout = [];
-  /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, allowed: boolean }[]} */
+  /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, waiting: number, allowed: boolean }[]} */
   const reservations = [];
   /** @type {{ room: string, body: BodyPartConstant[] }[]} */
   const fights = [];
@@ -657,12 +662,16 @@ function survey(room) {
       active,
       given: theirs,
       starting: reservers.length > 0 && !active,
+      // Alive, or ordered since the reservation was last seen.
+      waiting: Math.max(reservers.length, record.reservers || 0),
       // Beside a core one CLAIM can't even hold the level.
       allowed: !record.core && reservable(record),
     });
   }
   const ordering = open(room) && growing(room);
   return {
+    // For good, and for the whole home: a rival in one neighbor walks to the next.
+    rival: Object.values(rooms).some((r) => r.rival),
     open: ordering,
     // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die.
     further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET,
@@ -753,6 +762,22 @@ function nextCreep(remote, capacity) {
       (r.given || sources.some((s) => s.room === r.room && s.income > 0)),
   );
   if (renew) return { role: 'reserver', room: renew.room, body: reserver };
+  // With a rival about, the reservation that runs out first is built up, also before a missing miner: that lost less in
+  // the lab than a room did.
+  const thin =
+    remote.rival &&
+    capacity >= RESERVE_CAPACITY &&
+    reservations
+      .filter(
+        (r) =>
+          r.active &&
+          r.allowed &&
+          r.waiting < RIVAL_WAITING &&
+          r.lapsesIn <= 3 * reserver.length + r.distance + RIVAL_MARGIN &&
+          (r.given || sources.some((s) => s.room === r.room && s.income > 0)),
+      )
+      .sort((a, b) => a.lapsesIn - b.lapsesIn)[0];
+  if (thin) return { role: 'reserver', room: thin.room, body: reserver };
   for (const { id, room, distance, rate, miners, carry } of sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
