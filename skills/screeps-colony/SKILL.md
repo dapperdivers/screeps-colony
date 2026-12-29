@@ -256,6 +256,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 ## Rebuilding a spawn
 
+- A second room that loses its spawn and creeps is settled again (#165, `--scenario wipe-second`). Below level 4 that
+  starts at once, not when the last creep is gone: with two creeps left the spawn stood 138 ticks sooner (map 1, one run).
 - The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses
   1 of its 4 energy per tick; what a creep with `CARRY` mines into its own store loses nothing.
 - Only creeps with both `WORK` and `CARRY` can build. When the last one dies, energy at the site is worth nothing.
