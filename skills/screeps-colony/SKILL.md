@@ -197,8 +197,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - Lending a lost room's remote haulers to the home sources was not worth it (#112, not in `src/`): -0.3% on `--lapse` from level 1, +0.7% from level 3, -0.5% from level 4, the same as `main` on the normal and poor maps. The crew dies of age soon. Recycling its miners and reserver was never measured: `suicide()` is not `recycleCreep()`.
 - An armed creep of a player closes a mined room though it has hurt nobody (#156): on `main` 46% of the closed ticks
   in duels against Overmind. Closing only after a hit (and after a creep lost unseen; not in `src/`) left the closed
-  ticks as they were, because the creeps hit later: Overmind -1.7% (two runs), Hivemind +10.2% (one). Closing also
-  within 3 tiles of ours: -5.1% and -4.9%. Alone, without the lost-creep rule: 0% and +5.8% (two runs each, 14,000
+  ticks as they were, because the creeps hit later: Overmind -1.7%, Hivemind +3.8% (two runs each). Closing also
+  within 3 tiles of ours: -5.1% (two) and -7.6% (one). Alone, without the lost-creep rule: 0% and +5.8% (two runs each, 14,000
   ticks). Whoever opens such rooms must keep a guard from attacking those creeps (`act()` in `src/fighter.js`). A
   duel's report and lab table split the closed ticks by reason.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
