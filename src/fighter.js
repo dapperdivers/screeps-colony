@@ -186,7 +186,9 @@ function act(creep, rooms) {
   // Not behind a neighbor with hostiles in it: that one comes first.
   const worth = ({ hostile, threat, via }) =>
     Boolean(hostile && threat && threat.hurt && suits(creep, threat) && !rooms[via]?.hostile);
-  if (!worth(rooms[memory.room])) memory.room = Object.keys(rooms).find((name) => worth(rooms[name])) || memory.room;
+  // Its enemy is still here, but has lost its weapon for now, so the room counts as clear: finish it, don't go elsewhere.
+  const busy = creep.room.name === memory.room && creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy }).length > 0;
+  if (!busy && !worth(rooms[memory.room])) memory.room = Object.keys(rooms).find((name) => worth(rooms[name])) || memory.room;
   const record = rooms[memory.room];
   const flees = record.hostile && !worth(record);
   const room = flees ? memory.home : memory.room;
@@ -204,7 +206,9 @@ function act(creep, rooms) {
   memory.enemy = enemy.id;
   if (creep.getActiveBodyparts(RANGED_ATTACK) > 0) {
     creep.rangedAttack(enemy);
-    if (!creep.pos.inRangeTo(enemy, SHOOTING_RANGE)) creep.moveTo(enemy, { range: SHOOTING_RANGE, reusePath: 0, maxRooms: 1 });
+    // An invader runs from everything closer than 3 tiles. A player's shooter steps back to heal, so stay on its heels.
+    const range = enemy.owner?.username === INVADER || melee(enemy) ? SHOOTING_RANGE : 1;
+    if (!creep.pos.inRangeTo(enemy, range)) creep.moveTo(enemy, { range, reusePath: 0, maxRooms: 1 });
     return;
   }
   creep.attack(enemy);
