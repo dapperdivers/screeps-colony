@@ -1,6 +1,7 @@
 // What each creep does. Miners and upgraders park; the others alternate: fill up, then spend.
 // Each role's behavior is in its own role.<name>.js.
 const remote = require('remote');
+const renew = require('renew');
 const miner = require('role.miner');
 const hauler = require('role.hauler');
 const upgrader = require('role.upgrader');
@@ -23,6 +24,7 @@ function run(creep) {
   if (creep.memory.working && creep.store[RESOURCE_ENERGY] === 0) creep.memory.working = false;
   if (!creep.memory.working && creep.store.getFreeCapacity() === 0) creep.memory.working = true;
 
+  if (renew.run(creep)) return;
   if (remote.ROLES.includes(creep.memory.role)) return remote.act(creep) || hauler.haul(creep);
   if (creep.memory.role === 'hauler') return creep.memory.working ? hauler.haul(creep) : hauler.collect(creep);
   if (creep.memory.role === 'builder') return builder.run(creep);
