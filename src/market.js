@@ -1,7 +1,8 @@
 // Whether a boost for the upgraders is worth its price, and the deals that pay for it. The market can be read without a
 // terminal, so the colony decides before it builds one. Memory.market[room] holds the decision:
 // next: tick of the next check. yes: checks in a row that paid. build: the planner may place extractor, terminal and lab.
-// compound: what to buy, or null. mine: whether our mineral pays for it. need: credits for one lot. sell, buy: the orders.
+// compound: what to buy, or null. mine: whether our mineral pays for it. need, energy: credits and energy one lot costs.
+// sell, buy: the orders. rest: tick from which the terminal may get more energy.
 
 const CHECK_TICKS = 1000; // getAllOrders is expensive
 const FROM_LEVEL = 5; // one level before a terminal can be built
@@ -9,7 +10,8 @@ const CHECKS = 3; // that pay, in a row, before anything is built
 // Energy that one unit adds to the controller: a WORK part takes 30 of it and upgrades for about 1,450 ticks.
 const WORTH = { GH: 24, GH2O: 38, XGH2O: 48 };
 const SHARE = 2 / 3; // of its worth is the most a compound may cost
-const LOT = 1300; // what one crew of upgraders needs in 1,500 ticks, and the reserve we keep
+const LOT = 1300; // what one crew of upgraders needs in LOT_TICKS, and the reserve we keep
+const LOT_TICKS = 1500;
 const MINED = 800; // mineral that one creep (role.mineral.js) brings in its life
 const MINER_COST = 800; // energy for that creep
 const ENERGY_CAP = 10000; // energy the terminal holds at most
@@ -120,6 +122,7 @@ function run(room) {
     known.compound = best ? best.compound : null;
     known.mine = best ? best.mine : false;
     known.need = best ? best.need : 0;
+    known.energy = best ? best.energy : 0;
     known.sell = best ? best.sell : [];
     known.buy = best ? best.buy : [];
   }
@@ -198,6 +201,16 @@ function energyWanted(room, terminal) {
   return Math.min(ENERGY_CAP, amount + fee({ amount, room: buyer.room }, room.name) + transfer);
 }
 
+// The terminal's energy comes out of the upgraders' income, so it gets no more than the check counted with: what a lot
+// costs, spread over the ticks it lasts. A load is followed by a rest as long as that load is worth.
+/** @param {Room} room */
+const mayBring = (room) => !(Game.time < record(room.name).rest);
+/** @param {Room} room @param {number} amount */
+function brought(room, amount) {
+  const known = record(room.name);
+  known.rest = Game.time + Math.ceil((amount * LOT_TICKS) / known.energy);
+}
+
 /** @param {string} room */
 const builds = (room) => Boolean(record(room) && record(room).build);
 
@@ -209,4 +222,4 @@ function connected(room) {
   return [...sell, ...buy].every((o) => Game.map.hasTerminalConnection(room, o.room));
 }
 
-module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, record, terminalOf, energyWanted, builds, connected };
+module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, record, terminalOf, energyWanted, mayBring, brought, builds, connected };

@@ -5,7 +5,7 @@ const { claim } = require('energy');
 const { hungryTarget } = require('delivery');
 const market = require('market');
 
-const PLENTY = 1000; // energy waiting at the controller from which the terminal may have some
+const PLENTY = 1000; // energy waiting at the controller from which the terminal gets all it wants
 const REFILL = 1500; // compound in the lab, half of what it holds, below which a hauler fetches more
 const URGENT = 300; // and below which the way there doesn't matter
 const LAB_ENERGY = 600; // energy the lab is filled to: 20 for each WORK
@@ -118,33 +118,52 @@ function unload(creep, cargo, lab, terminal) {
   return true;
 }
 
-// A loaded home hauler that no spawn, extension or tower needs: energy for the lab, then for a deal of the terminal.
-// True when that is all for this tick.
+// A loaded hauler that no spawn, extension or tower needs: a home hauler brings the lab energy, and any of them the
+// terminal what it needs for a deal. True when that is all for this tick.
 /** @param {Creep} creep */
 function feed(creep) {
-  const lab = labOf(creep.room);
   const terminal = market.terminalOf(creep.room);
-  if (!lab && !terminal) return false;
-  if (lab && lab.store[RESOURCE_ENERGY] < LAB_LOW && (cargoOf(lab.store) || (terminal && compoundFor(creep.room, lab, terminal)))) {
-    return bring(creep, lab, LAB_ENERGY);
-  }
-  if (!terminal) return false;
-  const wanted = market.energyWanted(creep.room, terminal);
-  if (wanted <= terminal.store[RESOURCE_ENERGY] || economy.controllerPile(creep.room) < PLENTY) return false;
-  return bring(creep, terminal, wanted);
+  if (creep.memory.role === 'hauler') {
+    const lab = labOf(creep.room);
+    if (lab && lab.store[RESOURCE_ENERGY] < LAB_LOW && (cargoOf(lab.store) || (terminal && compoundFor(creep.room, lab, terminal)))) {
+      return bring(creep, lab, LAB_ENERGY) > 0;
+    }
+  } else if (!terminal || creep.pos.getRangeTo(terminal) > creep.pos.getRangeTo(economy.dropSpot(creep.room))) return false;
+  return Boolean(terminal) && supply(creep, terminal);
 }
 
-// Fills up to `level`, counting what others bring this tick.
+// Energy for the terminal, one hauler at a time. Most of what the upgraders use comes from the neighbors, so remote
+// haulers that pass by do this too: the home haulers alone brought a fifth of what the boosts cost (#181).
+/**
+ * @param {Creep} creep
+ * @param {StructureTerminal} terminal
+ */
+function supply(creep, terminal) {
+  const wanted = market.energyWanted(creep.room, terminal);
+  if (wanted <= terminal.store[RESOURCE_ENERGY]) return false;
+  if (!market.mayBring(creep.room) && economy.controllerPile(creep.room) < PLENTY) return false;
+  if (creep.room.find(FIND_MY_CREEPS).some((c) => c.name !== creep.name && c.memory.feeds >= Game.time - 1)) return false;
+  creep.memory.feeds = Game.time;
+  const amount = bring(creep, terminal, wanted);
+  if (amount > 0 && amount < Infinity) market.brought(creep.room, amount);
+  return amount > 0;
+}
+
+// Fills up to `level`. Returns the energy this tick's transfer brings, Infinity on the way there, and 0 when the creep
+// has to do something else.
 /**
  * @param {Creep} creep
  * @param {StructureLab | StructureTerminal} to
  * @param {number} level
  */
 function bring(creep, to, level) {
-  if (!creep.pos.isNearTo(to)) return creep.moveTo(to, { reusePath: 10 }), true;
+  if (!creep.pos.isNearTo(to)) {
+    creep.moveTo(to, { reusePath: 10 });
+    return Infinity;
+  }
   const amount = Math.min(creep.store[RESOURCE_ENERGY], level - to.store[RESOURCE_ENERGY]);
-  if (claim(to.id, amount) > 0) return false;
-  return creep.transfer(to, RESOURCE_ENERGY, amount) === OK;
+  if (claim(to.id, amount) > 0) return 0;
+  return creep.transfer(to, RESOURCE_ENERGY, amount) === OK ? amount : 0;
 }
 
 module.exports = { visit, carry, feed, partsToBoost, labOf };

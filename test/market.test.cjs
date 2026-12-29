@@ -169,7 +169,7 @@ test('a batch is bought as soon as the credits pay for it, and its way is not so
     w.check();
     return w.deals.map(([id, amount]) => [w.orders.find((o) => o.id === id).type === 'sell' ? 'bought' : 'sold', amount]);
   };
-  assert.deepEqual(first(2999, 6000), [['sold', 5000]]);
+  assert.deepEqual(first(2999, 6000), [['sold', 4999]]);
   assert.deepEqual(first(3000, 6000), [['bought', 300]]);
   assert.deepEqual(first(3000, 15), []); // it waits for energy
 });

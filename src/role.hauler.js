@@ -53,7 +53,7 @@ function topUp(creep, source, from, held) {
 function haul(creep) {
   const container = economy.controllerContainer(creep.room);
   if (!skipsSpawn(creep, container, 0) && deliver(creep)) return;
-  if (creep.memory.role === 'hauler' && boost.feed(creep)) return;
+  if (boost.feed(creep)) return;
   if (container) return fill(creep, container);
   const spot = economy.dropSpot(creep.room);
   const onSpot = creep.pos.isEqualTo(spot);

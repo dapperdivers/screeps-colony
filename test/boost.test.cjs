@@ -166,19 +166,43 @@ test('a loaded hauler brings the lab energy, only while there is something to bo
   assert.deepEqual(does({ energy: 0 }, { energy: 5 }), ['move', 30]);
 });
 
-test('the terminal gets energy only while 1,000 waits at the controller and nothing is hungry', () => {
+// What a loaded hauler does while the terminal, with 100 energy, wants 300. `known` is what the market has decided.
+function supplying(over = {}, { x = 13, known = { energy: 13000 }, memory = {} } = {}) {
   const market = require('market');
   const wanted = market.energyWanted;
   market.energyWanted = () => 300;
   try {
-    const does = (over, role = 'hauler') => hauler(home({ terminal: { energy: 100 }, ...over }), 11, { energy: 400 }, { working: true, role }).did[0];
-    assert.deepEqual(does({ pile: 1000 }), ['transfer', 'terminal', 'energy', 200]);
-    assert.deepEqual(does({ pile: 999 }), ['move', 30]);
-    assert.deepEqual(does({ pile: 1000, hungry: true }), ['move', 6]);
-    assert.deepEqual(does({ pile: 1000, terminal: { energy: 300 } }), ['move', 30]);
+    const room = home({ terminal: { energy: 100 }, ...over });
+    Memory.market = { W1N1: known };
+    require('remote').act = () => false;
+    const { did } = hauler(room, x, { energy: 400 }, { working: true, ...memory });
+    return { did: did[0], known: Memory.market.W1N1 };
   } finally {
     market.energyWanted = wanted;
   }
+}
+
+test('the terminal gets energy when nothing is hungry, then not again until that load is worth it', () => {
+  const { did, known } = supplying();
+  assert.deepEqual(did, ['transfer', 'terminal', 'energy', 200]);
+  // A lot costs 13,000 and lasts 1,500 ticks: 200 energy are 23.1 ticks of that.
+  assert.equal(known.rest, Game.time + 24);
+  const rested = { energy: 13000, rest: 1e9 };
+  assert.deepEqual(supplying({ pile: 999 }, { known: { ...rested } }).did, ['move', 30]);
+  assert.deepEqual(supplying({ pile: 1000 }, { known: { ...rested } }).did, ['transfer', 'terminal', 'energy', 200]);
+  assert.deepEqual(supplying({ pile: 1000, hungry: true }).did, ['move', 6]);
+  assert.deepEqual(supplying({ pile: 1000, terminal: { energy: 300 } }).did, ['move', 30]);
+});
+
+test('one hauler at a time supplies the terminal, also a remote one that is nearer to it than to the drop spot', () => {
+  const other = (feeds) => ({ creeps: [{ name: 'other', memory: { feeds } }] });
+  assert.deepEqual(supplying(other(tick + 1)).did, ['move', 30]);
+  assert.deepEqual(supplying(other(tick - 5)).did, ['transfer', 'terminal', 'energy', 200]);
+  const remoteAt = (x, over) => supplying(over, { x, memory: { role: 'remoteHauler' } }).did;
+  assert.deepEqual(remoteAt(15), ['move', 12]);
+  assert.deepEqual(remoteAt(25), ['move', 30]);
+  // The lab is for the home haulers.
+  assert.deepEqual(remoteAt(11, { lab: { GH: 500, energy: 0 }, terminal: null }), ['move', 30]);
 });
 
 // The mineral's creep and its order. The deposit is at 20,10.
