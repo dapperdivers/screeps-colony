@@ -7,7 +7,8 @@
 // A room that two homes could mine belongs to the one with the shorter route. A young home gets a lead over a grown one that
 // mines rooms behind its neighbors, and so has something else to do.
 // Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
-// The rooms behind the neighbors are reserved last, once every source is staffed.
+// The rooms behind the neighbors are reserved last, once every source is staffed. With three rooms at 20 CPU a grown home
+// sends nobody there any more.
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
@@ -23,6 +24,8 @@ const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
+const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
+const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
 const HELP_BUCKET = 10000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
@@ -694,8 +697,9 @@ function survey(room) {
     rival: Object.values(rooms).some((r) => r.rival),
     open: ordering,
     grown: room.controller.level >= GROWN_LEVEL,
-    // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die.
-    further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET,
+    // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die. In a
+    // crowded colony a grown home leaves them out: its haulers walk furthest there, and CPU is the limit (#222).
+    further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET && !(crowded() && room.controller.level >= GROWN_LEVEL),
     scout,
     fights,
     cores,
@@ -832,6 +836,10 @@ function nextCreep(remote, capacity) {
 // room, leaving a small leftover unserved lost energy on the poor maps.
 const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 
+// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js), and grown homes
+// mine only their neighbors.
+const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
+
 // The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so in a
 // colony of several rooms a small leftover stays unserved beside a hauler that is there.
 /**
@@ -868,7 +876,7 @@ function help(room) {
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
     for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
-      if (miners === 0) continue;
+      if (miners === 0 || (!abroad.further && abroad.far.has(name))) continue;
       const body = haulerFor(capacity, distance, rate, carry, spare);
       if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
     }
@@ -1271,5 +1279,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, help, growing, haulerFor, spread, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };
