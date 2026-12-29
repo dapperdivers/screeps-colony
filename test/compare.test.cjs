@@ -432,7 +432,9 @@ test('one map prints a notice for the lab, several maps print none', async (t) =
   const notices = (lines) => lines.filter((l) => l.startsWith('::')).map((l) => l.split(`::notice title=${LAB_TITLE}::`));
   const one = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]));
   assert.equal(one.length, 1);
-  assert.deepEqual(JSON.parse(one[0][1]), { map: '1', main: numbers, variant: numbers });
+  // One start has its score too: the lab's table may join this notice with another.
+  const side = { ...numbers, scores: [300] };
+  assert.deepEqual(JSON.parse(one[0][1]), { map: '1', main: side, variant: side });
   // A side that did not finish has no numbers. Zeros would look like a colony that costs nothing.
   const crashed = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), null]));
   assert.equal(JSON.parse(crashed[0][1]).variant, null);
