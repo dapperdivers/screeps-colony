@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { countActions, lateSources, watchRemote } = require('../sim/meter.cjs');
+const { countActions, lateSources, watchReasons, watchRemote } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 
@@ -108,4 +108,23 @@ test('--poor without a map, or with --wide or a scenario, exits 2', async () => 
   ]) {
     await refuses(script, args, message);
   }
+});
+
+test('closed ticks are split by why, add up, and the reason goes on while nobody is there', () => {
+  const closed = (record) => ({ remote: { HOME: { EAST: { hostile: 1, ...record } } } });
+  const reasons = watchReasons();
+  const remote = watchRemote({});
+  const read = (memory, armed, time = 10) => {
+    reasons.read(memory, { EAST: armed }, time);
+    remote.read(memory);
+  };
+  read(closed(), [{ id: 'i', npc: true }, { id: 'p' }]);
+  read(closed(), []);
+  read(closed({ hurtBy: { p: 100 } }), [{ id: 'p' }]);
+  read(closed(), []);
+  read(closed({ hurtBy: { p: 5 } }), [{ id: 'p' }]);
+  read({ remote: { HOME: { EAST: {} } } }, [{ id: 'p' }]);
+  read(closed(), []);
+  assert.deepEqual(reasons.seen, { invaders: 2, hurt: 2, unhurt: 2 });
+  assert.equal(remote.seen.closedTicks, 6);
 });

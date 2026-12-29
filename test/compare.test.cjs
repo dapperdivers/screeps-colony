@@ -566,7 +566,7 @@ test('a duel downloads the bot once, plays both sides against it and prints no n
   const spawn = async (cmd, args) => {
     const [, mode, , theirs, , map, safe, out] = args;
     assert.deepEqual([mode, theirs, map, safe], ['--play', 'bot-src', '1', '20000']);
-    fs.writeFileSync(out, JSON.stringify({ ticks: 500, seed: map, safe: 20000, closedTicks: 7, remoteRaids: 1, control: [], sides: [side(100, 1), side(200, 1)] }));
+    fs.writeFileSync(out, JSON.stringify({ ticks: 500, seed: map, safe: 20000, closedTicks: 7, closedBy: { invaders: 1, hurt: 2, unhurt: 4 }, remoteRaids: 1, control: [], sides: [side(100, 1), side(200, 1)] }));
     return { status: 0, stdout: '' };
   };
   const fetchBot = async (bot) => (bots.push(bot), 'bot-src');
@@ -578,6 +578,7 @@ test('a duel downloads the bot once, plays both sides against it and prints no n
   assert.equal(numbers.bot, 'hivemind');
   assert.equal(numbers.main.pass, true);
   assert.equal(numbers.variant.closedTicks, 7);
+  assert.deepEqual([numbers.main.closedBy, numbers.main.lost], [{ invaders: 1, hurt: 2, unhurt: 4 }, 0]);
 
   const fails = async () => { throw new Error('no network'); };
   await assert.rejects(() => main(['HEAD', '--map', '1'], spawn, labFile, {}, fails), /no network/);

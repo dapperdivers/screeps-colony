@@ -133,6 +133,15 @@ test('a duel names the bot in the ticks column, and the maps where main lost its
   assert.doesNotMatch(out, /NaN|undefined/);
 });
 
+test('a duel says why the rooms of both sides were closed and how many creeps died early, over all maps', () => {
+  const side = (hurt, lost) => ({ closedBy: { invaders: 1000, hurt, unhurt: 3 }, lost });
+  const duel = (map) => ({ map, scenario: 'duel', bot: 'overmind', main: side(10, 4), variant: side(20, 5) });
+  const out = table([{ name: 'a', lab: lab(200, 1), numbers: [duel(1), duel(2)] }]);
+  const count = lab(200, 1).maps.length;
+  assert.equal(count, 2);
+  assert.match(out, /^a, closed ticks by reason: invaders 2,000 \(2,000\), a player who hurt us 40 \(20\), one who did not 6 \(6\), creeps that died early 10 \(8\)$/m);
+});
+
 // The scores of starts 0, 3 and 7 on maps 1, 2 and 3 (#142).
 const STARTS = {
   '1cb9eab': [[550021, 564334, 544527], [513976, 514752, 507882], [385971, 387791, 385130]],
