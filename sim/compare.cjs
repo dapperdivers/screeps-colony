@@ -236,9 +236,9 @@ function run(command, args, options) {
 }
 
 // One side of the duel, in the shape of a sim/run.cjs result: only what a duel measures.
-function duelResult({ ticks, closedTicks, remoteRaids, sides: [ours] }) {
-  const { energy, spawns, rooms, rcl, creeps, cpuMax } = ours;
-  return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks };
+function duelResult({ ticks, closedTicks, closedBy, remoteRaids, sides: [ours] }) {
+  const { energy, spawns, rooms, rcl, creeps, cpuMax, lost } = ours;
+  return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks, closedBy, lost };
 }
 
 const howItEnded = ({ status, signal }) => (signal ? `died from ${signal}` : `exit ${status}`);
@@ -297,7 +297,7 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, lateMinerTicks, storage, storageStart, decayPerTick }, raided) => ({
+  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick }, raided) => ({
     actionsPerTick,
     cpuMean,
     cpuMax,
@@ -306,6 +306,7 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
     ...(rivalFrom !== undefined && { rivalFrom }),
     remoteRaids,
     closedTicks,
+    ...(closedBy && { closedBy, lost }),
     lateMinerTicks,
     // What the run itself put into the storage: a warm-up gives a new one a reserve.
     ...(Number.isFinite(storageStart) && { storageGain: storage - storageStart }),

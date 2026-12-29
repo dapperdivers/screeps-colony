@@ -105,6 +105,16 @@ function times({ numbers = [] }) {
   return starts.length > 1 ? ` x${starts.length}` : ` from ${starts[0]}`;
 }
 
+// Why the rooms of a duel were closed and how many creeps died early, summed over the maps, with main's in brackets.
+// Null unless every map told both sides.
+function closedCells({ lab, numbers = [] }) {
+  const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
+  if (!all.length || !all.every((m) => m && m.main.closedBy && m.variant && m.variant.closedBy)) return null;
+  const sum = (side, get) => total(all.map((m) => get(m[side])));
+  const cell = (get) => `${n(sum('variant', get))} (${n(sum('main', get))})`;
+  return `invaders ${cell((s) => s.closedBy.invaders)}, a player who hurt us ${cell((s) => s.closedBy.hurt)}, one who did not ${cell((s) => s.closedBy.unhurt)}, creeps that died early ${cell((s) => s.lost)}`;
+}
+
 // One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has
 // finished, and numbers those of its maps, where there are any.
 function table(rows) {
@@ -137,6 +147,10 @@ function table(rows) {
   for (const r of done.filter(duel)) {
     const lost = r.numbers.filter((m) => m && m.main.pass === false).map((m) => m.map);
     if (lost.length) out.push(`${r.name}: main lost its spawn too on map ${lost.join(', ')}`);
+  }
+  for (const r of done.filter(duel)) {
+    const cells = closedCells(r);
+    if (cells) out.push(`${r.name}, closed ticks by reason: ${cells}`);
   }
   if (done.some(duel)) out.push('Closed ticks of a duel count each home and room: a second home counts the same room again.');
   for (const r of rows.filter((x) => !x.lab)) out.push(`${r.name}: ${r.state}`);

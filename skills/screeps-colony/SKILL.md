@@ -26,7 +26,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3 and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (one of them also `"contest":6700`), the rich line `"rich":true`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich line `"rich":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -190,7 +190,17 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   level 3 on before them and the tower only while a neighbor is free for anybody to reserve (`racing()`, #124): +27% on `--poor --contest 6700`,
   +1.5% at 7500 (`main` keeps the room there since #116). A `RESERVE_MARGIN` of 300 or 600 and no new container site
   while racing did not pay.
+- With no free neighbor source the far rooms open at level 2 (#107): +5.6% on `--poor --reserved` (means of starts 0, 3 and
+  7). Opening with 1 free source too gave +2.9% on the poor maps for 8.7% more actions. Keeping an opened room open when
+  the level asked for rises again (a neighbor turns free) adds 5.5% with the neighbor reserved from tick 1,500 and 1.7% from
+  3,000 (10,000 ticks). `--lapse` can't show it: the room behind belongs to the other player there.
 - Lending a lost room's remote haulers to the home sources was not worth it (#112, not in `src/`): -0.3% on `--lapse` from level 1, +0.7% from level 3, -0.5% from level 4, the same as `main` on the normal and poor maps. The crew dies of age soon. Recycling its miners and reserver was never measured: `suicide()` is not `recycleCreep()`.
+- An armed creep of a player closes a mined room though it has hurt nobody (#156): on `main` 46% of the closed ticks
+  in duels against Overmind. Closing only after a hit (and after a creep lost unseen; not in `src/`) left the closed
+  ticks as they were, because the creeps hit later: Overmind -1.7%, Hivemind +3.8% (two runs each). Closing also
+  within 3 tiles of ours: -5.1% (two) and -7.6% (one). Alone, without the lost-creep rule: 0% and +5.8% (two runs each, 14,000
+  ticks). Whoever opens such rooms must keep a guard from attacking those creeps (`act()` in `src/fighter.js`). A
+  duel's report and lab table split the closed ticks by reason.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).
