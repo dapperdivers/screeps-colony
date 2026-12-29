@@ -39,6 +39,37 @@ function watchRemote(memory) {
   };
 }
 
+/**
+ * Splits the ticks watchRemote counts as closed by why: invaders (source keepers too), a player who hurt one of ours
+ * or one who didn't. Call `read` with Memory, the armed creeps of others by room, as
+ * `{ id, npc }`, and the game time. While nobody is there, the last reason goes on.
+ */
+function watchReasons() {
+  const last = new Map();
+  const seen = { invaders: 0, hurt: 0, unhurt: 0 };
+  return {
+    seen,
+    read({ remote } = {}, armed = {}, time = 0) {
+      for (const [home, rooms] of Object.entries(remote || {})) {
+        for (const [name, record] of Object.entries(rooms || {})) {
+          const key = `${home}/${name}`;
+          if (!record || !record.hostile) {
+            last.delete(key);
+            continue;
+          }
+          const there = armed[name] || [];
+          const hurtUs = (id) => (record.hurtBy || {})[id] > time;
+          let reason = last.get(key) || 'unhurt';
+          if (there.some((c) => c.npc)) reason = 'invaders';
+          else if (there.length) reason = there.some((c) => hurtUs(c.id)) ? 'hurt' : 'unhurt';
+          last.set(key, reason);
+          seen[reason]++;
+        }
+      }
+    },
+  };
+}
+
 const LATE_MARGIN = 50; // ticks a miner gets on top of its walk: it spawns beside the drop spot, not on it
 
 /** Ticks a body needs for a tile of plain: an empty `CARRY` weighs nothing, and a `MOVE` takes 2 of fatigue a tick. */
@@ -131,4 +162,4 @@ async function startMeter(bot, server) {
   };
 }
 
-module.exports = { countActions, lateSources, startMeter, watchRemote };
+module.exports = { countActions, lateSources, startMeter, watchReasons, watchRemote };

@@ -96,10 +96,11 @@ test('the report says when each side had what, how long our rooms were closed an
     ['a', 'b'],
     100,
   );
-  const lines = report('hivemind', { ticks: 5000, seed: '1', safe: 0, closedTicks: 1500, control: rooms, sides: [side, side] });
+  const lines = report('hivemind', { ticks: 5000, seed: '1', safe: 0, closedTicks: 1500, closedBy: { invaders: 100, hurt: 400, unhurt: 1000 }, control: rooms, sides: [side, side] });
   const text = lines.join('\n');
   assert.match(text, /^tick 5000 energy +12,345 +12,345$/m);
   assert.doesNotMatch(text, /tick 4750/);
+  assert.match(text, /^neighbor ticks closed, a player who did not +- +1,000$/m);
   assert.match(text, /^neighbor ticks closed +- +1,500$/m);
   assert.deepEqual(lines.filter((l) => l.startsWith('room ')), [
     'room W1N1 at the end: owned by our colony',

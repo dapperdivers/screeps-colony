@@ -14,7 +14,7 @@ const { ErrorLog, isError } = require('./score.cjs');
 const { addInvaders } = require('./invaders.cjs');
 const { generateArena } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
-const { watchRemote } = require('./meter.cjs');
+const { watchReasons, watchRemote } = require('./meter.cjs');
 const { BOTS, download, parseArgs, run } = require('./versus.cjs');
 const { buildMap, loadModules } = require('./world.cjs');
 
@@ -22,6 +22,7 @@ const SAMPLE = 250; // ticks between two entries in the history
 const SAFE_MODE = 20000;
 const ENERGY_EVERY = 5000; // ticks between two energy lines of the report
 const INVADER_USER = '2'; // the game's own id for its invaders
+const KEEPER_USER = '3'; // and for its source keepers
 
 /**
  * Who owns or has reserved each room that has a controller: 'ours', 'theirs', 'invaders' or null.
@@ -37,6 +38,16 @@ function control(controllers, [ours, theirs], now) {
       return { room, reserver: reservation && reservation.endTime > now ? who(reservation.user) : null };
     })
     .sort((a, b) => a.room.localeCompare(b.room));
+}
+
+// The creeps of others that can still attack, by room, as watchReasons takes them.
+function armedOthers(creeps, ours) {
+  const rooms = {};
+  for (const { _id, room, user, body } of creeps) {
+    if (user === ours || !body.some((p) => p.hits > 0 && (p.type === 'attack' || p.type === 'ranged_attack'))) continue;
+    (rooms[room] ||= []).push({ id: _id, npc: user === INVADER_USER || user === KEEPER_USER });
+  }
+  return rooms;
 }
 
 // What a side has in the world. `energy` is all it ever put into controllers, in any room.
@@ -80,6 +91,7 @@ async function duel(dirs, { ticks, seed, safe }) {
     // Only our colony's Memory: the neighbor rooms that are closed to it.
     const memory = async () => JSON.parse((await sides[0].bot.memory) || '{}');
     const remote = watchRemote(await memory());
+    const reasons = watchReasons();
     const owners = new Map(); // object id -> user id, to know whom an attack hit
     const rooms = Object.keys(map.rooms);
     const { env } = server.common.storage;
@@ -88,7 +100,10 @@ async function duel(dirs, { ticks, seed, safe }) {
       for (const side of sides) side.tick = tick;
       for (const o of await db['rooms.objects'].find({ user: { $in: sides.map((s) => s.bot.id) } })) owners.set(o._id, o.user);
       await server.tick();
-      remote.read(await memory());
+      const now = await memory();
+      remote.read(now);
+      const creeps = await db['rooms.objects'].find({ type: 'creep' });
+      reasons.read(now, armedOthers(creeps, sides[0].bot.id), await server.world.gameTime);
       // Damage one side did to the other.
       for (const log of await env.hmget(env.keys.ROOM_EVENT_LOG, rooms)) {
         for (const e of log ? JSON.parse(log) : []) {
@@ -116,6 +131,7 @@ async function duel(dirs, { ticks, seed, safe }) {
     return {
       seed, ticks, safe,
       ...remote.seen,
+      closedBy: reasons.seen,
       control: control(await db['rooms.objects'].find({ type: 'controller' }), sides.map((s) => s.bot.id), await server.world.gameTime),
       seconds: Math.round((Date.now() - started) / 1000),
       sides: sides.map(({ home, errors, lost, damage, spawnLostAt, cpuMax, history }) => ({
@@ -139,7 +155,7 @@ function winner(ours, theirs) {
   return ours.energy > theirs.energy ? 'ours' : 'theirs';
 }
 
-function report(bot, { ticks, seed, safe, closedTicks, control: rooms = [], sides: [ours, theirs] }) {
+function report(bot, { ticks, seed, safe, closedTicks, closedBy, control: rooms = [], sides: [ours, theirs] }) {
   const row = (label, a, b) => `${label.padEnd(26)}${String(a).padStart(14)}${String(b).padStart(14)}`;
   const lines = [
     `both in one world for ${ticks} ticks, map ${seed}, safe mode for the first ${safe}`,
@@ -160,6 +176,11 @@ function report(bot, { ticks, seed, safe, closedTicks, control: rooms = [], side
   }
   // A home and a room of it count as one, so a second home can count the same room again.
   if (closedTicks !== undefined) lines.push(row('neighbor ticks closed', '-', n(closedTicks)));
+  if (closedBy) {
+    lines.push(row('neighbor ticks closed, invaders', '-', n(closedBy.invaders)));
+    lines.push(row('neighbor ticks closed, a player who hurt us', '-', n(closedBy.hurt)));
+    lines.push(row('neighbor ticks closed, a player who did not', '-', n(closedBy.unhurt)));
+  }
   const name = (side) => ({ ours: 'our colony', theirs: bot, invaders: 'invaders' })[side] || 'nobody';
   for (const { room, owner, reserver } of rooms) {
     lines.push(`room ${room} at the end: ${owner !== undefined ? `owned by ${name(owner)}` : `reserved by ${name(reserver)}`}`);
