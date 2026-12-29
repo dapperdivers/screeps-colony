@@ -173,6 +173,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 ## The numbers that decide most designs
 
+- A second spawn at level 7 (#195) is built and orders only while the home mines a room behind its neighbors
+  (`remote.shortOfTime`). The warm-up of `"level": 7` then finishes it for free: take 15,000 off. Wide maps +22.8% over
+  `main`, two rooms +4.1% (one start, `bucketMin` 7,330), without wide maps exactly `main`; the bench line (wide map 1,
+  5,000 ticks) 202,509 to 262,849. Rejected: always using it (not wide -5.4%, two rooms `bucketMin` 4,316), and a rule on
+  how busy the first spawn was (85%: not wide -2.3%; 92%: wide +16%, two rooms -1.6%, the bench line -15%, as the 15,000
+  came late). A third spawn at level 8 gave nothing over two.
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
