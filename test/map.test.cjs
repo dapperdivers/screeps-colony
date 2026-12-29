@@ -350,10 +350,10 @@ test('the bench runs the long runs first and the raid on every map last, at a fi
 
   assert.equal(RAID_TICKS, 2000);
   assert.equal(await main(20000, ['1', '2'], fakeSpawn), 0);
-  assert.equal(runs.length, 27);
+  assert.equal(runs.length, 28);
   assert.deepEqual(runs[2], ['20000', '--map', '20261228', '--level', '4', '--gcl', '2']);
-  assert.deepEqual(runs[12], ['20000', '--map', '20261228']);
-  assert.deepEqual(runs[13], ['8000', '--map', '1', '--level', '4', '--poor', '--gcl', '2']);
+  assert.deepEqual(runs[13], ['20000', '--map', '20261228']);
+  assert.deepEqual(runs[14], ['8000', '--map', '1', '--level', '4', '--poor', '--gcl', '2']);
   // The long line: map 1 from level 1, three times as long, without --gcl. It takes longest, so it starts first.
   assert.deepEqual(runs[0], ['60000', '--map', '1']);
   // Of the runs as long as asked for, the one with GCL on the wide map 1 from level 4 takes longest.
