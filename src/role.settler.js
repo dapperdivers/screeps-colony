@@ -52,7 +52,8 @@ function next(room, record, creeps, capacity) {
     // As few as a full spawn can pay for, all of the same size.
     const biggest = Math.max(1, Math.floor(capacity / 100));
     if (carry < need) return order('hauler', economy.haulerBody(capacity, Math.ceil(need / Math.ceil(need / biggest))), id);
-    const builders = lasting.filter((c) => c.memory.settles === room && job(c.memory) === 'builder');
+    // Those the room still has count too: it may be settled again while some of its own live.
+    const builders = lasting.filter((c) => (c.memory.settles === room || c.room?.name === room) && job(c.memory) === 'builder');
     if (builders.length < BUILDERS * (i + 1)) return order('builder', BUILDER_BODY);
   }
   return null;

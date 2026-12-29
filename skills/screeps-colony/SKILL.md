@@ -26,6 +26,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
+| `node sim/run.cjs 3800 --scenario wipe-second --map 1` | Level 4, `gcl` 2, wide: the second room loses spawn, extensions and creeps 200 ticks after its spawn stood; passes with a spawn there again within 2,000 (`room`, `lostAt`, `spawnAt`). CI plays it on map 1 | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
 | Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`; second in the queue it also plays from level 4 with `--gcl 2`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`: leave all of these out of an average | GitHub Actions |
@@ -263,6 +264,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 ## Rebuilding a spawn
 
+- A second room that loses its spawn and creeps is settled again (#165, `--scenario wipe-second`). Below level 4 that
+  starts at once, not when the last creep is gone: with two creeps left the spawn stood 138 ticks sooner (map 1, one run).
 - The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses
   1 of its 4 energy per tick; what a creep with `CARRY` mines into its own store loses nothing.
 - Only creeps with both `WORK` and `CARRY` can build. When the last one dies, energy at the site is worth nothing.

@@ -12,6 +12,7 @@ const MIN_SOURCES = 2; // a room with this many is claimed whatever else there i
 const KEEP_SOURCES = 1; // what the other free neighbors must still offer before a room with one source is claimed
 const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is left alone for RECHECK_TICKS
 const RECHECK_TICKS = 5000;
+const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
 
 // What each home wants, only for the tick it was worked out in.
 /** @type {Record<string, { tick: number, next: ReturnType<typeof choose> }>} */
@@ -27,14 +28,22 @@ function choose(room) {
   const rooms = (Memory.remote && Memory.remote[room.name]) || {};
   for (const name in rooms) {
     if (!remote.owned(name)) continue;
-    rooms[name].claimers = 0;
-    if (Game.rooms[name].find(FIND_MY_SPAWNS).length > 0) delete rooms[name].settling;
+    const record = rooms[name];
+    record.claimers = 0;
+    if (Game.rooms[name].find(FIND_MY_SPAWNS).length > 0) {
+      delete record.settling;
+      delete record.crews;
+      delete record.crewAt;
+    } else if (!record.settling && deserted(name)) record.settling = true;
   }
   if (room.controller.level < MIN_LEVEL || room.find(FIND_MY_SPAWNS).length === 0) return null;
   if (situation.assess(room).name !== 'grow' || situation.read(room).bucket < MIN_BUCKET) return null;
   const creeps = Object.values(Game.creeps);
   const capacity = room.energyCapacityAvailable;
-  const settling = Object.keys(rooms).find((name) => rooms[name].settling && remote.owned(name));
+  // Without a way to its controller the settlers would stand still (remote.js searches it).
+  const settling = Object.keys(rooms).find(
+    (name) => rooms[name].settling && remote.owned(name) && rooms[name].controller?.distance && !resting(rooms[name]),
+  );
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my).length;
@@ -49,6 +58,22 @@ function choose(room) {
   if (count(rooms[best]) < MIN_SOURCES && Object.keys(rooms).some((name) => later(rooms, name))) return null;
   return claimer.next(best, capacity);
 }
+
+// Whether a room of ours without a spawn needs settlers again. A young one at once: what is left of its creeps may be too
+// few. From MIN_LEVEL on only when none is left there or on the way, as a home rebuilds by itself (recovery.js). Creeps of
+// other homes that only pass through don't count.
+/** @param {string} name */
+function deserted(name) {
+  const room = Game.rooms[name];
+  if (room.controller.level < MIN_LEVEL) return true;
+  if (room.find(FIND_MY_CREEPS).some((c) => !c.memory.home || c.memory.home === name)) return false;
+  return !Object.values(Game.creeps).some((c) => c.memory.settles === name || c.memory.home === name);
+}
+
+// Creeps on the way overlap, so a crew is one creep lifetime of orders. Whether the last of MAX_CREWS has had its time
+// and the room is left alone.
+/** @param {any} record */
+const resting = ({ crews, crewAt }) => crews >= MAX_CREWS && Game.time >= crewAt + CREEP_LIFE_TIME && Game.time < crewAt + RECHECK_TICKS;
 
 /** @param {any} record */
 const count = (record) => Object.keys(record.sources || {}).length;
@@ -109,8 +134,15 @@ function nextCreep(room) {
  * @param {{ role: string, room: string }} next
  */
 function ordered(home, next) {
-  if (next.role !== 'claimer') return;
   const record = Memory.remote[home][next.room];
+  if (next.role === 'settler') {
+    if (Game.time < record.crewAt + CREEP_LIFE_TIME) return;
+    // Nothing is ordered while the room rests, so after MAX_CREWS this is the first of a new round.
+    record.crews = record.crews >= MAX_CREWS ? 1 : (record.crews || 0) + 1;
+    record.crewAt = Game.time;
+    return;
+  }
+  if (next.role !== 'claimer') return;
   record.claimers = (record.claimers || 0) + 1;
   record.claimerAt = Game.time;
   record.settling = true;

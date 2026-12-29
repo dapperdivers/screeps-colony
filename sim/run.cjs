@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late] [--src dir] [--json file]
+// [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
@@ -20,6 +20,8 @@
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps, wipe-late the spawn and extensions of a
 // level 4 colony after the warm-up (sim/wipe.cjs). All also fail if the colony isn't upgrading again in time.
+// --scenario wipe-second, with --map, plays level 4, --gcl 2 and --wide, removes the spawn, extensions and creeps of the
+// second room after its first spawn stood, and fails unless a spawn stands there again in time.
 const fs = require('fs');
 const path = require('path');
 const { failure, superviseChild, wantsParent } = require('./parent.cjs');
@@ -51,7 +53,7 @@ if (args.includes('--map') && (!seed || seed.startsWith('--'))) {
   console.error('--map needs a seed');
   process.exit(2);
 }
-const wide = args.includes('--wide');
+let wide = args.includes('--wide');
 if (wide && seed === null) {
   console.error('--wide needs --map: the default room has no neighbors');
   process.exit(2);
@@ -126,9 +128,9 @@ if (args.includes('--late')) {
 }
 const scenario = opt('--scenario', null);
 const wipe = (name) => {
-  const { ticks: minTicks, level } = wipes.SCENARIOS[name];
+  const { ticks: minTicks, level, gcl, wide } = wipes.SCENARIOS[name];
   const prepare = level ? (world) => levels.setLevel(world, ROOM, level) : wipes.prepare;
-  return { minTicks, level, prepare, create: (world) => wipes.createWipe(world, ROOM, name) };
+  return { minTicks, level, gcl, wide, prepare, create: (world, { rooms }) => wipes.createWipe(world, ROOM, name, rooms) };
 };
 const SCENARIOS = {
   raid: { minTicks: raids.MIN_TICKS, prepare: raids.prepare, create: (world) => raids.createRaid(world, ROOM) },
@@ -137,12 +139,21 @@ const SCENARIOS = {
   wipe: wipe('wipe'),
   'wipe-creeps': wipe('wipe-creeps'),
   'wipe-late': wipe('wipe-late'),
+  'wipe-second': wipe('wipe-second'),
 };
 if (args.includes('--scenario') && !Object.hasOwn(SCENARIOS, scenario || '')) {
   console.error(`the scenarios are: ${Object.keys(SCENARIOS).map((name) => `--scenario ${name}`).join(', ')}`);
   process.exit(2);
 }
 const chosen = scenario ? SCENARIOS[scenario] : null;
+if (chosen && chosen.gcl) {
+  if (seed === null) {
+    console.error(`--scenario ${scenario} needs --map: the default room has no neighbors to claim`);
+    process.exit(2);
+  }
+  gcl = chosen.gcl;
+  wide = chosen.wide;
+}
 if (chosen && ticks < chosen.minTicks) {
   console.error(`--scenario ${scenario} needs at least ${chosen.minTicks} ticks`);
   process.exit(2);
