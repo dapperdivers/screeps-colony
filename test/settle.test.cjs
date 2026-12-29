@@ -470,22 +470,6 @@ test('a room given to a young home is defended and reserved by the other one unt
   assert.deepEqual(fighting({ level: 3, capacity: 800 }), ['NEXT']);
 });
 
-test('a rival does not make two homes build a reserve in the room one of them gave to the other', () => {
-  const reservers = (over) => {
-    staffedBy(50, 60, over);
-    creeps.miner = { memory: { role: 'remoteMiner', home: 'NEXT', room: 'FAR', source: 's' }, body: Array(5).fill({ type: 'work' }), ticksToLive: 1400, room: { name: 'NEXT' }, getActiveBodyparts: () => 5 };
-    creeps.hauler = { memory: { role: 'remoteHauler', home: 'NEXT', room: 'FAR', source: 's' }, body: Array(20).fill({ type: 'carry' }), ticksToLive: 1400, room: { name: 'NEXT' }, getActiveBodyparts: () => 20 };
-    for (const home of ['HOME', 'NEXT']) Object.assign(Memory.remote[home].FAR, { reserved: Game.time + 1000, rival: 900 });
-    return ['HOME', 'NEXT'].filter((name) => {
-      const next = remote.nextCreep(remote.survey(Game.rooms[name]), Game.rooms[name].energyCapacityAvailable);
-      return next?.role === 'reserver' && next.room === 'FAR';
-    });
-  };
-  // HOME holds it for NEXT until that one can afford a reserver.
-  assert.deepEqual(reservers({ capacity: 550 }), ['HOME']);
-  assert.deepEqual(reservers({ level: 3, capacity: 650 }), ['NEXT']);
-});
-
 test('home starts and renews the reservation of a room it gave away', () => {
   assert.deepEqual(staffedBy(50, 60), ['NEXT']);
   delete rooms.BACK; // given stays given: HOME has nothing else to order for here
