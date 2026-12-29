@@ -10,9 +10,9 @@ Object.assign(globalThis, {
   Game: { map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
-  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
+  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
   FIND_MINERALS: 'minerals', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab',
-  CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
+  CONTROLLER_STRUCTURES: { spawn: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 3 }, extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
   FIND_DROPPED_RESOURCES: 'dropped', RESOURCE_ENERGY: 'energy', LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -85,6 +85,7 @@ function fakeRoom(level, structures = [], sites = [], controller = { x: 35, y: 3
     getTerrain: () => ({ get: () => 0 }),
     createConstructionSite: (x, y, type) => (created.push({ x, y, type }), 0),
   };
+  structures.push({ structureType: 'spawn', pos: found.spawns[0].pos });
   if (!bare && level > 1) structures.push({ structureType: 'container', pos: economy.dropSpot(r) }, container(11, 25));
   return r;
 }
@@ -438,4 +439,44 @@ test('a lab is found for a terminal that stands, also when the creeps\' way has 
   // No tile beside the way is free: near the terminal then.
   const taken = new Set(way.flatMap(({ x, y }) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => key({ x: x + dx, y: y + dy })))));
   assert.ok(range(lab({ x: 28, y: 23 }, { occupied: taken }), { x: 28, y: 23 }) <= 5);
+});
+
+const spawnsPlaced = (r) => r.created.filter((c) => c.type === 'spawn');
+
+test('a second spawn is placed at levels 7 and 8 before anything else, and none below', () => {
+  for (const level of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    Object.assign(CONTROLLER_STRUCTURES.extension, { 8: 60 });
+    CONTROLLER_STRUCTURES.tower[8] = 6;
+    const r = fakeRoom(level);
+    run(r);
+    assert.equal(spawnsPlaced(r).length, level >= 7 ? 1 : 0, `level ${level}`);
+    if (level >= 7) assert.equal(r.created.find((c) => c.type !== 'container').type, 'spawn');
+  }
+});
+
+test('a second spawn that stands or has its site is not placed again, and a lost one is not added below level 7', () => {
+  const second = { structureType: 'spawn', pos: { x: 27, y: 25 } };
+  for (const r of [fakeRoom(7, [second]), fakeRoom(7, [], [second]), fakeRoom(6, [])]) {
+    run(r);
+    assert.equal(spawnsPlaced(r).length, 0);
+  }
+});
+
+test('the second spawn and the extensions placed after it keep every path, to the new spawn too', () => {
+  const r = fakeRoom(7);
+  run(r);
+  const [spawn] = spawnsPlaced(r);
+  assert.equal(range(spawn, { x: 25, y: 25 }), 2);
+  for (const c of r.created.filter((o) => o.type !== 'spawn')) assert.notDeepEqual([c.x, c.y], [spawn.x, spawn.y]);
+  // Walls all around the spawn but one gap: no extension may close it.
+  const gap = { x: 29, y: 25 };
+  const walled = (x, y) => range({ x, y }, { x: 29, y: 27 }) === 1 && !(x === 29 && y === 26);
+  const picked = plan(room({ isWall: walled, keep: [{ x: 29, y: 27 }], count: 40 }));
+  assert.ok(!picked.some((p) => range(p, gap) === 0 && p.y === 26) && !picked.some((p) => p.x === 29 && p.y === 26));
+});
+
+test('a tile that no creep can get to takes no spawn', () => {
+  const pocket = { x: 27, y: 25 };
+  const walled = (x, y) => range({ x, y }, pocket) === 1;
+  assert.ok(!plan(room({ isWall: walled, reached: true, count: 40 })).some((p) => range(p, pocket) === 0));
 });

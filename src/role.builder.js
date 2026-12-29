@@ -1,5 +1,6 @@
 // The builder builds, and upgrades for a while without a site. When to order one, and how big.
 const { pickUpNearest } = require('energy');
+const economy = require('economy');
 const upgrader = require('role.upgrader');
 const { UNIT } = require('role.harvester');
 const remote = require('remote');
@@ -24,7 +25,7 @@ function run(creep) {
 /** @param {Creep} creep */
 function idle(creep) {
   creep.memory.idle = (creep.memory.idle || 0) + 1;
-  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+  const spawn = economy.workingSpawns(creep.room)[0]; // one that is off can't recycle
   if (creep.memory.idle <= MAX_IDLE || !spawn) return upgrader.run(creep);
   if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
@@ -32,7 +33,8 @@ function idle(creep) {
 /** @param {Creep} creep */
 function build(creep) {
   // The tower protects everything else, so it is built first. A rampart takes one energy. Then containers, also when
-  // one has to be replaced while extensions are waiting. Of the rest the site that is furthest along: only a finished
+  // one has to be replaced while extensions are waiting. Then a second spawn: it is worth more than the extensions,
+  // and with 40 of their sites it would come last. Of the rest the site that is furthest along: only a finished
   // one is of use.
   // At level 2 beside good neighbors, and while there is a neighbor to race for, extensions come before all of these (remote.racing).
   const first = (type) => creep.pos.findClosestByPath(FIND_MY_CONSTRUCTION_SITES, { filter: (s) => s.structureType === type });
@@ -45,6 +47,7 @@ function build(creep) {
     first(STRUCTURE_TOWER) ||
     first(STRUCTURE_RAMPART) ||
     first(STRUCTURE_CONTAINER) ||
+    first(STRUCTURE_SPAWN) ||
     furthest(creep.room.find(FIND_MY_CONSTRUCTION_SITES));
   if (!site) return false;
   if (creep.build(site) === ERR_NOT_IN_RANGE) creep.moveTo(site, { range: 3, reusePath: 10 });

@@ -101,3 +101,11 @@ test('while a neighbor is free to reserve, extensions come before tower, rampart
   assert.equal(built({ record: { taken: true } }), 'tower');
   assert.equal(built({ record: { reserved: 1e9 } }), 'tower');
 });
+
+test('builders build a spawn after tower, rampart and container, and before extensions that are already begun', () => {
+  const sites = [{ id: 'begun', structureType: 'extension', progress: 50 }, { id: 'spawn', structureType: 'spawn', progress: 0 }];
+  assert.deepEqual(act('builder', true, { sites }), [['build', 'spawn']]);
+  for (const type of ['tower', 'rampart', 'container']) {
+    assert.deepEqual(act('builder', true, { sites: [...sites, { id: type, structureType: type }] }), [['build', type]]);
+  }
+});

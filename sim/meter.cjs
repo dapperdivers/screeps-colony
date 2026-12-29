@@ -259,7 +259,8 @@ function lateSources(memory, creeps, time, seen = { shut: new Set(), opened: {} 
 
 /**
  * What the spawn of `home` is busy with. Call `read` with Memory and the colony's creeps, then `result` with the ticks
- * of the run. A creep of home's counts its parts once, when first seen. `known` are the names ordered before the run.
+ * of the run, and `read` also with the number of spawns in `home`: `spawnBusy` is the share of their time, the mean over
+ * them. A creep of home's counts its parts once, when first seen. `known` are the names ordered before the run.
  */
 function watchSpawn(home, known) {
   const seen = new Set(known);
@@ -267,9 +268,11 @@ function watchSpawn(home, known) {
   let busy = 0;
   let samples = 0;
   return {
-    read({ creeps: memory = {} } = {}, creeps = []) {
+    read({ creeps: memory = {} } = {}, creeps = [], spawns = 1) {
       samples++;
-      if (creeps.some((c) => c.spawning && c.room === home)) busy++;
+      // A spawn makes one creep at a time.
+      const making = creeps.filter((c) => c.spawning && c.room === home).length;
+      busy += Math.min(making, spawns) / (spawns || 1);
       for (const { name, room, body } of creeps) {
         if (seen.has(name)) continue;
         seen.add(name);
@@ -325,7 +328,8 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
         const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
-        spawn.read(memory, creeps);
+        const spawns = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'spawn' }, { user: bot.id }, { room: home }] });
+        spawn.read(memory, creeps, spawns.length);
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
         growth.read(await own(), ticks);
       }

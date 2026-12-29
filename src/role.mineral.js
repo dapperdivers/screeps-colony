@@ -31,7 +31,7 @@ function run(creep) {
 // Nothing left to dig, or nowhere to bring it.
 /** @param {Creep} creep */
 function retire(creep) {
-  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+  const spawn = economy.workingSpawns(creep.room)[0]; // one that is off can't recycle
   if (spawn && spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 

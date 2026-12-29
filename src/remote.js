@@ -349,7 +349,7 @@ function run(room) {
   const old = (plan) => !plan.made || Game.time >= plan.made + ROUTE_AGE;
   for (const name in rooms) {
     if (stranded(rooms, name) && old(rooms[name].controller)) {
-      const spawn = room.find(FIND_MY_SPAWNS)[0];
+      const spawn = economy.mainSpawn(room);
       if (!spawn) continue;
       lastSearch = Game.time;
       return search(room, name, rooms[name].controller, spawn.pos, rooms[name].via);
@@ -361,7 +361,7 @@ function run(room) {
       lastSearch = Game.time;
       return search(room, name, source, economy.dropSpot(room), via);
     }
-    const spawn = room.energyCapacityAvailable >= RESERVE_CAPACITY && controller && old(controller) && room.find(FIND_MY_SPAWNS)[0];
+    const spawn = room.energyCapacityAvailable >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
     if (spawn) {
       lastSearch = Game.time;
       return search(room, name, controller, spawn.pos, via);
@@ -410,7 +410,7 @@ function findWay(home, rooms, name) {
   // Nothing was found the last time, a while ago: every neighbor gets a new try.
   if (noWay(record)) delete record.failed;
   record.way = { x: 25, y: 25, via: record.via };
-  search(home, name, record.way, home.find(FIND_MY_SPAWNS)[0].pos, record.via, 24);
+  search(home, name, record.way, economy.mainSpawn(home).pos, record.via, 24);
   if (record.way.path) {
     delete record.failed;
     return;

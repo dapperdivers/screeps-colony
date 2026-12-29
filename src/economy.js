@@ -14,6 +14,31 @@ function repeat(part, n) {
   return new Array(Math.max(0, n)).fill(part);
 }
 
+// The spawn that the room's geometry and dangers are measured from: the one on the place kept in Memory.homes
+// (recovery.js), else the one with the lowest id. Not just the first that is found: with two that could change.
+/**
+ * @param {Room} room
+ * @returns {StructureSpawn | undefined}
+ */
+function mainSpawn(room) {
+  const spawns = room.find(FIND_MY_SPAWNS);
+  const at = Memory.homes && Memory.homes[room.name] && Memory.homes[room.name].at;
+  const kept = at && spawns.find((s) => s.pos.x === at.x && s.pos.y === at.y);
+  return kept || spawns.reduce((low, s) => (!low || s.id < low.id ? s : low), undefined);
+}
+
+// The spawns that are on, the main one first. With more than the level allows, the game keeps only those nearest to
+// the controller on, so the main one can be off. isActive() goes through all objects of the room: only asked then.
+/** @param {Room} room */
+function workingSpawns(room) {
+  const spawns = room.find(FIND_MY_SPAWNS);
+  if (spawns.length < 2) return spawns;
+  const over = spawns.length > CONTROLLER_STRUCTURES[STRUCTURE_SPAWN][room.controller.level];
+  const main = mainSpawn(room);
+  const on = over ? spawns.filter((s) => s.isActive()) : spawns;
+  return [...on].sort((a, b) => Number(b === main) - Number(a === main));
+}
+
 // One MOVE per CARRY keeps a full hauler at one tile per tick without roads.
 /**
  * @param {number} energy
@@ -67,7 +92,7 @@ function openAround(room, pos) {
 /** @param {Room} room */
 function dropRing(room) {
   const spot = dropSpot(room);
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const spawn = mainSpawn(room);
   const far = (t) => (spawn ? (t.x - spawn.pos.x) ** 2 + (t.y - spawn.pos.y) ** 2 : 0);
   const ring = openAround(room, spot).sort((a, b) => far(b) - far(a));
   const places = ring.slice(0, -HAULER_TILES);
@@ -82,7 +107,7 @@ function dropRing(room) {
 function rearPlaces(room) {
   const spot = dropSpot(room);
   const { haulers, places } = dropRing(room);
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const spawn = mainSpawn(room);
   const far = (t) => (spawn ? (t.x - spawn.pos.x) ** 2 + (t.y - spawn.pos.y) ** 2 : 0);
   const terrain = room.getTerrain();
   const tiles = [];
@@ -133,7 +158,7 @@ function dropSpot(room) {
   if (spots[room.name] && !isBlocked(spots[room.name])) return spots[room.name];
   const terrain = room.getTerrain();
   const open = (x, y) => isOpen(terrain, x, y);
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const spawn = mainSpawn(room);
   const center = room.controller.pos;
   let best = null;
   for (let dx = -2; dx <= 2; dx++) {
@@ -199,5 +224,5 @@ function controllerPile(room) {
 
 module.exports = {
   MINER_WORK, repeat, haulerBody, carryNeeded, dropSpot, dropRing, rearPlaces, controllerContainer, sourceContainer, sourceSite,
-  openAround, pilesBeside, controllerPile,
+  openAround, pilesBeside, controllerPile, mainSpawn, workingSpawns,
 };
