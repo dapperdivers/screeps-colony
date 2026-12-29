@@ -1,5 +1,6 @@
 // The upgrader parks beside the energy at the controller. When to order one, and how big.
 const economy = require('economy');
+const boost = require('boost');
 const { choose, claim, take } = require('energy');
 const remote = require('remote');
 
@@ -22,6 +23,7 @@ const LONG_WAY = 48;
 /** @param {Creep} creep */
 function upgradeAtPile(creep) {
   const { places } = economy.dropRing(creep.room);
+  if (boost.visit(creep, places)) return;
   if (!places.some((p) => creep.pos.isEqualTo(p)) && standBehind(creep, places)) {
     if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
     return askInFront(creep, places);

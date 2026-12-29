@@ -10,7 +10,8 @@ Object.assign(globalThis, {
   Game: { map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
-  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower'],
+  STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
+  FIND_MINERALS: 'minerals', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab',
   CONTROLLER_STRUCTURES: { extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
   FIND_DROPPED_RESOURCES: 'dropped', RESOURCE_ENERGY: 'energy', LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
@@ -21,7 +22,7 @@ Object.assign(globalThis, {
   },
 });
 const economy = require('economy');
-const { plan, planSourceContainer, run } = require('../src/planner.js');
+const { plan, planLab, planSourceContainer, run } = require('../src/planner.js');
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const key = (p) => p.y * 50 + p.x;
@@ -347,4 +348,94 @@ test('extensions leave a way to a container a miner stands on', () => {
   const open = room({ isWall, sources: [{ x: 20, y: 25 }], count: 60, spawn: { x: 24, y: 24 }, blocked: new Set([key({ x: 24, y: 24 })]) });
   assert.ok(plan(open).some((p) => p.x === 22 && p.y === 24));
   assert.ok(!plan({ ...open, parked: [{ x: 21, y: 25 }] }).some((p) => p.x === 22 && p.y === 24));
+});
+
+// A finished level 6 room, whose creeps walk in straight lines. `market` is what the market has decided.
+function grown(market, { level = 6, structures = [], sites = [] } = {}) {
+  const tower = (x, y) => ({ structureType: 'tower', store: {}, pos: { x, y } });
+  const ramparts = [[25, 25], [23, 23], [27, 23]].map(([x, y]) => ({ structureType: 'rampart', pos: { x, y } }));
+  const r = fakeRoom(level, [...extensions(10), tower(23, 23), tower(27, 23), ...ramparts, ...structures], sites, { x: 37, y: 31 });
+  const find = r.find;
+  const line = (from) => (to) => {
+    const steps = [];
+    let { x, y } = from;
+    while (x !== to.x || y !== to.y) steps.push({ x: (x += Math.sign(to.x - x)), y: (y += Math.sign(to.y - y)) });
+    return steps;
+  };
+  for (const { pos } of [...find('spawns'), ...find('sources')]) pos.findPathTo = line(pos);
+  r.find = (type) => (type === 'minerals' ? [{ pos: new RoomPosition(30, 42) }] : find(type));
+  Memory.market = market && { [r.name]: market };
+  return r;
+}
+
+test('the extractor is placed only when our mineral is to be sold', () => {
+  assert.deepEqual(buildAll(grown({ build: true, mine: false })).map((round) => round.map((c) => c.type).join()), ['terminal', 'lab']);
+});
+
+test('extractor, terminal and lab are placed one after the other, only when the market says so', () => {
+  const r = grown({ build: true, mine: true });
+  assert.deepEqual(buildAll(r).map((round) => round.map((c) => c.type).join()), ['extractor', 'terminal', 'lab']);
+  const at = (type) => r.find('structures').find((s) => s.structureType === type).pos;
+  assert.deepEqual(at('extractor'), { x: 30, y: 42 });
+  const way = r.find('spawns')[0].pos.findPathTo(economy.dropSpot(r));
+  for (const pos of [at('terminal'), at('lab')]) assert.ok(!way.some((step) => range(step, pos) === 0));
+  assert.ok(way.some((step) => range(step, at('lab')) === 1));
+  assert.ok([1, 2].includes(range(at('lab'), at('terminal'))));
+  for (const off of [undefined, {}, { build: false }]) assert.deepEqual(buildAll(grown(off)), []);
+  assert.deepEqual(buildAll(grown({ build: true, mine: true }, { level: 5 })), []);
+});
+
+test('nothing for the boosts is placed beside another site, or before the extensions stand', () => {
+  const site = { structureType: 'terminal', pos: { x: 30, y: 20 } };
+  const busy = grown({ build: true }, { sites: [site] });
+  run(busy);
+  assert.deepEqual(busy.created, []);
+  const short = grown({ build: true });
+  short.find('structures').splice(0, 1);
+  run(short);
+  assert.deepEqual(short.created.map((c) => c.type), ['extension']);
+});
+
+test('the terminal waits until the partners\' rooms are connected', () => {
+  const extractor = { structureType: 'extractor', pos: { x: 30, y: 42 } };
+  const r = grown({ build: true, buy: [{ room: 'W9N9' }], sell: [] }, { structures: [extractor] });
+  let joined = false;
+  Game.map.hasTerminalConnection = () => joined;
+  run(r);
+  assert.deepEqual(r.created, []);
+  joined = true;
+  run(r);
+  delete Game.map.hasTerminalConnection;
+  assert.deepEqual(r.created.map((c) => c.type), ['terminal']);
+});
+
+test('lab and terminal cut no path, and none is found where they would', () => {
+  const spawn = { x: 25, y: 25 };
+  const way = Array.from({ length: 10 }, (_, i) => ({ x: 26 + i, y: 25 }));
+  const input = (isWall) => ({
+    spawn, spot: { x: 36, y: 25 }, way, ways: new Set(way.map(key)), isWall, blocked: new Set([key(spawn)]), occupied: new Set(), parked: [], reach: [{ x: 38, y: 25 }], avoid: [],
+  });
+  const open = planLab(input(() => false));
+  assert.equal(range(open.lab, spawn), 2); // the first tile of the way that has room beside it
+  // A corridor of one tile: whatever is not a wall is the way itself.
+  assert.equal(planLab(input((x, y) => y !== 25)), null);
+  // Two tiles wide, with a rock on the way: only the tile beside it leads past.
+  const rock = planLab(input((x, y) => (y !== 25 && y !== 24) || (x === 28 && y === 25)));
+  assert.ok(rock === null || (range(rock.lab, { x: 28, y: 24 }) > 0 && range(rock.terminal, { x: 28, y: 24 }) > 0));
+});
+
+test('a lab is found for a terminal that stands, also when the creeps\' way has moved off it', () => {
+  const spawn = { x: 25, y: 25 };
+  const way = Array.from({ length: 10 }, (_, i) => ({ x: 26 + i, y: 25 }));
+  const lab = (terminal, over = {}) => planLab({
+    spawn, spot: { x: 36, y: 25 }, way, ways: new Set(way.map(key)), isWall: () => false, blocked: new Set([key(spawn), key(terminal)]), occupied: new Set(), parked: [], reach: [terminal], avoid: [], terminal, ...over,
+  }).lab;
+  const besideWay = (tile) => way.some((step) => range(step, tile) === 1);
+  const near = lab({ x: 28, y: 23 });
+  assert.ok(besideWay(near) && range(near, { x: 28, y: 23 }) <= 2);
+  // Too far for a tile that touches both: beside the way comes first.
+  assert.ok(besideWay(lab({ x: 28, y: 35 })));
+  // No tile beside the way is free: near the terminal then.
+  const taken = new Set(way.flatMap(({ x, y }) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => key({ x: x + dx, y: y + dy })))));
+  assert.ok(range(lab({ x: 28, y: 23 }, { occupied: taken }), { x: 28, y: 23 }) <= 5);
 });

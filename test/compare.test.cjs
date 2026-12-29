@@ -598,6 +598,19 @@ test('--contest and "contest" in lab.json take a tick, need a map, and go withou
   assert.throws(() => parseArgs(['--map', '1'], '{"contest":true}'), /contest in lab\.json/);
 });
 
+test('--stock and "stock" in lab.json take a compound for upgraders, from level 6 on', async (t) => {
+  assert.equal(parseArgs(['--map', '1', '--level', '6', '--stock', 'GH']).stock, 'GH');
+  assert.equal(parseArgs(['--map', '1'], '{"level":7,"stock":"XGH2O"}').stock, 'XGH2O');
+  assert.equal(parseArgs(['--level', '6'], '{"stock":"GH2O"}').stock, 'GH2O');
+  assert.throws(() => parseArgs(['--map', '1', '--level', '5', '--stock', 'GH']), /--stock needs a level from 6/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"stock":"GH"}'), /--stock needs a level from 6/);
+  assert.throws(() => parseArgs(['--level', '6', '--stock', 'KH']), /--stock must be one of GH, GH2O, XGH2O/);
+  assert.throws(() => parseArgs(['--level', '6', '--stock']), /--stock needs a value/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"level":6,"stock":true}'), /stock in lab\.json must be one of/);
+  const lines = await printed(t, ['HEAD', '--map', '1', '--level', '6', '--stock', 'GH'], [result(6, 100), result(6, 100)]);
+  assert.ok(lines.some((l) => l.includes('from level 6, with GH in the terminal')));
+});
+
 test('--cores and "cores" in lab.json take a tick, need a map, and go without a scenario', async (t) => {
   assert.equal(parseArgs(['--map', '1', '--level', '4', '--cores', '500']).cores, 500);
   assert.equal(parseArgs(['--map', '1'], '{"level":4,"cores":500}').cores, 500);

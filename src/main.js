@@ -8,6 +8,7 @@ const remote = require('remote');
 const settle = require('settle');
 const stats = require('stats');
 const situation = require('situation');
+const market = require('market');
 const forget = require('forget');
 const stay = require('stay');
 
@@ -26,6 +27,7 @@ module.exports.loop = function () {
     guard('recovery', () => recovery.run(room));
     guard('remote', () => remote.run(room));
     guard('settle', () => settle.run(room));
+    guard('market', () => market.run(room));
     guard('spawning', () => spawning.run(room));
     if (Game.time % 50 === 0) guard('planner', () => planner.run(room));
   }

@@ -16,7 +16,7 @@ Object.assign(globalThis, {
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources', FIND_SOURCES_ACTIVE: 'sources', FIND_MY_CREEPS: 'creeps',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_HOSTILE_STRUCTURES: 'theirs', FIND_HOSTILE_CONSTRUCTION_SITES: 'theirSites',
-  STRUCTURE_STORAGE: 'storage', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_RAMPART: 'rampart',
+  STRUCTURE_STORAGE: 'storage', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_RAMPART: 'rampart',
   CONSTRUCTION_COST: { spawn: 1, extension: 1, tower: 1, road: 1, container: 1, storage: 1, terminal: 1, constructedWall: 1 },
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites', LOOK_CREEPS: 'creeps', LOOK_ENERGY: 'dropped',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',

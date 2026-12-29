@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
@@ -15,6 +15,7 @@
 // owns (sim/world.cjs). Not with --poor or --scenario.
 // --cores, with --map, puts an invader core into one neighbor after the other from that tick of the run on, one every 500 ticks.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
+// --stock, from level 6 on, starts the run with a terminal and a lab, and that compound in the terminal (sim/level.cjs).
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
@@ -105,13 +106,22 @@ if (args.includes('--level')) {
     process.exit(2);
   }
 }
+let stock = null;
+if (args.includes('--stock')) {
+  try {
+    stock = levels.parseStock(opt('--stock'), level);
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
+}
 let gcl = null;
 if (args.includes('--gcl')) {
   try {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -179,7 +189,9 @@ async function main() {
   let last = null;
   try {
     const warmed = level || (chosen && chosen.level); // the level the warm-up is played at
+    if (stock) await levels.wantStock(server, bot, ROOM, stock);
     if (warmed) await levels.warmUp(server, ROOM, warmed);
+    if (stock) await levels.fillStock(server, ROOM, stock, ticks, levels.isOwn(src));
     const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
     const cores = coresFrom && (await addCores(server, seed, neighborsOf(rooms), Number(coresFrom)));
@@ -232,6 +244,7 @@ async function main() {
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(level && { level }),
+      ...(stock && { stock }),
       ...(gcl && { gcl }),
       ...(late && { late }),
       ticks,

@@ -1,5 +1,5 @@
-// Forgets what the colony keeps about rooms it no longer owns, so that a respawn starts clean. Memory.remote, Memory.homes
-// and Memory.situation are keyed by room name. A room we lost keeps its records only while a creep from it still lives:
+// Forgets what the colony keeps about rooms it no longer owns, so that a respawn starts clean. Memory.remote, Memory.homes,
+// Memory.situation and Memory.market are keyed by room name. A room we lost keeps its records only while a creep from it still lives:
 // remote.js reads Memory.remote[home] for each of them, and would throw or recreate the record without it.
 // Runs every tick, even when the colony owns no room at all.
 
@@ -17,7 +17,7 @@ module.exports.run = function () {
       if (!owned(home) && !creepsFrom(home)) delete Memory.remote[home];
     }
   }
-  for (const key of ['homes', 'situation']) {
+  for (const key of ['homes', 'situation', 'market']) {
     if (!Memory[key]) continue;
     for (const name of Object.keys(Memory[key])) {
       if (!owned(name)) delete Memory[key][name];

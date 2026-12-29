@@ -16,6 +16,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text; `--every <n>` adds a line per `n` ticks | Sandbox, like `sim` |
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --level 6 --map 1` | Starts at controller level 6 (2 to 8), after a warm-up of 1,500 ticks in which the planner's sites are finished for free. Read `controllerPerTick`, `storage` less `storageStart`, `decayPerTick` and `buildings`; `compare` and `inspect` take `--level` too | Sandbox, a minute or two |
+| `node sim/run.cjs 2000 --level 6 --map 1 --stock GH` | From level 6: terminal and lab stand, the terminal full of that compound (`GH`, `GH2O`, `XGH2O`), so the upgraders are boosted (#181); `compare`, `inspect` and `"stock"` in `lab.json` too | Sandbox, a minute or two |
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --gcl 2` | May own two rooms (`--gcl` 2 to 8; `compare`, `inspect` and `"gcl"` in `lab.json` too). `RESULT` has `controllerEnergy` (all rooms) and `rooms` | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too; `--reserved` with it has the free neighbor reserved by that player, `--lapse` only from tick 5,000 to 6,600, with the far room owned; `--contest <tick>` has that player, with the far room owned, reserve the free neighbor from that tick on whenever we don't hold it (`rivalFrom` in `RESULT`, #124); `--split` cuts the free neighbor in two with walls (#120) | Sandbox, about a minute |
@@ -30,7 +31,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 3800 --scenario wipe-second --map 1` | Level 4, `gcl` 2, wide: the second room loses spawn, extensions and creeps 200 ticks after its spawn stood; passes with a spawn there again within 2,000 (`room`, `lostAt`, `spawnAt`). CI plays it on map 1 | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`; second in the queue it also plays from level 4 with `--gcl 2`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`; second in the queue it also plays from level 4 with `--gcl 2`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, from level 6 with `--stock GH` too (`"stock":"GH"`), and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -85,6 +86,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
 | A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
+| The market: when a boost pays, the deals; lab and who fills it; mining the mineral | `market.js`; `boost.js`; `role.mineral.js` |
 | Postures; stats | `situation.js`; `stats.js` |
 
 ## Measuring an idea: the lab
@@ -290,6 +292,14 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   the source. Making way for the source's miner anywhere removed them (310 to 10) but lost on the poor maps (starts 0,
   3 and 7: -3.2%, +0.1%, -1.7% against `main`), so it is not in `src/`. `CARRY` first in the miner's body: +0.2% from
   one start, not in `src/` either.
+
+- Boosted upgraders (#181): energy waits at the controller too seldom to pay for the compound. Fed only from 1,000 there, the
+  terminal got about 0.3 per tick on map 1, and home haulers alone brought 2 of the 9 a crew's `GH` costs at 10 energy each.
+- A boost gains `(E - c) * f - E`, not its worth: `E` is the energy per tick that reaches the controller, `c` the compound's
+  cost per tick, `f` the factor. A limit of two thirds of the worth bought at prices that lost up to 13.5% (#181).
+  `src/market.js` builds from a gain of 4.4 per tick and trades for standing buildings from any gain.
+- `--stock` skips the market. The simulator's engine has one: put a terminal without a user into a neighbor and orders into
+  `db['market.orders']` (prices times 1,000), and `deal()` works. It knows nothing of terminal connections.
 
 ## Rebuilding a spawn
 
