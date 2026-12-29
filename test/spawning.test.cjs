@@ -146,6 +146,29 @@ test('upgraders never outnumber the places, idle builders not counted, but one u
   assert.equal(s({ upgraders: 0, builders: 3 }).role, 'upgrader');
 });
 
+test('the second row is ordered only behind a full first one, and only while enough energy waits', () => {
+  const s = (over) => nextCreep(colony({ places: 3, rear: 2, upgraderWork: 0, pile: 1800, remoteIncome: 50, ...over }), 800);
+  assert.equal(s({ upgraders: 2, pile: 200 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 3 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 4 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 5 }), null);
+  assert.equal(s({ upgraders: 3, pile: 1799 }), null);
+  assert.equal(s({ upgraders: 3, upgraderWork: 58 }), null); // no more income than their WORK
+  assert.equal(s({ upgraders: 2, towerSite: true, builders: 3 }), null);
+  // With no second row, or no energy waiting, the orders are what they were.
+  for (const upgraders of [1, 2, 3, 4]) {
+    assert.deepEqual(s({ upgraders, pile: 1700 }), s({ upgraders, pile: 1700, rear: 0 }));
+    assert.equal(s({ upgraders, pile: 0 }), null);
+  }
+});
+
+test('nothing for the second row comes before the first miner, hauler and upgrader', () => {
+  const s = (over) => nextCreep(colony({ rear: 2, pile: 2000, ...over }), 800).role;
+  assert.equal(nextCreep(dead({ rear: 2, pile: 2000, upgraders: 6 }), 800).role, 'harvester');
+  assert.equal(s({ upgraders: 6, sources: [source({ miners: 0 })] }), 'miner');
+  assert.equal(s({ upgraders: 6, sources: [source({ carry: 3 })] }), 'hauler');
+});
+
 test('once a miner that empties the source alone fits, a missing part brings that one', () => {
   const s = colony({ sources: [source({ miners: 2, missingWork: 1 })] });
   assert.equal(count(nextCreep(s, 500).body, WORK), 1);

@@ -9,10 +9,11 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
+  WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures', FIND_CONSTRUCTION_SITES: 'allSites',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites',
+  PathFinder: { search: () => ({ incomplete: false }) },
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
     getRangeTo(t) { return Math.max(Math.abs(t.x - this.x), Math.abs(t.y - this.y)); }
@@ -21,7 +22,7 @@ Object.assign(globalThis, {
     lookFor(type) { return (tiles[`${this.x},${this.y}`] || {})[type] || []; }
   },
 });
-const { dropSpot, dropRing, sourceContainer } = require('economy');
+const { dropSpot, dropRing, rearPlaces, sourceContainer } = require('economy');
 
 const room = (name) => ({
   name,
@@ -71,6 +72,47 @@ test('two tiles on the spawn side of the drop spot are kept for haulers', () => 
   for (const tile of [...haulers, ...places]) assert.equal(spot.getRangeTo(tile), 1);
   assert.ok(haulers.every((t) => t.x === spot.x + 1));
   assert.ok(!at(places).some((p) => at(haulers).includes(p)));
+});
+
+test('the second row is in upgrade range, beside a place, and never beside the drop spot or a hauler tile', () => {
+  for (const key in tiles) delete tiles[key];
+  const check = (r) => {
+    const { haulers, places } = dropRing(r);
+    const rear = rearPlaces(r);
+    for (const tile of rear) {
+      assert.equal(dropSpot(r).getRangeTo(tile), 2);
+      assert.ok(tile.getRangeTo(r.controller.pos) <= 3);
+      assert.ok(places.some((p) => p.getRangeTo(tile) === 1));
+      assert.ok(haulers.every((h) => h.getRangeTo(tile) > 1));
+      assert.ok(![...haulers, ...places].some((p) => p.x === tile.x && p.y === tile.y));
+    }
+    return rear;
+  };
+  const free = check(room('rear'));
+  assert.equal(free.length, 1);
+  // What is built on or walled off is left out.
+  assert.deepEqual(check(walled('rear', at(free))), []);
+  put(free[0], 'sites', 'extension');
+  assert.deepEqual(check(room('rear')), []);
+});
+
+test('a second-row tile that no upgrader can walk to past a full first row is left out', (t) => {
+  for (const key in tiles) delete tiles[key];
+  let taken;
+  t.mock.method(PathFinder, 'search', (from, goal, { roomCallback }) => {
+    taken = roomCallback().tiles;
+    return { incomplete: true };
+  });
+  PathFinder.CostMatrix = class {
+    constructor() { this.tiles = []; }
+    set(x, y) { this.tiles.push({ x, y }); }
+  };
+  const r = { ...room('shut'), find: (what) => (what === 'spawns' ? [{ pos: new RoomPosition(20, 10) }] : []) };
+  assert.deepEqual(rearPlaces(r), []);
+  assert.deepEqual(at(taken), at(dropRing(r).places));
+  // Searched once, not on every tick.
+  rearPlaces(r);
+  assert.equal(PathFinder.search.mock.callCount(), 1);
 });
 
 test('walls and buildings in the ring cost the upgraders places, not the haulers', () => {

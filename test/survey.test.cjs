@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, TERRAIN_MASK_SWAMP: 2, MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites',
+  PathFinder: { search: () => ({ incomplete: false }) },
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
     getRangeTo(t) { return Math.max(Math.abs(t.x - this.x), Math.abs(t.y - this.y)); }

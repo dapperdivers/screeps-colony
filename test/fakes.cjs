@@ -30,10 +30,12 @@ const position = (x, y) => ({
 // What haulers move is booked for one tick, so each fake creep acts in its own unless a test says otherwise.
 let tick = 0;
 
-// The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
-function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }, { energy = 50, work = 50 } = {}) {
-  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
+// The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on, `rear` the
+// tiles of the second row, and `front` who stands on which tile: { '11,9': creep }.
+function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }, { energy = 50, work = 50, rear = [], front = {} } = {}) {
+  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (front[`${tx},${ty}`] ? [front[`${tx},${ty}`]] : taken.includes(`${tx},${ty}`) ? [{}] : []) });
   economy.dropSpot = () => tile(12, 10);
+  economy.rearPlaces = () => rear.map(([tx, ty]) => tile(tx, ty));
   economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: [tile(11, 9), tile(11, 10)] });
   economy.pilesBeside = () => (pile ? [pile] : []);
   economy.controllerContainer = () => container && { ...container, pos: tile(12, 10) };
