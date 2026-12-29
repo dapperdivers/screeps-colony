@@ -24,6 +24,7 @@ const MINED = 800; // mineral that one creep (role.mineral.js) brings in its lif
 const MINER_COST = 800; // energy for that creep
 const ENERGY_CAP = 10000; // energy the terminal holds at most
 const LEAST_DEAL = 100; // units
+const TWO_UPGRADERS = 360; // compound that two of them take: with less in lab and terminal the next batch is due
 const BATCH = 300; // units of the compound worth buying at once: more than one upgrader takes
 
 const held = (o) => o.amount ?? o.remainingAmount ?? 0;
@@ -322,6 +323,13 @@ function energyWanted(room, terminal) {
   return Math.min(ENERGY_CAP, amount + fee({ amount, room: buyer.room }, room.name) + transfer);
 }
 
+// Whether lab and terminal are about to run dry.
+/** @param {Room} room @param {StructureTerminal} terminal */
+function low(room, terminal) {
+  const { compound } = record(room.name);
+  return Boolean(compound) && LOT - missing(room, terminal, compound) < TWO_UPGRADERS;
+}
+
 // The terminal's energy comes out of the upgraders' income, so it gets no more than the check counted with: what a lot
 // costs, spread over the ticks it lasts. A load is followed by a rest as long as that load is worth.
 /** @param {Room} room */
@@ -345,4 +353,4 @@ function connected(room) {
   return [...sell, ...buy].every((o) => Game.map.hasTerminalConnection(room, o.room));
 }
 
-module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, connected };
+module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, reading, missed, record, terminalOf, energyWanted, low, mayBring, brought, builds, mines, connected };

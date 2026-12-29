@@ -141,7 +141,8 @@ function feed(creep) {
 function supply(creep, terminal) {
   const wanted = market.energyWanted(creep.room, terminal);
   if (wanted <= terminal.store[RESOURCE_ENERGY]) return false;
-  if (!market.mayBring(creep.room) && economy.controllerPile(creep.room) < PLENTY) return false;
+  // No rest while the upgraders are about to go without: a batch that comes too late boosts nobody.
+  if (!market.mayBring(creep.room) && !market.low(creep.room, terminal) && economy.controllerPile(creep.room) < PLENTY) return false;
   if (creep.room.find(FIND_MY_CREEPS).some((c) => c.name !== creep.name && c.memory.feeds >= Game.time - 1)) return false;
   creep.memory.feeds = Game.time;
   const amount = bring(creep, terminal, wanted);
