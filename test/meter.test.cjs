@@ -202,3 +202,12 @@ test('the spawn is busy while home makes a creep, and each new creep of home cou
   // Roles that round to nothing are left out.
   assert.deepEqual(spawn.result(100000).spawnParts, {});
 });
+
+test('a spawn that works half the time gives 0.5, and the spawn of a second room does not count', () => {
+  const spawn = watchSpawn('H', []);
+  const creep = (name, room, spawning) => ({ name, room, spawning, body: [{ type: 'move' }] });
+  const memory = { creeps: { a: { role: 'miner', home: 'H' }, far: { role: 'miner', home: 'R' } } };
+  spawn.read(memory, [creep('a', 'H', true), creep('far', 'R', true)]);
+  spawn.read(memory, [creep('a', 'H', false), creep('far', 'R', true)]);
+  assert.deepEqual(spawn.result(1000), { spawnBusy: 0.5, spawnParts: { miner: 1 } });
+});
