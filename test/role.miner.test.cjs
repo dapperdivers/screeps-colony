@@ -26,6 +26,11 @@ test('a miner beside the container keeps its energy while two more ticks of it f
   assert.deepEqual(at(4, 0), [['harvest', 'source'], ['transfer', 'container']]);
 });
 
+test('with one room a miner beside the container puts its energy in at once', () => {
+  const did = atSource('miner', 10, { container: box(0), taken: true, energy: 4, rooms: 1 });
+  assert.deepEqual(did, [['harvest', 'source'], ['transfer', 'container']]);
+});
+
 test('miners build their own container once the spawn is full, and harvest until then', () => {
   const site = { id: 'site', pos: position(9, 10) };
   const at = (x, over) => atSource('miner', x, { site, taken: true, ...over });
