@@ -36,7 +36,7 @@ function upgradeAtPile(creep) {
   }
 }
 
-// The second row's tiles. None where the neighbors offer little: there it lost 1.3% (#153).
+// The second row's tiles. None where the neighbors offer little: it gains nothing there (#159).
 /** @param {Room} room */
 function rearPlaces(room) {
   return remote.poorNeighbors(room.name) ? [] : economy.rearPlaces(room);

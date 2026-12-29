@@ -29,6 +29,7 @@ Object.assign(globalThis, {
 const { dropSpot } = require('economy');
 const { survey, replaceAhead } = require('survey');
 const { nextCreep } = require('spawning');
+const remote = require('remote');
 
 const room = (name) => ({
   name,
@@ -68,6 +69,18 @@ test('energy in the container on the drop spot counts as waiting for upgraders',
   const spot = dropSpot(r);
   tiles[`${spot.x},${spot.y}`] = { structures: [{ structureType: 'container', store: { energy: 700 } }] };
   assert.equal(survey(r, spawn).pile, 700);
+});
+
+test('the survey counts the tiles of the second row, and none where the neighbors offer little', (t) => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('rear');
+  const spawn = { pos: new RoomPosition(20, 10) };
+  const found = { spawns: [spawn], creeps: [], mySites: [], sources: [] };
+  r.find = (what) => found[what];
+  const poor = t.mock.method(remote, 'poorNeighbors', () => false);
+  assert.ok(survey(r, spawn).rear > 0);
+  poor.mock.mockImplementation(() => true);
+  assert.equal(survey(r, spawn).rear, 0);
 });
 
 test('a site at a source asks for builders only when no miner there can build it', () => {

@@ -206,9 +206,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks; #148, #153, #159): a second row of up
   to four, fed by `transfer` from the first, ordered from 1,800 waiting, only while income covers its `WORK` and only when
   the second room and the neighbors want nothing; none where the neighbors offer little (`remote.poorNeighbors()`). Means
-  of starts 0, 3 and 7: rich +4.2% (624,620), maps 1 to 3 +0.1%, poor the same as `main`. Without that last rule poor maps
-  lost 1.3%, which is why #153 did not ship it. Ordered at 1,000: rich +3.8%, maps 1 to 3 -0.6%. Ordered before the second
-  room and the neighbors: maps 1 to 3 -0.8%. A reserver before the home upgraders lost (-1.9% rich, -0.5% maps 1 to 3).
+  of starts 0, 3 and 7: rich +4.2% (624,620), maps 1 to 3 +0.1%, poor the same as `main`. #153 did not ship it because of
+  -1.3% on the poor maps without that last rule over three starts; nine starts gave -0.1% (373,728 against 374,176), so
+  that was mostly the start. The rule keeps the poor maps exactly at `main`. Ordered at 1,000: rich +3.8%, maps 1 to 3
+  -0.6%. Ordered before the second room and the neighbors: maps 1 to 3 -0.8%. A reserver before the home upgraders lost
+  (-1.9% rich, -0.5% maps 1 to 3).
   8 `WORK` with 12 extensions from level 4, on top of the second row, lost 2.4% on the rich map and 3.7% on maps 1 to 3
   (three starts). One start each: 8 `WORK` without a second row +0.5%, a second drop spot -1.4%. One start says little here.
   Early in level 4 more `WORK` pays (+8% in 5,000 ticks from level 4). In `inspect` 5,000 then lay at the neighbor sources

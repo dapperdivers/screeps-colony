@@ -157,6 +157,9 @@ test('the second row is ordered only behind a full first one, and only while eno
   assert.equal(s({ upgraders: 5 }), null);
   assert.equal(s({ upgraders: 3, pile: 1799 }), null);
   assert.equal(s({ upgraders: 3, upgraderWork: 58 }), null); // no more income than their WORK
+  // The income, 8 from home and 50 from the neighbors, has to feed all 7 WORK of it.
+  assert.equal(s({ upgraders: 3, upgraderWork: 51 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 3, upgraderWork: 52 }), null);
   assert.equal(s({ upgraders: 2, towerSite: true, builders: 3 }), null);
   // With no second row, or no energy waiting, the orders are what they were.
   for (const upgraders of [1, 2, 3, 4]) {
