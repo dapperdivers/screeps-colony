@@ -1,6 +1,8 @@
 // The rival of a contest on a map that isn't poor, the reservers it costs, and what the run says of the rooms.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
+const { run } = require('./child.cjs');
 const { merge } = require('../sim/compare.cjs');
 const { report } = require('../sim/duel.cjs');
 const { watchFighters, watchHeld, watchRemote } = require('../sim/meter.cjs');
@@ -134,4 +136,42 @@ test('the duel report says how the rooms were held and where the fighters were, 
   const kept = notice('Duel', lines);
   assert.match(kept, /room W1N1 reserved by our colony for 1,200 ticks, by others for 30, lost 1 times/);
   assert.match(kept, /neighbor ticks closed, no fighter/);
+});
+
+test('a room we win back while the rival still holds it stays ours, and is free for it again once ours runs out', async () => {
+  const w = world({ A: {} });
+  addRival(w.server, w.bot, ['A'], 1);
+  await w.tick(10);
+  const ours = { user: 'us', endTime: w.time + 5 };
+  w.controllers.A.reservation = { ...ours };
+  await w.tick(5);
+  assert.deepEqual(w.controllers.A.reservation, ours);
+  await w.tick();
+  assert.equal(w.controllers.A.reservation.user, 'rival');
+});
+
+const root = path.join(__dirname, '..');
+
+test('without --poor the run has the new rival, with it the old one, which kills no reserver', async () => {
+  const results = await Promise.all([[], ['--poor']].map(async (extra) => {
+    const { stdout } = await run([path.join('sim', 'run.cjs'), '20', '--map', '1', '--contest', '5', ...extra], { cwd: root });
+    return JSON.parse(stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice(7));
+  }));
+  assert.deepEqual(results.map((r) => [r.contest, r.rivalFrom, r.reserversKilled]), [[5, 5, 0], [5, 5, undefined]]);
+  assert.deepEqual(results[0].held.W1N1, [0, 16, 0]);
+});
+
+// Without the user the colony has no name to read for the reservation. A server keeps its process alive.
+test('the rival is a user of the world on a map that is not poor', async () => {
+  const { stdout, stderr } = await run(['-e', `
+const { log } = console; // the server replaces it
+const { startColony, stopColony } = require('./sim/world.cjs');
+startColony({ src: 'src', seed: '1', contest: 5 }).then(async ({ server }) => {
+  const user = await server.common.storage.db.users.findOne({ _id: 'rival' });
+  stopColony(server);
+  log(JSON.stringify(user && user.username));
+  process.exit(0);
+});`], { cwd: root });
+  assert.equal(stderr, '');
+  assert.equal(JSON.parse(stdout), 'Rival');
 });

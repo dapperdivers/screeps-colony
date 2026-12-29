@@ -570,7 +570,7 @@ test('--split and "split" in lab.json need the poor map', () => {
   assert.throws(() => parseArgs(['--map', '1'], '{"split":1}'), /split in lab\.json/);
 });
 
-test('--lapse and "lapse" in lab.json need a map, and go without reserved', () => {
+test('--lapse and "lapse" in lab.json need the poor map, and go without reserved', () => {
   assert.equal(parseArgs(['--map', '1', '--poor', '--lapse']).lapse, true);
   assert.equal(parseArgs(['--map', '1'], '{"poor":true,"lapse":true}').lapse, true);
   assert.throws(() => parseArgs(['--map', '1', '--lapse']), /--lapse needs --poor/);
@@ -585,7 +585,7 @@ test('--reserved and "reserved" in lab.json need the poor map', () => {
   assert.throws(() => parseArgs(['--map', '1'], '{"reserved":1}'), /reserved in lab\.json/);
 });
 
-test('--contest and "contest" in lab.json take a tick, need the poor map, and go without reserved and lapse', () => {
+test('--contest and "contest" in lab.json take a tick, need a map, and go without reserved and lapse', () => {
   assert.equal(parseArgs(['--map', '1', '--poor', '--contest', '6700']).contest, 6700);
   assert.equal(parseArgs(['--map', '1'], '{"poor":true,"contest":7500}').contest, 7500);
   assert.equal(parseArgs(['--map', '1', '--contest', '6700']).contest, 6700);
@@ -662,7 +662,7 @@ test('a duel downloads the bot once, plays both sides against it and prints no n
   const spawn = async (cmd, args) => {
     const [, mode, , theirs, , map, safe, out] = args;
     assert.deepEqual([mode, theirs, map, safe], ['--play', 'bot-src', '1', '20000']);
-    fs.writeFileSync(out, JSON.stringify({ ticks: 500, seed: map, safe: 20000, closedTicks: 7, closedBy: { invaders: 1, hurt: 2, unhurt: 4 }, remoteRaids: 1, control: [], sides: [side(100, 1), side(200, 1)] }));
+    fs.writeFileSync(out, JSON.stringify({ ticks: 500, seed: map, safe: 20000, closedTicks: 7, closedBy: { invaders: 1, hurt: 2, unhurt: 4 }, held: { W1N1: [300, 20, 1] }, remoteRaids: 1, control: [], sides: [side(100, 1), side(200, 1)] }));
     return { status: 0, stdout: '' };
   };
   const fetchBot = async (bot) => (bots.push(bot), 'bot-src');
@@ -675,6 +675,7 @@ test('a duel downloads the bot once, plays both sides against it and prints no n
   assert.equal(numbers.main.pass, true);
   assert.equal(numbers.variant.closedTicks, 7);
   assert.deepEqual([numbers.main.closedBy, numbers.main.lost], [{ invaders: 1, hurt: 2, unhurt: 4 }, 0]);
+  assert.deepEqual([numbers.main.heldOurs, numbers.main.heldOthers, numbers.main.roomsLost], [300, 20, 1]);
 
   const fails = async () => { throw new Error('no network'); };
   await assert.rejects(() => main(['HEAD', '--map', '1'], spawn, labFile, {}, fails), /no network/);
