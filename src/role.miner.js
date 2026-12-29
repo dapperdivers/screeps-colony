@@ -26,7 +26,20 @@ function mine(creep) {
   const [holder] = middle.pos.lookFor(LOOK_CREEPS);
   if (!holder) creep.moveTo(middle, { reusePath: 10 });
   else if (!creep.pos.isNearTo(middle) || !creep.pos.isNearTo(source)) moveBeside(creep, source, middle.pos);
-  else if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
+  else if (creep.store[RESOURCE_ENERGY] > 0 && !(container && holdsMore(creep, source))) {
+    creep.transfer(container || holder, RESOURCE_ENERGY);
+  }
+}
+
+// Whether what it mines this tick and the next still fits. Handing over costs CPU however little it is, so it waits until
+// its store is nearly full or the source is empty; what a full store can't take falls on the ground.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ */
+function holdsMore(creep, source) {
+  const next = 2 * HARVEST_POWER * creep.getActiveBodyparts(WORK);
+  return source.energy > 0 && creep.store.getFreeCapacity(RESOURCE_ENERGY) >= next;
 }
 
 // Walks to a free tile that touches both the source and its container. Without one, any tile at the source will do.

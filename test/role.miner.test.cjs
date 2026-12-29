@@ -15,7 +15,15 @@ test('another miner stands beside the container and puts its energy in, so it ma
   const at = (x, over) => atSource('miner', x, { container: box(0), taken: true, ...over });
   assert.deepEqual(at(11, { free: [9] }), [['harvest', 'source'], ['moveTo', '9,9']]);
   assert.deepEqual(at(11), [['harvest', 'source'], ['moveTo', 'source']]);
-  assert.deepEqual(at(10, { energy: 4 }), [['harvest', 'source'], ['transfer', 'container']]);
+  assert.deepEqual(at(10, { energy: 43 }), [['harvest', 'source'], ['transfer', 'container']]);
+});
+
+// The fake miner has 2 WORK, so it mines 8 energy in two ticks, and holds 50.
+test('a miner beside the container keeps its energy while two more ticks of it fit', () => {
+  const at = (energy, left) => atSource('miner', 10, { container: box(0), taken: true, energy, left });
+  assert.deepEqual(at(42), [['harvest', 'source']]);
+  assert.deepEqual(at(43), [['harvest', 'source'], ['transfer', 'container']]);
+  assert.deepEqual(at(4, 0), [['harvest', 'source'], ['transfer', 'container']]);
 });
 
 test('miners build their own container once the spawn is full, and harvest until then', () => {
