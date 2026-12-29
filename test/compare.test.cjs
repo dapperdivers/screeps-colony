@@ -570,7 +570,7 @@ test('--split and "split" in lab.json need the poor map', () => {
   assert.throws(() => parseArgs(['--map', '1'], '{"split":1}'), /split in lab\.json/);
 });
 
-test('--lapse and "lapse" in lab.json need the poor map, and go without reserved', () => {
+test('--lapse and "lapse" in lab.json need a map, and go without reserved', () => {
   assert.equal(parseArgs(['--map', '1', '--poor', '--lapse']).lapse, true);
   assert.equal(parseArgs(['--map', '1'], '{"poor":true,"lapse":true}').lapse, true);
   assert.throws(() => parseArgs(['--map', '1', '--lapse']), /--lapse needs --poor/);
@@ -588,7 +588,10 @@ test('--reserved and "reserved" in lab.json need the poor map', () => {
 test('--contest and "contest" in lab.json take a tick, need the poor map, and go without reserved and lapse', () => {
   assert.equal(parseArgs(['--map', '1', '--poor', '--contest', '6700']).contest, 6700);
   assert.equal(parseArgs(['--map', '1'], '{"poor":true,"contest":7500}').contest, 7500);
-  assert.throws(() => parseArgs(['--map', '1', '--contest', '6700']), /--contest needs --poor/);
+  assert.equal(parseArgs(['--map', '1', '--contest', '6700']).contest, 6700);
+  assert.equal(parseArgs(['--map', '1'], '{"contest":1000,"level":3}').contest, 1000);
+  assert.throws(() => parseArgs(['--contest', '6700']), /--contest needs --map/);
+  assert.throws(() => parseArgs(['--map', '1', '--ticks', '10000'], '{"contest":5,"scenario":"siege"}'), /cannot be combined with contest/);
   assert.throws(() => parseArgs(['--map', '1', '--poor', '--contest', '0']), /--contest must be a tick/);
   assert.throws(() => parseArgs(['--map', '1', '--poor', '--lapse', '--contest', '1']), /cannot be combined/);
   assert.throws(() => parseArgs(['--map', '1', '--poor', '--reserved', '--contest', '1']), /cannot be combined/);
@@ -612,6 +615,15 @@ test('the lab notice of a contest map says when the rival got the room', async (
   const lines = await printed(t, ['HEAD', '--map', '1', '--poor', '--contest', '6700'], [result(2, 100, { rivalFrom: 6700 }), result(2, 100, { rivalFrom: null })]);
   const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
   assert.deepEqual([main.rivalFrom, variant.rivalFrom], [6700, null]);
+});
+
+test('how the rooms were held is summed over them, printed and put into the lab notice, and left out where a run did not say', async (t) => {
+  const lines = await printed(t, ['HEAD', '--map', '1', '--contest', '1000'], [result(2, 100, { held: { A: [10, 5, 1], B: [20, 0, 0] } }), result(2, 100, { held: { A: [15, 0, 0], B: [20, 0, 0] } })]);
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([main.heldOurs, main.heldOthers, main.roomsLost, variant.heldOurs, variant.roomsLost], [30, 5, 1, 35, 0]);
+  assert.ok(lines.some((l) => /^neighbor rooms lost\s+1\s+0\s+-1$/.test(l)));
+  const without = await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]);
+  assert.doesNotMatch(without.join('\n'), /neighbor rooms lost|heldOurs/);
 });
 
 const DUEL = '{ "scenario": "duel", "bot": "hivemind" }';

@@ -129,6 +129,49 @@ function watchReasons() {
   };
 }
 
+/**
+ * How the rooms were held. Call `read` with their controllers, the game time and the ticks the sample stands for. `seen`
+ * has per room [ticks ours, ticks others', times lost]. An owner holds a room, as does a reservation that still runs.
+ * Lost is a room whose last holder was ours and whose next one is somebody else, with or without a gap in between.
+ */
+function watchHeld(rooms, ours) {
+  const seen = Object.fromEntries([...rooms].sort().map((room) => [room, [0, 0, 0]]));
+  const last = {};
+  return {
+    seen,
+    read(controllers, now, ticks = 1) {
+      for (const { room, user, reservation } of controllers) {
+        const holder = user || (reservation && reservation.endTime > now ? reservation.user : null);
+        if (!seen[room] || !holder) continue;
+        const mine = holder === ours;
+        seen[room][mine ? 0 : 1] += ticks;
+        if (last[room] && !mine) seen[room][2]++;
+        last[room] = mine;
+      }
+    },
+  };
+}
+
+/**
+ * Splits the ticks watchRemote counts as closed by where the fighters of that home are: one is in the room, one is alive
+ * or spawning elsewhere, or there is none. Call `read` with Memory and our creeps.
+ */
+function watchFighters() {
+  const seen = { there: 0, coming: 0, none: 0 };
+  return {
+    seen,
+    read({ remote, creeps: memory = {} } = {}, creeps = []) {
+      for (const [home, rooms] of Object.entries(remote || {})) {
+        const fighters = creeps.filter((c) => memory[c.name]?.role === 'fighter' && memory[c.name].home === home);
+        for (const [name, record] of Object.entries(rooms || {})) {
+          if (!record || !record.hostile) continue;
+          seen[fighters.some((c) => !c.spawning && c.room === name) ? 'there' : fighters.length ? 'coming' : 'none']++;
+        }
+      }
+    },
+  };
+}
+
 const LATE_MARGIN = 50; // ticks a miner gets on top of its walk: it spawns beside the drop spot, not on it
 
 /** Ticks a body needs for a tile of plain: an empty `CARRY` weighs nothing, and a `MOVE` takes 2 of fatigue a tick. */
@@ -214,12 +257,14 @@ function watchSpawn(home, known) {
 /**
  * Starts measuring. Call it after the server has started and after any warm-up, then `tick` after every tick with
  * Memory, and with `sample` for the ticks whose CPU goes into the mean. `home` is the room whose spawn is measured.
+ * `neighbors` are its neighbor rooms, whose controllers are read every `every` ticks for `held`.
  */
-async function startMeter(bot, server, home) {
+async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
   const remote = watchRemote(atStart);
+  const held = watchHeld(neighbors, bot.id);
   const spawn = watchSpawn(home, Object.keys(atStart.creeps || {}));
   const cpu = [];
   let actions = 0;
@@ -238,6 +283,10 @@ async function startMeter(bot, server, home) {
     async tick(memory, sample) {
       ticks++;
       remote.read(memory);
+      if (neighbors.length && ticks % every === 0) {
+        const controllers = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'controller' }, { room: { $in: neighbors } }] });
+        held.read(controllers, await server.world.gameTime, every);
+      }
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
         const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
@@ -256,10 +305,11 @@ async function startMeter(bot, server, home) {
       bucketMin: Math.floor(bucketMin),
       lowBucketTicks,
       ...remote.seen,
+      ...(neighbors.length && { held: held.seen }),
       lateMinerTicks,
       ...spawn.result(ticks),
     }),
   };
 }
 
-module.exports = { addBucket, bucketOk, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn };
+module.exports = { addBucket, bucketOk, countActions, lateSources, nextBucket, startMeter, watchFighters, watchHeld, watchReasons, watchRemote, watchSpawn };

@@ -94,6 +94,81 @@ function addContest(server, room, from) {
   return contest;
 }
 
+const RIVAL_GROWS = 5; // added to the end of its reservation each tick: 4 ticks more are left, as Hivemind builds one up
+const RIVAL_MOST = 5000; // the most a reservation can have left
+const RIVAL_RENEWS = 1500; // ticks it renews a room it took
+const RIVAL_AWAY = 1000; // ticks it leaves a room alone after its reservation ran out
+const RESERVER_DIES_EVERY = 1500; // ticks between two reservers of ours that die
+
+// The rival of a contest run on a map that isn't poor (--contest without --poor). From tick `from` after this call on:
+// it reserves any of `rooms` that nobody owns or holds, builds that up, renews it for RIVAL_RENEWS ticks, lets it run
+// out and stays away for RIVAL_AWAY. And one reserver of ours dies every RESERVER_DIES_EVERY ticks, the rooms taking
+// turns, among those whose reservation is ours. No random numbers. Call it after the warm-up, as addCores.
+/** @param {{ id: string, memory: Promise<string> }} bot @param {string[]} rooms the neighbors of home */
+function addRival(server, bot, rooms, from) {
+  const { db } = server.common.storage;
+  const before = server.afterTick;
+  const order = [...rooms].sort();
+  const state = new Map(order.map((room) => [room, { phase: 'free' }]));
+  const rival = { rivalFrom: null, reserversKilled: 0 };
+  let ticks = 0;
+  let turn = 0;
+  const controllerOf = async (room) => (await db['rooms.objects'].find({ $and: [{ room }, { type: 'controller' }] }))[0];
+
+  async function hold(room, now) {
+    const controller = await controllerOf(room);
+    if (!controller || controller.user) return;
+    const at = state.get(room);
+    const { reservation } = controller;
+    const running = reservation && reservation.endTime > now ? reservation : null;
+    const other = !rivalTakes(running, now); // ours or the invaders'
+    if (at.phase === 'holding' && other) at.phase = 'free';
+    else if (at.phase === 'holding' && ticks - at.since >= RIVAL_RENEWS) at.phase = 'fading';
+    if (at.phase === 'fading' && (!running || other)) Object.assign(at, { phase: 'away', until: ticks + RIVAL_AWAY });
+    if (at.phase === 'away' && ticks >= at.until) at.phase = 'free';
+    if (at.phase === 'free' && !running) {
+      Object.assign(at, { phase: 'holding', since: ticks });
+      if (rival.rivalFrom === null) rival.rivalFrom = ticks;
+    }
+    if (at.phase !== 'holding') return;
+    const endTime = Math.min(now + RIVAL_MOST, (running ? running.endTime : now) + RIVAL_GROWS);
+    await db['rooms.objects'].update({ $and: [{ room }, { type: 'controller' }] }, { $set: { reservation: { user: RIVAL, endTime } } });
+  }
+
+  // The reserver of `room` that has the longest to live, by name where two have as long, or undefined.
+  function victim(memory, creeps, room) {
+    return creeps
+      .filter((c) => !c.spawning && (memory.creeps || {})[c.name]?.role === 'reserver' && memory.creeps[c.name].room === room)
+      .sort((a, b) => b.ageTime - a.ageTime || a.name.localeCompare(b.name))[0];
+  }
+
+  async function kill(now) {
+    const memory = JSON.parse((await bot.memory) || '{}');
+    const creeps = await db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
+    for (let i = 0; i < order.length; i++) {
+      const k = (turn + i) % order.length;
+      const reservation = (await controllerOf(order[k]))?.reservation;
+      if (!reservation || reservation.user !== bot.id || reservation.endTime <= now) continue;
+      const creep = victim(memory, creeps, order[k]);
+      if (!creep) continue;
+      // The engine lets it die of this in the next tick, with a tombstone.
+      await db['rooms.objects'].update({ _id: creep._id }, { $set: { ageTime: now } });
+      rival.reserversKilled++;
+      turn = k + 1;
+      return;
+    }
+  }
+
+  server.afterTick = async () => {
+    if (before) await before();
+    if (++ticks < from) return;
+    const now = await server.world.gameTime;
+    for (const room of order) await hold(room, now);
+    if ((ticks - from) % RESERVER_DIES_EVERY === 0) await kill(now);
+  };
+  return rival;
+}
+
 // The rooms of a generated map or arena.
 async function buildMap(world, map) {
   const homes = map.homes ? map.homes.map((h) => h.room) : [ROOM];
@@ -179,7 +254,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     // A real account lists the rooms it owns, and the engine counts them before a claim. The mockup leaves the list out,
     // so claimController throws. The engine adds and removes rooms from then on.
     const { db } = await server.world.load();
-    if (poor || leftovers) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
+    if (poor || leftovers || contest) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
     await db.users.update({ _id: bot.id }, { $set: { rooms: [ROOM] } });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
     if (prepare) await prepare(server.world, spawn);
@@ -200,4 +275,4 @@ function stopColony(server) {
   server.stop();
 }
 
-module.exports = { MAX_LATE, ROOM, addContest, addLapse, buildMap, lapseLeft, lateModules, loadModules, rivalTakes, startColony, stopColony };
+module.exports = { MAX_LATE, ROOM, addContest, addLapse, addRival, buildMap, lapseLeft, lateModules, loadModules, rivalTakes, startColony, stopColony };

@@ -87,6 +87,24 @@ one leads to the rest of the room (#120).
 node sim/run.cjs 1500 --map 1 --poor
 ```
 
+### A rival that takes rooms
+
+```
+node sim/run.cjs 1500 --map 1 --level 3 --contest 1000
+```
+
+`--contest <tick>` without `--poor` (`run`, `compare` and `inspect`, with `--map`; `"contest": <tick>` in `lab.json`) is a
+rival on any map. From that tick of the run on, the warm-up of `--level` not counted, it reserves every neighbor of home
+that nobody owns or holds. The reservation grows by 4 ticks a tick, to 5,000. It renews it for 1,500 ticks, lets it run
+out, and leaves that room alone for 1,000. At that tick, and every 1,500 ticks after it, one reserver of ours dies (with a
+tombstone, as of age), the neighbors whose reservation is ours taking turns. No random numbers, so a run repeats.
+`RESULT` has `contest`, `rivalFrom` and `reserversKilled`. It doesn't go with `--scenario`, `--reserved` or `--lapse`.
+
+Every run with neighbor rooms has `held` in `RESULT`: per neighbor `[ticks ours, ticks others', times lost]`, lost meaning
+that it went from us to somebody else, with or without a gap. It is read every tick with `--contest`, else every tenth.
+`compare` and the lab table sum it over the neighbors. The duel report has it for every room but the two homes, and splits
+the closed ticks by whether a fighter was in the room, was elsewhere, or did not exist.
+
 ### Invader cores
 
 ```
@@ -243,7 +261,7 @@ Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays e
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
-for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one world
 (`sim/duel.cjs`), with safe mode on both homes for `safe` ticks (20,000 by default). The bots are those of

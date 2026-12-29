@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick] [--level 2-8] [--gcl 2-8] [--starts 0,3,7] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick] [--level 2-8] [--gcl 2-8] [--starts 0,3,7] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
@@ -10,6 +10,7 @@
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
 // neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
 // --split, with it, cuts the free neighbor in two with walls.
+// With --contest a rival takes rooms from that tick on (sim/world.cjs). It needs --map; on a --poor map only the free one.
 // With --cores invader cores take the neighbors from that tick on (sim/invaders.cjs). It needs --map.
 // With --starts both sides are played once for each start (--late of sim/run.cjs), and compared by their means: one run
 // is off by up to 1.2%. A side passes only if each of its starts does. Not with a siege or a duel.
@@ -159,7 +160,8 @@ function parseArgs(argv, labText = null) {
   if (opts.split && !opts.poor) throw new Error('--split needs --poor');
   if (opts.lapse && !opts.poor) throw new Error('--lapse needs --poor');
   if (opts.lapse && opts.reserved) throw new Error('--lapse cannot be combined with --reserved');
-  if (opts.contest && !opts.poor) throw new Error('--contest needs --poor');
+  if (opts.contest && !opts.map) throw new Error('--contest needs --map: the default room has no neighbors');
+  if (opts.contest && opts.scenario) throw new Error(`the ${opts.scenario} sets its own enemies: it cannot be combined with contest`);
   if (opts.contest && (opts.reserved || opts.lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   if (opts.cores) {
     if (!opts.map) throw new Error('--cores needs --map: the default room has no neighbors');
@@ -223,6 +225,19 @@ function haulerParts({ spawnParts }) {
   return all > 0 ? Number(((spawnParts.remoteHauler || 0) / all).toFixed(2)) : undefined;
 }
 
+// The mean of each room's [ours, others', lost] over several runs.
+function meanHeld(runs) {
+  const rooms = [...new Set(runs.flatMap((held) => Object.keys(held || {})))];
+  return Object.fromEntries(rooms.map((room) => [room, [0, 1, 2].map((i) => Number((runs.reduce((sum, held) => sum + held[room][i], 0) / runs.length).toFixed(3)))]));
+}
+
+// [ticks ours, ticks others', times lost] summed over the rooms, or nothing where a run didn't say.
+function heldTotals({ held } = {}) {
+  if (!held) return {};
+  const [heldOurs, heldOthers, roomsLost] = [0, 1, 2].map((i) => Number(Object.values(held).reduce((sum, room) => sum + room[i], 0).toFixed(3)));
+  return { heldOurs, heldOthers, roomsLost };
+}
+
 // The runs of one side from several starts as one result. Its energy is the rounded mean, it passes only if every run
 // does, `cpuMax` is the highest and `bucketMin` the lowest, and the other numbers are means. A level, its progress and the
 // tick a rival came can't be averaged: they are left to the runs, as are lists.
@@ -234,6 +249,7 @@ function merge(runs) {
     if (key === 'cpuMax') out[key] = Math.max(...values);
     else if (key === 'bucketMin') out[key] = Math.min(...values);
     else if (key === 'spawnParts') out[key] = meanParts(values);
+    else if (key === 'held') out[key] = meanHeld(values);
     else if (typeof first === 'number') out[key] = Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
     else if (typeof first !== 'object') out[key] = first;
   }
@@ -267,9 +283,9 @@ function run(command, args, options) {
 }
 
 // One side of the duel, in the shape of a sim/run.cjs result: only what a duel measures.
-function duelResult({ ticks, closedTicks, closedBy, remoteRaids, sides: [ours] }) {
+function duelResult({ ticks, closedTicks, closedBy, held, remoteRaids, sides: [ours] }) {
   const { energy, spawns, rooms, rcl, creeps, cpuMax, lost } = ours;
-  return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks, closedBy, lost };
+  return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks, closedBy, held, lost };
 }
 
 const howItEnded = ({ status, signal }) => (signal ? `died from ${signal}` : `exit ${status}`);
@@ -351,7 +367,7 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks }, raided) => ({
+  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks }, raided) => ({
     actionsPerTick,
     movesPerTick,
     cpuMean,
@@ -369,6 +385,7 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
     spawnBusy,
     haulerParts: haulerParts({ spawnParts }),
     ...(coreTicks !== undefined && { coresKilled, coreTicks }),
+    ...heldTotals({ held }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
   const side = (result, raided, own) => ({
@@ -393,7 +410,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick] [--level 2-8] [--gcl 2-8] [--starts 0,3,7] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick] [--level 2-8] [--gcl 2-8] [--starts 0,3,7] [--json file]`);
     return 2;
   }
   const { ref, ticks, jsonOut, map, level, wide, poor, reserved, lapse, contest, split, cores, gcl, scenario, bot, safe, starts } = opts;
@@ -509,6 +526,12 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(row('spawn busy', raw(base.spawnBusy), raw(head.spawnBusy), less(head.spawnBusy, base.spawnBusy, 2)));
     const [haulers, headHaulers] = [haulerParts(base), haulerParts(head)];
     console.log(row('remote hauler parts', raw(haulers), raw(headHaulers), less(headHaulers, haulers, 2)));
+    const [rooms, headRooms] = [heldTotals(base), heldTotals(head)];
+    if (rooms.heldOurs !== undefined) {
+      for (const [label, key] of [['neighbor ticks ours', 'heldOurs'], ['neighbor ticks others', 'heldOthers'], ['neighbor rooms lost', 'roomsLost']]) {
+        console.log(row(label, n(rooms[key]), n(headRooms[key]), count(headRooms[key], rooms[key])));
+      }
+    }
     if (base.coreTicks !== undefined) {
       console.log(row('cores destroyed', base.coresKilled, raw(head.coresKilled), less(head.coresKilled, base.coresKilled)));
       console.log(row('neighbor ticks held by invaders', n(base.coreTicks), n(head.coreTicks), count(head.coreTicks, base.coreTicks)));
