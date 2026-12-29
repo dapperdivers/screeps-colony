@@ -145,7 +145,11 @@ function supply(creep, terminal) {
   if (creep.room.find(FIND_MY_CREEPS).some((c) => c.name !== creep.name && c.memory.feeds >= Game.time - 1)) return false;
   creep.memory.feeds = Game.time;
   const amount = bring(creep, terminal, wanted);
-  if (amount > 0 && amount < Infinity) market.brought(creep.room, amount);
+  if (amount > 0 && amount < Infinity) {
+    market.brought(creep.room, amount);
+    // With more than that waiting at the controller, the upgraders don't miss it.
+    if (economy.controllerPile(creep.room) < PLENTY) market.missed(creep.room, amount);
+  }
   return amount > 0;
 }
 
