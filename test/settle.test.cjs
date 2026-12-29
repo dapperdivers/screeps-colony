@@ -17,7 +17,7 @@ Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10,
-  HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
 });
@@ -373,26 +373,114 @@ test('home\'s miners and haulers in a claimed room become the new room\'s own', 
   assert.deepEqual(did, [['move', '0,10']]);
 });
 
-test('a room both homes could mine is staffed by the one with the shorter route', () => {
-  const staffedBy = (mine, theirs, over) => {
-    world({ FAR: seen({ sources: { s: route({ distance: mine }) } }) });
-    delete rooms.EAST;
-    owned('NEXT', { level: 2, capacity: 550, ...over });
-    Memory.remote.NEXT = { FAR: seen({ sources: { s: route({ distance: theirs }) } }) };
-    return ['HOME', 'NEXT'].filter((name) => remote.survey(Game.rooms[name]).sources.length > 0);
-  };
-  assert.deepEqual(staffedBy(50, 60), ['HOME']);
-  assert.deepEqual(staffedBy(60, 50), ['NEXT']);
-  assert.deepEqual(staffedBy(50, 50), ['HOME']); // the lower name
-  // Until the second home knows its way and can mine abroad, the first one keeps the room.
+// The homes that mine FAR, over `mine` tiles from HOME and `theirs` from NEXT. With `behind`, HOME also mines BACK,
+// another room behind its neighbor.
+const staffing = () => ['HOME', 'NEXT'].filter((name) => remote.survey(Game.rooms[name]).sources.some((s) => s.room === 'FAR'));
+const staffedBy = (mine, theirs, over, level = 4, behind = true) => {
+  world({ EAST: seen({ sources: {}, controller: undefined }), FAR: seen({ sources: { s: route({ distance: mine }) } }) });
+  if (behind) rooms.BACK = seen({ via: 'EAST' });
+  owned('HOME', { level });
+  owned('NEXT', { level: 2, capacity: 550, ...over });
+  Memory.remote.NEXT = { FAR: seen({ sources: { s: route({ distance: theirs }) } }) };
+  return staffing();
+};
+
+test('a room two grown or two young homes could mine is staffed by the one with the shorter route', () => {
+  for (const [over, level] of [[{ level: 4, capacity: 800 }, 4], [{ level: 5, capacity: 800 }, 4], [{ level: 2 }, 3], [{ level: 3 }, 2]]) {
+    assert.deepEqual(staffedBy(50, 60, over, level), ['HOME']);
+    assert.deepEqual(staffedBy(60, 50, over, level), ['NEXT']);
+    assert.deepEqual(staffedBy(50, 50, over, level), ['HOME']); // the lower name
+  }
+  // A route that is searched again later doesn't move the room.
+  assert.deepEqual(staffedBy(50, 60, { level: 4 }), ['HOME']);
+  rooms.FAR.sources.s.distance = 65;
+  assert.deepEqual(staffing(), ['HOME']);
+});
+
+test('a grown home gives a young one the rooms over which that has a route up to 25 tiles longer', () => {
+  assert.deepEqual(staffedBy(50, 74), ['NEXT']);
+  assert.deepEqual(staffedBy(50, 75), ['HOME']); // as long: the lower name
+  assert.deepEqual(staffedBy(50, 76), ['HOME']);
+  // Until the young home knows its way and can mine abroad, the grown one keeps the room.
   assert.deepEqual(staffedBy(60, undefined), ['HOME']);
   assert.ok(staffedBy(60, 50, { spawn: false }).includes('HOME'));
   assert.ok(staffedBy(60, 50, { level: 1 }).includes('HOME'));
-  // A route that is searched again later doesn't move the room.
-  assert.deepEqual(staffedBy(50, 60), ['HOME']);
-  rooms.FAR.sources.s.distance = 65;
-  assert.equal(remote.survey(Game.rooms.HOME).sources.length, 1);
-  assert.equal(remote.survey(Game.rooms.NEXT).sources.length, 0);
+});
+
+test('a grown home with no other room behind its neighbors gives none away', () => {
+  assert.deepEqual(staffedBy(50, 60, {}, 4, false), ['HOME']);
+  // A neighbor is not behind one, and neither is a room behind a closed neighbor.
+  rooms.EAST.sources = sources(2);
+  assert.deepEqual(staffing(), ['HOME']);
+  rooms.BACK = seen({ via: 'EAST' });
+  rooms.EAST.hostile = 990;
+  assert.deepEqual(staffing(), ['HOME']);
+  // With one it does, and the room stays given when that one is lost.
+  delete rooms.EAST.hostile;
+  assert.deepEqual(staffing(), ['NEXT']);
+  delete rooms.BACK;
+  assert.deepEqual(staffing(), ['NEXT']);
+});
+
+test('a room given to a young home comes back once, at level 4', () => {
+  assert.deepEqual(staffedBy(50, 60), ['NEXT']);
+  owned('NEXT', { level: 3, capacity: 800 });
+  assert.deepEqual(staffing(), ['NEXT']);
+  for (let i = 0; i < 20; i++) {
+    Game.time++;
+    owned('NEXT', { level: 4, capacity: 800 });
+    assert.deepEqual(staffing(), ['HOME']);
+  }
+});
+
+test('a young home that stops growing or loses its spawn gives the room back, and does not flap', () => {
+  const at = (time, over) => {
+    Game.time = time;
+    owned('HOME');
+    owned('NEXT', { level: 3, capacity: 550, ...over });
+    return staffing();
+  };
+  const bare = { found: { structures: [] } }; // no tower: it fortifies
+  assert.deepEqual(staffedBy(50, 60), ['NEXT']);
+  assert.deepEqual(at(1001, bare), ['HOME']);
+  // A tower that is ready only now and then keeps the posture.
+  for (let time = 1002; time < 1040; time++) assert.deepEqual(at(time, time % 4 ? {} : bare), ['HOME']);
+  assert.deepEqual(at(1050), ['NEXT']);
+  assert.ok(at(1051, { spawn: false }).includes('HOME'));
+});
+
+test('a room given to a young home is defended and reserved by the other one until the young one can', () => {
+  const work = (over) => {
+    staffedBy(50, 60, over);
+    return ['HOME', 'NEXT'].map((name) => {
+      const { reservations, sources: mined } = remote.survey(Game.rooms[name]);
+      return [mined.map((s) => s.room).filter((n) => n === 'FAR'), reservations.filter((r) => r.room === 'FAR').map((r) => [r.room, r.given])];
+    });
+  };
+  assert.deepEqual(work({ capacity: 550 }), [[[], [['FAR', true]]], [['FAR'], []]]);
+  assert.deepEqual(work({ level: 3, capacity: 650 }), [[[], []], [['FAR'], [['FAR', false]]]]);
+  assert.deepEqual(work({ level: 4, capacity: 800 }), [[['FAR'], [['FAR', false]]], [[], []]]);
+  // An invader in it.
+  const fighting = (over) => {
+    staffedBy(50, 60, over);
+    for (const home of ['HOME', 'NEXT']) Object.assign(Memory.remote[home].FAR, { hostile: 990, threat: { hurt: true, melee: { hits: 100, damage: 30, heal: 0 } } });
+    return ['HOME', 'NEXT'].filter((name) => remote.survey(Game.rooms[name]).fights.length > 0);
+  };
+  assert.deepEqual(fighting({ capacity: 550 }), ['HOME']);
+  assert.deepEqual(fighting({ level: 3, capacity: 800 }), ['NEXT']);
+});
+
+test('home starts and renews the reservation of a room it gave away', () => {
+  assert.deepEqual(staffedBy(50, 60), ['NEXT']);
+  delete rooms.BACK; // given stays given: HOME has nothing else to order for here
+  const wants = () => remote.nextCreep(remote.survey(Game.rooms.HOME), 800);
+  assert.deepEqual([wants()?.role, wants()?.room], ['reserver', 'FAR']);
+  rooms.FAR.reserved = 4000;
+  assert.equal(wants(), null);
+  rooms.FAR.reserved = 1100;
+  assert.equal(wants()?.role, 'reserver');
+  add('reserver', { body: [{ type: 'claim' }], ticksToLive: 600, room: { name: 'HOME' } }, { home: 'HOME', room: 'FAR' });
+  assert.equal(wants(), null);
 });
 
 test('a room of the other home is still scouted after hostiles, since the way to others may cross it', () => {
@@ -577,4 +665,24 @@ test('the second room searches the way to the first one, which lost its spawn, a
   Game.time += 1001;
   remote.run(second);
   assert.equal(searches, 1);
+});
+
+test('the home that keeps a given room also clears its cores and takes it back from the invaders', () => {
+  const work = (capacity, over, what) => {
+    staffedBy(50, 60, { capacity });
+    for (const home of ['HOME', 'NEXT']) Object.assign(Memory.remote[home].FAR, over);
+    return ['HOME', 'NEXT'].filter((name) => remote.survey(Game.rooms[name])[what].length > 0);
+  };
+  const cored = { core: { x: 5, y: 5, hits: 100000 } };
+  assert.deepEqual(work(550, cored, 'cores'), ['HOME']);
+  assert.deepEqual(work(800, cored, 'cores'), ['NEXT']);
+  const invaders = { taken: true, claimed: false, invaded: true, until: 1010 };
+  assert.deepEqual(work(550, invaders, 'retake'), ['HOME']);
+});
+
+test('of two young homes, one of them not growing, the shorter route decides', () => {
+  assert.deepEqual(staffedBy(50, 60, { level: 2 }, 3), ['HOME']);
+  owned('HOME', { level: 3, found: { structures: [] } }); // no tower: it fortifies
+  Game.time = 2000;
+  assert.deepEqual(staffing(), ['HOME']);
 });

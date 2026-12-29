@@ -236,6 +236,22 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   That was claiming a one-source room on the wide maps instead of a two-source one. Where no room has two (normal maps,
   level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
   2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
+- With two rooms home's spawn can be the limit while the young room's is idle (#172, level 4, `"gcl": 2`). So a home below level 4
+  gets a room both can mine when its route is less than 25 tiles longer (`YOUNG_LEAD`), but only from a home that mines
+  another room behind its neighbors (`minesBehind`), and then keeps it until level 4 or until it stops growing. The gain
+  holds only on wide maps: starts 0, 3 and 7 gave map 1 +3.6% and map 2 +3.0%, `bucketMin` 6,126, +1.7% over four maps.
+  Wide map 3 shares a room (W0N0, 71 against 53) that the young home gets on `main` too, and 20261228 moves none: both
+  exactly `main`. Without wide maps every map is exactly `main`. **Without that condition those lost 6 to 10%** wherever a
+  room moved (rich 873,931 to 814,144, map 1 -10.2%, map 2 -5.6%): home had nothing else to mine and its spawn idled.
+  Measure a two-room rule with and without `"wide": true`.
+- Other limits for the same rule: only rooms home never sent a reserver to scored the same as `minesBehind` in the lab, but a
+  grown colony has reserved its rooms before it claims a second one. Only while home had a source short of creeps for 300
+  ticks still lost 2.9% without wide maps. 60 tiles did the same as 25. Counting the other home's crew gave +1.8% on wide
+  maps instead of +2.4% (one start).
+- Haulers for home from the young room's idle spawn (not in `src/`, #174). Ungated, wide: +4.4%, `bucketMin` 0. Ordered
+  only at a bucket of 9,900: from 300 capacity +2.8% on wide maps (starts 0, 3, 7) but `bucketMin` 3,849, and +1.2% without
+  them (one start); from 550 +1.4% wide and +0.4% without (one start). Read `bucketMin` of a two-room variant, not only
+  its score.
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
