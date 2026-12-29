@@ -456,6 +456,23 @@ function costs(home, name) {
  */
 const parts = (creep, type) => creep.body.filter((p) => p.type === type).length;
 
+// Whether a creep can't do its work any more: damage destroys parts from the front of the body, and they stay destroyed
+// until something heals the creep. Without a working `MOVE` it only matters away from its work. At home the tower heals.
+/**
+ * @param {Creep} creep
+ * @param {any} record Memory.remote of its room
+ */
+function useless(creep, record) {
+  const { role, home, room, source } = creep.memory;
+  if (role !== 'remoteMiner' && role !== 'remoteHauler' && role !== 'reserver') return false;
+  if (creep.spawning || creep.room.name === home) return false;
+  if (role === 'remoteMiner' && !creep.getActiveBodyparts(WORK)) return true;
+  if (role === 'reserver' && !creep.getActiveBodyparts(CLAIM)) return true;
+  if (creep.getActiveBodyparts(MOVE)) return false;
+  const at = role === 'reserver' ? record.controller : role === 'remoteMiner' && record.sources[source];
+  return !at || !creep.pos.isNearTo(new RoomPosition(at.x, at.y, room));
+}
+
 // The remote work that is planned, and the creeps it has. Creeps abroad are not in room.find, so Game.creeps it is.
 /** @param {Room} room */
 function survey(room) {
@@ -494,14 +511,16 @@ function survey(room) {
     const way = !record.via || Boolean(record.way?.via === record.via && record.way.path);
     if (way && needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
     if (theirs || !mineable(record)) continue;
-    const reservers = creeps.filter((c) => c.memory.role === 'reserver' && c.memory.room === name);
+    // One that is about to end itself is as good as gone: its successor is ordered at once.
+    const able = creeps.filter((c) => c.memory.room === name && !useless(c, record));
+    const reservers = able.filter((c) => c.memory.role === 'reserver');
     const active =
       room.energyCapacityAvailable >= RESERVE_CAPACITY &&
       record.reserved + (reservers.length > 0 ? RESERVE_GRACE : 0) > Game.time;
     const rate = active ? RESERVED_PER_TICK : ENERGY_PER_TICK;
     for (const [id, { distance }] of Object.entries(record.sources)) {
       if (!distance) continue;
-      const mine = creeps.filter((c) => c.memory.source === id);
+      const mine = able.filter((c) => c.memory.source === id);
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
       const carry = mine.filter((c) => c.memory.role === 'remoteHauler').reduce((n, c) => n + parts(c, CARRY), 0);
       const mined = Math.min(rate, HARVEST_POWER * miners.reduce((n, c) => n + parts(c, WORK), 0));
@@ -687,6 +706,10 @@ function act(creep) {
   if (!cutOff && closed(rooms, record)) {
     if (atHome && creep.store[RESOURCE_ENERGY] > 0) return false;
     if (!atHome || nearExit(creep.pos)) follow(creep, route, -1);
+    return true;
+  }
+  if (useless(creep, record)) {
+    creep.suicide();
     return true;
   }
   if (role === 'reserver') {
