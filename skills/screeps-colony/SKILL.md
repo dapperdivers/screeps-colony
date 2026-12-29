@@ -19,6 +19,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --gcl 2` | May own two rooms (`--gcl` 2 to 8; `compare`, `inspect` and `"gcl"` in `lab.json` too). `RESULT` has `controllerEnergy` (all rooms) and `rooms` | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too; `--reserved` with it has the free neighbor reserved by that player, `--lapse` only from tick 5,000 to 6,600, with the far room owned; `--contest <tick>` has that player, with the far room owned, reserve the free neighbor from that tick on whenever we don't hold it (`rivalFrom` in `RESULT`, #124); `--split` cuts the free neighbor in two with walls (#120) | Sandbox, about a minute |
+| `node sim/run.cjs 5000 --map 1 --level 4 --cores 500` | A level 0 invader core in one neighbor after the other, every 500 ticks from that tick of the run on (#51); `compare`, `inspect` and `"cores"` in `lab.json` too. `RESULT` has `coresKilled` and `coreTicks`, the ticks invaders held a neighbor's reservation | GitHub Actions, or 2,000 ticks in the sandbox |
 | `node sim/run.cjs 1500 --map 1 --late 3` | The same code from another start: the bot does nothing in the first `n` ticks (0 to 30, not with `--scenario`) | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --map 1 --wide --level 4 --gcl 2 --leftovers` | Another player's spawn, tower and extensions stand in the rooms with two sources nobody owns (`leftovers` in `RESULT` counts the rooms, 0 means the map can't test it). Without clearing them (#161) a claimed room never got a spawn: 43 creeps against 57 and the clean run's `controllerEnergy` | Sandbox, a few minutes |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
@@ -27,7 +28,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich line `"rich":true`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich line `"rich":true`, the cores line `"cores":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -79,7 +80,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Which role acts; the order of spawn orders | `roles.js`; `spawning.js` |
 | Reading the room for the spawn | `survey.js` |
 | Drop spot, containers, hauler size | `economy.js` |
-| Neighbor rooms; fighters | `remote.js`; `fighter.js` |
+| Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
 | A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | Postures; stats | `situation.js`; `stats.js` |
@@ -235,6 +236,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   ticks. A room nobody clears stays closed for about 1,500 ticks (#70).
   The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` runs from what is closer than 3 tiles,
   so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
+- Invader cores (#51, `--level 4 --cores 500`, 5,000 ticks, starts 0, 3 and 7): a neighbor is lost 1 to 52 ticks after its core comes, as one
+  reserver only keeps the level, and once the core is dead we wait about as long again as it held the room. Two attackers
+  per core and a reserver that takes the rest down with `attackController` gave +60.4% (error 2.5%). One attacker gave +51.1%.
+  Without that reserver one attacker gave +33% to +36% (one start), whatever its `MOVE`. One attacker with a
+  reserver sent beside it, while the core still stands, gave +53.0%.
 - The simulator stops processing a room with nothing of ours in it, so an invader left there doesn't age. Count closed
   rooms from `hostile` in `Memory.remote`, never from the invader.
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
