@@ -292,6 +292,7 @@ test('plenty of waiting energy and remote income do not stop a restart from zero
 
 // run() with a spawn of 800 capacity, and what the second room and the neighbors want. `colony` is what survey() sees.
 function spawned(t, seen, { away = null, settling = null, affordable = true } = {}) {
+  globalThis.Game = { time: 1, creeps: {} };
   const calls = [];
   const spawn = {
     spawning: null,
