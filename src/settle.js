@@ -8,9 +8,6 @@ const settler = require('role.settler');
 
 const MIN_LEVEL = 4; // of home's controller
 const MIN_BUCKET = 5000; // two rooms share the CPU of one, so there must be some saved up
-// The bucket is still full when a third room is claimed, but on some maps the crews of three rooms then empty it (#219).
-const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are enough
-const SMALL_ROOMS = 2;
 const MIN_SOURCES = 2; // a room with this many is claimed whatever else there is
 const KEEP_SOURCES = 1; // what the other free neighbors must still offer before a room with one source is claimed
 const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is left alone for RECHECK_TICKS
@@ -49,8 +46,10 @@ function choose(room) {
   );
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
-  const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my).length;
-  if (Game.gcl.level <= mine || (mine >= SMALL_ROOMS && Game.cpu.limit <= SMALL_LIMIT)) {
+  const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
+  // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
+  const grown = mine.every((r) => r.controller.level >= MIN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0);
+  if (Game.gcl.level <= mine.length || !grown || remote.crowded()) {
     // The room after this one is waited for afresh.
     for (const record of Object.values(rooms)) delete record.waitedFrom;
     return null;

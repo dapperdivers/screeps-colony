@@ -302,26 +302,30 @@ test('home\'s miners in the claimed room are counted, and what home can\'t pay f
   assert.equal(wish(), null);
 });
 
-test('no third room is claimed at 20 CPU, whatever the bucket, and one is with a higher limit', () => {
-  for (const bucket of [5000, 7000, 10000]) {
+test('a third room is claimed once every room of ours is at level 4 with a spawn, and no fourth at 20 CPU', () => {
+  for (const limit of [20, 30]) {
     world();
-    Game.gcl.level = 3;
-    Object.assign(Game.cpu, { bucket, limit: 20 });
+    Game.gcl.level = 5;
+    Game.cpu.limit = limit;
     assert.equal(wish().role, 'claimer'); // the second room is claimed as before
     rooms.FAR.waitedFrom = 900;
-    owned('SECOND');
+    owned('SECOND', { level: 3 });
     assert.equal(wish(), null);
     assert.equal(rooms.FAR.waitedFrom, undefined);
-    Game.cpu.limit = 30;
-    assert.equal(wish().role, 'claimer');
-    Game.gcl.level = 2;
+    owned('SECOND', { spawn: false }); // it rebuilds first
     assert.equal(wish(), null);
+    owned('SECOND');
+    assert.equal(wish().role, 'claimer');
+    owned('THIRD');
+    assert.equal(wish()?.role, limit > 20 ? 'claimer' : undefined);
   }
+  owned('THIRD', { level: 3 });
+  assert.equal(wish(), null);
 });
 
 test('a third room that is ours already gets its settlers at 20 CPU', () => {
   claimed();
-  owned('SECOND');
+  owned('SECOND', { level: 2 });
   Game.cpu.limit = 20;
   assert.equal(wish().role, 'settler');
 });

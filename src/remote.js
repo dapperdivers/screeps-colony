@@ -23,6 +23,8 @@ const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
+const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
+const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
 const HELP_BUCKET = 10000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
@@ -832,6 +834,9 @@ function nextCreep(remote, capacity) {
 // room, leaving a small leftover unserved lost energy on the poor maps.
 const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 
+// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then.
+const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
+
 // The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so in a
 // colony of several rooms a small leftover stays unserved beside a hauler that is there.
 /**
@@ -1271,5 +1276,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, help, growing, haulerFor, spread, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };
