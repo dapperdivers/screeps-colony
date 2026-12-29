@@ -2131,13 +2131,28 @@ test('a spawn that is off does not count as free', () => {
   assert.equal(remote.help(helping({ spawns }).young).home, 'HOME');
 });
 
-test('a spawn that the busy rule holds back does not count as free', () => {
-  const on = (spawning) => ({ spawning, pos: { x: 1, y: 1 }, isActive: () => true });
-  const rooms = helping({ spawns: [{ ...on({}), id: 'a' }, { ...on(null), id: 'b' }] });
+const onSpawn = (id, spawning) => ({ id, spawning, pos: { x: 1, y: 1 }, isActive: () => true });
+// A room behind EAST that HOME knows the way to: it mines it.
+const BEHIND = { seen: 990, via: 'EAST', taken: false, sources: { b: { distance: 40, made: 1 } } };
+
+test('another spawn than the first orders only while a room behind a neighbor is mined', () => {
+  world();
+  const [a, b] = [onSpawn('a', {}), onSpawn('b', null)];
+  const room = { name: 'HOME', controller: { level: 7 }, find: () => [b, a] };
+  assert.deepEqual(remote.orderingSpawns(room), [a]);
+  assert.equal(remote.shortOfTime(room), false);
+  Memory.remote.HOME.FAR = { ...BEHIND };
+  assert.equal(remote.shortOfTime(room), true);
+  assert.deepEqual(remote.orderingSpawns(room), [a, b]);
+  Memory.remote.HOME.FAR.hostile = true;
+  assert.deepEqual(remote.orderingSpawns(room), [a]);
+});
+
+test('a spawn that is held back does not count as free', () => {
+  const rooms = helping({ spawns: [onSpawn('a', {}), onSpawn('b', null)] });
   rooms.grown.controller.level = 7;
-  Memory.homes = { HOME: { load: 0.5 } };
   assert.equal(remote.help(rooms.young).home, 'HOME');
-  Memory.homes.HOME.load = 0.95; // now the second one orders, so the home has a free spawn
+  Memory.remote.HOME.FAR = { ...BEHIND }; // now the second one orders, so the home has a free spawn
   assert.equal(remote.help(rooms.young), null);
 });
 
@@ -2153,7 +2168,7 @@ test('nobody is helped by a grown, unfilled or small home, at a bucket that is n
     { miner: false },
   ]) {
     const rooms = helping(over);
-    Memory.homes = { HOME: { load: 1 } }; // short of time, so a second spawn that stands may order
+    Memory.remote.HOME.FAR = { ...BEHIND }; // short of time, so a second spawn that stands may order
     assert.equal(remote.help(rooms.young), null, JSON.stringify(over));
   }
 });

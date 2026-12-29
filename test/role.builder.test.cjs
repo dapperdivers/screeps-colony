@@ -109,3 +109,14 @@ test('builders build a spawn after tower, rampart and container, and before exte
     assert.deepEqual(act('builder', true, { sites: [...sites, { id: type, structureType: type }] }), [['build', type]]);
   }
 });
+
+test('a builder is recycled at a spawn that is on, also when the main one is off', () => {
+  Object.assign(global, { CONTROLLER_STRUCTURES: { spawn: { 6: 1 } }, STRUCTURE_SPAWN: 'spawn' });
+  const recycled = [];
+  const spawn = (id, active) => ({ id, pos: position(1, 1), isActive: () => active, recycleCreep: () => (recycled.push(id), 0) });
+  // The main one, with the lower id, is off: the level allows one.
+  const spawns = [spawn('a', false), spawn('b', true)];
+  const room = { name: 'W2N2', controller: { level: 6 }, find: (what) => (what === 'spawns' ? spawns : []) };
+  roles.run({ memory: { role: 'builder', idle: 100 }, store: { energy: 0, getFreeCapacity: () => 50 }, room });
+  assert.deepEqual(recycled, ['b']);
+});

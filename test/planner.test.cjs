@@ -22,6 +22,7 @@ Object.assign(globalThis, {
   },
 });
 const economy = require('economy');
+const remote = require('remote');
 const { plan, planLab, planSourceContainer, run } = require('../src/planner.js');
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -443,44 +444,47 @@ test('a lab is found for a terminal that stands, also when the creeps\' way has 
 
 const spawnsPlaced = (r) => r.created.filter((c) => c.type === 'spawn');
 
-test('a second spawn is placed at levels 7 and 8 before anything else, and none below', () => {
+// Whether rooms behind the neighbors are mined, which is what asks for a second spawn (remote.shortOfTime).
+const short = (t, value = true) => t.mock.method(remote, 'shortOfTime', () => value);
+
+test('a second spawn is placed at levels 7 and 8 before anything else, and none below', (t) => {
   for (const level of [1, 2, 3, 4, 5, 6, 7, 8]) {
     Object.assign(CONTROLLER_STRUCTURES.extension, { 8: 60 });
     CONTROLLER_STRUCTURES.tower[8] = 6;
     const r = fakeRoom(level);
-    Memory.homes = { [r.name]: { load: 1 } };
+    short(t);
     run(r);
     assert.equal(spawnsPlaced(r).length, level >= 7 ? 1 : 0, `level ${level}`);
     if (level >= 7) assert.equal(r.created.find((c) => c.type !== 'container').type, 'spawn');
   }
 });
 
-test('a second spawn that stands or has its site is not placed again, and a lost one is not added below level 7', () => {
+test('a second spawn that stands or has its site is not placed again, and a lost one is not added below level 7', (t) => {
+  short(t);
   const second = { structureType: 'spawn', pos: { x: 27, y: 25 } };
   for (const r of [fakeRoom(7, [second]), fakeRoom(7, [], [second]), fakeRoom(6, [])]) {
-    Memory.homes = { [r.name]: { load: 1 } };
     run(r);
     assert.equal(spawnsPlaced(r).length, 0);
   }
 });
 
-test('a second spawn is placed only while the first is short of time, and one that stands is kept', () => {
-  for (const [load, placed] of [[undefined, 0], [0.92, 0], [0.95, 1]]) {
+test('a second spawn is placed only while time is short, and one that stands is kept', (t) => {
+  for (const [value, placed] of [[false, 0], [true, 1]]) {
+    short(t, value);
     const r = fakeRoom(7);
-    Memory.homes = { [r.name]: { load } };
     run(r);
-    assert.equal(spawnsPlaced(r).length, placed, `load ${load}`);
+    assert.equal(spawnsPlaced(r).length, placed, `short ${value}`);
   }
+  short(t, false);
   const second = { structureType: 'spawn', pos: { x: 27, y: 25 }, destroy: () => assert.fail('destroyed') };
   const r = fakeRoom(7, [second]);
-  Memory.homes = { [r.name]: { load: 0.1 } };
   run(r);
   assert.equal(spawnsPlaced(r).length, 0);
 });
 
-test('the second spawn and the extensions placed after it keep every path, to the new spawn too', () => {
+test('the second spawn and the extensions placed after it keep every path, to the new spawn too', (t) => {
+  short(t);
   const r = fakeRoom(7);
-  Memory.homes = { [r.name]: { load: 1 } };
   run(r);
   const [spawn] = spawnsPlaced(r);
   assert.equal(range(spawn, { x: 25, y: 25 }), 2);
@@ -496,4 +500,41 @@ test('a tile that no creep can get to takes no spawn', () => {
   const pocket = { x: 27, y: 25 };
   const walled = (x, y) => range({ x, y }, pocket) === 1;
   assert.ok(!plan(room({ isWall: walled, reached: true, count: 40 })).some((p) => range(p, pocket) === 0));
+});
+
+// A level 7 room whose every tile beside `pocket` is a wall but `door`.
+function pocketRoom(pocket, door, structures = []) {
+  const r = fakeRoom(7, structures);
+  const walled = (x, y) => range({ x, y }, pocket) === 1 && !(door && x === door.x && y === door.y);
+  r.getTerrain = () => ({ get: (x, y) => (walled(x, y) ? 1 : 0) });
+  return r;
+}
+const on = (r, tile) => r.created.filter((c) => range(c, tile) === 0);
+
+test('the planner leaves a spawn that stands its only way out', (t) => {
+  short(t);
+  const door = { x: 28, y: 26 };
+  const r = pocketRoom({ x: 29, y: 27 }, door, [{ structureType: 'spawn', pos: { x: 29, y: 27 } }]);
+  run(r);
+  assert.ok(r.created.length > 40);
+  assert.deepEqual(on(r, door), []);
+});
+
+test('the planner leaves the spawn it has just picked its only way out', (t) => {
+  short(t);
+  // The first candidate for the spawn.
+  const [pocket, door] = [{ x: 23, y: 23 }, { x: 22, y: 22 }];
+  const r = pocketRoom(pocket, door);
+  run(r);
+  assert.deepEqual(spawnsPlaced(r).map(({ x, y }) => ({ x, y })), [pocket]);
+  assert.deepEqual(on(r, door), []);
+});
+
+test('the planner puts no spawn where no creep can get to', (t) => {
+  short(t);
+  const pocket = { x: 23, y: 23 };
+  const r = pocketRoom(pocket, null);
+  run(r);
+  assert.equal(spawnsPlaced(r).length, 1);
+  assert.ok(!spawnsPlaced(r).some((c) => range(c, pocket) === 0));
 });
