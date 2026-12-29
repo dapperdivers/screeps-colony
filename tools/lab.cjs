@@ -130,7 +130,11 @@ function closedCells({ lab, numbers = [] }) {
   if (!all.length || !all.every((m) => m && m.main.closedBy && m.variant && m.variant.closedBy)) return null;
   const sum = (side, get) => total(all.map((m) => get(m[side])));
   const cell = (get) => `${n(sum('variant', get))} (${n(sum('main', get))})`;
-  return `invaders ${cell((s) => s.closedBy.invaders)}, a player who hurt us ${cell((s) => s.closedBy.hurt)}, one who did not ${cell((s) => s.closedBy.unhurt)}, creeps that died early ${cell((s) => s.lost)}`;
+  const text = `invaders ${cell((s) => s.closedBy.invaders)}, a player who hurt us ${cell((s) => s.closedBy.hurt)}, one who did not ${cell((s) => s.closedBy.unhurt)}, creeps that died early ${cell((s) => s.lost)}`;
+  if (!all.every((m) => m.main.closedWhy && m.variant.closedWhy)) return text;
+  const why = (key) => cell((s) => s.closedWhy[key]);
+  const ordered = (key) => cell((s) => s.fighterOrders[key]);
+  return `${text}; without a fighter: never hurt us ${why('unhurt')}, taken ${why('taken')}, no way ${why('noWay')}, no body wins ${why('noBody')}, count used up ${why('usedUp')}, not seen ${why('notSeen')}, wanted, not ordered ${why('notOrdered')}; fighters ordered alone ${ordered('single')}, pairs against a player ${ordered('pairsPlayer')}, against invaders ${ordered('pairsInvader')}`;
 }
 
 // Whether the bucket of the variant fell below 5,000 on a map where main's never did. By map, not by the sums, and a

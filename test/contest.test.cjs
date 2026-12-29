@@ -5,7 +5,7 @@ const path = require('node:path');
 const { run } = require('./child.cjs');
 const { merge } = require('../sim/compare.cjs');
 const { report } = require('../sim/duel.cjs');
-const { watchFighters, watchHeld, watchRemote } = require('../sim/meter.cjs');
+const { watchFighters, watchHeld, watchOrders, watchRemote } = require('../sim/meter.cjs');
 const { notice } = require('../tools/notice.cjs');
 const { addRival } = require('../sim/world.cjs');
 
@@ -128,6 +128,43 @@ test('each closed tick has a fighter in the room, one elsewhere, or none, and th
   }
   assert.deepEqual(fighters.seen, { there: 1, coming: 2, none: 1 });
   assert.equal(remote.seen.closedTicks, 4);
+});
+
+test('each closed tick without a fighter has one reason, and they add up to the ticks without one', () => {
+  const open = { sources: { s: { distance: 9 } }, hostile: 1000 };
+  const threat = (over = {}) => ({ id: 'e', hurt: true, ...over });
+  const rooms = {
+    A: { ...open, threat: threat({ hurt: false }) },
+    B: { ...open, threat: threat(), taken: true },
+    C: { ...open, threat: threat(), sources: {} },
+    D: { ...open, threat: null },
+    E: { ...open, threat: threat(), fighters: 2 },
+    F: { ...open }, // the enemy left
+    G: { ...open, threat: threat() },
+    H: { ...open, threat: threat({ strong: true }) },
+    I: { ...open, threat: threat(), fighters: 2, foughtAt: 600 },
+  };
+  const src = { game: {}, fighter: { wanted: ({ threat }) => (threat.strong ? null : ['attack']) } };
+  const orders = watchOrders(src);
+  orders.read({ remote: { H: rooms } }, [], () => 800, 1100);
+  assert.deepEqual(orders.why, { unhurt: 1, taken: 1, noWay: 1, noBody: 2, usedUp: 1, notSeen: 1, notOrdered: 2 });
+  assert.equal(Object.values(orders.why).reduce((a, b) => a + b), Object.keys(rooms).length);
+  orders.read({ remote: { H: { G: { ...open, threat: threat() } } } }, [], () => 800, 1201);
+  assert.equal(orders.why.notSeen, 2);
+});
+
+test('the fighters ordered are counted once each, pairs apart by whom they go against', () => {
+  const orders = watchOrders({});
+  const creeps = {
+    a: { role: 'fighter', home: 'H', room: 'A' },
+    b: { role: 'fighter', home: 'H', room: 'A', pair: 5 },
+    c: { role: 'fighter', home: 'H', room: 'A', pair: 5, second: true },
+    d: { role: 'fighter', home: 'H', room: 'B', pair: 7 },
+  };
+  const remote = { H: { A: { threat: { id: 'e' }, hurtBy: { e: 99 } }, B: { threat: { id: 'npc' } } } };
+  orders.read({ remote, creeps });
+  orders.read({ remote, creeps });
+  assert.deepEqual(orders.orders, { single: 1, pairsPlayer: 1, pairsInvader: 1 });
 });
 
 test('the duel report says how the rooms were held and where the fighters were, and the notice keeps it', () => {
