@@ -2,14 +2,17 @@
 // terminal, so the colony decides before it builds one. Memory.market[room] holds the decision:
 // next: tick of the next check. yes: checks in a row that paid. build: the planner may place extractor, terminal and lab.
 // compound: what to buy, or null. mine: whether our mineral pays for it. need, energy: credits and energy one lot costs.
-// sell, buy: the orders. rest: tick from which the terminal may get more energy.
+// sell, buy: the orders. rest: tick from which the terminal may get more energy. income: energy per tick that reaches the
+// controller without a boost. from: where the measurement of it began, { time, level, progress }.
 
 const CHECK_TICKS = 1000; // getAllOrders is expensive
 const FROM_LEVEL = 5; // one level before a terminal can be built
 const CHECKS = 3; // that pay, in a row, before anything is built
-// Energy that one unit adds to the controller: a WORK part takes 30 of it and upgrades for about 1,450 ticks.
-const WORTH = { GH: 24, GH2O: 38, XGH2O: 48 };
-const SHARE = 2 / 3; // of its worth is the most a compound may cost
+// How much more a boosted upgrader of 7 WORK adds to the controller: the engine rounds its effect down.
+const FACTOR = { GH: 10 / 7, GH2O: 12 / 7, XGH2O: 2 };
+// Energy per tick that a boost must gain before anything is built for it: the buildings cost about 196,000 energy, and
+// this pays them back within 45,000 ticks, half of level 6.
+const MIN_GAIN = 4.4;
 const LOT = 1300; // what one crew of upgraders needs in LOT_TICKS, and the reserve we keep
 const LOT_TICKS = 1500;
 const MINED = 800; // mineral that one creep (role.mineral.js) brings in its life
@@ -80,8 +83,11 @@ function price(offers, { mineral, energy, rate, amount, home }) {
 }
 
 // Reads the market once per resource, always for this room: other orders may be out of its terminal's reach.
-/** @param {Room} room */
-function decide(room) {
+// Returns the compound that gains the most energy per tick for the controller, or null if none gains any. `income` is the
+// energy that reaches it now. The compound is paid from that income, and boosted upgraders get no more energy than before,
+// so a lot that costs `c` per tick leaves (income - c) * factor.
+/** @param {Room} room @param {number | undefined} income */
+function decide(room, income) {
   const home = room.name;
   const orders = (type, resourceType) => (Game.market.getAllOrders(/** @type {OrderFilter} */ ({ type, resourceType }), home) || []).filter((o) => held(o) > 0 && o.price > 0);
   const [deposit] = room.find(FIND_MINERALS);
@@ -94,13 +100,13 @@ function decide(room) {
     : [];
   const amount = deposit ? Math.min(MINED, deposit.mineralAmount) : 0;
   let best = null;
-  for (const [compound, worth] of Object.entries(WORTH)) {
+  for (const [compound, factor] of Object.entries(FACTOR)) {
     const cost = (o) => o.price + rate * perUnit(o, home);
     const offers = orders(ORDER_SELL, compound).sort((a, b) => cost(a) - cost(b));
     const lot = price(offers, { mineral, energy, rate, amount, home });
-    if (!lot || lot.energy > SHARE * worth * LOT) continue;
-    const gained = worth * LOT - lot.energy;
-    if (!best || gained > best.gained) best = { compound, gained, ...lot };
+    if (!lot) continue;
+    const gained = (income - lot.energy / LOT_TICKS) * factor - income;
+    if (gained > 0 && (!best || gained > best.gained)) best = { compound, gained, ...lot };
   }
   return best;
 }
@@ -110,15 +116,39 @@ const industrySite = (room) =>
   room.find(FIND_MY_CONSTRUCTION_SITES).some((s) => s.structureType === STRUCTURE_EXTRACTOR || s.structureType === STRUCTURE_TERMINAL || s.structureType === STRUCTURE_LAB);
 
 /** @param {Room} room */
+const labStands = (room) => room.find(FIND_MY_STRUCTURES).some((s) => s.structureType === STRUCTURE_LAB);
+
+// The income is the controller's progress from one check to the next. A window in which a boost or its building took
+// part doesn't count: boosted progress isn't energy, and builders take from the upgraders. Nor does one across a
+// level-up, or at level 8, which has no progress. The last value stays then.
+/** @param {Room} room @param {boolean} spoiled */
+function measure(room, known, spoiled) {
+  const { level, progress } = room.controller;
+  const { from } = known;
+  if (from && from.level === level && progress >= from.progress) known.income = (progress - from.progress) / (Game.time - from.time);
+  if (spoiled) delete known.from;
+  else known.from = { time: Game.time, level, progress };
+}
+
+/** @param {Room} room */
 function run(room) {
   if (room.controller.level < FROM_LEVEL || !Game.market || !Game.market.getAllOrders) return;
   Memory.market = Memory.market || {};
   const known = (Memory.market[room.name] = Memory.market[room.name] || {});
+  const site = industrySite(room);
+  const lab = labStands(room);
+  // Looked at every tick: a site can open and close between two checks.
+  if (site || lab) delete known.from;
   if (!(Game.time < known.next)) {
     known.next = Game.time + CHECK_TICKS; // first, so that a check that throws isn't repeated every tick
-    const best = decide(room);
-    known.yes = best ? (known.yes || 0) + 1 : 0;
-    known.build = best ? Boolean(known.build) || known.yes >= CHECKS : Boolean(known.build) && industrySite(room);
+    measure(room, known, site || lab);
+    const found = decide(room, known.income);
+    // Once terminal and lab stand they are paid for, and any gain is worth trading for.
+    const standing = lab && Boolean(terminalOf(room));
+    const builds = Boolean(found) && found.gained >= MIN_GAIN;
+    known.yes = builds ? (known.yes || 0) + 1 : 0;
+    known.build = builds ? Boolean(known.build) || known.yes >= CHECKS : Boolean(known.build) && (site || standing);
+    const best = known.build || standing ? found : null;
     known.compound = best ? best.compound : null;
     known.mine = best ? best.mine : false;
     known.need = best ? best.need : 0;
@@ -213,6 +243,8 @@ function brought(room, amount) {
 
 /** @param {string} room */
 const builds = (room) => Boolean(record(room) && record(room).build);
+/** @param {string} room */
+const mines = (room) => builds(room) && Boolean(record(room).mine);
 
 // Whether the terminal of this room could trade with everybody the decision counts on.
 /** @param {string} room */
@@ -222,4 +254,4 @@ function connected(room) {
   return [...sell, ...buy].every((o) => Game.map.hasTerminalConnection(room, o.room));
 }
 
-module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, record, terminalOf, energyWanted, mayBring, brought, builds, connected };
+module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, record, terminalOf, energyWanted, mayBring, brought, builds, mines, connected };

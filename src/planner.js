@@ -170,6 +170,8 @@ const POOR_EXTENSIONS = 7;
 /** @param {string} type @param {Room} room */
 function limit(type, room) {
   const { level } = room.controller;
+  // The extractor only when our mineral is to be sold: without that it is 5,000 energy for nothing.
+  if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION || level < 3 || level > 6) return CONTROLLER_STRUCTURES[type][level];
   return remote.poorNeighbors(room.name) ? POOR_EXTENSIONS : CONTROLLER_STRUCTURES[type][3];

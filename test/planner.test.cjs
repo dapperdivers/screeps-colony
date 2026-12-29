@@ -368,8 +368,12 @@ function grown(market, { level = 6, structures = [], sites = [] } = {}) {
   return r;
 }
 
+test('the extractor is placed only when our mineral is to be sold', () => {
+  assert.deepEqual(buildAll(grown({ build: true, mine: false })).map((round) => round.map((c) => c.type).join()), ['terminal', 'lab']);
+});
+
 test('extractor, terminal and lab are placed one after the other, only when the market says so', () => {
-  const r = grown({ build: true });
+  const r = grown({ build: true, mine: true });
   assert.deepEqual(buildAll(r).map((round) => round.map((c) => c.type).join()), ['extractor', 'terminal', 'lab']);
   const at = (type) => r.find('structures').find((s) => s.structureType === type).pos;
   assert.deepEqual(at('extractor'), { x: 30, y: 42 });
@@ -378,7 +382,7 @@ test('extractor, terminal and lab are placed one after the other, only when the 
   assert.ok(way.some((step) => range(step, at('lab')) === 1));
   assert.ok([1, 2].includes(range(at('lab'), at('terminal'))));
   for (const off of [undefined, {}, { build: false }]) assert.deepEqual(buildAll(grown(off)), []);
-  assert.deepEqual(buildAll(grown({ build: true }, { level: 5 })), []);
+  assert.deepEqual(buildAll(grown({ build: true, mine: true }, { level: 5 })), []);
 });
 
 test('nothing for the boosts is placed beside another site, or before the extensions stand', () => {

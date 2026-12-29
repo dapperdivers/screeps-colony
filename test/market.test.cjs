@@ -11,11 +11,11 @@ const market = require('market');
 const HOME = 'W1N1';
 let ids = 0;
 const order = (type, resourceType, price, amount = 1e6, roomName = 'W2N1') => ({ id: `o${++ids}`, type, resourceType, price, amount, roomName });
-// At these prices a lot of GH costs 13,000 credits, which are 13,000 energy: 10 per unit, and it is worth 24.
+// At these prices a lot of GH costs 13,000 credits, which are 13,000 energy: 10 per unit, 8.67 per tick.
 const GOOD = () => [order('sell', 'GH', 10), order('buy', 'energy', 1)];
 
 // A room and a market. Every unit costs `fee` energy to move. `asked` and `deals` tell what was called.
-function world(orders, { level = 6, credits = 0, terminal = null, lab = null, sites = [], deposit = 0, fee = 0, result = 0 } = {}) {
+function world(orders, { level = 6, income = 50, credits = 0, terminal = null, lab = terminal && {}, sites = [], deposit = 0, fee = 0, result = 0 } = {}) {
   const w = { asked: [], deals: [], orders, result };
   const structures = [terminal && { id: 't', structureType: 'terminal', cooldown: 0, store: terminal }, lab && { id: 'l', structureType: 'lab', store: lab }].filter(Boolean);
   w.room = {
@@ -23,7 +23,7 @@ function world(orders, { level = 6, credits = 0, terminal = null, lab = null, si
     find: (what) => ({ structures, sites: sites.map((structureType) => ({ structureType })), minerals: [{ mineralType: 'U', mineralAmount: deposit }] })[what] || [],
   };
   w.terminal = structures[0];
-  globalThis.Memory = {};
+  globalThis.Memory = income === null ? {} : { market: { [HOME]: { income } } };
   globalThis.Game = {
     time: 100, map: {},
     market: {
@@ -71,16 +71,96 @@ test('a check that does not pay starts the count again, and stops the building u
   assert.equal(w.check(2).build, false);
 });
 
-test('a compound that costs more than two thirds of its worth is not bought', () => {
-  const pays = (price, fee = 0) => world([order('sell', 'GH', price), order('buy', 'energy', 1)], { fee }).check().yes === 1;
-  assert.deepEqual([pays(15.9), pays(16.1)], [true, false]);
-  // Each unit of energy sold costs the transfer too: 10 x 1.7 per unit.
-  assert.equal(pays(10, 0.7), false);
+// At 37.5 energy per tick, GH gains 16.07 - 1.24 per unit of its price.
+const at = (price, { income = 37.5, compound = 'GH', fee = 0, ...options } = {}) => {
+  const w = world([order('sell', compound, price), order('buy', 'energy', 1)], { income, fee, ...options });
+  w.check();
+  return w;
+};
+
+test('the buildings need a gain of 4.4 per tick, trading for those that stand any gain at all', () => {
+  const standing = { terminal: { energy: 0 }, lab: {} };
+  const marginal = (options) => [at(10, options).known().yes, at(10, options).known().compound];
+  assert.deepEqual(marginal(), [0, null]);
+  assert.deepEqual(marginal(standing), [0, 'GH']);
+  assert.equal(at(8).known().yes, 1);
+  assert.equal(at(8, { income: 25 }).known().yes, 0);
+  assert.deepEqual([at(30, { compound: 'XGH2O' }).known().yes, at(30, { compound: 'XGH2O', ...standing }).known().compound], [0, null]);
+  assert.deepEqual([at(9.4).known().yes, at(9.5).known().yes], [1, 0]);
+  // Each unit of energy sold costs the transfer too.
+  assert.equal(at(8, { fee: 0.3 }).known().yes, 0);
+});
+
+test('a marginal check does not count towards the three', () => {
+  const w = world([order('sell', 'GH', 8), order('buy', 'energy', 1)], { income: 37.5 });
+  w.check(2);
+  const good = w.orders;
+  w.orders = [order('sell', 'GH', 10), good[1]];
+  assert.deepEqual([w.check().yes, w.known().build], [0, false]);
+  w.orders = good;
+  assert.equal(w.check(2).build, false);
+  assert.equal(w.check().build, true);
+});
+
+test('without an income nothing pays', () => {
+  const known = at(1, { income: null, terminal: { energy: 0 }, lab: {} }).known();
+  assert.deepEqual([known.yes, known.build, known.compound], [0, false, null]);
+});
+
+// A market that is checked every 1,000 ticks, in a controller that gets `perTick` energy.
+function measured(options = {}) {
+  const w = world([], { income: null, ...options });
+  Object.assign(w.room.controller, { progress: 5000 });
+  w.after = (perTick) => {
+    w.room.controller.progress += perTick * 1000;
+    return w.check().income;
+  };
+  market.run(w.room);
+  return w;
+}
+
+test('the income is the progress of the controller from one check to the next', () => {
+  const w = measured();
+  assert.equal(w.known().income, undefined);
+  assert.deepEqual([w.after(37.5), w.after(20)], [37.5, 20]);
+});
+
+test('after a level-up and at level 8 the last income stays', () => {
+  const w = measured();
+  w.after(30);
+  Object.assign(w.room.controller, { level: 7, progress: 100 });
+  assert.equal(w.check().income, 30);
+  assert.equal(w.after(40), 40);
+  Object.assign(w.room.controller, { level: 8, progress: undefined });
+  assert.deepEqual([w.check().income, w.check().income], [40, 40]);
+});
+
+test('the income is not measured while a lab stands or a site of the boost is open, however briefly', () => {
+  const w = measured();
+  w.after(30);
+  const { find } = w.room;
+  let extra = {};
+  w.room.find = (what) => [...find(what), ...(extra[what] || [])];
+  for (const spoil of [{ structures: [{ structureType: 'lab' }] }, { sites: [{ structureType: 'terminal' }] }]) {
+    extra = spoil;
+    assert.deepEqual([w.after(60), w.after(60)], [30, 30]);
+    extra = {};
+    assert.equal(w.after(60), 30); // the window began while it was there
+    assert.equal(w.after(30), 30);
+    // Open for one tick in the middle of a window.
+    w.room.controller.progress += 90000;
+    extra = spoil;
+    Game.time++;
+    market.run(w.room);
+    extra = {};
+    assert.equal(w.check().income, 30);
+    assert.equal(w.after(30), 30);
+  }
 });
 
 test('of several compounds the one that gains most is taken, not the cheapest', () => {
   const w = world([order('sell', 'GH', 5), order('sell', 'GH2O', 12), order('sell', 'XGH2O', 31), order('buy', 'energy', 1)]);
-  assert.equal(w.check().compound, 'GH2O');
+  assert.equal(w.check(3).compound, 'GH2O');
 });
 
 test('a small order at a great price does not decide about a whole lot', () => {
@@ -95,13 +175,13 @@ test('a small order at a great price does not decide about a whole lot', () => {
 test('our mineral pays when that is cheaper than energy, and only while some is left', () => {
   const orders = () => [...GOOD(), order('buy', 'U', 5)];
   const w = world(orders(), { deposit: 50000 });
-  const known = w.check();
+  const known = w.check(3);
   // 800 units bring 4,000 of the 13,000 credits, the rest comes from energy.
   assert.equal(known.mine, true);
   assert.deepEqual(known.sell.map((o) => [o.resource, o.amount]), [['U', 800], ['energy', 9000]]);
-  assert.equal(world(orders(), { deposit: 0 }).check().mine, false);
+  assert.equal(world(orders(), { deposit: 0 }).check(3).mine, false);
   // For less than its creep costs it stays in the ground.
-  assert.equal(world([...GOOD(), order('buy', 'U', 0.5)], { deposit: 50000 }).check().mine, false);
+  assert.equal(world([...GOOD(), order('buy', 'U', 0.5)], { deposit: 50000 }).check(3).mine, false);
 });
 
 test('the market is asked once per resource in 1,000 ticks, and always for our room', () => {
@@ -124,11 +204,11 @@ test('a market that throws is not asked again before the next check', () => {
 });
 
 test('without a market, without orders or below level 5 nothing is decided', () => {
-  const below = world(GOOD(), { level: 4 });
+  const below = world(GOOD(), { level: 4, income: null });
   market.run(below.room);
   assert.deepEqual([below.asked, Memory.market], [[], undefined]);
   for (const missing of [undefined, {}]) {
-    const w = world([]);
+    const w = world([], { income: null });
     Game.market = missing;
     market.run(w.room);
     assert.equal(Memory.market, undefined);
