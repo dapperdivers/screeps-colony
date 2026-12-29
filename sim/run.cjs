@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8] [--gcl 2-8]
 // [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
@@ -9,6 +9,7 @@
 // --contest, with --poor, has it own that room too, and reserve the free one from that tick on whenever we don't hold it.
 // --lapse, with --poor, has it own the room behind the free one, and reserve the free one from tick 5,000 to 6,600.
 // --split, with --poor, cuts the free neighbor in two with walls.
+// --cores, with --map, puts an invader core into one neighbor after the other from that tick of the run on, one every 500 ticks.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
@@ -28,6 +29,8 @@ if (wantsParent(process.env)) {
   return;
 }
 const levels = require('./level.cjs');
+const { addCores } = require('./invaders.cjs');
+const { neighborsOf } = require('./map.cjs');
 const { startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
@@ -76,6 +79,11 @@ if (poor && (seed === null || wide || args.includes('--scenario'))) {
   console.error(seed === null ? '--poor needs --map: the default room has no neighbors' : `--poor cannot be combined with ${wide ? '--wide' : '--scenario'}`);
   process.exit(2);
 }
+const coresFrom = args.includes('--cores') ? opt('--cores', '') : null;
+if (coresFrom !== null && (!/^[1-9]\d*$/.test(coresFrom || '') || seed === null || args.includes('--scenario'))) {
+  console.error(!/^[1-9]\d*$/.test(coresFrom || '') ? '--cores needs a tick, a whole number from 1 up' : seed === null ? '--cores needs --map: the default room has no neighbors' : '--cores cannot be combined with --scenario');
+  process.exit(2);
+}
 let level = null;
 if (args.includes('--level')) {
   try {
@@ -92,7 +100,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8] [--gcl 2-8] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8] [--gcl 2-8] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -154,6 +162,7 @@ async function main() {
     if (warmed) await levels.warmUp(server, ROOM, warmed);
     const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
+    const cores = coresFrom && (await addCores(server, seed, neighborsOf(rooms), Number(coresFrom)));
     const storageStart = levels.standing(await server.world.roomObjects(ROOM)).storage; // what the warm-up gave for free
     let decay = 0; // summed over the samples that have the home room
     let decaySamples = 0;
@@ -198,6 +207,7 @@ async function main() {
       ...(lapse && { lapse }),
       ...(rival && { contest, rivalFrom: rival.rivalFrom }),
       ...(split && { split }),
+      ...(cores && { cores: Number(coresFrom), ...cores.result() }),
       ...(level && { level }),
       ...(gcl && { gcl }),
       ...(late && { late }),

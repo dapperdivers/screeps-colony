@@ -237,8 +237,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
-  // The run with GCL comes first, then the maps, three poor ones, the same three reserved, the contest and the rich map, poor map 1 with GCL, three wide ones, five levels on map 1 and the raids.
-  assert.deepEqual(started, ['1', 'bad', 'good', '1', '2', '3', '1', '2', '3', '1', '20261228', '1', '1', '2', '3', '1', '1', '1', '1', '1', 'bad', 'good']);
+  // The run with GCL comes first, then the maps, three poor ones, the same three reserved, the contest and the rich map, poor map 1 with GCL, three wide ones, five levels on map 1, the cores and the raids.
+  assert.deepEqual(started, ['1', 'bad', 'good', '1', '2', '3', '1', '2', '3', '1', '20261228', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', 'bad', 'good']);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -305,7 +305,7 @@ test('the bench runs the long runs first and the raid on every map last, at a fi
 
   assert.equal(RAID_TICKS, 2000);
   assert.equal(await main(20000, ['1', '2'], fakeSpawn), 0);
-  assert.equal(runs.length, 22);
+  assert.equal(runs.length, 23);
   assert.deepEqual(runs[10], ['20000', '--map', '20261228']);
   assert.deepEqual(runs[11], ['8000', '--map', '1', '--level', '4', '--poor', '--gcl', '2']);
   // The long run with GCL, on the wide map 1 from level 4. It takes longest, so it starts first.
@@ -318,7 +318,8 @@ test('the bench runs the long runs first and the raid on every map last, at a fi
   assert.deepEqual(runs.slice(3, 6), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
   assert.deepEqual(runs.slice(12, 15), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
   assert.deepEqual(runs.slice(15, 20), ['4', '5', '6', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]));
-  assert.deepEqual(runs.slice(20), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
+  assert.deepEqual(runs[20], ['5000', '--map', '1', '--level', '4', '--cores', '500']);
+  assert.deepEqual(runs.slice(21), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
 });
 
 test('the rich map is marked in its RESULT line, also when it crashes, and today\'s run of the same map is not', async (t) => {
@@ -372,9 +373,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn), 1);
-  assert.equal(finished, 24);
+  assert.equal(finished, 25);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| rich| level \d( wide| poor)?( gcl \d)?)?\n/g).length, 24);
+  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| rich| level \d( wide| poor)?( gcl \d)?( cores)?)?\n/g).length, 25);
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
