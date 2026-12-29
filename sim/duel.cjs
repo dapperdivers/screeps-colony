@@ -15,7 +15,7 @@ const { ErrorLog, isError } = require('./score.cjs');
 const { addInvaders } = require('./invaders.cjs');
 const { generateArena } = require('./map.cjs');
 const { InProcessServer } = require('./server.cjs');
-const { watchFighters, watchHeld, watchReasons, watchRemote } = require('./meter.cjs');
+const { loadFighter, watchFighters, watchHeld, watchOrders, watchReasons, watchRemote } = require('./meter.cjs');
 const { BOTS, download, parseArgs, run } = require('./versus.cjs');
 const { buildMap, loadModules } = require('./world.cjs');
 
@@ -94,6 +94,8 @@ async function duel(dirs, { ticks, seed, safe }) {
     const remote = watchRemote(await memory());
     const reasons = watchReasons();
     const fighters = watchFighters();
+    // A bot that isn't ours has no fighter.js to ask.
+    const orders = fs.existsSync(path.join(dirs[0], 'fighter.js')) ? watchOrders(loadFighter(dirs[0])) : null;
     // Every room but the two homes: the colony mines the rooms behind its neighbors too.
     const held = watchHeld(Object.keys(map.rooms).filter((room) => !map.homes.some((h) => h.room === room)), sides[0].bot.id);
     const owners = new Map(); // object id -> user id, to know whom an attack hit
@@ -109,7 +111,14 @@ async function duel(dirs, { ticks, seed, safe }) {
       const creeps = await db['rooms.objects'].find({ type: 'creep' });
       const time = await server.world.gameTime;
       reasons.read(now, armedOthers(creeps, sides[0].bot.id), time);
-      fighters.read(now, creeps.filter((c) => c.user === sides[0].bot.id));
+      const ours = creeps.filter((c) => c.user === sides[0].bot.id);
+      fighters.read(now, ours);
+      // The energy capacity of our rooms: what their spawns and extensions hold.
+      const capacity = {};
+      for (const o of await db['rooms.objects'].find({ user: sides[0].bot.id })) {
+        if (o.type === 'spawn' || o.type === 'extension') capacity[o.room] = (capacity[o.room] || 0) + (o.storeCapacityResource?.energy || 0);
+      }
+      orders?.read(now, ours, (room) => capacity[room] || 0, time);
       held.read(await db['rooms.objects'].find({ type: 'controller' }), time);
       // Damage one side did to the other.
       for (const log of await env.hmget(env.keys.ROOM_EVENT_LOG, rooms)) {
@@ -140,6 +149,7 @@ async function duel(dirs, { ticks, seed, safe }) {
       ...remote.seen,
       closedBy: reasons.seen,
       closedFighters: fighters.seen,
+      ...(orders && { closedWhy: orders.why, fighterOrders: orders.orders }),
       held: held.seen,
       control: control(await db['rooms.objects'].find({ type: 'controller' }), sides.map((s) => s.bot.id), await server.world.gameTime),
       seconds: Math.round((Date.now() - started) / 1000),
@@ -164,7 +174,9 @@ function winner(ours, theirs) {
   return ours.energy > theirs.energy ? 'ours' : 'theirs';
 }
 
-function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters, held = {}, control: rooms = [], sides: [ours, theirs] }) {
+const WHY = { unhurt: 'never hurt us', taken: 'taken', noWay: 'no way', noBody: 'no body wins', usedUp: 'count used up', notSeen: 'not seen', notOrdered: 'wanted, not ordered' };
+
+function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters, closedWhy, fighterOrders, held = {}, control: rooms = [], sides: [ours, theirs] }) {
   const row = (label, a, b) => `${label.padEnd(26)}${String(a).padStart(14)}${String(b).padStart(14)}`;
   const lines = [
     `both in one world for ${ticks} ticks, map ${seed}, safe mode for the first ${safe}`,
@@ -194,6 +206,11 @@ function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters,
     lines.push(row('neighbor ticks closed, a fighter there', '-', n(closedFighters.there)));
     lines.push(row('neighbor ticks closed, a fighter elsewhere', '-', n(closedFighters.coming)));
     lines.push(row('neighbor ticks closed, no fighter', '-', n(closedFighters.none)));
+  }
+  if (closedWhy) for (const [key, label] of Object.entries(WHY)) lines.push(row(`neighbor ticks closed, no fighter: ${label}`, '-', n(closedWhy[key])));
+  if (fighterOrders) {
+    const { single, pairsPlayer, pairsInvader } = fighterOrders;
+    lines.push(`fighters ordered alone: ${n(single)}, pairs against a player: ${n(pairsPlayer)}, pairs against invaders: ${n(pairsInvader)}`);
   }
   for (const [room, [mine, others, lost]] of Object.entries(held)) {
     lines.push(`room ${room} reserved by our colony for ${n(mine)} ticks, by others for ${n(others)}, lost ${lost} times`);

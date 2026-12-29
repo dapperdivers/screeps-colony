@@ -314,9 +314,9 @@ function run(command, args, options) {
 }
 
 // One side of the duel, in the shape of a sim/run.cjs result: only what a duel measures.
-function duelResult({ ticks, closedTicks, closedBy, held, remoteRaids, sides: [ours] }) {
+function duelResult({ ticks, closedTicks, closedBy, closedWhy, fighterOrders, held, remoteRaids, sides: [ours] }) {
   const { energy, spawns, rooms, rcl, creeps, cpuMax, lost } = ours;
-  return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks, closedBy, held, lost };
+  return { ticks, controllerEnergy: energy, pass: spawns > 0, rooms, rcl, creeps, cpuMax, remoteRaids, closedTicks, closedBy, closedWhy, fighterOrders, held, lost };
 }
 
 const howItEnded = ({ status, signal }) => (signal ? `died from ${signal}` : `exit ${status}`);
@@ -398,7 +398,7 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, compoundBought, compoundUsed, energyTraded, cutTicks }, raided) => ({
+  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, compoundBought, compoundUsed, energyTraded, cutTicks }, raided) => ({
     actionsPerTick,
     movesPerTick,
     cpuMean,
@@ -409,6 +409,7 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
     remoteRaids,
     closedTicks,
     ...(closedBy && { closedBy, lost }),
+    ...(closedWhy && { closedWhy, fighterOrders }),
     lateMinerTicks,
     // What the run itself put into the storage: a warm-up gives a new one a reserve.
     ...(Number.isFinite(storageStart) && { storageGain: storage - storageStart }),

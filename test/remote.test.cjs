@@ -2235,3 +2235,39 @@ test('a melee raider with a broken ATTACK keeps the count, and one that never hu
   meet([broken]);
   assert.equal(rooms.EAST.hostile, undefined);
 });
+
+// A raider with these parts broken.
+function breakParts(creep, ...types) {
+  const broken = { ...creep, body: creep.body.map((p) => (types.includes(p.type) ? { ...p, hits: 0 } : p)) };
+  broken.getActiveBodyparts = (type) => broken.body.filter((p) => p.type === type && p.hits > 0).length;
+  return broken;
+}
+
+test('a fighter that arrives while the weapon is broken goes for that raider', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  const broken = breakParts(raider(), 'ranged_attack');
+  meet([broken]);
+  assert.deepEqual(fight('EAST', { hostiles: [broken], weapon: 'ranged_attack' }), ['shoot foe']);
+});
+
+test('a raider with its weapon and its HEAL broken keeps no room closed', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  Game.time += 1;
+  meet([breakParts(raider(), 'ranged_attack', 'heal')]);
+  assert.equal(rooms.EAST.threat, undefined);
+});
+
+test('the mark of a raider ends when it can have no life left', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  const until = rooms.EAST.hurtBy.foe;
+  assert.equal(until, Game.time + CREEP_LIFE_TIME);
+  Game.time = until - 1;
+  meet([breakParts(raider(), 'ranged_attack')]);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  Game.time = until;
+  meet([breakParts(raider(), 'ranged_attack')]);
+  assert.equal(rooms.EAST.threat, undefined);
+});

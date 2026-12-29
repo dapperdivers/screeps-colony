@@ -3,6 +3,8 @@
 // Intents the engine doesn't charge for.
 const FREE = ['say', 'pull'];
 
+const fs = require('node:fs');
+const path = require('node:path');
 /**
  * The actions of one tick, counted like intentsCount in @screeps/driver/lib/runtime/make.js, which isn't exported. The
  * engine charges 0.2 CPU for each. A tick it skips, because the bucket is empty, has no list.
@@ -237,6 +239,78 @@ function watchFighters() {
   };
 }
 
+const MAX_FIGHTERS = 2; // as in src/fighter.js, like the two below and FIGHT_TICKS of src/remote.js
+const FIGHT_TICKS = 200;
+const RETRY_TICKS = 500; // the count of a src/ that keeps `foughtAt` starts again after this
+
+/**
+ * Loads `fighter.js` of the `src/` that is played, to ask it whether any body wins. `game.time` is its `Game.time`.
+ * @param {string} srcDir
+ */
+function loadFighter(srcDir) {
+  const constants = require('@screeps/common/lib/constants');
+  const game = { time: 0 };
+  const cache = {};
+  const load = (name) => {
+    if (cache[name]) return cache[name].exports;
+    const module = (cache[name] = { exports: {} });
+    const code = fs.readFileSync(path.join(srcDir, `${name}.js`), 'utf8');
+    new Function('module', 'exports', 'require', 'Game', ...Object.keys(constants), `{\n${code}\n}`)(module, module.exports, load, game, ...Object.values(constants));
+    return module.exports;
+  };
+  return { fighter: load('fighter'), game };
+}
+
+/**
+ * Why a closed room has no fighter: the first of these that holds. `homes` are our rooms, `capacity` the energy capacity
+ * of the record's home. In a duel there is one home, so "the other home keeps the room" doesn't come up.
+ * @returns {'unhurt' | 'taken' | 'noWay' | 'noBody' | 'usedUp' | 'notSeen' | 'notOrdered'}
+ */
+function whyNone(rooms, record, { fighter, game }, capacity, time, homes = []) {
+  const { threat, via } = record;
+  if (threat && !threat.hurt) return 'unhurt';
+  if (record.taken) return 'taken';
+  const near = via && rooms[via];
+  const shut = near && (near.hostile || !near.seen || (near.taken && near.claimed !== false && !homes.includes(via)));
+  if (shut || !Object.values(record.sources || {}).some((s) => s.distance)) return 'noWay';
+  // `null` is a crowd that nobody goes to. Without the key the enemy left, and the room waits to be looked at again.
+  if (threat === undefined) return 'notSeen';
+  game.time = time;
+  const fresh = { threat, fighters: 0 };
+  if (!threat || (!fighter.wanted(fresh, capacity) && !fighter.pairBody?.(fresh, capacity))) return 'noBody';
+  if ((record.fighters || 0) >= MAX_FIGHTERS && !(time >= record.foughtAt + RETRY_TICKS)) return 'usedUp';
+  return time > record.hostile + FIGHT_TICKS ? 'notSeen' : 'notOrdered';
+}
+
+/**
+ * Splits the `none` ticks of watchFighters by why (whyNone), and counts the fighters ordered: alone, or in pairs against a
+ * player or against invaders. Call `read` with Memory, our creeps, the energy capacity of a home by name and the time.
+ */
+function watchOrders(src) {
+  const why = { unhurt: 0, taken: 0, noWay: 0, noBody: 0, usedUp: 0, notSeen: 0, notOrdered: 0 };
+  const orders = { single: 0, pairsPlayer: 0, pairsInvader: 0 };
+  const known = new Set();
+  return {
+    why,
+    orders,
+    read({ remote = {}, creeps: memory = {} } = {}, creeps = [], capacity = () => 0, time = 0) {
+      for (const [name, { role, home, room, pair, second }] of Object.entries(memory)) {
+        if (role !== 'fighter' || known.has(name)) continue;
+        known.add(name);
+        const record = remote[home]?.[room];
+        if (!pair) orders.single++;
+        else if (!second) orders[record?.hurtBy?.[record.threat?.id] ? 'pairsPlayer' : 'pairsInvader']++;
+      }
+      for (const [home, rooms] of Object.entries(remote)) {
+        if (creeps.some((c) => memory[c.name]?.role === 'fighter' && memory[c.name].home === home)) continue;
+        for (const record of Object.values(rooms || {})) {
+          if (record?.hostile) why[whyNone(rooms, record, src, capacity(home), time, Object.keys(remote))]++;
+        }
+      }
+    },
+  };
+}
+
 /**
  * When things happened: the tick at which `home` reached each level, and the tick at which each further room was
  * claimed. Call `read` with the controllers the colony owns, in all rooms, and the ticks of the run so far. What the run
@@ -433,4 +507,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
 }
 
-module.exports = { CURVE_EVERY, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchFighters, watchGrowth, watchHeld, watchReasons, watchRemote, watchSpawn };
+module.exports = { CURVE_EVERY, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchFighters, watchGrowth, watchHeld, watchOrders, watchReasons, watchRemote, watchSpawn };

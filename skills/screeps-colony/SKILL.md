@@ -305,8 +305,17 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   (+3.7% together with the two, against their +9.1% in their first run; one run each) are not in `src/`.
 - A player's raider whose weapon is broken while its `HEAL` works still counts, if it has hurt us (#178), so the limit of
   two fighters holds. Two Hivemind duels: +8.3% and +2.4% against the `main` beside each (+5.4% together), closed ticks
-  up, as a disarmed raider closes the room now. Two fighters at one enemy that one can't beat were built and not measured
-  (branch `rt/178-broken-raider-pairs-wip`), and neither was a count that starts again after 500 ticks.
+  up, as a disarmed raider closes the room now. Two fighters at one enemy that one can't beat, and a count that starts
+  again after 500 ticks, were measured in #208, below. The newer pairs code (also against invaders) is on the branch
+  `rt/208-fighter-for-every-raid`; keep that branch.
+- A duel splits the closed ticks without a fighter by why (#208). `main` on 4416b1c, five Hivemind runs of maps 1 to 3
+  with `"safe": 5000`, 25,521 ticks: never hurt us 13,543, no body wins 5,099, taken 3,969, no way 1,470, wanted but not
+  ordered 1,350, not seen 90, count used up 0. Against that base's average of 349,378, none in `src/`: pairs (one run;
+  only 2 ordered, both against a player) -7.2%, pairs with the count starting again (one run) -5.3%, the count alone
+  (three runs) -0.8%, one of them +14.3% against its own `main`: that was noise. The count was not used up in those 15
+  maps of `main`, but in one later duel of the same `src/` (map 1) for 941 of 2,446 ticks. On the wide `gcl` 2 maps
+  (starts 0, 3 and 7) the count alone and pairs were both exactly `main`. A second fighter in a wave: wide `gcl` 2, one
+  start, -0.2% with closed ticks 6,861 to 4,604.
 - Invader cores (#51, `--level 4 --cores 500`, 5,000 ticks, starts 0, 3 and 7): a neighbor is lost 1 to 52 ticks after its core comes, as one
   reserver only keeps the level, and once the core is dead we wait about as long again as it held the room. Two attackers
   per core and a reserver that takes the rest down with `attackController` gave +60.4% (error 2.5%). One attacker gave +51.1%.
