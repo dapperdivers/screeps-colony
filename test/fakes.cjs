@@ -5,7 +5,7 @@ const path = require('node:path');
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, OK: 0,
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, HARVEST_POWER: 2, OK: 0,
   ERR_NOT_IN_RANGE: -9, FIND_MY_SPAWNS: 'spawns', FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   FIND_HOSTILE_STRUCTURES: 'theirs', FIND_HOSTILE_CONSTRUCTION_SITES: 'theirSites',
@@ -111,10 +111,11 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
 }
 
 // A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container, or the site of one, at 9,10.
-function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000 } = {}) {
+function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000, rooms = 2 } = {}) {
   const did = [];
   const source = { id: 'source', energy: left, pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
-  globalThis.Game = { getObjectById: () => source, time: ++tick, map: { describeExits: () => ({}) } };
+  const owned = Object.fromEntries(Array.from({ length: rooms }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
+  globalThis.Game = { getObjectById: () => source, rooms: owned, time: ++tick, map: { describeExits: () => ({}) } };
   const holder = { id: 'holder' };
   const placed = (o) => o && { ...o, pos: { ...o.pos, lookFor: () => (taken ? [holder] : []) } };
   economy.sourceContainer = () => placed(container);

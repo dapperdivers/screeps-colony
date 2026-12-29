@@ -6,6 +6,7 @@ const path = require('path');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
+const { watchActions } = require('./meter.cjs');
 const { fillStock, parseStock, wantStock, parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
 const { ROOM, addRival, startColony, stopColony } = require('./world.cjs');
 
@@ -388,6 +389,14 @@ async function main(args) {
     const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
     let objects = await read();
     const tracker = createTracker(objects, level !== null);
+    // Loaded here, because the server sets it up.
+    const { config } = require('@screeps/driver');
+    const charged = watchActions();
+    const readRoles = async (list) => charged.creeps(list.filter((o) => o.type === 'creep' && o.user === bot.id), JSON.parse((await bot.memory) || '{}'));
+    await readRoles(objects);
+    config.on('runnerLoopStage', (stage, result) => {
+      if (stage === 'saveResultStart') charged.count(result && result.intentsList);
+    });
     let last = null; // the snapshot the next window starts at
     if (every) console.log(WINDOW_HEADER);
     for (let i = 1; i <= ticks; i++) {
@@ -397,6 +406,7 @@ async function main(args) {
       objects = await read();
       const logs = busy.length ? await env.hmget(env.keys.ROOM_EVENT_LOG, busy) : [];
       tracker.tick(objects, logs.flatMap((log) => JSON.parse(log || '[]')));
+      if (i % 10 === 0) await readRoles(objects);
       if (every && (i % every === 0 || i === ticks)) {
         const now = tracker.snapshot();
         console.log(windowLine(between(last, now)));
@@ -405,6 +415,8 @@ async function main(args) {
     }
     const [{ terrain }] = await db['rooms.terrain'].find({ room: ROOM });
     console.log(report(tracker.summary(), terrain, errors));
+    // After the report, which is held to 80 lines.
+    console.log(charged.lines(ticks).join('\n'));
     return 0;
   } finally {
     stopColony(server);

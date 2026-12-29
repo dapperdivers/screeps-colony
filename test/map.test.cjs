@@ -223,8 +223,11 @@ test('the bench seeds are three fixed ones and one from the UTC date', () => {
   assert.deepEqual(seeds(new Date('2026-12-27T23:30:00-05:00')), ['1', '2', '3', '20261228']);
 });
 
+// The output of main() for the tests that don't read it. Never mock process.stdout: the test runner reports through it.
+const quiet = () => {};
+
 test('a map that crashes still gets a RESULT line, and the others run', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const started = [];
   const fakeSpawn = (cmd, args) => {
     const seed = args[args.indexOf('--map') + 1];
@@ -237,17 +240,17 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
     return child;
   };
 
-  assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
+  assert.equal(await main(100, ['bad', 'good'], fakeSpawn, undefined, undefined, out), 1);
   // The long run comes first, then the runs with GCL, the wide map 1, then the maps, two poor ones, one reserved, the contest, poor map 1 with GCL, two wide maps, the wide map 1 from level 7, the market, two levels on map 1, the stock, the cores, the raids and level 8.
   assert.deepEqual(started, ['1', '1', '20261228', '1', 'bad', 'good', '1', '2', '1', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', 'bad', 'good', '1']);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
-  assert.equal(await main(100, ['good'], fakeSpawn), 0);
+  assert.equal(await main(100, ['good'], fakeSpawn, undefined, undefined, out), 0);
 });
 
 test('a reserved poor run has its own heading, and says so when it crashes', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -256,13 +259,13 @@ test('a reserved poor run has its own heading, and says so when it crashes', asy
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 poor reserved\nRESULT {"seed":"1","poor":true,"reserved":true,"ticks":100,"pass":false,"crashed":true}\n'));
 });
 
 test('a level run that crashes says which level it was', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -271,13 +274,13 @@ test('a level run that crashes says which level it was', async (t) => {
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 level 5\nRESULT {"seed":"1","level":5,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
 test('a wide run has its own heading, and says it was wide when it crashes', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -286,13 +289,13 @@ test('a wide run has its own heading, and says it was wide when it crashes', asy
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 2 level 4 wide\nRESULT {"seed":"2","wide":true,"level":4,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
 test('the run with invader cores has its own heading, and says so when it crashes', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -301,13 +304,13 @@ test('the run with invader cores has its own heading, and says so when it crashe
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 level 4 cores\nRESULT {"seed":"1","cores":true,"coresFrom":500,"level":4,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
 test('the run with a stock has its own heading, and says so when it crashes', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -316,13 +319,13 @@ test('the run with a stock has its own heading, and says so when it crashes', as
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 level 6 stock GH\nRESULT {"seed":"1","level":6,"stock":"GH","ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
 test('the run with a market has its own heading, and says so when it crashes', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -331,13 +334,12 @@ test('the run with a market has its own heading, and says so when it crashes', a
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 level 6 market\nRESULT {"seed":"1","level":6,"market":true,"prices":{"GH":9.15},"book":1000,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
 test('the bench runs the long runs first, then the raid on every map at a fixed length, the wide maps 2 and 3 before them and level 8 last', async (t) => {
-  t.mock.method(process.stdout, 'write', () => true);
   const runs = [];
   const fakeSpawn = (cmd, args) => {
     runs.push(args.slice(1));
@@ -350,7 +352,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
   };
 
   assert.equal(RAID_TICKS, 2000);
-  assert.equal(await main(20000, ['1', '2'], fakeSpawn), 0);
+  assert.equal(await main(20000, ['1', '2'], fakeSpawn, undefined, undefined, quiet), 0);
   assert.deepEqual(runs, [
     // The long line: map 1 from level 1, three times as long, without --gcl. It takes longest, so it starts first.
     ['60000', '--map', '1'],
@@ -397,22 +399,22 @@ function fakeSim({ line = () => 'RESULT {"pass":true}\n', hangs = () => false, p
   return { sims, start };
 }
 
-const resultsOf = (write) => {
-  const lines = write.mock.calls.map((c) => String(c.arguments[0])).join('').split('\n');
+const resultsOf = (out) => {
+  const lines = out.mock.calls.map((c) => String(c.arguments[0])).join('').split('\n');
   return lines.filter((l) => l.startsWith('RESULT ')).map((l) => JSON.parse(l.slice(7)));
 };
 
 test('past the limit no run starts, the running ones are stopped, and every planned run has one RESULT line', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 3);
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   // The long run has printed its RESULT, the next half of one, the third nothing.
   const partial = (args) => (args[0] === '60000' ? 'RESULT {"seed":"1","pass":true,"energyAt":[5,7]}\n' : args.includes('--wide') ? 'tick 250: {}\nRESULT {"se' : '');
   const { sims, start } = fakeSim({ hangs: () => true, partial });
 
-  assert.equal(await main(20000, ['1', '2'], start, 20, 10000), 1);
+  assert.equal(await main(20000, ['1', '2'], start, 20, 10000, out), 1);
   assert.equal(sims.length, 3);
   assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
-  const results = resultsOf(write);
+  const results = resultsOf(out);
   // 21 runs and the line read off the long one.
   assert.equal(results.length, 22);
   assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
@@ -423,52 +425,50 @@ test('past the limit no run starts, the running ones are stopped, and every plan
 
 test('a long run that never ends gives a timedOut fromLong line without a score, and what is still there gets SIGKILL', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 2);
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const { sims, start } = fakeSim({ hangs: (args) => args[0] === '60000', dies: 'SIGKILL' });
 
-  assert.equal(await main(20000, ['1'], start, 200, 20), 1);
+  assert.equal(await main(20000, ['1'], start, 200, 20, out), 1);
   assert.deepEqual(sims[0].signals, ['SIGTERM', 'SIGKILL']);
   assert.ok(sims.slice(1).every((sim) => sim.signals.length === 0));
-  assert.deepEqual(resultsOf(write).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, timedOut: true });
+  assert.deepEqual(resultsOf(out).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, timedOut: true });
 });
 
 test('the limit is 50 minutes, and its timer does not outlast the runs', async (t) => {
   assert.equal(LIMIT_MS, 50 * 60 * 1000);
-  t.mock.method(process.stdout, 'write', () => true);
   const set = t.mock.method(global, 'setTimeout');
   const cleared = t.mock.method(global, 'clearTimeout');
   const { sims, start } = fakeSim();
-  assert.equal(await main(100, ['1'], start), 0);
+  assert.equal(await main(100, ['1'], start, undefined, undefined, quiet), 0);
   assert.ok(sims.every((sim) => sim.signals.length === 0));
   const call = set.mock.calls.find((c) => c.arguments[1] === LIMIT_MS);
   assert.ok(cleared.mock.calls.some((c) => c.arguments[0] === call.result));
 });
 
 test('the map 1 line has the score and level of the long run at those ticks', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const long = { seed: '1', pass: true, rcl: 6, energyAt: [11, 22, 33], levelAt: { 2: 200, 3: 900, 4: 20000, 5: 20010 }, roomsAt: { W1N0: 30000 } };
   const { sims, start } = fakeSim({ line: (args) => `RESULT ${JSON.stringify(args[0] === '60000' ? long : { pass: true })}\n` });
 
-  assert.equal(await main(20000, ['1'], start), 0);
+  assert.equal(await main(20000, ['1'], start, undefined, undefined, out), 0);
   assert.ok(!sims.some((sim) => sim.args.join(' ') === '20000 --map 1'));
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1\nRESULT {"seed":"1","ticks":20000,"fromLong":true,"controllerEnergy":22,"rcl":4,"levelAt":{"2":200,"3":900,"4":20000},"pass":true}\n'));
 });
 
 test('the map 1 line is a crashed line when the long run crashed', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const { start } = fakeSim({ line: (args) => (args[0] === '60000' ? '' : 'RESULT {"pass":true}\n') });
 
-  assert.equal(await main(20000, ['1'], start), 1);
-  assert.deepEqual(resultsOf(write).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, crashed: true });
+  assert.equal(await main(20000, ['1'], start, undefined, undefined, out), 1);
+  assert.deepEqual(resultsOf(out).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, crashed: true });
 });
 
 test('map 1 is played when the long run can have no energyAt entry for its ticks', async (t) => {
-  t.mock.method(process.stdout, 'write', () => true);
   // Not a whole 10,000, or a long run too short for a curve.
   for (const ticks of [15000, 100]) {
     const { sims, start } = fakeSim();
-    assert.equal(await main(ticks, ['1'], start), 0);
+    assert.equal(await main(ticks, ['1'], start, undefined, undefined, quiet), 0);
     assert.equal(sims.filter((sim) => sim.args.join(' ') === `${ticks} --map 1`).length, 1);
     // The wide map 1 line plays as many.
     assert.ok(sims.some((sim) => sim.args.join(' ') === `${ticks} --map 1 --level 4 --wide`));
@@ -477,7 +477,7 @@ test('map 1 is played when the long run can have no energyAt entry for its ticks
 
 test('the long line has its own heading and mark, three times the ticks, also when it crashes', async (t) => {
   for (const crashes of [false, true]) {
-    const write = t.mock.method(process.stdout, 'write', () => true);
+    const out = t.mock.fn();
     const fakeSpawn = (cmd, args) => {
       const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
       setImmediate(() => {
@@ -486,17 +486,16 @@ test('the long line has its own heading and mark, three times the ticks, also wh
       });
       return child;
     };
-    assert.equal(await main(100, ['2'], fakeSpawn), crashes ? 1 : 0);
-    const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-    write.mock.restore();
-    assert.ok(printed.includes(crashes ? 'map 1 long\nRESULT {"seed":"1","long":true,"ticks":300,"pass":false,"crashed":true}\n' : 'map 1 long\nRESULT {"long":true,"pass":true}\n'));
+    assert.equal(await main(100, ['2'], fakeSpawn, undefined, undefined, out), crashes ? 1 : 0);
+    const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
+        assert.ok(printed.includes(crashes ? 'map 1 long\nRESULT {"seed":"1","long":true,"ticks":300,"pass":false,"crashed":true}\n' : 'map 1 long\nRESULT {"long":true,"pass":true}\n'));
     assert.equal(printed.match(/"long":true/g).length, 1);
   }
 });
 
 test('the rich map is marked in its RESULT line, also when it crashes, and today\'s run of the same map is not', async (t) => {
   for (const crashes of [false, true]) {
-    const write = t.mock.method(process.stdout, 'write', () => true);
+    const out = t.mock.fn();
     const fakeSpawn = (cmd, args) => {
       const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
       setImmediate(() => {
@@ -505,10 +504,9 @@ test('the rich map is marked in its RESULT line, also when it crashes, and today
       });
       return child;
     };
-    assert.equal(await main(100, ['20261228'], fakeSpawn), crashes ? 1 : 0);
-    const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-    write.mock.restore();
-    const rest = crashes ? '"ticks":100,"pass":false,"crashed":true' : '"pass":true';
+    assert.equal(await main(100, ['20261228'], fakeSpawn, undefined, undefined, out), crashes ? 1 : 0);
+    const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
+        const rest = crashes ? '"ticks":100,"pass":false,"crashed":true' : '"pass":true';
     assert.ok(printed.includes(`map 20261228\nRESULT {"seed":"20261228",${rest}}\n`));
     // One rich line, the one from level 4 with GCL.
     assert.equal(printed.match(/"rich":true/g).length, 1);
@@ -517,7 +515,7 @@ test('the rich map is marked in its RESULT line, also when it crashes, and today
 });
 
 test('the run with GCL has its own heading, and says so when it crashes', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
@@ -526,13 +524,13 @@ test('the run with GCL has its own heading, and says so when it crashes', async 
     });
     return child;
   };
-  assert.equal(await main(100, ['1'], fakeSpawn), 1);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 level 4 wide gcl 2\nRESULT {"seed":"1","wide":true,"level":4,"gcl":2,"ticks":100,"pass":false,"crashed":true}\n'));
 });
 
 test('a failed raid makes the bench exit 1, after every run has finished', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   let finished = 0;
   const fakeSpawn = (cmd, args) => {
     const raid = args.includes('raid');
@@ -545,17 +543,16 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
     return child;
   };
 
-  assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn), 1);
+  assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
   assert.equal(finished, 23);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?)?\n/g).length, 24); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
 test('the queue has none of the four lines that never moved alone, and the wide maps 2 and 3 come before every raid', async (t) => {
-  t.mock.method(process.stdout, 'write', () => true);
   const { sims, start } = fakeSim();
-  assert.equal(await main(20000, seeds(), start), 0);
+  assert.equal(await main(20000, seeds(), start, undefined, undefined, quiet), 0);
   const runs = sims.map((sim) => sim.args.join(' '));
   // The rich map with one room, poor map 3 alone and reserved, and map 1 from level 4.
   for (const gone of ['20000 --map 20261228', '20000 --map 3 --poor', '20000 --map 3 --poor --reserved', '5000 --map 1 --level 4']) assert.ok(!runs.includes(gone), gone);
@@ -568,13 +565,13 @@ test('the queue has none of the four lines that never moved alone, and the wide 
 
 test('the summary line comes once, last, and names the runs never started and those stopped', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 2);
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   // The long run hangs without a line; the other core plays one run that has its seconds, then hangs on the next.
   const { sims, start } = fakeSim({ line: () => 'RESULT {"pass":true,"seconds":1000}\n', hangs: (args) => args[0] === '60000' || args.includes('20261228') });
 
-  assert.equal(await main(20000, ['1'], start, 100, 1000), 1);
+  assert.equal(await main(20000, ['1'], start, 100, 1000, out), 1);
   assert.equal(sims.length, 3);
-  const printed = write.mock.calls.map((c) => String(c.arguments[0]));
+  const printed = out.mock.calls.map((c) => String(c.arguments[0]));
   const lines = printed.join('').split('\n');
   assert.equal(lines.filter((l) => l.startsWith('benchmark seconds')).length, 1);
   assert.equal(printed.at(-1), `${lines.at(-2)}\n`);
@@ -584,14 +581,14 @@ test('the summary line comes once, last, and names the runs never started and th
   assert.equal(stopped, 'map 1 long, map 20261228 level 4 rich gcl 2');
   assert.ok(never.startsWith('map 1 level 4 wide, map 1 poor, ') && never.endsWith(', map 1 raid, map 1 level 8'), never);
   // Still one RESULT line per planned run, and the one read off the long run.
-  assert.equal(never.split(', ').length + 3 + 1, resultsOf(write).length);
+  assert.equal(never.split(', ').length + 3 + 1, resultsOf(out).length);
 });
 
 test('the summary line says none when every run ended in time', async (t) => {
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const out = t.mock.fn();
   const { start } = fakeSim();
-  assert.equal(await main(100, ['1'], start), 0);
-  assert.match(write.mock.calls.at(-1).arguments[0], /^benchmark seconds: \d+ summed over all runs, \d+ at once; limit 3000, took \d+; never started: none; stopped: none\n$/);
+  assert.equal(await main(100, ['1'], start, undefined, undefined, out), 0);
+  assert.match(out.mock.calls.at(-1).arguments[0], /^benchmark seconds: \d+ summed over all runs, \d+ at once; limit 3000, took \d+; never started: none; stopped: none\n$/);
 });
 
 test('a poor map is the same for the same seed', () => {

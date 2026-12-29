@@ -228,7 +228,7 @@ async function main() {
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1 });
+    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl) });
     const started = Date.now();
     const cutBefore = bucket.cutTicks; // the warm-up's don't count
     for (let i = 1; i <= ticks; i++) {

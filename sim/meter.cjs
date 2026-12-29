@@ -13,12 +13,74 @@ const path = require('node:path');
  */
 function countActions(intentsList, only) {
   let count = 0;
-  for (const intents of Object.values(intentsList || {})) {
+  eachAction(intentsList, (id, name, n) => {
+    if (!only || name === only) count += n;
+  });
+  return count;
+}
+
+/**
+ * Calls `found` with the object id, name and number of every intent that the engine charges for.
+ * @param {Object<string, Object<string, any>> | undefined} intentsList
+ * @param {(id: string, name: string, n: number) => void} found
+ */
+function eachAction(intentsList, found) {
+  for (const [id, intents] of Object.entries(intentsList || {})) {
     for (const [name, value] of Object.entries(intents)) {
-      if (only ? name === only : !FREE.includes(name)) count += Array.isArray(value) ? value.length : 1;
+      if (!FREE.includes(name)) found(id, name, Array.isArray(value) ? value.length : 1);
     }
   }
-  return count;
+}
+
+const TOP_ROLES = 5; // as many as `actionsByRole` of a RESULT line has: the Benchmark's notices have little room
+
+/**
+ * Who the actions are charged to. Intents name objects by id, so call `count` with every intentsList, and `creeps` with
+ * the colony's creeps and Memory now and then: a creep that died keeps its role. Roles are looked up only at the end.
+ * A creep without a role is `unknown`, and what is no creep (spawns, towers, links, the room) is `other`.
+ */
+function watchActions() {
+  const byId = new Map(); // id -> { intent name: count }
+  const roles = new Map(); // creep id -> role
+  // { role: { intent name: count } }, for all of the run.
+  const byRole = () => {
+    const sums = {};
+    for (const [id, actions] of byId) {
+      const sum = (sums[roles.get(id) || 'other'] ||= {});
+      for (const [name, n] of Object.entries(actions)) sum[name] = (sum[name] || 0) + n;
+    }
+    return sums;
+  };
+  const total = (actions) => Object.values(actions).reduce((a, b) => a + b, 0);
+  const largest = () => Object.entries(byRole()).map(([role, actions]) => ({ role, total: total(actions), actions })).sort((a, b) => b.total - a.total);
+  return {
+    count(intentsList) {
+      eachAction(intentsList, (id, name, n) => {
+        const actions = byId.get(id) || {};
+        byId.set(id, actions);
+        actions[name] = (actions[name] || 0) + n;
+      });
+    },
+    creeps(creeps, { creeps: memory = {} } = {}) {
+      for (const { _id, name } of creeps) {
+        const role = memory[name]?.role;
+        if (role || !roles.has(_id)) roles.set(_id, role || 'unknown');
+      }
+    },
+    /** Actions per tick of the five largest roles, largest first, without `other`. @param {number} ticks */
+    top: (ticks) => Object.fromEntries(largest().filter(({ role }) => role !== 'other').slice(0, TOP_ROLES)
+      .map((r) => [r.role, Number((r.total / ticks).toFixed(2))])),
+    /** A table of every role's actions per tick, split by intent. @param {number} ticks */
+    lines(ticks) {
+      const rows = largest();
+      const per = (n) => (n / ticks).toFixed(3);
+      return [
+        'Actions per tick by role',
+        ...rows.map((r) => `  ${r.role.padEnd(16)}${per(r.total).padStart(8)}  ${Object.entries(r.actions).sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name} ${per(n)}`).join(', ')}`),
+        `  ${'actions per tick'.padEnd(16)}${per(rows.reduce((sum, r) => sum + r.total, 0)).padStart(8)}`,
+      ];
+    },
+  };
 }
 
 const ACTION_CPU = 0.2; // what the engine charges for each action
@@ -377,13 +439,18 @@ function watchSpawn(home, known) {
  * Starts measuring. Call it after the server has started and after any warm-up, then `tick` after every tick with
  * Memory, and with `sample` for the ticks whose CPU goes into the mean. `home` is the room whose spawn is measured.
  * `neighbors` are its neighbor rooms, whose controllers are read every `every` ticks for `held`. The colony's own
- * controllers are read every 10th tick, in all rooms, for `levelAt` and `roomsAt`.
+ * controllers are read every 10th tick, in all rooms, for `levelAt` and `roomsAt`. With `byRole` the result also has
+ * `actionsByRole`.
  */
-async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}) {
+async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
   const own = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'controller' }, { user: bot.id }] });
+  const ownCreeps = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
+  const charged = watchActions();
+  // Those of a warm-up, which may die before the first sample.
+  charged.creeps(await ownCreeps(), atStart);
   const growth = watchGrowth(home, await own());
   const remote = watchRemote(atStart);
   const held = watchHeld(neighbors, bot.id);
@@ -400,6 +467,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
     if (stage !== 'saveResultStart') return;
     actions += countActions(result && result.intentsList);
     moves += countActions(result && result.intentsList, 'move');
+    charged.count(result && result.intentsList);
   });
   return {
     async tick(memory, sample) {
@@ -411,7 +479,8 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
       }
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
-        const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
+        const creeps = await ownCreeps();
+        charged.creeps(creeps, memory);
         const spawns = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'spawn' }, { user: bot.id }, { room: home }] });
         spawn.read(memory, creeps, spawns.length);
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
@@ -425,6 +494,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
     result: () => ({
       actionsPerTick: Number((actions / ticks).toFixed(3)),
       movesPerTick: Number((moves / ticks).toFixed(3)),
+      ...(byRole && { actionsByRole: charged.top(ticks) }),
       cpuMean: Number((cpu.reduce((a, b) => a + b, 0) / (cpu.length || 1)).toFixed(2)),
       bucketMin: Math.floor(bucketMin),
       lowBucketTicks,
@@ -437,4 +507,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
   };
 }
 
-module.exports = { CURVE_EVERY, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchFighters, watchGrowth, watchHeld, watchOrders, watchReasons, watchRemote, watchSpawn };
+module.exports = { CURVE_EVERY, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchFighters, watchGrowth, watchHeld, watchOrders, watchReasons, watchRemote, watchSpawn };

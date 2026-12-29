@@ -292,6 +292,7 @@ test('another base, level, wide, list of starts or simulator gets its own branch
 
 test('a duel never plays alone, and lab.json wins over the rule', () => {
   assert.equal(playsAlone({ scenario: 'duel', bot: 'hivemind' }), false);
+  assert.equal(playsAlone({ scenario: 'duel', bot: 'hivemind', starts: [0, 3, 7] }), false);
   assert.equal(playsAlone({ starts: [0, 3, 7] }), true);
   // With one start a job is not much shorter alone, and main would cost three more.
   assert.equal(playsAlone({}), false);
@@ -349,6 +350,15 @@ test('separate notices joined equal what a joint run says', () => {
   assert.equal(join(half.variant, half.main).lab.change, -0.1);
   const siege = bothWays([[100000, 120000]], { scenario: 'siege', mainPass: false });
   assert.match(table([{ name: 'a', ...join(siege.variant, siege.main) }]), /main failed the siege too on map 1/);
+});
+
+test('a variant played alone is healthy only when every map passed, and its raid too', () => {
+  for (const flag of ['pass', 'raid']) {
+    const { variant, main } = bothWays([[100000, 110000], [100000, 110000]]);
+    assert.equal(join(variant, main).lab.healthy, true);
+    variant.lab.maps[1][flag] = false;
+    assert.equal(join(variant, main).lab.healthy, false, flag);
+  }
 });
 
 test('with main missing, under way or failed there is no change and no yes', () => {
@@ -415,6 +425,10 @@ test('--wait counts from the first map job of what is not finished, and three ho
   assert.match(waitState([alone], new Map([['m', running(now)]]), now + WAIT_MS, now), /60 minutes/);
   assert.equal(waitState([alone], none, now, now), 'finished');
   assert.equal(waitState([alone], new Map([['m', done]]), now, now), 'finished');
+  // A variant that ended without a result has nothing to join, so main is not waited for.
+  for (const state of ['cancelled', 'finished without a result: read its check runs', 'stopped']) {
+    assert.equal(waitState([{ ...alone, state }], new Map([['m', running(now)]]), now, now), 'finished', state);
+  }
   // A finished main started long ago says nothing about the wait.
   assert.equal(waitState([{ ...running(), alone: true, main: 'm' }], new Map([['m', done]]), now, now), 'wait');
 });
