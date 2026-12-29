@@ -195,8 +195,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   extensions are still being built beat waiting for them on map 1 (#33).
 - From level 4 the rooms behind the neighbors are mined too (#85): +4% at 20,000 ticks on `--wide`. Putting the neighbors
   and their reservations first lost in the lab then, and so did stopping while 1,000 waits at the controller. Since #196
-  a neighbor is reserved as soon as its own sources are staffed: a spawn that is always busy never got to it (+4% on the
-  wide maps, level 4; ordering crews by energy per body part on top lost 1%). A limit of 8 sources
+  a neighbor is reserved as soon as its own sources are staffed: a spawn that is always busy never got to it (+4.2% on the
+  wide maps from level 4, one start; ordering crews by energy per body part scored less). A limit of 8 sources
   in all won at 5,000 ticks and lost at 20,000 (-0.4%): judge stop rules on the long run.
 - On the poor maps (#99) the rooms behind the neighbors opening at level 3 gave +12.9%. Reserving from 650 capacity gave
   +1.7% on maps 1 to 3. Seven extensions beside poor neighbors gave +13.7% on the poor maps (everywhere: -4.8% on 1 to
@@ -294,8 +294,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   rooms from `hostile` in `Memory.remote`, never from the invader.
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
   lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps. Not in a grown home
-  that mines behind its neighbors, where the spawn is the limit (#196): +6.9% on the wide maps with the rule above, while
-  none anywhere lost 3.2% on the normal maps, and none while another source lacked a miner lost 0.4% on the poor ones.
+  that orders for sources behind its neighbors, where the spawn is the limit (#196): with the rule above +8.6% on the wide
+  maps (starts 0, 3 and 7), while none anywhere lost 3.2% on the normal maps, and none while another source lacked a miner
+  lost 0.4% on the poor ones. A highway behind a neighbor has no source: counting it cost 1.0% on the normal maps.
 - A waiting remote hauler just inside an exit can lock the room, and one on the route's last tile keeps the miner 2 tiles
   from its source (#130). Shipped: hauler swaps near exits, also with an empty one bound for another source, and a miner
   takes any free tile at its source only when the route's last tile is taken. Means of starts 0, 3 and 7 ticks late:
