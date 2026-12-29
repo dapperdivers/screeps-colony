@@ -310,7 +310,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   map 1: `GH` 9.15 185,287, `GH` 5 197,583, `XGH2O` 18.57 182,496 before #186 and 187,652 since.
 - The income that counts is the median of the last three checks (of two, the higher; #186), so one poor stretch doesn't
   stop the boost. Level 6, 5,000 ticks, map 1: the higher of the last two, the last income from before the lab stood and
-  counting every load to the terminal all scored the same as the median or as `main`. At `GH` 9.15 the median is `main`.
+  counting every load to the terminal all scored the same as the median or as `main`. At `GH` 9.15 the median is `main` on
+  map 1 and +3.4% on maps 2 and 3; `XGH2O` on maps 2 and 3 is the same as `main`.
 - Tried for #186, not in `src/`: two bad checks before the buying stops (same score; a real fall then takes 4,000 ticks);
   no rest for the terminal's energy while lab and terminal hold under 360 compound (`GH` 9.15: map 1 +0.9%, maps 2 and 3
   +4.3%, `compoundUsed` 2,190 to 3,270 on map 1; `XGH2O` 18.57: map 1 186,828, maps 2 and 3 -2%); unboosting a dying
