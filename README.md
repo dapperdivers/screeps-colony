@@ -55,16 +55,17 @@ runs in the order of the paragraphs below, the long ones first, and prints each 
 The first is map 1 from level 1, three times as many ticks (60,000; `npm run bench <ticks>` plays three times those), without
 `--gcl`, with `"long":true` and a `map 1 long` heading: levels 5 and 6 and a second room should come in it without help.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. The next is map 20261228 `--level 4 --gcl 2`, with
-`"rich":true` and `"gcl":2` and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then come the maps from level 1, and seeds 1, 2 and 3 with
+`"rich":true` and `"gcl":2` and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then come the maps from level 1, the market line (below; the slowest short run, so it starts early), and seeds 1, 2 and 3 with
 `--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. The
 same three play again with `--reserved`, with `"reserved":true` too and a `map <seed> poor reserved` heading.
-Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
+Then comes map 1 `--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195), and seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines,
 one from level 6 with `--stock GH`, with `"stock":"GH"` too and a `map 1 level 6 stock GH` heading,
-one from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` too and a `map 1 level 6 market` heading,
 and one from level 4 with `--cores 500`, with `"cores":true` too and a `map 1 level 4 cores` heading.
 Last is the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
 `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
+The market line is map 1 `--level 6 --market GH=9.15 --book 1000`, 5,000 ticks, with `"market":true` and `"level":6` and a
+`map 1 level 6 market` heading.
 Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--contest 6700`, with `"contest":6700` and
 `"rivalFrom"` in its `RESULT` line.
 After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
@@ -163,8 +164,8 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
 - `cutTicks`: ticks of the run that the engine cut because their time ran out, so `Memory.stats` was not written. A run
   with one fails (`tick cut off`).
-- `spawnBusy`: the share of ticks in which the home spawn was making a creep, 0 to 1. `spawnParts`: the body parts it
-  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333. Both come from the
+- `spawnBusy`: the share of their time in which the home spawns were making a creep, the mean over them, 0 to 1. `spawnParts`: the body parts it
+  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333, two twice that. Both come from the
   creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
   `remoteHauler` in all parts.
 - `remoteRaids` and `closedTicks`: how often a neighbor room became closed to the colony because of armed hostiles, and

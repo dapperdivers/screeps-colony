@@ -29,7 +29,7 @@ how other bots play: measure before you build on it, and correct this table when
 | 4 | 405,000 | 1,300 | 20 extensions, storage | A store of energy, so income and spending stop depending on each other; reserving neighbors |
 | 5 | 1,215,000 | 1,800 | 30 extensions, 2 towers, 2 links | Links carry energy without creeps: fewer haulers, less CPU |
 | 6 | 3,645,000 | 2,300 | 40 extensions, 3 links, extractor, terminal, 3 labs | Boosted upgraders: a full terminal and one lab gave +77% with `XGH2O` in 5,000 ticks (#181). The compound is bought, so `src/market.js` builds them only when it pays |
-| 7 | 10,935,000 | 5,600 | 50 extensions of 100 each, 2 spawns, 3 towers, 4 links, 6 labs, factory | Much bigger creeps and twice the spawning: fewer, larger creeps for the same work |
+| 7 | 10,935,000 | 5,600 | 50 extensions of 100 each, 2 spawns, 3 towers, 4 links, 6 labs, factory | Much bigger creeps and twice the spawning: fewer, larger creeps for the same work. `src/` builds the second spawn: one is the limit beside wide maps (#195) |
 | 8 | none | 12,900 | 60 extensions of 200 each, 3 spawns, 6 towers, 6 links, 10 labs, observer, power spawn, nuker | Upgrading is capped at 15 energy per tick, so energy goes to other rooms, the market and power |
 
 Ramparts hold 300,000 hits at level 2, 1 million at 3, 3 million at 4, 10 million at 5 and up to 300 million at 8.
