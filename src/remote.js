@@ -6,7 +6,8 @@
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route. A young home gets a lead over a grown one that
 // mines rooms behind its neighbors, and so has something else to do.
-// Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
+// Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
+// The rooms behind the neighbors are reserved last, once every source is staffed.
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
@@ -739,7 +740,8 @@ function gain(sources, toController) {
 const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
 // What to order when the home room wants nothing. The rooms behind the neighbors take their turn by distance, like any
-// other: putting the neighbors and their reservations first was slower in the lab.
+// other. A neighbor's first reserver comes as soon as its own sources are staffed: waiting until every source was, a busy
+// spawn never sent one (#196).
 /**
  * @param {ReturnType<typeof survey>} remote
  * @param {number} capacity
