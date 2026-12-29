@@ -37,7 +37,7 @@ const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
 /** @type {BodyPartConstant[]} */
 const SMALL_MINER_BODY = [WORK, WORK, MOVE];
 // CARRY parts at most with which a miner keeps energy off the ground until a hauler comes. None where the spawn is the
-// limit: in a grown home while it orders for the rooms behind its neighbors.
+// limit: in a grown home that orders for sources in the rooms behind its neighbors.
 const HOLD = 8;
 const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
@@ -789,7 +789,7 @@ function nextCreep(remote, capacity) {
   if (thin) return { role: 'reserver', room: thin.room, body: reserver };
   const spare = spread();
   // A grown home that mines behind its neighbors has a busy spawn: its miners get no spare CARRY.
-  const limited = remote.further && remote.grown;
+  const limited = remote.grown && sources.some((s) => remote.far.has(s.room));
   // One more room at a time, because its bigger creeps have to be paid for before they pay back.
   const starts = capacity >= RESERVE_CAPACITY && !reservations.some((r) => r.starting);
   const startable = starts ? reservations.filter((r) => !r.active && r.allowed) : [];

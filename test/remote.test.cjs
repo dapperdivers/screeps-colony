@@ -1550,6 +1550,8 @@ test('a miner gets no spare CARRY in a grown home while it orders for the rooms 
   assert.equal(carry(4, farRecord(), 5000), 0);
   assert.equal(carry(4, farRecord(), 4999), 8);
   assert.equal(carry(4, null, 5000), 8);
+  // A room behind a neighbor without a source, a highway, takes no spawn time.
+  assert.equal(carry(4, farRecord({ sources: {} }), 5000), 8);
   for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 5000, capacity), 0);
 });
 
