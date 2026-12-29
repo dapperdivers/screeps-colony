@@ -22,6 +22,10 @@ const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
+// A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
+const HELP_BUCKET = 10000;
+const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
+const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -784,11 +788,8 @@ function nextCreep(remote, capacity) {
       const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
       return { role: 'remoteMiner', room, source: id, body: holding(reserved ? RESERVED_MINER_BODY : small, capacity) };
     }
-    const missing = economy.carryNeeded(distance, rate) - carry;
-    if (missing > 0) {
-      const size = reserved ? Math.max(MIN_HAULER, missing) : missing;
-      return { role: 'remoteHauler', room, source: id, body: economy.haulerBody(capacity, size) };
-    }
+    const body = haulerFor(capacity, distance, rate, carry);
+    if (body) return { role: 'remoteHauler', room, source: id, body };
   }
   // Everything is staffed. One more room at a time, because its bigger creeps have to be paid for before they pay back.
   if (capacity < RESERVE_CAPACITY || reservations.some((r) => r.starting)) return null;
@@ -800,6 +801,47 @@ function nextCreep(remote, capacity) {
   }
   const given = startable.find((r) => r.given);
   return given ? { role: 'reserver', room: given.room, body: reserver } : null;
+}
+
+// The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so beside a
+// hauler that is there a small leftover stays unserved.
+/**
+ * @param {number} capacity of the home whose spawn builds it
+ * @param {number} distance
+ * @param {number} rate
+ * @param {number} carry CARRY parts the source's haulers have
+ */
+function haulerFor(capacity, distance, rate, carry) {
+  const missing = economy.carryNeeded(distance, rate) - carry;
+  if (missing <= 0 || (carry > 0 && missing <= LEFTOVER)) return null;
+  return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
+}
+
+// What a young home with nothing to order for itself orders for another one, whose spawns are all busy: a hauler for the
+// nearest source there that lacks one. A miner would come too late from here. The cheap checks come first, as survey() of
+// the other home costs CPU. A creep ordered this tick is in Game.creeps with its body and memory, so whichever of the two
+// homes runs second counts the other's order.
+/**
+ * @param {Room} room
+ * @returns {{ role: string, body: BodyPartConstant[], room: string, source: Id<Source>, home: string } | null}
+ */
+function help(room) {
+  const capacity = room.energyCapacityAvailable;
+  if (room.controller.level >= GROWN_LEVEL || capacity < HELP_CAPACITY || room.energyAvailable < capacity) return null;
+  if (situation.read(room).bucket < HELP_BUCKET || !open(room) || !growing(room)) return null;
+  for (const home of Object.keys(Memory.remote)) {
+    if (home === room.name || !owned(home)) continue;
+    const spawns = Game.rooms[home].find(FIND_MY_SPAWNS);
+    if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
+    const abroad = survey(Game.rooms[home]);
+    if (!abroad.open) continue;
+    for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
+      if (miners === 0 || (abroad.far.has(name) && !abroad.further)) continue;
+      const body = haulerFor(capacity, distance, rate, carry);
+      if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
+    }
+  }
+  return null;
 }
 
 // The miner's body with as many CARRY as the capacity still allows. Empty ones weigh nothing on the way.
@@ -1196,5 +1238,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing,
+  ROLES, run, survey, nextCreep, help, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing,
 };

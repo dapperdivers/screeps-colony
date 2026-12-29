@@ -339,3 +339,22 @@ test('with no creeps, or no miner or hauler, home comes first whatever the other
     t.mock.restoreAll();
   }
 });
+
+const hauler = { role: 'remoteHauler', body: ['carry', 'move'], room: 'EAST', source: 's', home: 'OTHER' };
+
+test('a spawn with nothing to order builds a hauler for another home, which the creep belongs to', (t) => {
+  const asked = t.mock.method(remote, 'help', () => hauler);
+  const idle = colony({ places: 1, upgraders: 1, upgraderWork: 10 });
+  assert.deepEqual(spawned(t, idle), [{ role: 'remoteHauler', working: false, source: 's', home: 'OTHER', room: 'EAST' }]);
+  assert.equal(asked.mock.callCount(), 1);
+});
+
+test('nothing is built for another home while the spawn wants something, also what it cannot pay for yet', (t) => {
+  const asked = t.mock.method(remote, 'help', () => hauler);
+  const idle = colony({ places: 1, upgraders: 1, upgraderWork: 10 });
+  assert.deepEqual(spawned(t, idle, { away: reserver, affordable: false }).map((m) => m.role), ['reserver']);
+  t.mock.restoreAll();
+  t.mock.method(remote, 'help', () => hauler);
+  assert.deepEqual(spawned(t, colony({ upgraders: 0 }), { affordable: false }).map((m) => m.role), ['upgrader']);
+  assert.equal(asked.mock.callCount(), 0);
+});

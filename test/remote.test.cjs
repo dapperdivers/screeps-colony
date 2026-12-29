@@ -220,12 +220,12 @@ test('the miner comes first, then haulers for 5 energy per tick over the round t
   // 5 * (2 * 60 + 4) / 50 = 12.4, so 13 CARRY.
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 13);
   assert.equal(next(550).body.length, 10);
-  add('remoteHauler', { body: body(['carry', 12], ['move', 12]) });
-  assert.deepEqual(next(), { role: 'remoteHauler', room: 'EAST', source: 's', body: ['carry', 'move'] });
+  add('remoteHauler', { body: body(['carry', 10], ['move', 10]) });
+  assert.deepEqual(next(), { role: 'remoteHauler', room: 'EAST', source: 's', body: ['carry', 'carry', 'carry', 'move', 'move', 'move'] });
   add('remoteHauler', { body: body(['carry', 1], ['move', 1]) });
   assert.equal(next(), null);
   rooms.EAST.sources.s.distance = 80;
-  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 4);
+  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 6);
 });
 
 test('the nearest source comes first', () => {
@@ -557,10 +557,10 @@ test('a reserved source is planned with 10 energy per tick, and with 5 again whe
   assert.deepEqual(next(800).body, [...new Array(5).fill('work'), 'move', 'move', 'move', 'carry', 'carry', 'carry']);
   add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 12);
-  add('remoteHauler', { body: body(['carry', 11], ['move', 11]) });
-  assert.equal(next(800).body.length, 10); // one CARRY is missing, but no creep is that small
+  add('remoteHauler', { body: body(['carry', 9], ['move', 9]) });
+  assert.equal(next(800).body.length, 10); // three CARRY are missing, but no creep is that small
   assert.equal(next(550), null); // cannot pay for the bigger miner
-  add('remoteHauler', { body: body(['carry', 1], ['move', 1]) });
+  add('remoteHauler', { body: body(['carry', 3], ['move', 3]) });
   assert.equal(remote.survey(home(800)).sources[0].income, 10);
   rooms.EAST.reserved = 1000;
   assert.equal(remote.survey(home(800)).sources[0].rate, 5);
@@ -2001,4 +2001,69 @@ test('a core does not change what the colony thinks of its neighbors', () => {
   assert.equal(poor(), false);
   cored({ controller: held(500) });
   assert.equal(poor(), true);
+});
+
+test('a source with a hauler gets no second one for 1 or 2 missing CARRY, one without gets one however little it needs', () => {
+  world();
+  add('remoteMiner');
+  const hauled = add('remoteHauler'); // 13 CARRY is the whole need
+  const short = (by) => (hauled.body = body(['carry', 13 - by], ['move', 13 - by]));
+  for (const by of [1, 2]) {
+    short(by);
+    assert.equal(next(5600), null);
+  }
+  short(3);
+  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 3);
+  delete creeps[Object.keys(creeps)[1]];
+  // 2 tiles need 1 CARRY, 20 tiles 5: nothing is there, so both are served.
+  for (const [distance, carry] of [[2, 1], [20, 5]]) {
+    rooms.EAST.sources.s.distance = distance;
+    assert.equal(next(5600).body.filter((p) => p === 'carry').length, carry);
+  }
+});
+
+// HOME, grown and with a busy spawn, mines EAST. YOUNG has a full spawn and nothing to do.
+function helping({ level = 2, energy = 550, capacity = 550, bucket = 10000, spawns = [{ spawning: {} }], miner = true } = {}) {
+  world();
+  Game.cpu.bucket = bucket;
+  const grown = { ...home(800, 4), controller: { level: 4, my: true, safeMode: 1000 }, find: (what) => (what === 'spawns' ? spawns : []) };
+  const young = { name: 'YOUNG', energyCapacityAvailable: capacity, energyAvailable: energy, controller: { level, my: true }, find: (what) => (what === 'spawns' ? [{}] : []) };
+  Object.assign(Game.rooms, { HOME: grown, YOUNG: young });
+  if (miner) add('remoteMiner');
+  return { grown, young };
+}
+
+test('a young home with a full spawn builds a hauler for another home whose spawns are all busy', () => {
+  const { young } = helping();
+  assert.deepEqual(remote.help(young), {
+    role: 'remoteHauler', room: 'EAST', source: 's', home: 'HOME', body: economy.haulerBody(550, 13),
+  });
+});
+
+test('nobody is helped by a grown, unfilled or small home, at a bucket that is not full, or while it has a free spawn', () => {
+  for (const over of [
+    { level: 4 },
+    { energy: 549 },
+    { capacity: 250, energy: 250 },
+    { bucket: 9999 },
+    { spawns: [{ spawning: null }] },
+    { spawns: [{ spawning: {} }, { spawning: null }] },
+    { spawns: [] },
+    { miner: false },
+  ]) {
+    assert.equal(remote.help(helping(over).young), null, JSON.stringify(over));
+  }
+});
+
+// A creep ordered this tick is in Game.creeps at once, spawning, with its body and memory; spawn.spawning is not set yet.
+test('the two homes do not order the same hauler, whichever runs first', () => {
+  let rooms = helping();
+  add('remoteHauler', { spawning: true, ticksToLive: 1500 });
+  assert.equal(remote.help(rooms.young), null);
+
+  rooms = helping();
+  Memory.remote.HOME.EAST.sources.s.distance = 20; // 5 CARRY, what one hauler of the young home has
+  const order = remote.help(rooms.young);
+  add('remoteHauler', { spawning: true, ticksToLive: 1500, body: order.body.map((type) => ({ type, hits: 100 })) });
+  assert.equal(remote.nextCreep(remote.survey(rooms.grown), 800), null);
 });
