@@ -6,7 +6,8 @@
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
 // A room that two homes could mine belongs to the one with the shorter route. A young home gets a lead over a grown one that
 // mines rooms behind its neighbors, and so has something else to do.
-// Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
+// Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
+// The rooms behind the neighbors are reserved last, once every source is staffed.
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
@@ -35,7 +36,9 @@ const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
 // Below 400 capacity: 4 of the 5 energy per tick of an unreserved source.
 /** @type {BodyPartConstant[]} */
 const SMALL_MINER_BODY = [WORK, WORK, MOVE];
-const HOLD = 8; // CARRY parts at most with which a miner keeps energy off the ground until a hauler comes
+// CARRY parts at most with which a miner keeps energy off the ground until a hauler comes. None where the spawn is the
+// limit: in a grown home that orders for sources in the rooms behind its neighbors.
+const HOLD = 8;
 const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
 // One CLAIM holds a reservation level. Two build up a reserve, so one creep is enough for twice its life.
@@ -677,6 +680,7 @@ function survey(room) {
     // For good, and for the whole home: a rival in one neighbor walks to the next.
     rival: Object.values(rooms).some((r) => r.rival),
     open: ordering,
+    grown: room.controller.level >= GROWN_LEVEL,
     // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die.
     further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET,
     scout,
@@ -736,7 +740,8 @@ function gain(sources, toController) {
 const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
 // What to order when the home room wants nothing. The rooms behind the neighbors take their turn by distance, like any
-// other: putting the neighbors and their reservations first was slower in the lab.
+// other. A neighbor's first reserver comes as soon as its own sources are staffed: waiting until every source was, a busy
+// spawn never sent one (#196).
 /**
  * @param {ReturnType<typeof survey>} remote
  * @param {number} capacity
@@ -783,21 +788,27 @@ function nextCreep(remote, capacity) {
       .sort((a, b) => a.lapsesIn - b.lapsesIn)[0];
   if (thin) return { role: 'reserver', room: thin.room, body: reserver };
   const spare = spread();
+  // A grown home that mines behind its neighbors has a busy spawn: its miners get no spare CARRY.
+  const limited = remote.grown && sources.some((s) => remote.far.has(s.room));
+  // One more room at a time, because its bigger creeps have to be paid for before they pay back.
+  const starts = capacity >= RESERVE_CAPACITY && !reservations.some((r) => r.starting);
+  const startable = starts ? reservations.filter((r) => !r.active && r.allowed) : [];
   for (const { id, room, distance, rate, miners, carry } of sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
       const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-      return { role: 'remoteMiner', room, source: id, body: holding(reserved ? RESERVED_MINER_BODY : small, capacity) };
+      return { role: 'remoteMiner', room, source: id, body: holding(reserved ? RESERVED_MINER_BODY : small, capacity, limited ? 0 : HOLD) };
     }
     const body = haulerFor(capacity, distance, rate, carry, spare);
     if (body) return { role: 'remoteHauler', room, source: id, body };
+    // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
+    // time per energy than another source does.
+    if (!remote.far.has(room) && sources.filter((s) => s.room === room).pop().id === id && startable.some((r) => r.room === room)) {
+      return { role: 'reserver', room, body: reserver };
+    }
   }
-  // Everything is staffed. One more room at a time, because its bigger creeps have to be paid for before they pay back.
-  if (capacity < RESERVE_CAPACITY || reservations.some((r) => r.starting)) return null;
-  // The neighbor with the most sources first, then by distance. The rooms behind them come after: nobody races us there.
-  const offers = (room) => (remote.far.has(room) ? 0 : sources.filter((s) => s.room === room).length);
-  const startable = reservations.filter((r) => !r.active && r.allowed);
-  for (const { room } of [...sources].sort((a, b) => offers(b.room) - offers(a.room))) {
+  // Everything is staffed: the rooms behind the neighbors, where nobody races us, and then those of a young home.
+  for (const { room } of sources) {
     if (startable.some((r) => r.room === room)) return { role: 'reserver', room, body: reserver };
   }
   const given = startable.find((r) => r.given);
@@ -855,10 +866,11 @@ function help(room) {
 /**
  * @param {BodyPartConstant[]} body
  * @param {number} capacity
+ * @param {number} most CARRY parts at most
  */
-function holding(body, capacity) {
+function holding(body, capacity, most) {
   const spare = capacity - body.reduce((n, part) => n + BODYPART_COST[part], 0);
-  return body.concat(economy.repeat(CARRY, Math.min(HOLD, Math.floor(spare / BODYPART_COST[CARRY]))));
+  return body.concat(economy.repeat(CARRY, Math.min(most, Math.floor(spare / BODYPART_COST[CARRY]))));
 }
 
 // Called when a creep has been ordered.
