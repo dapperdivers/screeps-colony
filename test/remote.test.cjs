@@ -2171,3 +2171,35 @@ test('the two homes do not order the same hauler, whichever runs first', () => {
   add('remoteHauler', { spawning: true, ticksToLive: 1500, body: order.body.map((type) => ({ type, hits: 100 })) });
   assert.equal(remote.nextCreep(remote.survey(rooms.grown), 800), null);
 });
+
+test('a raider with a broken weapon keeps the room closed and the count', () => {
+  world();
+  meet([raider()], hitBy('foe'));
+  const healed = next(800).body;
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  const broken = raider();
+  broken.body = broken.body.map((p) => (p.type === 'ranged_attack' ? { ...p, hits: 0 } : p));
+  broken.getActiveBodyparts = (type) => broken.body.filter((p) => p.type === type && p.hits > 0).length;
+  Game.time += 1;
+  meet([broken]);
+  assert.equal(rooms.EAST.hostile, Game.time);
+  assert.equal(rooms.EAST.fighters, 1);
+  assert.equal(rooms.EAST.threat.hurt, true);
+  assert.deepEqual(next(800).body, healed); // not a smaller one: it counts as it will be once healed
+  meet([]);
+  assert.equal(rooms.EAST.fighters, undefined);
+});
+
+test('a melee raider with a broken ATTACK keeps the count, and one that never hurt us does not count', () => {
+  world();
+  const claws = { ...foreign('attack', 'heal', 'move'), ticksToLive: 1000 };
+  meet([claws], hitBy('foe'));
+  rooms.EAST.fighters = 2;
+  const broken = { ...claws, body: claws.body.map((p) => (p.type === 'attack' ? { ...p, hits: 0 } : p)), getActiveBodyparts: (t) => Number(t === 'heal' || t === 'move') };
+  meet([broken]);
+  assert.equal(rooms.EAST.fighters, 2);
+  assert.ok(rooms.EAST.threat.melee);
+  world();
+  meet([broken]);
+  assert.equal(rooms.EAST.hostile, undefined);
+});

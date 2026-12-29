@@ -285,6 +285,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   enemy it hit is in sight, disarmed or not (#182): Hivemind duel +4.4% (three runs against seven of `main`'s), ticks closed
   by a player who hurt us about halved. A small shooter's parts in turns (-6.5%) and leaving a lost fight for the tower
   (+3.7% together with the two, against their +9.1% in their first run; one run each) are not in `src/`.
+- A player's raider whose weapon is broken while its `HEAL` works still counts, if it has hurt us (#178), so the limit of
+  two fighters holds. Two Hivemind duels: +8.3% and +2.4% against the `main` beside each (+5.4% together), closed ticks
+  up, as a disarmed raider closes the room now. Two fighters at one enemy that one can't beat were built and not measured
+  (branch `rt/178-broken-raider-pairs-wip`), and neither was a count that starts again after 500 ticks.
 - Invader cores (#51, `--level 4 --cores 500`, 5,000 ticks, starts 0, 3 and 7): a neighbor is lost 1 to 52 ticks after its core comes, as one
   reserver only keeps the level, and once the core is dead we wait about as long again as it held the room. Two attackers
   per core and a reserver that takes the rest down with `attackController` gave +60.4% (error 2.5%). One attacker gave +51.1%.

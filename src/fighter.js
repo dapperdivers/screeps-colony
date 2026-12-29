@@ -19,6 +19,28 @@ const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy be
 const MAX_ENEMIES = 2; // armed creeps in a room it goes to
 const SHOOTING_RANGE = 3;
 
+// Whether a player's creep that hurt us has only broken its weapon for now: its HEAL still works, so it mends itself and
+// is back a few ticks later.
+/**
+ * @param {Creep} creep
+ * @param {any} record the room's
+ */
+function mending(creep, record) {
+  return (
+    record.hurtBy?.[creep.id] > Game.time &&
+    !armed(creep) &&
+    creep.body.some((p) => p.type === HEAL && p.hits > 0) &&
+    creep.body.some((p) => p.type === ATTACK || p.type === RANGED_ATTACK)
+  );
+}
+
+// Whether a creep keeps a room closed and is fought.
+/**
+ * @param {Creep} creep
+ * @param {any} record the room's
+ */
+const threatens = (creep, record) => armed(creep) || mending(creep, record);
+
 // What one creep does to another per tick in melee range, with the parts that still work.
 /** @param {Creep} creep */
 function damage(creep) {
@@ -70,19 +92,27 @@ function remember(room, fighting, record) {
  */
 function assess(room, hostiles, record) {
   const before = record.threat;
-  const fighting = hostiles.filter(armed);
+  // A mending one counts with its whole body, as it will be once healed: with the broken parts left out it would do no
+  // damage, and the smallest fighter would do.
+  const whole = hostiles.map((c) =>
+    mending(c, record)
+      ? /** @type {Creep} */ ({ id: c.id, owner: c.owner, ticksToLive: c.ticksToLive, body: c.body.map((p) => ({ ...p, hits: 100 })) })
+      : c,
+  );
+  const works = (c, type) => c.body.some((p) => p.type === type && p.hits > 0);
+  const fighting = whole.filter((c) => works(c, ATTACK) || works(c, RANGED_ATTACK));
   const kept = remember(room, fighting, record);
   if (fighting.length > MAX_ENEMIES) return null;
   const known = (c) => Boolean(before && before.id === c.id);
   // One that has lost its ATTACK in a fight is finished off.
-  const melee = fighting.filter((c) => c.getActiveBodyparts(ATTACK) > 0 || (known(c) && before.melee));
+  const melee = fighting.filter((c) => works(c, ATTACK) || (known(c) && before.melee));
   if (melee.length > 1) return null;
   const [shooter] = fighting.filter((c) => !melee.includes(c));
   const [first] = [...melee, shooter];
   // Every one of them must be the game's own or have hurt us.
   const hurt = fighting.every((c) => c.owner.username === INVADER || c.id in kept);
   const all = fighting.reduce((n, c) => n + damage(c), 0);
-  const heal = healing(hostiles);
+  const heal = healing(whole);
   return {
     id: first.id,
     hurt,
@@ -201,7 +231,7 @@ function act(creep, rooms) {
   const enemy =
     last ||
     creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: melee }) ||
-    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: armed });
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => threatens(c, record) });
   if (!enemy) return void creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 20, maxRooms: 1 });
   memory.enemy = enemy.id;
   if (creep.getActiveBodyparts(RANGED_ATTACK) > 0) {
@@ -216,4 +246,4 @@ function act(creep, rooms) {
   creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
 }
 
-module.exports = { act, assess, suits, wanted };
+module.exports = { act, assess, suits, threatens, wanted };
