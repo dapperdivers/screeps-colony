@@ -88,7 +88,8 @@ const givenUp = ({ claimers, claimerAt }) => claimers >= MAX_CLAIMERS && Game.ti
  */
 function worth(rooms, name) {
   const record = rooms[name];
-  if (remote.closed(rooms, record) || !record.controller || !record.controller.distance || givenUp(record)) return false;
+  // A room the invaders have reserved is closed. Their core may stand in one that is still ours.
+  if (remote.closed(rooms, record) || record.core || !record.controller || !record.controller.distance || givenUp(record)) return false;
   return count(record) >= MIN_SOURCES || (count(record) > 0 && staying(rooms, name) >= KEEP_SOURCES);
 }
 

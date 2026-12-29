@@ -15,7 +15,7 @@ class Pos {
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
-  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
+  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10,
   HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
@@ -78,6 +78,8 @@ test('no claimer is ordered when any one condition fails', () => {
     'no controller': () => delete rooms.FAR.controller,
     'no route': () => delete rooms.FAR.controller.distance,
     'taken': () => (rooms.FAR.taken = true),
+    'an invader core in it': () => (rooms.FAR.core = { x: 1, y: 1, hits: 100000 }),
+    'reserved by the invaders': () => Object.assign(rooms.FAR, { taken: true, claimed: false, invaded: true }),
     'hostile': () => (rooms.FAR.hostile = 990),
     'the way is closed': () => (rooms.EAST.hostile = 990),
     'a room nobody has seen yet': () => (rooms.NEW = { scouts: 1 }),

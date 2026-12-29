@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, one with GCL 2, 5,000 from levels 4 to 8 and on three wide maps
+npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, one with GCL 2, 5,000 from levels 4 to 8, on three wide maps and with invader cores
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -56,14 +56,15 @@ The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. Then come the map
 `--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. The
 same three play again with `--reserved`, with `"reserved":true` too and a `map <seed> poor reserved` heading.
 Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
-`map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines.
+`map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines,
+and one from level 4 with `--cores 500`, with `"cores":true` too and a `map 1 level 4 cores` heading.
 Last is the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
 `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
 Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--contest 6700`, with `"contest":6700` and
 `"rivalFrom"` in its `RESULT` line.
 After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
 `map 20261228 rich` heading. It plays every day, also when today's map is the same one.
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl`, `poor` or `rich`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl`, `poor`, `rich` or `cores`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map
@@ -83,6 +84,18 @@ one leads to the rest of the room (#120).
 ```
 node sim/run.cjs 1500 --map 1 --poor
 ```
+
+### Invader cores
+
+```
+node sim/run.cjs 5000 --map 1 --level 4 --cores 500
+```
+
+`--cores <tick>` (`run`, `compare` and `inspect`, with `--map`; `"cores": <tick>` in `lab.json`) does what an invader stronghold
+nearby does: from that tick of the run on, the warm-up of `--level` not counted, a level 0 core appears in a neighbor every
+500 ticks, until each one with a controller nobody owns has had one. It takes our reservation down and holds the room for the
+invaders, and nobody can harvest there. `RESULT` then has `"cores":true`, `coresFrom`, `coresKilled`, and `coreTicks`: the ticks that invaders held a neighbor's
+reservation, summed over the neighbors. It doesn't go with `--scenario`.
 
 ### Rooms beyond the neighbors
 
@@ -198,12 +211,13 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
+- `--cores <tick>` has invader cores take the neighbors ("Invader cores"). It needs `--map`.
 - `--starts 0,3,7` plays both sides once from each of one to five starts (`--late`), and compares the means: the energy is
   the rounded mean, a side passes only if every start does, `cpuMax` is the highest, `bucketMin` the lowest, and the other
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -219,7 +233,7 @@ Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays e
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
-for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"). The raid ignores these four. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one world
 (`sim/duel.cjs`), with safe mode on both homes for `safe` ticks (20,000 by default). The bots are those of
