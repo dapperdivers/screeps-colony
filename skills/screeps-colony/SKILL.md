@@ -106,6 +106,9 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   When the difference you expect is that small, put `"starts": [0, 3, 7]` into `lab.json` (one to five numbers from 0 to
   30; not with a siege or a duel). The scores are then means, and you ship only what `clear` calls `yes` (the change is
   more than twice its `error`). `better` alone says only that the mean is higher.
+  A job of one map takes 4 to 8 minutes with one start and 9 to 17 with three. With two rooms (`"level": 4, "gcl": 2`)
+  three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
+  may also queue for a runner.
   Run `--wait` in the background: it waits up to 60 minutes, longer than a foreground command may.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
 - `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
