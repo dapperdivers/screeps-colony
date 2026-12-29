@@ -6,6 +6,7 @@ const os = require('os');
 const { annotation, shorten } = require('../tools/notice.cjs');
 
 const CHILD = 'SIM_CHILD'; // set in the environment of the child
+const KILL_AFTER = 5000; // ms a child told to end has before SIGKILL: shorter than the grace of sim/bench.cjs
 
 const wantsParent = (env) => Boolean(env.GITHUB_ACTIONS) && !env[CHILD];
 
@@ -36,9 +37,11 @@ function superviseChild(script, args) {
   process.stderr.on('error', () => {});
 
   let told = false; // to end, by the caller: then a signal is no crash
+  let hard; // for a child that doesn't end: it must not outlive this process
   const pass = (signal) => {
     told = true;
     child.kill(signal);
+    hard ||= setTimeout(() => child.kill('SIGKILL'), KILL_AFTER);
   };
   const signals = ['SIGTERM', 'SIGINT'];
   signals.forEach((signal) => process.on(signal, pass));
@@ -67,6 +70,7 @@ function superviseChild(script, args) {
     process.stderr.write(failure(args, `the simulator did not start: ${err.message}`));
   });
   child.on('close', (code, signal) => {
+    clearTimeout(hard);
     signals.forEach((name) => process.off(name, pass));
     if (partial) line(partial);
     if (!signal) {
