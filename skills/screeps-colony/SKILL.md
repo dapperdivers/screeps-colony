@@ -295,7 +295,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A player's raider whose weapon is broken while its `HEAL` works still counts, if it has hurt us (#178), so the limit of
   two fighters holds. Two Hivemind duels: +8.3% and +2.4% against the `main` beside each (+5.4% together), closed ticks
   up, as a disarmed raider closes the room now. Two fighters at one enemy that one can't beat were built and not measured
-  (branch `rt/178-broken-raider-pairs-wip`), and neither was a count that starts again after 500 ticks.
+  (branch `rt/178-broken-raider-pairs-wip`); #208 measured them and a count that starts again, below.
+- A duel splits the closed ticks without a fighter by why (#208). `main` on 4416b1c, three Hivemind runs of maps 1 to 3
+  with `"safe": 5000`, 15,724 ticks: never hurt us 7,832, no body wins 3,633, taken 2,065, no way 1,443, wanted but not
+  ordered 746, not seen 5, count used up 0. Against that base's average of 351,852, one run each, none in `src/`: pairs
+  (players and invaders; only 2 ordered, both against a player) -7.9%, pairs and the count starting again after 500
+  ticks -5.9%, the count alone +5.6% (never used up in `main`'s runs; normal maps, raid and siege exactly `main`). A
+  second fighter in a wave: wide `gcl` 2, one start, -0.2% with closed ticks 6,861 to 4,604.
 - Invader cores (#51, `--level 4 --cores 500`, 5,000 ticks, starts 0, 3 and 7): a neighbor is lost 1 to 52 ticks after its core comes, as one
   reserver only keeps the level, and once the core is dead we wait about as long again as it held the room. Two attackers
   per core and a reserver that takes the rest down with `attackController` gave +60.4% (error 2.5%). One attacker gave +51.1%.
