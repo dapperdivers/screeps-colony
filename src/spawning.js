@@ -1,4 +1,5 @@
 // Decides which creep to build next, and how big. The order is here; what a role wants is in its role.<name>.js.
+const economy = require('economy');
 const remote = require('remote');
 const settle = require('settle');
 const survey = require('survey');
@@ -17,12 +18,13 @@ const PLENTY = 1000; // energy waiting at the controller, with remote income, fo
 
 /** @param {Room} room */
 function run(room) {
-  const spawn = room.find(FIND_MY_SPAWNS).find((s) => !s.spawning);
+  // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
+  const spawn = remote.orderingSpawns(room).find((s) => !s.spawning);
   if (!spawn) return;
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
-  const home = nextCreep({ ...survey.survey(room, spawn), remoteIncome: income }, capacity);
+  const home = nextCreep({ ...survey.survey(room, economy.mainSpawn(room)), remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;

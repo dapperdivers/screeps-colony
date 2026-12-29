@@ -102,7 +102,7 @@ function mend(creep, work) {
 function waitForPlace(creep) {
   const spot = economy.dropSpot(creep.room);
   const distance = creep.pos.getRangeTo(spot);
-  const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+  const spawn = economy.mainSpawn(creep.room);
   if (distance > 4) creep.moveTo(spot, { range: 4, reusePath: 10 });
   else if (distance < 3 && spawn) creep.moveTo(spawn, { reusePath: 0 });
 }

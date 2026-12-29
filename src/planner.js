@@ -1,4 +1,4 @@
-// Places tower, rampart, extension and container sites near the spawn whenever the controller level allows more, and at
+// Places spawn, tower, rampart, extension and container sites near the spawn whenever the controller level allows more, and at
 // level 6 what boosted upgraders need, if the market says that it pays.
 const economy = require('economy');
 const market = require('market');
@@ -79,8 +79,10 @@ function closedTiles(isWall, tiles) {
 
 // Picks up to `count` tiles, nearest to the spawn first. They form a checkerboard, so creeps can pass between
 // them. `blocked` holds the tiles creeps can't walk on, `occupied` every other tile that can't take a site, and
-// `parked` the containers miners stand on: nobody can pass there, but haulers have to get to them.
-function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = [], count }) {
+// `parked` the containers miners stand on: nobody can pass there, but haulers have to get to them. `keep` lists what
+// else must keep a path: the other spawns. `reached` asks that of the picked tiles too: a spawn must not be walled in.
+/** @param {any} options */
+function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = [], keep = [], reached = false, count }) {
   const candidates = [];
   // The two outermost rows are left free, so exits stay usable.
   for (let x = 2; x <= 47; x++) {
@@ -98,14 +100,14 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = 
   const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
   let open = reachable(spawn, closed);
   // Targets that have a path now must keep it.
-  const targets = [controller, ...sources, ...parked].filter((target) => nextTo(open, target));
+  const targets = [controller, ...sources, ...parked, ...keep].filter((target) => nextTo(open, target));
   const picked = [];
   for (const pos of candidates) {
     if (picked.length >= count) break;
     closed[key(pos.x, pos.y)] = 1;
     const after = canGoAround(open, pos) ? open.slice() : reachable(spawn, closed);
     after[key(pos.x, pos.y)] = 0;
-    if (targets.every((target) => nextTo(after, target))) {
+    if (targets.every((target) => nextTo(after, target)) && (!reached || nextTo(after, pos))) {
       picked.push(pos);
       open = after;
     } else closed[key(pos.x, pos.y)] = 0;
@@ -139,8 +141,11 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
   return null;
 }
 
-// The tower comes first, so it gets the best tile and is never kept waiting by extensions.
-const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
+// A missing spawn comes first, then the tower, so that it gets the best tile left and is never kept waiting by extensions.
+const STRUCTURES = [STRUCTURE_SPAWN, STRUCTURE_TOWER, STRUCTURE_EXTENSION];
+// A second one from level 7, once time is short (remote.shortOfTime): the home mines rooms behind its neighbors. It stays
+// when that ends. Level 8 allows a third, which did not pay.
+const MOST_SPAWNS = 2;
 // What boosted upgraders need, in this order: the terminal is what the lab is filled from.
 const INDUSTRY = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB];
 const MAX_SEARCHES = 20; // times planLab numbers the room again at most
@@ -170,6 +175,7 @@ const POOR_EXTENSIONS = 7;
 /** @param {string} type @param {Room} room */
 function limit(type, room) {
   const { level } = room.controller;
+  if (type === STRUCTURE_SPAWN) return remote.shortOfTime(room) ? Math.min(MOST_SPAWNS, CONTROLLER_STRUCTURES[type][level]) : 1;
   // The extractor only when our mineral is to be sold: without that it is 5,000 energy for nothing.
   if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
@@ -246,7 +252,7 @@ function industry(room, structures) {
     return;
   }
   if (type === STRUCTURE_TERMINAL && !market.connected(room.name)) return;
-  const spawn = room.find(FIND_MY_SPAWNS)[0].pos;
+  const spawn = economy.mainSpawn(room).pos;
   const spot = economy.dropSpot(room);
   const sources = room.find(FIND_SOURCES).map((s) => s.pos);
   const path = (from, to) => from.findPathTo(to, { ignoreCreeps: true, maxRooms: 1 }).map(({ x, y }) => ({ x, y }));
@@ -285,7 +291,7 @@ function tilesOf(room, objects) {
 
 /** @param {Room} room */
 function run(room) {
-  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const spawn = economy.mainSpawn(room);
   if (!spawn) return;
   const structures = room.find(FIND_STRUCTURES);
   shield(room, structures);
@@ -337,6 +343,11 @@ function run(room) {
 
   // At level 2 beside good neighbors, and while there is a neighbor to race for, extensions don't wait for the containers (remote.racing).
   const held = waiting && !remote.racing(room) && economy.controllerPile(room) < EXTENSIONS_BESIDE;
+  // The other spawns, standing, being built or just picked: later extensions must not lock them in.
+  /** @type {{ x: number, y: number }[]} */
+  const others = [...structures, ...sites]
+    .filter((s) => s.structureType === STRUCTURE_SPAWN && range(s.pos, spawn.pos) > 0)
+    .map((s) => s.pos);
   for (const { type, count } of missing) {
     if (type === STRUCTURE_EXTENSION && held) continue;
     const positions = plan({
@@ -347,11 +358,14 @@ function run(room) {
       blocked,
       occupied,
       parked,
+      keep: others,
+      reached: type === STRUCTURE_SPAWN,
       count,
     });
     for (const { x, y } of positions) {
       room.createConstructionSite(x, y, type);
       blocked.add(key(x, y));
+      if (type === STRUCTURE_SPAWN) others.push({ x, y });
     }
   }
 }

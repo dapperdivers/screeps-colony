@@ -101,3 +101,22 @@ test('while a neighbor is free to reserve, extensions come before tower, rampart
   assert.equal(built({ record: { taken: true } }), 'tower');
   assert.equal(built({ record: { reserved: 1e9 } }), 'tower');
 });
+
+test('builders build a spawn after tower, rampart and container, and before extensions that are already begun', () => {
+  const sites = [{ id: 'begun', structureType: 'extension', progress: 50 }, { id: 'spawn', structureType: 'spawn', progress: 0 }];
+  assert.deepEqual(act('builder', true, { sites }), [['build', 'spawn']]);
+  for (const type of ['tower', 'rampart', 'container']) {
+    assert.deepEqual(act('builder', true, { sites: [...sites, { id: type, structureType: type }] }), [['build', type]]);
+  }
+});
+
+test('a builder is recycled at a spawn that is on, also when the main one is off', () => {
+  Object.assign(global, { CONTROLLER_STRUCTURES: { spawn: { 6: 1 } }, STRUCTURE_SPAWN: 'spawn' });
+  const recycled = [];
+  const spawn = (id, active) => ({ id, pos: position(1, 1), isActive: () => active, recycleCreep: () => (recycled.push(id), 0) });
+  // The main one, with the lower id, is off: the level allows one.
+  const spawns = [spawn('a', false), spawn('b', true)];
+  const room = { name: 'W2N2', controller: { level: 6 }, find: (what) => (what === 'spawns' ? spawns : []) };
+  roles.run({ memory: { role: 'builder', idle: 100 }, store: { energy: 0, getFreeCapacity: () => 50 }, room });
+  assert.deepEqual(recycled, ['b']);
+});

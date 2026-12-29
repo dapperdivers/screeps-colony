@@ -267,3 +267,13 @@ test('a run longer than 20,000 ticks has its energy every 10,000 ticks', () => {
   assert.deepEqual(points(25000), [10000, 20000]);
   assert.deepEqual(points(60000), [10000, 20000, 30000, 40000, 50000, 60000]);
 });
+
+test('with two spawns, spawnBusy is the share of their time', () => {
+  const spawn = watchSpawn('H', []);
+  const creep = (name, spawning, room = 'H') => ({ name, room, spawning, body: [{ type: 'move' }] });
+  spawn.read({}, [creep('a', true), creep('b', true)], 2);
+  spawn.read({}, [creep('c', true), creep('far', true, 'R')], 2);
+  spawn.read({}, [creep('d', false)], 2);
+  spawn.read({}, [], 0); // both lost
+  assert.equal(spawn.result(1000).spawnBusy, 0.38);
+});

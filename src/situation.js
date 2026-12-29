@@ -125,7 +125,7 @@ function danger(room) {
     level,
     protection: { ticks: safeMode || 0, charges: safeModeAvailable || 0, cooldown: safeModeCooldown || 0 },
     defense: defenseOf(room),
-    threat: threatOf(room, room.find(FIND_MY_SPAWNS)[0]),
+    threat: threatOf(room, economy.mainSpawn(room)),
   };
   endangered.set(room, { tick: Game.time, facts });
   return facts;
@@ -140,7 +140,7 @@ function read(room) {
   const cached = known.get(room);
   if (cached && cached.tick === Game.time) return cached.facts;
   /** @type {Facts} */
-  const facts = { ...danger(room), economy: economyOf(room, room.find(FIND_MY_SPAWNS)[0]), bucket: Game.cpu.bucket };
+  const facts = { ...danger(room), economy: economyOf(room, economy.mainSpawn(room)), bucket: Game.cpu.bucket };
   known.set(room, { tick: Game.time, facts });
   return facts;
 }

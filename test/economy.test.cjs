@@ -9,6 +9,7 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
+  Memory: {},
   WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures', FIND_CONSTRUCTION_SITES: 'allSites',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
@@ -22,7 +23,8 @@ Object.assign(globalThis, {
     lookFor(type) { return (tiles[`${this.x},${this.y}`] || {})[type] || []; }
   },
 });
-const { dropSpot, dropRing, rearPlaces, sourceContainer } = require('economy');
+const economy = require('economy');
+const { dropSpot, dropRing, rearPlaces, sourceContainer } = economy;
 
 const room = (name) => ({
   name,
@@ -146,4 +148,33 @@ test('the container on the drop spot is never taken for the one of a source besi
   const own = at(spot.x + 2, spot.y);
   assert.equal(sourceContainer(source([at(spot.x, spot.y)])), undefined);
   assert.equal(sourceContainer(source([at(spot.x, spot.y), own])), own);
+});
+
+// Spawns in a level `level` room, in the order that find gives them.
+function withSpawns(spawns, { level = 7, at } = {}) {
+  globalThis.Memory = at ? { homes: { R: { at } } } : {};
+  globalThis.CONTROLLER_STRUCTURES = { spawn: { 6: 1, 7: 2, 8: 3 } };
+  globalThis.STRUCTURE_SPAWN = 'spawn';
+  return { name: 'R', controller: { level }, find: () => spawns };
+}
+const spawnAt = (id, x, active = true) => ({ id, pos: { x, y: 1 }, isActive: () => active });
+
+test('the main spawn is the one at the kept place, else the one with the lowest id, in any order of find', () => {
+  const [a, b] = [spawnAt('a', 1), spawnAt('b', 2)];
+  for (const spawns of [[a, b], [b, a]]) {
+    assert.equal(economy.mainSpawn(withSpawns(spawns)), a);
+    assert.equal(economy.mainSpawn(withSpawns(spawns, { at: b.pos })), b); // the second one has the lower id
+    assert.equal(economy.mainSpawn(withSpawns(spawns, { at: { x: 40, y: 40 } })), a);
+    assert.deepEqual(economy.workingSpawns(withSpawns(spawns, { at: b.pos })), [b, a]);
+  }
+  assert.equal(economy.mainSpawn(withSpawns([])), undefined);
+});
+
+test('with more spawns than the level allows, only those that are on are used, also when the main one is off', () => {
+  const [main, other] = [spawnAt('a', 1, false), spawnAt('b', 2)];
+  assert.deepEqual(economy.workingSpawns(withSpawns([main, other], { level: 6, at: main.pos })), [other]);
+  assert.equal(economy.mainSpawn(withSpawns([main, other], { level: 6, at: main.pos })), main);
+  // Within the limit nothing is asked.
+  const unasked = [{ id: 'a', pos: { x: 1, y: 1 } }, { id: 'b', pos: { x: 2, y: 1 } }];
+  assert.equal(economy.workingSpawns(withSpawns(unasked)).length, 2);
 });
