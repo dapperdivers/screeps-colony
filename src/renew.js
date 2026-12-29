@@ -21,6 +21,15 @@ const startAt = (_creep) => RENEW_AT;
 /** @param {Room} room */
 const waiting = (room) => Object.values(Game.creeps).find((c) => c.memory.renew && c.room.name === room.name);
 
+// The spawn that renews: the main one, while it is the only one that may order. With two, renewing gained nothing clear
+// at level 7 (#212).
+/** @param {Room} room */
+function renewer(room) {
+  const spawns = remote.orderingSpawns(room);
+  const main = economy.mainSpawn(room);
+  return spawns.length === 1 && spawns[0] === main ? main : undefined;
+}
+
 /** @param {Creep} creep @param {boolean} [never] whether it has asked for the last time */
 function drop(creep, never) {
   delete creep.memory.renew;
@@ -32,8 +41,7 @@ function drop(creep, never) {
 function mayAsk(creep, spawn) {
   const { room } = creep;
   return (
-    // A main spawn that is off can't renew.
-    remote.orderingSpawns(room).includes(spawn) &&
+    Boolean(spawn) &&
     creep.ticksToLive <= startAt(creep) &&
     creep.ticksToLive >= TOO_OLD &&
     room.controller.level >= MIN_LEVEL &&
@@ -91,9 +99,9 @@ function run(creep) {
     if (memory.renew) drop(creep, creep.ticksToLive <= startAt(creep));
     return false;
   }
-  if (!memory.renew && !mayAsk(creep, economy.mainSpawn(room))) return false;
+  if (!memory.renew && !mayAsk(creep, renewer(room))) return false;
   memory.renew = memory.renew || Game.time;
-  const spawn = economy.mainSpawn(room);
+  const spawn = renewer(room);
   const full = creep.ticksToLive + Math.floor(600 / creep.body.length) > CREEP_LIFE_TIME;
   if (full || !spawn || !remote.growing(room) || creep.hits < creep.hitsMax) return drop(creep), false;
   // Near its end it unloads as usual, or the load would be left beside the spawn.
@@ -120,7 +128,7 @@ function fits(creep, abroad) {
 /** @param {StructureSpawn} spawn @param {ReturnType<typeof remote.survey>} abroad */
 function serve(spawn, abroad) {
   const creep = waiting(spawn.room);
-  if (!creep || !remote.growing(spawn.room)) return false;
+  if (!creep || renewer(spawn.room) !== spawn || !remote.growing(spawn.room)) return false;
   if (asks(creep) && creep.memory.fits === undefined) {
     creep.memory.fits = fits(creep, abroad);
     if (!creep.memory.fits) return drop(creep, true), false;

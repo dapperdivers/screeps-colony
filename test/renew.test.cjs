@@ -144,9 +144,18 @@ function twoSpawns(order, { level = 7, active = true } = {}) {
   return { main, second };
 }
 
-test('with two spawns it waits at the main one, whichever is listed first', () => {
+test('a home with two spawns that may order does not renew', () => {
   for (const order of ['main first', 'second first']) {
-    const { main } = twoSpawns(order);
+    twoSpawns(order);
+    assert.equal(renew.run(hauler()), false);
+  }
+});
+
+test('with the other spawn off it waits at the main one, whichever is listed first', () => {
+  for (const order of ['main first', 'second first']) {
+    // Level 4 allows one spawn: with two, the one that is not active is off.
+    const { main, second } = twoSpawns(order, { level: 4 });
+    second.isActive = () => false;
     main.store.getFreeCapacity = () => 100;
     around = [];
     const creep = hauler();
@@ -157,7 +166,18 @@ test('with two spawns it waits at the main one, whichever is listed first', () =
 });
 
 test('no request at a main spawn that is off', () => {
-  // Level 4 allows one spawn: with two, the one that is not active is off.
   twoSpawns('main first', { level: 4, active: false });
   assert.equal(renew.run(hauler()), false);
+});
+
+test('a request ends when a second spawn starts to order', () => {
+  world({ level: 7 });
+  const creep = hauler();
+  assert.equal(renew.run(creep), true);
+  const { main } = twoSpawns('main first');
+  Game.creeps.h = creep;
+  creep.room = room;
+  assert.equal(renew.serve(main, abroad()), false);
+  assert.equal(renew.run(creep), false);
+  assert.equal(creep.memory.renew, undefined);
 });
