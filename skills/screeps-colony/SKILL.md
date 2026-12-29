@@ -179,11 +179,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
-- More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks; not in `src/`, #148). One start each, against
-  604,036 for `main` (starts 3 and 7: 594,869 and 599,310): 8 `WORK` with 12 extensions +0.5%, a second drop spot -1.4%
-  (-0.8% with 1,000 waiting), a second row fed by `transfer` from the first -1.6% to +3%. The best row had four tiles, ordered at 1,800
-  waiting (a full container). At 200 to 1,000 it came before the energy and stood idle. Early in level 4 more `WORK` pays (8 `WORK`:
-  +8% in 5,000 ticks from level 4, +4.7% in 12,000). Later the container runs empty while 5,000 lies at the neighbor sources: the haulers are the limit.
+- More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks, #148; not in `src/`): a second row of four, fed by
+  `transfer` from the first and ordered at 1,800 waiting, gave +2.2% (means of starts 0, 3 and 7: 612,380 against 599,405). At 1,000
+  waiting its one start gave +4.1%, but close relatives -1.6% to +3%: one start says little here. Also one start each: 8 `WORK` with 12
+  extensions +0.5%, with a second row -1.1% to -2.3%, a second drop spot -1.4% (-0.8% with 1,000 waiting). Early in level 4 more `WORK`
+  pays (8 `WORK`: +8% in 5,000 ticks from level 4, +4.7% in 12,000). In `inspect` 5,000 then lay at the neighbor sources while the
+  container ran empty at times, so the haulers look like the next limit.
 - A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
   has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
   source gave +17%, and helping until level 3 lost.
