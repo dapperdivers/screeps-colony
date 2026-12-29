@@ -74,6 +74,11 @@ test('scored from the world, our colony gets the same result as run.cjs on every
     const [a, b] = [ran, scored].map((f) => pick(JSON.parse(fs.readFileSync(f, 'utf8'))));
     assert.ok(a.rcl > 1 || a.progress > 0, `seed ${seed}: nothing to compare yet`);
     assert.deepEqual(b, a, `seed ${seed}`);
+    // From level 1, the run says when it reached level 2, to 10 ticks. Too short for a curve or a second room.
+    const { levelAt, roomsAt, energyAt } = JSON.parse(fs.readFileSync(ran, 'utf8'));
+    if (a.rcl > 1) assert.ok(levelAt['2'] > 0 && levelAt['2'] <= 750 && levelAt['2'] % 10 === 0, `seed ${seed}: ${JSON.stringify(levelAt)}`);
+    else assert.equal(levelAt, undefined, `seed ${seed}`);
+    assert.deepEqual([roomsAt, energyAt], [undefined, undefined], `seed ${seed}`);
   }));
 });
 

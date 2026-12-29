@@ -175,6 +175,35 @@ function watchFighters() {
   };
 }
 
+/**
+ * When things happened: the tick at which `home` reached each level, and the tick at which each further room was
+ * claimed. Call `read` with the controllers the colony owns, in all rooms, and the ticks of the run so far. What the run
+ * starts with, in `atStart`, is not listed, and a level or room lost and won again keeps its first tick.
+ */
+function watchGrowth(home, atStart) {
+  const startLevel = atStart.find((c) => c.room === home)?.level || 0;
+  const had = new Set(atStart.map((c) => c.room));
+  const levelAt = {};
+  const roomsAt = {};
+  return {
+    read(controllers, tick) {
+      for (const { room, level } of controllers) {
+        if (room === home) {
+          for (let l = startLevel + 1; l <= level; l++) levelAt[l] ??= tick;
+        } else if (!had.has(room)) roomsAt[room] ??= tick;
+      }
+    },
+    // An empty one is left out: the Benchmark's notices have little room.
+    result: () => ({ ...(Object.keys(levelAt).length && { levelAt }), ...(Object.keys(roomsAt).length && { roomsAt }) }),
+  };
+}
+
+const CURVE_EVERY = 10000;
+const CURVE_OVER = 20000; // a run no longer than this has no curve
+
+/** Whether `energyAt` takes an entry at this tick of a run of `ticks`. @param {number} tick @param {number} ticks */
+const onCurve = (tick, ticks) => ticks > CURVE_OVER && tick % CURVE_EVERY === 0;
+
 const LATE_MARGIN = 50; // ticks a miner gets on top of its walk: it spawns beside the drop spot, not on it
 
 /** Ticks a body needs for a tile of plain: an empty `CARRY` weighs nothing, and a `MOVE` takes 2 of fatigue a tick. */
@@ -260,12 +289,15 @@ function watchSpawn(home, known) {
 /**
  * Starts measuring. Call it after the server has started and after any warm-up, then `tick` after every tick with
  * Memory, and with `sample` for the ticks whose CPU goes into the mean. `home` is the room whose spawn is measured.
- * `neighbors` are its neighbor rooms, whose controllers are read every `every` ticks for `held`.
+ * `neighbors` are its neighbor rooms, whose controllers are read every `every` ticks for `held`. The colony's own
+ * controllers are read every 10th tick, in all rooms, for `levelAt` and `roomsAt`.
  */
 async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
+  const own = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'controller' }, { user: bot.id }] });
+  const growth = watchGrowth(home, await own());
   const remote = watchRemote(atStart);
   const held = watchHeld(neighbors, bot.id);
   const spawn = watchSpawn(home, Object.keys(atStart.creeps || {}));
@@ -295,6 +327,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
         const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
         spawn.read(memory, creeps);
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
+        growth.read(await own(), ticks);
       }
       const bucket = await bot.cpuAvailable;
       bucketMin = Math.min(bucketMin, bucket);
@@ -311,8 +344,9 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
       ...(neighbors.length && { held: held.seen }),
       lateMinerTicks,
       ...spawn.result(ticks),
+      ...growth.result(),
     }),
   };
 }
 
-module.exports = { addBucket, bucketOk, countActions, lateSources, nextBucket, startMeter, watchFighters, watchHeld, watchReasons, watchRemote, watchSpawn };
+module.exports = { addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchFighters, watchGrowth, watchHeld, watchReasons, watchRemote, watchSpawn };

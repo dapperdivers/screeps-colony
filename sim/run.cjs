@@ -41,7 +41,7 @@ const levels = require('./level.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
-const { bucketOk, startMeter } = require('./meter.cjs');
+const { bucketOk, onCurve, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -226,12 +226,15 @@ async function main() {
     const energyAtStart = await levels.energySpent(server, bot);
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
+    const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1 });
     const started = Date.now();
     const cutBefore = bucket.cutTicks; // the warm-up's don't count
     for (let i = 1; i <= ticks; i++) {
+      // Before the tick, as controllerEnergy leaves out the last one: a shorter run has the same number.
       if (i === ticks) energyScored = await levels.energySpent(server, bot);
+      if (onCurve(i, ticks)) energyAt.push(Math.round((await levels.energySpent(server, bot)) - energyAtStart));
       await server.tick();
       if (played) await played.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
@@ -296,6 +299,7 @@ async function main() {
       decayPerTick: Number((decaySamples ? decay / decaySamples : 0).toFixed(3)),
       // All energy into the colony's controllers during the run, whichever room, and the rooms it owns at the end.
       controllerEnergy: Math.round(energyScored - energyAtStart),
+      ...(energyAt.length && { energyAt }),
       rooms: owned,
     };
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades. Each check is named for what is

@@ -2,9 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { addBucket, bucketOk, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
+const { addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchGrowth, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
+const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
 
 test('every intent counts once, each entry of a list counts, and say and pull are free', () => {
   const intents = {
@@ -71,7 +72,7 @@ test('lowBucketTicks counts the ticks after which the bucket is below 5,000', as
   let bucket = 10000;
   const bot = { get memory() { return Promise.resolve('{}'); }, get cpuAvailable() { return Promise.resolve(bucket); } };
   try {
-    const meter = await startMeter(bot, {});
+    const meter = await startMeter(bot, NO_CONTROLLERS);
     // Under 10 ticks, so that the meter never reads the creeps.
     for (bucket of [9000, 5000, 4999, 0, 6000, 100]) await meter.tick({}, false);
     const { lowBucketTicks, bucketMin } = meter.result();
@@ -227,7 +228,7 @@ test('movesPerTick counts the move intents on the ticks of actionsPerTick', asyn
   const listeners = config.listeners('runnerLoopStage');
   const bot = { get memory() { return Promise.resolve('{}'); }, get cpuAvailable() { return Promise.resolve(10000); } };
   try {
-    const meter = await startMeter(bot, {});
+    const meter = await startMeter(bot, NO_CONTROLLERS);
     const tick = async (intentsList) => {
       config.emit('runnerLoopStage', 'saveResultStart', { intentsList });
       await meter.tick({}, false);
@@ -240,4 +241,29 @@ test('movesPerTick counts the move intents on the ticks of actionsPerTick', asyn
   } finally {
     for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
   }
+});
+
+test('the growth of a colony is the first tick of each level and each further room, without what it starts with', () => {
+  const at = (room, level) => ({ room, level });
+  const growth = watchGrowth('H', [at('H', 1)]);
+  growth.read([at('H', 1)], 10);
+  assert.deepEqual(growth.result(), {});
+  growth.read([at('H', 2)], 640);
+  growth.read([at('H', 4), at('R', 1)], 2310); // two levels between two reads
+  growth.read([at('H', 3)], 3000); // a lost level and room keep their first tick
+  growth.read([at('H', 4), at('R', 2), at('S', 1)], 4000);
+  assert.deepEqual(growth.result(), { levelAt: { 2: 640, 3: 2310, 4: 2310 }, roomsAt: { R: 2310, S: 4000 } });
+
+  const two = watchGrowth('H', [at('H', 4), at('R', 1)]);
+  two.read([at('H', 4), at('R', 3)], 10);
+  assert.deepEqual(two.result(), {});
+  two.read([at('H', 5)], 20);
+  assert.deepEqual(two.result(), { levelAt: { 5: 20 } });
+});
+
+test('a run longer than 20,000 ticks has its energy every 10,000 ticks', () => {
+  const points = (ticks) => Array.from({ length: ticks }, (_, i) => i + 1).filter((tick) => onCurve(tick, ticks));
+  assert.deepEqual(points(20000), []);
+  assert.deepEqual(points(25000), [10000, 20000]);
+  assert.deepEqual(points(60000), [10000, 20000, 30000, 40000, 50000, 60000]);
 });
