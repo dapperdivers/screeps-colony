@@ -136,7 +136,7 @@ function measured(options = {}) {
     w.rate = rate;
     const { next } = w.known();
     while (Game.time < next || market.reading(HOME)) w.tick();
-    return Math.round(w.known().income * 10) / 10;
+    return Math.round(w.known().incomes.at(-1) * 10) / 10;
   };
   market.run(w.room);
   return w;
@@ -527,4 +527,36 @@ test('the terminal wants energy only for a deal or a sale, and never more than 1
   assert.equal(wants({ terminal: { energy: 0 }, credits: 5000, deposit: 50000, fee: 0.1 }, [order('sell', 'GH', 10), order('buy', 'U', 20)]), 130);
   const w = world([], { terminal: { energy: 0 } });
   assert.equal(market.energyWanted(w.room, w.terminal), 0); // no record at all
+});
+
+test('one poor window does not stop the building, a lasting fall does', () => {
+  // At 9.15, GH pays at 38 and not at 28.
+  const run = (incomes) => {
+    const w = measured();
+    w.orders = [order('sell', 'GH', 9.15), order('buy', 'energy', 1)];
+    for (const income of incomes) w.after(income);
+    return w.known();
+  };
+  assert.equal(run([38, 38, 28, 38, 38]).build, true);
+  assert.equal(run([38, 38, 28]).build, true); // the third check in a row that pays
+  assert.equal(run([38, 38, 28, 38]).build, true);
+  assert.equal(run([38, 28, 28, 28]).build, false);
+});
+
+test('a real fall of the income stops the buying within three windows', () => {
+  const w = measured({ terminal: { energy: 0 } });
+  w.orders = [order('sell', 'GH', 9.15), order('buy', 'energy', 1)];
+  for (const income of [38, 38, 38]) w.after(income);
+  assert.equal(w.known().compound, 'GH');
+  for (const income of [10, 10]) w.after(income);
+  assert.equal(w.known().compound, null);
+});
+
+test('a record of an older version has one income, and the next window joins it', () => {
+  const w = measured();
+  w.after(30);
+  delete w.known().incomes;
+  w.known().income = 38;
+  w.after(28);
+  assert.deepEqual([w.known().incomes.length, w.known().income], [2, 38]);
 });

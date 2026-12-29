@@ -3,7 +3,7 @@
 // next: tick of the next check. yes: checks in a row that paid. build: the planner may place extractor, terminal and lab.
 // compound: what to buy, or null. mine: whether our mineral pays for it. need, energy: credits and energy one lot costs.
 // sell, buy: the orders. rest: tick from which the terminal may get more energy. income: energy per tick that reaches the
-// controller. from: the measurement of it, { time, used }.
+// controller, the typical one of `incomes`, the last measured windows. from: the measurement going on, { time, used }.
 //
 // getAllOrders copies every order, so a check reads one resource per tick, one read in a tick for the whole colony, and
 // keeps only the orders a lot can use. The last read decides.
@@ -17,6 +17,7 @@ const FACTOR = { GH: 10 / 7, GH2O: 12 / 7, XGH2O: 2 };
 // Energy per tick that a boost must gain before anything is built for it: the buildings cost about 196,000 energy, and
 // this pays them back within 45,000 ticks, half of level 6.
 const MIN_GAIN = 4.4;
+const WINDOWS = 3; // measurements of the income that count: one poor stretch doesn't decide
 const LOT = 1300; // what one crew of upgraders needs in LOT_TICKS, and the reserve we keep
 const LOT_TICKS = 1500;
 const MINED = 800; // mineral that one creep (role.mineral.js) brings in its life
@@ -195,6 +196,10 @@ const industrySite = (room) =>
 /** @param {Room} room */
 const labStands = (room) => room.find(FIND_MY_STRUCTURES).some((s) => s.structureType === STRUCTURE_LAB);
 
+// The median of the last windows, so that neither a poor nor a rich one decides alone. Of two, the higher.
+/** @param {number[]} incomes */
+const typical = (incomes) => [...incomes].sort((a, b) => a - b)[Math.floor(incomes.length / 2)];
+
 // The income is the energy the upgraders use from one check to the next, after the event log: a boost adds progress, not
 // energy. Builders take from the upgraders, so a window with a site of the boost doesn't count.
 /** @param {Room} room */
@@ -205,7 +210,12 @@ function count(room, from) {
 /** @param {Room} room @param {boolean} spoiled */
 function measure(room, known, spoiled) {
   const { from } = known;
-  if (from && Game.time > from.time) known.income = from.used / (Game.time - from.time);
+  if (from && Game.time > from.time) {
+    // A record of an older version has only `income`.
+    const before = known.incomes || (known.income === undefined ? [] : [known.income]);
+    known.incomes = [...before, from.used / (Game.time - from.time)].slice(-WINDOWS);
+    known.income = typical(known.incomes);
+  }
   if (spoiled) delete known.from;
   else known.from = { time: Game.time, used: 0 };
 }
