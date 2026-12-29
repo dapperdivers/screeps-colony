@@ -22,10 +22,12 @@ function run(room) {
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0);
   const home = nextCreep({ ...survey.survey(room, spawn), remoteIncome: income }, capacity);
-  // Home comes first, also while its next creep is not affordable yet.
-  const settling = home ? null : settle.nextCreep(room);
-  const away = home ? null : settling || remote.nextCreep(abroad, capacity);
-  const next = home || away;
+  // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
+  // second room and the neighbors: ordered before them, it let reservations run out (#153).
+  const first = home && !home.rear;
+  const settling = first ? null : settle.nextCreep(room);
+  const away = first ? null : settling || remote.nextCreep(abroad, capacity);
+  const next = away || home;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
   const memory = Object.assign(
