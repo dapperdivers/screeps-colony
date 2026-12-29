@@ -197,6 +197,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   level 3 on before them and the tower only while a neighbor is free for anybody to reserve (`racing()`, #124): +27% on `--poor --contest 6700`,
   +1.5% at 7500 (`main` keeps the room there since #116). A `RESERVE_MARGIN` of 300 or 600 and no new container site
   while racing did not pay.
+- Against the rival of `--contest 1000 --level 3` (#179, maps 1 to 3, 20,000 ticks) `main` lost neighbors 19 times, and
+  `RESERVE_MARGIN` 2,100 (not in `src/`, #177) lost none and scored +37.4%. One Hivemind duel on map 1 gave it -28.6%.
 - With no free neighbor source the far rooms open at level 2 (#107): +5.6% on `--poor --reserved` (means of starts 0, 3 and
   7). Opening with 1 free source too gave +2.9% on the poor maps for 8.7% more actions. Keeping an opened room open when
   the level asked for rises again (a neighbor turns free) adds 5.5% with the neighbor reserved from tick 1,500 and 1.7% from
