@@ -85,6 +85,20 @@ test('a SIGTERM to the parent ends the child too, without a crash annotation', {
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
 });
 
+test('a child that ignores SIGTERM gets SIGKILL, so it cannot outlive the parent', { timeout: 60000 }, async (t) => {
+  const deaf = child(['tick 250: {}'], "process.on('SIGTERM', () => {}); fs.writeFileSync(`${process.env.DIR}/pid`, String(process.pid)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)");
+  const environment = env(t, deaf);
+  const { proc, done } = spawned([RUN, '30'], environment);
+  t.after(() => proc.kill('SIGKILL'));
+  const file = path.join(environment.DIR, 'pid');
+  while (!fs.existsSync(file) || !fs.readFileSync(file, 'utf8')) await new Promise((r) => setTimeout(r, 20));
+  const pid = Number(fs.readFileSync(file, 'utf8'));
+  proc.kill('SIGTERM');
+  const { signal } = await done;
+  assert.equal(signal, 'SIGKILL');
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
+
 test('only GitHub Actions gets a second process', async (t) => {
   const environment = env(t, "require('fs').appendFileSync(`${process.env.DIR}/pids`, 'x');");
   const processes = async (more) => {
