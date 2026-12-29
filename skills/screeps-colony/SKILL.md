@@ -170,6 +170,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   level 3 on before them and the tower only while a neighbor is free for anybody to reserve (`racing()`, #124): +27% on `--poor --contest 6700`,
   +1.5% at 7500 (`main` keeps the room there since #116). A `RESERVE_MARGIN` of 300 or 600 and no new container site
   while racing did not pay.
+- With no free neighbor source the far rooms open at level 2 (#107): +5.6% on `--poor --reserved` (means of starts 0, 3 and
+  7). Opening with 1 free source too gave +2.9% on the poor maps for 8.7% more actions. Keeping an opened room open when
+  the level asked for rises again scored the same as closing it on `--lapse`, so it is not in `src/`.
 - Lending a lost room's remote haulers to the home sources was not worth it (#112, not in `src/`): -0.3% on `--lapse` from level 1, +0.7% from level 3, -0.5% from level 4, the same as `main` on the normal and poor maps. The crew dies of age soon. Recycling its miners and reserver was never measured: `suicide()` is not `recycleCreep()`.
 - With remote income the colony can't spend it at 300 capacity: up to 8 builders and extensions beside containers while
   1,000 waits at the controller gave +3.2%; lowering that limit to 500 for the creeps lost. Ten extensions at level 5 beat

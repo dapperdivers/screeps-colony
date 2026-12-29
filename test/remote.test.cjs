@@ -788,6 +788,7 @@ test('a room behind a neighbor is scouted and mined at level 4 and not at level 
   assert.equal(nextAt(550, 3), null);
   assert.deepEqual(nextAt(), { role: 'scout', room: 'FAR', body: ['move'] });
   rooms.FAR = farRecord();
+  assert.equal(nextAt(550, 3), null);
   assert.deepEqual([nextAt().role, nextAt().room], ['remoteMiner', 'FAR']);
 });
 
@@ -952,16 +953,6 @@ test('with no free neighbor source the rooms behind are mined from level 2', () 
   assert.equal(farAt(2, { scouts: 1 }, { sources: {} }), false);
 });
 
-test('a room behind a neighbor stays open once a source in it is known', () => {
-  // NORTH is free again: two sources, so level 4 holds for what was never opened.
-  rings(farRecord(), {});
-  assert.deepEqual([nextAt(550, 2).role, nextAt(550, 2).room], ['remoteMiner', 'FAR']);
-  rings({ scouts: 0, via: 'EAST' });
-  remote.run(at4(550, 2));
-  assert.deepEqual(rooms.FAR, { scouts: 0, via: 'EAST' });
-  assert.ok(!remote.survey(at4(550, 2)).far.has('FAR'));
-});
-
 test('neighbors with fewer than 2 free sources are poor, with none too', () => {
   for (const [sources, poor] of [[{}, true], [{ a: two.a }, true], [two, false]]) {
     rings(null, { sources: {} });
@@ -973,7 +964,7 @@ test('neighbors with fewer than 2 free sources are poor, with none too', () => {
 test('with 2 free neighbor sources the rooms behind wait for level 4', () => {
   assert.equal(farAt3(north({ sources: two })), false);
   assert.equal(farAt3(north({ sources: { n: two.a } })), false);
-  rooms.FAR = { scouts: 0, via: 'EAST', way: way('EAST') };
+  rooms.FAR = farRecord();
   assert.equal(nextAt(550, 3), null);
   assert.equal(nextAt(550, 4).room, 'FAR');
 });
