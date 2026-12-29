@@ -412,6 +412,20 @@ test('a room of ours that lost its spawn is settled again, a young one at once, 
   assert.deepEqual([wish().as, wish().source], ['miner', 'far']);
 });
 
+test('a young room is settled again while some of its own creeps still live, but not without a known way', () => {
+  claimed();
+  owned('FAR', { level: 3 });
+  assert.equal(wish(), null);
+  const found = { creeps: [{ memory: { role: 'upgrader' } }], sources: [at('far', 30), at('near', 10)] };
+  owned('FAR', { level: 3, capacity: 0, spawn: false, found });
+  const { distance } = rooms.FAR.controller;
+  delete rooms.FAR.controller.distance;
+  assert.equal(wish(), null);
+  assert.equal(rooms.FAR.settling, true);
+  rooms.FAR.controller.distance = distance;
+  assert.equal(wish().role, 'settler');
+});
+
 test('from level 4 on a room is settled again only when no creep of it is there or on the way', () => {
   const stays = {
     'one of its own in it': () => owned('FAR', { spawn: false, found: { creeps: [{ memory: {} }] } }),
@@ -498,11 +512,20 @@ test('the second room searches the way to the first one, which lost its spawn, a
   const spawn = { pos: new Pos(25, 25, 'FAR') };
   const find = second.find;
   second.find = (what, opts) => (what === 'spawns' ? [spawn] : find(what, opts));
-  const first = owned('HOME', { level: 1, capacity: 0, spawn: false, found: { sources: [at('h', 10)] } });
-  first.controller.pos = new Pos(30, 30, 'HOME');
+  const home = (spawn) => {
+    owned('HOME', { level: 1, capacity: 0, spawn, found: { sources: [at('h', 10)] } }).controller.pos = new Pos(30, 30, 'HOME');
+  };
   Memory.homes = { HOME: { yard: { x: 20, y: 20 } } };
   Memory.remote = { FAR: {} };
   const record = () => Memory.remote.FAR.HOME;
+  // Not while its spawn stands, nor while hostiles are there.
+  home(true);
+  remote.run(second);
+  home(false);
+  record().hostile = Game.time;
+  remote.run(second);
+  assert.equal(searches, 0);
+  delete record().hostile;
   remote.run(second);
   assert.equal(searches, 1);
   assert.ok(record().controller.distance > 0 && record().controller.path);
