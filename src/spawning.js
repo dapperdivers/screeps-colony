@@ -30,13 +30,17 @@ function run(room) {
   const first = home && !home.rear;
   const settling = first ? null : settle.nextCreep(room);
   const away = first ? null : settling || remote.nextCreep(abroad, capacity);
-  const next = away || home || mineral.next(room, capacity);
+  const own = away || home || mineral.next(room, capacity);
+  // Nothing to order here: the spawn may build a hauler for another home.
+  const helping = own ? null : remote.help(room);
+  const next = own || helping;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
   const memory = Object.assign(
     { role: next.role, working: false },
     next.source && { source: next.source },
     away && { home: room.name, room: away.room },
+    helping && { home: helping.home, room: helping.room },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });

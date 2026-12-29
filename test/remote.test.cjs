@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
-  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
+  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
@@ -2001,4 +2001,107 @@ test('a core does not change what the colony thinks of its neighbors', () => {
   assert.equal(poor(), false);
   cored({ controller: held(500) });
   assert.equal(poor(), true);
+});
+
+// Rooms of ours beside HOME, which the tests don't otherwise show.
+const own = (...names) => names.forEach((name) => (Game.rooms[name] = { name, controller: { my: true } }));
+
+test('with one room a source gets a hauler also for 1 or 2 missing CARRY', () => {
+  world();
+  own('HOME');
+  add('remoteMiner');
+  const hauled = add('remoteHauler');
+  for (const by of [1, 2]) {
+    hauled.body = body(['carry', 13 - by], ['move', 13 - by]);
+    assert.equal(next(5600).body.filter((p) => p === 'carry').length, by);
+  }
+});
+
+test('with two rooms a source with a hauler gets no second one for 1 or 2 missing CARRY, one without gets one however little it needs', () => {
+  world();
+  own('HOME', 'YOUNG');
+  add('remoteMiner');
+  const hauled = add('remoteHauler'); // 13 CARRY is the whole need
+  const short = (by) => (hauled.body = body(['carry', 13 - by], ['move', 13 - by]));
+  for (const by of [1, 2]) {
+    short(by);
+    assert.equal(next(5600), null);
+  }
+  short(3);
+  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 3);
+  delete creeps[Object.keys(creeps)[1]];
+  // 2 tiles need 1 CARRY, 20 tiles 5: nothing is there, so both are served.
+  for (const [distance, carry] of [[2, 1], [20, 5]]) {
+    rooms.EAST.sources.s.distance = distance;
+    assert.equal(next(5600).body.filter((p) => p === 'carry').length, carry);
+  }
+});
+
+// HOME, grown and with a busy spawn, mines EAST. YOUNG has a full spawn and nothing to do.
+function helping({ level = 2, energy = 550, capacity = 550, bucket = 10000, spawns = [{ spawning: {} }], miner = true } = {}) {
+  world();
+  Game.cpu.bucket = bucket;
+  const grown = { ...home(800, 4), controller: { level: 4, my: true, safeMode: 1000 }, find: (what) => (what === 'spawns' ? spawns : []) };
+  const young = { name: 'YOUNG', energyCapacityAvailable: capacity, energyAvailable: energy, controller: { level, my: true }, find: (what) => (what === 'spawns' ? [{}] : []) };
+  Object.assign(Game.rooms, { HOME: grown, YOUNG: young });
+  if (miner) add('remoteMiner');
+  return { grown, young };
+}
+
+test('a young home with a full spawn builds a hauler for another home whose spawns are all busy', () => {
+  const { young } = helping();
+  assert.deepEqual(remote.help(young), {
+    role: 'remoteHauler', room: 'EAST', source: 's', home: 'HOME', body: economy.haulerBody(550, 13),
+  });
+});
+
+test('a spawn that is off does not count as free', () => {
+  const spawns = [{ spawning: {}, isActive: () => true }, { spawning: null, isActive: () => false }];
+  assert.equal(remote.help(helping({ spawns }).young).home, 'HOME');
+});
+
+test('nobody is helped by a grown, unfilled or small home, at a bucket that is not full, or while it has a free spawn', () => {
+  for (const over of [
+    { level: 4 },
+    { energy: 549 },
+    { capacity: 250, energy: 250 },
+    { bucket: 9999 },
+    { spawns: [{ spawning: null }] },
+    { spawns: [{ spawning: {}, isActive: () => true }, { spawning: null, isActive: () => true }] },
+    { spawns: [] },
+    { miner: false },
+  ]) {
+    assert.equal(remote.help(helping(over).young), null, JSON.stringify(over));
+  }
+});
+
+test('nobody is helped who is not ours or not growing, and nobody helps who is not growing', () => {
+  for (const [why, change] of [
+    ['a home we lost', ({ grown }) => (grown.controller.my = false)],
+    ['a home we cannot see', () => delete Game.rooms.HOME],
+    // Without safe mode or a tower it fortifies.
+    ['a home that is not growing', ({ grown }) => delete grown.controller.safeMode],
+    ['a helper that is not growing', ({ young }) => (young.controller.level = 3)],
+  ]) {
+    const both = helping();
+    change(both);
+    assert.equal(remote.help(both.young), null, why);
+  }
+  // Level 3 is not the reason: a safe one helps.
+  const { young } = helping({ level: 3 });
+  young.controller.safeMode = 1000;
+  assert.equal(remote.help(young).home, 'HOME');
+});
+
+// A creep ordered this tick is in Game.creeps at once, spawning, with its body and memory; spawn.spawning is not set yet.
+test('the two homes do not order the same hauler, whichever runs first', () => {
+  let rooms = helping();
+  add('remoteHauler', { spawning: true, ticksToLive: 1500 });
+  assert.equal(remote.help(rooms.young), null);
+
+  rooms = helping();
+  Memory.remote.HOME.EAST.sources.s.distance = 20; // 5 CARRY, what one hauler of the young home has
+  const order = remote.help(rooms.young);
+  add('remoteHauler', { spawning: true, ticksToLive: 1500, body: order.body.map((type) => ({ type, hits: 100 })) });
+  assert.equal(remote.nextCreep(remote.survey(rooms.grown), 800), null);
 });
