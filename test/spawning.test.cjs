@@ -347,7 +347,7 @@ test('of two free spawns one gets the order of the tick, and the survey measures
   globalThis.STRUCTURE_SPAWN = 'spawn';
   const spawns = [spawn('b', 2, null), spawn('a', 1, null)];
   const room = { name: 'R', controller: { level: 7 }, energyCapacityAvailable: 550, find: () => spawns };
-  Memory.homes = { R: { at: { x: 1, y: 1 } } };
+  Memory.homes = { R: { at: { x: 1, y: 1 }, load: 1 } };
   const measured = [];
   t.mock.method(survey, 'survey', (r, from) => (measured.push(from.id), dead()));
   t.mock.method(remote, 'survey', () => ({ sources: [] }));
@@ -376,4 +376,20 @@ test('nothing is built for another home while the spawn wants something, also wh
   t.mock.method(remote, 'help', () => hauler);
   assert.deepEqual(spawned(t, colony({ upgraders: 0 }), { affordable: false }).map((m) => m.role), ['upgrader']);
   assert.equal(asked.mock.callCount(), 0);
+});
+
+test('the other spawn orders only once the first has been busy nearly all of the time lately', (t) => {
+  const orders = [];
+  const spawn = (id, spawning) => ({ id, pos: { x: 1, y: 1 }, spawning, spawnCreep: () => (orders.push(id), 0) });
+  globalThis.CONTROLLER_STRUCTURES = { spawn: { 7: 2 } };
+  globalThis.STRUCTURE_SPAWN = 'spawn';
+  const spawns = [spawn('a', {}), spawn('b', null)];
+  const room = { name: 'R', controller: { level: 7 }, energyCapacityAvailable: 550, find: () => spawns };
+  Memory.homes = { R: {} };
+  t.mock.method(survey, 'survey', () => dead());
+  t.mock.method(remote, 'survey', () => ({ sources: [] }));
+  for (let i = 0; i < 1500; i++) run(room);
+  assert.deepEqual(orders, []);
+  for (let i = 0; i < 700; i++) run(room);
+  assert.equal(orders.at(-1), 'b');
 });
