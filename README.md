@@ -93,6 +93,15 @@ the neighbors are the same with and without it, and without it nothing changes. 
 room that nobody owns or reserves. A room behind a neighbor always has one, but once the colony reserves that room,
 invaders can't come to the neighbor in front of it any more.
 
+### Another start of the same code
+
+One run is one sample: moving the start of the bot by a few ticks changes its score. Over 20,000 ticks the average of
+maps 1, 2 and 3 moved by up to 1.2% on the normal maps (one map: 2.6%), 2.7% on the poor maps (one map: 7.2%) and 0.2%
+with two rooms from level 4 (one map: 1.1%). `node sim/run.cjs
+--late <n>` (0 to 30) has the bot do nothing in the first `n` ticks of the game, and puts `late` into `RESULT` when `n`
+isn't 0. A start 50 ticks late would fail the check for a colony that is dead for 50 ticks. It works with `--level`,
+where those ticks are the first of the warm-up, and with `--gcl`, but not with `--scenario`.
+
 ### CPU, and invaders next door
 
 Every `RESULT` line has these fields, and `npm run compare` a row for each. They leave out the warm-up of `--level`.
@@ -179,8 +188,12 @@ unknown or the ref's run does not finish on any map. With `--json`, the top leve
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
+- `--starts 0,3,7` plays both sides once from each of one to five starts (`--late`), and compares the means: the energy is
+  the rounded mean, a side passes only if every start does, `cpuMax` is the highest, `bucketMin` the lowest, and the other
+  numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
+  whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -201,6 +214,11 @@ normal run; `!` marks a map where the variant failed it, and a line below the ta
 `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one world
 (`sim/duel.cjs`), with safe mode on both homes for `safe` ticks (20,000 by default). The bots are those of
 `npm run versus`. The score is our controller energy, and a map passes when we still have a spawn.
+`{ "starts": [0, 3, 7] }` plays every side from each of those starts ("Another start of the same code"), and the scores
+are means. `ticks` then shows their number (`20,000 x3`; a single start other than 0 shows as `20,000 from 3`). `error` is the standard error of `change`, from how far the
+starts of each side are apart (not paired: a start number means nothing across two versions of the code), and `clear` is
+`yes` when the change, up or down, is more than twice as large. Both are `-` with one start, or when a map has no scores.
+The raid is played once. `--wait` gives up after 60 minutes.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.

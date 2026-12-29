@@ -19,6 +19,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --gcl 2` | May own two rooms (`--gcl` 2 to 8; `compare`, `inspect` and `"gcl"` in `lab.json` too). `RESULT` has `controllerEnergy` (all rooms) and `rooms` | Sandbox, about a minute |
 | `node sim/run.cjs 1500 --map 1 --poor` | A map as poor as the live room: one free neighbor source, a neighbor another player owns (#99); `compare`, `inspect` and `"poor"` in `lab.json` too; `--reserved` with it has the free neighbor reserved by that player, `--lapse` only from tick 5,000 to 6,600, with the far room owned; `--contest <tick>` has that player, with the far room owned, reserve the free neighbor from that tick on whenever we don't hold it (`rivalFrom` in `RESULT`, #124); `--split` cuts the free neighbor in two with walls (#120) | Sandbox, about a minute |
+| `node sim/run.cjs 1500 --map 1 --late 3` | The same code from another start: the bot does nothing in the first `n` ticks (0 to 30, not with `--scenario`) | Sandbox, about a minute |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
@@ -101,6 +102,24 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
+- **Try ideas with one start, then play the best one or two with `"starts": [0, 3, 7]` before the pull request** (one to
+  five numbers from 0 to 30 in `lab.json`; not with a siege or a duel). The scores are then means. A change that `clear`
+  doesn't call `yes` (more than twice its `error`) is no gain, so the simpler code wins. `better` alone says only that the
+  mean is higher.
+- How far one start is off from another of the same code (20,000 ticks; the first three rows are 66004a5, starts 0, 3, 7):
+
+  | Maps | Against start 0, up to: average, one map | `error` with three starts |
+  |---|---|---|
+  | normal | 0.5%, 1.7% | 0.35% |
+  | poor | 2.7%, 7.2% | 1.14% |
+  | level 4, `gcl` 2 | 0.2%, 1.1% | 0.20% |
+  | normal, 0201301 and 1cb9eab | 1.2%, 2.6% | |
+
+  So a gain has to be about 0.7% on the normal maps to be `clear`, and about 2.3% on the poor maps.
+  A job of one map takes 4 to 8 minutes with one start and 9 to 17 with three. With two rooms (`"level": 4, "gcl": 2`)
+  three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
+  may also queue for a runner.
+  Run `--wait` in the background: it waits up to 60 minutes, longer than a foreground command may.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
 - `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
   world (#138). It takes 10 to 20 minutes. The score is our controller energy, and a map passes when we keep our spawn.
@@ -241,7 +260,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 - The simulator is one process (`sim/server.cjs`). The engine's own messages go to `logs/engine.log` in its
   `screeps-sim-*` temp folder.
-- The simulator repeats exactly: any difference in energy, level or creeps comes from the change. `cpuMax` varies from
+- The simulator repeats exactly, so a difference in energy, level or creeps comes from the change, but often only because
+  it shifts the timing: the same code from another start scores differently (`starts` in the lab). `cpuMax` varies from
   run to run, by up to about 5.
 - For CPU, compare `actionsPerTick`: it repeats exactly, and each action costs 0.2 CPU. `cpuMean` and `bucketMin` depend on
   the machine, so only compare them between runs on the same one.
