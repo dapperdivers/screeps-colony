@@ -199,6 +199,17 @@ function farLevel(rooms, near) {
   return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
 }
 
+// Whether a room behind a neighbor is mined, `from` being what farLevel() gives. One with a known source stays so: a
+// reservation next door that lapses raises that level again, and would leave the room and its creeps behind.
+/**
+ * @param {Room} room the home
+ * @param {number} from
+ * @param {any} record
+ */
+function farOpen(room, from, record) {
+  return room.controller.level >= from || Object.keys(record.sources || {}).length > 0;
+}
+
 // Whether the neighbors are known to offer little. A room without exits has none to judge by.
 /** @param {string} home */
 function poorNeighbors(home) {
@@ -247,24 +258,26 @@ function run(room) {
   const rooms = roomsOf(room.name);
   const near = Object.values(Game.map.describeExits(room.name) || {});
   for (const name of near) rooms[name] = rooms[name] || { scouts: 0 };
-  if (room.controller.level >= farLevel(rooms, near)) {
-    for (const via of near) {
-      if (!rooms[via].seen) continue;
-      for (const name of Object.values(Game.map.describeExits(via) || {})) {
-        if (name === room.name || near.includes(name)) continue;
-        const record = (rooms[name] = rooms[name] || { scouts: 0, via });
-        // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
-        if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
-      }
+  const listFrom = farLevel(rooms, near);
+  for (const via of near) {
+    if (!rooms[via].seen) continue;
+    for (const name of Object.values(Game.map.describeExits(via) || {})) {
+      if (name === room.name || near.includes(name)) continue;
+      if (!rooms[name] && room.controller.level < listFrom) continue;
+      const record = (rooms[name] = rooms[name] || { scouts: 0, via });
+      if (!farOpen(room, listFrom, record)) continue;
+      // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
+      if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
     }
   }
   for (const name in rooms) if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
   // The planner has its own heavy tick.
   if (lastSearch === Game.time || Game.time % 50 === 0) return;
   // The ways of the scouts come first: none is ordered without one.
-  if (room.controller.level >= farLevel(rooms, near) && room.find(FIND_MY_SPAWNS).length > 0) {
+  if (room.find(FIND_MY_SPAWNS).length > 0) {
+    const from = farLevel(rooms, near); // what was just looked at may have changed it
     for (const name in rooms) {
-      if (!wantsWay(room.name, rooms, name)) continue;
+      if (!farOpen(room, from, rooms[name]) || !wantsWay(room.name, rooms, name)) continue;
       lastSearch = Game.time;
       return findWay(room, rooms, name);
     }
@@ -494,7 +507,7 @@ function survey(room) {
   for (const name in rooms) {
     const record = rooms[name];
     if (record.via) {
-      if (room.controller.level < farFrom || shut(rooms, record)) continue;
+      if (!farOpen(room, farFrom, record) || shut(rooms, record)) continue;
       far.add(name);
     }
     // The other home's room is only looked at again after hostiles, as the way to others may cross it.
