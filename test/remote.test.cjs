@@ -45,7 +45,8 @@ const home = (capacity = 550, level = 2) => ({
 });
 const body = (...parts) => parts.flatMap(([type, n]) => new Array(n).fill({ type, hits: 100 }));
 const add = (role, over = {}) => (creeps[`${role}-${Object.keys(creeps).length}`] = {
-  memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1400,
+  getActiveBodyparts: fit, memory: { role, home: 'HOME', room: 'EAST', source: 's' }, ticksToLive: 1400, room: { name: 'HOME' },
+  getActiveBodyparts(type) { return this.body.filter((p) => p.type === type && p.hits > 0).length; },
   body: { remoteMiner: body(['work', 3], ['move', 2]), reserver: body(['claim', 1], ['move', 1]), fighter: body(['attack', 6], ['move', 6]) }[role] || body(['carry', 13], ['move', 13]), ...over,
 });
 const next = (capacity = 550) => remote.nextCreep(remote.survey(home(capacity)), capacity);
@@ -53,6 +54,9 @@ const visible = (over = {}) => {
   const found = { hostiles: [], creeps: [], tombstones: [], sources: [{ id: 's', pos: { x: 9, y: 10 } }], ...over };
   Game.rooms.EAST = { name: 'EAST', controller: over.controller && { pos: { x: 9, y: 20 }, ...over.controller }, find: (what) => found[what], getEventLog: () => over.events || [] };
 };
+
+// Every part of the creep still works.
+const fit = () => 1;
 
 // Another player's creep. The parts listed are the ones that still work.
 const foreign = (...active) => ({
@@ -271,7 +275,7 @@ function act(role, at, { energy = 0, working = energy > 0, ticksToLive = 1000, p
   const { pilesBeside } = economy;
   economy.pilesBeside = () => piles;
   const creep = {
-    memory: { role, home: 'HOME', room: 'EAST', source: 's', working }, pos: new Pos(x, y, room), room: { name: room }, fatigue: 0, ticksToLive,
+    getActiveBodyparts: fit, memory: { role, home: 'HOME', room: 'EAST', source: 's', working }, pos: new Pos(x, y, room), room: { name: room }, fatigue: 0, ticksToLive,
     store: { energy, getFreeCapacity: () => 100 - energy },
     move: (to) => did.push(`step ${to}`),
     moveTo: (to) => did.push(`walk ${to.x},${to.y}`),
@@ -303,7 +307,7 @@ test('a remote hauler that unloaded sets out in the same tick, unless it is too 
   const setOut = (ticksToLive) => {
     const did = [];
     remote.setOut({
-      memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's' },
+      getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's' },
       pos: new Pos(47, 10, 'HOME'),
       fatigue: 0,
       ticksToLive,
@@ -337,7 +341,7 @@ test('a creep that is stuck leaves the route for a while', () => {
   world();
   const did = [];
   const creep = {
-    memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(3, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
+    getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(3, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
     move: () => did.push('step'), moveTo: () => did.push('walk'),
   };
   for (let i = 0; i < 5; i++, Game.time++) remote.act(creep);
@@ -348,7 +352,7 @@ test('a creep that changes rooms every tick counts as stuck and starts its detou
   world();
   const did = [];
   const creep = {
-    memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, fatigue: 0, store: { energy: 0 },
+    getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, fatigue: 0, store: { energy: 0 },
     move: () => did.push('step'), moveTo: (to) => did.push(`walk ${to.roomName} ${to.x},${to.y}`),
   };
   // The game moves it from an exit tile to the other room, as long as something is in its way there.
@@ -364,7 +368,7 @@ test('a creep that changes rooms every tick counts as stuck and starts its detou
 
 test('a creep that turns around once is not stuck', () => {
   world();
-  const creep = { memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 }, move: () => 0, moveTo: () => 0 };
+  const creep = { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 }, move: () => 0, moveTo: () => 0 };
   const seen = [3, 4, 3, 2].map((x) => {
     creep.pos = new Pos(x, 10, 'EAST');
     Game.time++;
@@ -403,10 +407,10 @@ test('one room is reserved at a time, nearest first, and only when all are staff
   rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 40 } } });
   staff(13);
   assert.equal(next(800).source, 'w');
-  add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'WEST', source: 'w' } });
-  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'WEST', source: 'w' } });
+  add('remoteMiner', { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'WEST', source: 'w' } });
+  add('remoteHauler', { getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'WEST', source: 'w' } });
   assert.equal(next(800).room, 'WEST');
-  const reserver = add('reserver', { memory: { role: 'reserver', home: 'HOME', room: 'WEST' }, ticksToLive: 500 });
+  const reserver = add('reserver', { getActiveBodyparts: fit, memory: { role: 'reserver', home: 'HOME', room: 'WEST' }, ticksToLive: 500 });
   assert.equal(next(800), null);
   rooms.WEST.reserved = 1002;
   assert.equal(next(800).role, 'remoteMiner'); // the reserved room is staffed for its new income first
@@ -512,7 +516,7 @@ test('a reserver walks to the controller, reserves it, and goes home from a host
     did.length = 0;
     const controller = { pos: new Pos(9, 20, 'EAST'), x: 9, y: 20, roomName: 'EAST' };
     remote.act({
-      memory: { role: 'reserver', home: 'HOME', room: 'EAST' }, pos: new Pos(x, y, 'EAST'), room: { name: 'EAST', controller }, fatigue: 0,
+      getActiveBodyparts: fit, memory: { role: 'reserver', home: 'HOME', room: 'EAST' }, pos: new Pos(x, y, 'EAST'), room: { name: 'EAST', controller }, fatigue: 0,
       move: (to) => did.push(`step ${to}`), moveTo: (to) => did.push(`walk ${to.x},${to.y}`), reserveController: () => did.push('reserve'),
     });
     return did;
@@ -526,13 +530,13 @@ test('a reserver walks to the controller, reserves it, and goes home from a host
 
 test('the small miner leaves when the bigger one for the reserved source is there', () => {
   world(claimable({ reserved: 1100 }));
-  const small = { memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, body: body(['work', 3], ['move', 2]) };
-  const big = { memory: small.memory, body: body(['work', 5], ['move', 3]) };
+  const small = { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, body: body(['work', 3], ['move', 2]) };
+  const big = { getActiveBodyparts: fit, memory: small.memory, body: body(['work', 5], ['move', 3]) };
   const run = (creep, near) => {
     const did = [];
     const source = { id: 's', pos: { findInRange: (what, range, { filter }) => near.filter(filter) } };
     Game.getObjectById = () => source;
-    remote.act({ ...creep, pos: { isNearTo: () => true }, room: { name: 'EAST' }, harvest: () => did.push('harvest'), suicide: () => did.push('suicide'), store: { energy: 0 } });
+    remote.act({ getActiveBodyparts: fit, ...creep, pos: { isNearTo: () => true }, room: { name: 'EAST' }, harvest: () => did.push('harvest'), suicide: () => did.push('suicide'), store: { energy: 0 } });
     return did;
   };
   assert.deepEqual(run(small, [small]), ['harvest']);
@@ -761,8 +765,8 @@ function rings(far = farRecord(), near = {}) {
 // The way of a scout, as findWay() leaves it.
 const way = (via, over = {}) => ({ x: 25, y: 25, via, made: 990, distance: 90, path: [['HOME', '48104910'], [via, '00100110'], ['FAR', '0010']], ...over });
 const staffFar = () => {
-  add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source: 'f' } });
-  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source: 'f' }, body: body(['carry', 50]) });
+  add('remoteMiner', { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source: 'f' } });
+  add('remoteHauler', { getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source: 'f' }, body: body(['carry', 50]) });
 };
 // In safe mode, or a colony without a tower would order nothing at all from level 3 on.
 const at4 = (capacity, level = 4) => ({ ...home(capacity), controller: { level, safeMode: 100 } });
@@ -840,7 +844,7 @@ test('a hauler on its way through a neighbor leaves the piles there', () => {
   economy.pilesBeside = () => [{ amount: 500 }];
   try {
     remote.act({
-      memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source: 'f' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
+      getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source: 'f' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
       store: { energy: 0, getFreeCapacity: () => 100 }, pickup: () => did.push('pickup'), move: () => did.push('step'), moveTo: () => did.push('walk'),
     });
   } finally {
@@ -854,7 +858,7 @@ test('beyond a hostile neighbor the miner mines on, the others wait, and those s
   const at = (role, x, room, energy = 0) => {
     const did = [];
     const result = remote.act({
-      memory: { role, home: 'HOME', room: 'FAR', source: 's', working: energy > 0 }, pos: new Pos(x, 10, room), room: { name: room }, fatigue: 0, ticksToLive: 1000,
+      getActiveBodyparts: fit, memory: { role, home: 'HOME', room: 'FAR', source: 's', working: energy > 0 }, pos: new Pos(x, 10, room), room: { name: room }, fatigue: 0, ticksToLive: 1000,
       store: { energy }, move: () => did.push('step'), moveTo: () => did.push('walk'),
     });
     assert.ok(result === true || result === false);
@@ -912,7 +916,7 @@ test('creeps short of the room behind a neighbor turn back when the neighbor clo
       rooms.FAR.controller = { x: 9, y: 20, made: 992, distance: 110, path };
       const did = [];
       remote.act({
-        memory: { role, home: 'HOME', room: 'FAR', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
+        getActiveBodyparts: fit, memory: { role, home: 'HOME', room: 'FAR', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
         store: { energy: 0 }, move: (to) => did.push(`step ${to}`), moveTo: () => did.push('walk'),
       });
       assert.deepEqual(did, ['step 6,10'], role); // 8,10 would be on toward the far room
@@ -1287,11 +1291,11 @@ test('the miner harvests and, in the same tick, hands what it holds to an empty 
   const run = (energy, others) => {
     world();
     const did = [];
-    const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ memory: { role, working }, store: { getFreeCapacity: () => free } });
+    const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ getActiveBodyparts: fit, memory: { role, working }, store: { getFreeCapacity: () => free } });
     const near = others.map(hauler);
     Game.getObjectById = () => ({ id: 's', pos: { x: 9, y: 10 } });
     remote.act({
-      memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy }, body: body(['work', 3], ['move', 2]),
+      getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy }, body: body(['work', 3], ['move', 2]),
       pos: { isNearTo: () => true, findInRange: (what, range, { filter }) => (range === 1 ? near.filter(filter) : []) },
       harvest: () => did.push('harvest'),
       transfer: (to) => did.push(`transfer ${near.indexOf(to)}`),
@@ -1371,8 +1375,8 @@ test('of several free neighbors the one with the most sources gets the first res
   world(claimable({ sources: two }));
   rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 40 } } });
   for (const [room, source] of [['EAST', 's'], ['EAST', 't'], ['WEST', 'w']]) {
-    add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source } });
-    add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source } });
+    add('remoteMiner', { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room, source } });
+    add('remoteHauler', { getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room, source } });
   }
   assert.equal(next(800).room, 'EAST'); // though WEST is nearer
 });
@@ -1383,8 +1387,8 @@ test('a room behind a neighbor with more sources does not get its reserver befor
   rings(far, { controller });
   staff(13);
   for (const source of ['f', 'g']) {
-    add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source } });
-    add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source }, body: body(['carry', 50]) });
+    add('remoteMiner', { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source } });
+    add('remoteHauler', { getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'FAR', source }, body: body(['carry', 50]) });
   }
   const abroad = remote.survey(at4(800));
   assert.ok(abroad.further && abroad.far.has('FAR'));
@@ -1399,6 +1403,7 @@ function yields(role, at, { working = false, ticksToLive = 1000, sourceAt = plan
   const did = [];
   const [x, y] = at;
   const creature = (name, pos, memory) => ({
+    getActiveBodyparts: fit,
     name, pos, room: { name: pos.roomName, controller: { pos: new Pos(9, 20, 'EAST') } }, body: [], fatigue: 0, ticksToLive, memory: { home: 'HOME', room: 'EAST', ...memory },
     store: { energy: memory.working ? 100 : 0, getFreeCapacity: () => (memory.working ? 0 : 100) },
     move: (to) => did.push(`${name} ${to}`),
@@ -1454,7 +1459,7 @@ test('a hauler pushed over the exit is not recycled there', () => {
   world();
   const did = [];
   const creep = {
-    memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', pushed: true }, pos: new Pos(49, 10, 'HOME'), room: { name: 'HOME' }, fatigue: 0, ticksToLive: 100,
+    getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', pushed: true }, pos: new Pos(49, 10, 'HOME'), room: { name: 'HOME' }, fatigue: 0, ticksToLive: 100,
     store: { energy: 0, getFreeCapacity: () => 100 }, move: () => did.push('step'), suicide: () => did.push('suicide'),
   };
   remote.act(creep);
@@ -1478,7 +1483,7 @@ function arriving(beside, { taken = true } = {}) {
   Pos.prototype.lookFor = function () { return taken && this.x === 8 && this.y === 10 && this.roomName === 'EAST' ? [{}] : []; };
   try {
     remote.act({
-      memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
+      getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, store: { energy: 0 },
       move: (to) => did.push(`step ${to}`), moveTo: (to, { range }) => did.push(`walk ${to.pos.x},${to.pos.y} to ${range}`),
     });
   } finally {
@@ -1506,7 +1511,7 @@ function meetsEmpty(source) {
   world({ seen: 990, scouts: 0, taken: false, sources: { s: plan(), t: plan() } });
   const did = [];
   const hauler = (name, x, own) => ({
-    pos: new Pos(x, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: own },
+    pos: new Pos(x, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000, getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: own },
     store: { energy: 0, getFreeCapacity: () => 100 }, move: (to) => did.push(`${name} ${to}`), moveTo: () => 0,
   });
   const waiting = hauler('waiting', 1, 's');
@@ -1605,4 +1610,81 @@ test('an invader that shoots still gets the 800-energy body or nothing', () => {
   meet([shooter()]);
   for (const capacity of [550, 650, 799]) assert.equal(next(capacity), null);
   assert.equal(cost(next(800).body), 800);
+});
+
+// A creep of ours in EAST, or wherever `room` says, with the given working parts left. Destroyed ones stay in the body.
+function hurt(role, at, { left, room = 'EAST', fatigue = 0, spawning = false } = {}) {
+  const full = { remoteMiner: ['work', 'work', 'work', 'move', 'move'], reserver: ['claim', 'move'], remoteHauler: ['carry', 'move'] }[role];
+  const rest = [...left];
+  const parts = full.map((type) => {
+    const i = rest.indexOf(type);
+    if (i >= 0) rest.splice(i, 1);
+    return { type, hits: i >= 0 ? 100 : 0 };
+  });
+  const did = [];
+  const creep = add(role, {
+    pos: new Pos(at[0], at[1], room), room: { name: room, controller: { pos: new Pos(9, 20, 'EAST') } }, body: parts, fatigue, spawning,
+    store: { energy: 0, getFreeCapacity: () => 100 },
+    suicide: () => did.push('suicide'), harvest: () => did.push('harvest'), reserveController: () => did.push('reserve'),
+    move: () => did.push('step'), moveTo: () => did.push('walk'),
+  });
+  return { creep, did };
+}
+
+// What one hurt creep does in its tick: beside the source or controller, or away from it.
+function acts(role, at, opts) {
+  world({ seen: 990, scouts: 0, taken: false, sources: { s: plan() }, controller: { ...plan(), x: 9, y: 20 } });
+  const { creep, did } = hurt(role, at, opts);
+  if (role === 'reserver') delete creep.memory.source;
+  Game.getObjectById = () => ({ pos: new Pos(9, 10, 'EAST') });
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  if (role === 'remoteHauler') creep.pos.inRangeTo = () => false;
+  creep.pos.findInRange = () => [];
+  try {
+    remote.act(creep);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  return did;
+}
+
+const WORKS = ['work', 'work', 'work'];
+
+test('a miner without MOVE away from its source ends itself, one beside it goes on, and a tired one does neither', () => {
+  assert.deepEqual(acts('remoteMiner', [5, 10], { left: WORKS }), ['suicide']);
+  assert.deepEqual(acts('remoteMiner', [8, 10], { left: WORKS }), ['harvest']);
+  assert.deepEqual(acts('remoteMiner', [5, 10], { left: [...WORKS, 'move'], fatigue: 8 }), []);
+});
+
+test('a miner without WORK ends itself even beside its source, and one with some WORK left goes on', () => {
+  assert.deepEqual(acts('remoteMiner', [8, 10], { left: ['move', 'move'] }), ['suicide']);
+  assert.deepEqual(acts('remoteMiner', [8, 10], { left: ['work', 'move'] }), ['harvest']);
+});
+
+test('a reserver without CLAIM, or without MOVE away from its controller, and a hauler without MOVE end themselves', () => {
+  assert.deepEqual(acts('reserver', [8, 20], { left: ['move'] }), ['suicide']);
+  assert.deepEqual(acts('reserver', [5, 20], { left: ['claim'] }), ['suicide']);
+  assert.deepEqual(acts('reserver', [8, 20], { left: ['claim'] }), ['reserve']);
+  assert.deepEqual(acts('remoteHauler', [5, 10], { left: ['carry'] }), ['suicide']);
+});
+
+test('a hurt creep at home waits for the tower, and a spawning one is left alone', () => {
+  assert.ok(!acts('remoteMiner', [5, 10], { left: [], room: 'HOME' }).includes('suicide'));
+  assert.ok(!acts('remoteMiner', [5, 10], { left: [], spawning: true }).includes('suicide'));
+});
+
+test('a creep that can no longer work is not counted, so one successor is ordered, and one at home still is', () => {
+  const orders = (at, opts) => {
+    world();
+    hurt('remoteMiner', at, opts);
+    return next();
+  };
+  assert.equal(orders([5, 10], { left: WORKS }).role, 'remoteMiner');
+  assert.equal(orders([8, 10], { left: ['move', 'move'] }).role, 'remoteMiner');
+  assert.equal(orders([8, 10], { left: WORKS }).role, 'remoteHauler');
+  assert.equal(orders([5, 10], { left: WORKS, room: 'HOME' }).role, 'remoteHauler');
+  // Its successor, still spawning, is counted: no second one follows.
+  add('remoteMiner');
+  assert.equal(next().role, 'remoteHauler');
 });
