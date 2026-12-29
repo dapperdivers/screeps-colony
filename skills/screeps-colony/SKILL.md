@@ -259,10 +259,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   grown colony has reserved its rooms before it claims a second one. Only while home had a source short of creeps for 300
   ticks still lost 2.9% without wide maps. 60 tiles did the same as 25. Counting the other home's crew gave +1.8% on wide
   maps instead of +2.4% (one start).
-- Haulers for home from the young room's idle spawn (not in `src/`, #174). Ungated, wide: +4.4%, `bucketMin` 0. Ordered
-  only at a bucket of 9,900: from 300 capacity +2.8% on wide maps (starts 0, 3, 7) but `bucketMin` 3,849, and +1.2% without
-  them (one start); from 550 +1.4% wide and +0.4% without (one start). Read `bucketMin` of a two-room variant, not only
-  its score.
+- Haulers for home from the young room's idle spawn (#174), with no hauler for 1 or 2 missing `CARRY` beside one. One
+  start, level 4, `gcl` 2, wide: at a bucket of 9,900 +2.7% but `bucketMin` 4,584 (rich); at 10,000 5,959. The leftover
+  rule alone: 4 to 7% fewer actions, -1.1% energy, and -3.1% on poor maps from level 1. Read `bucketMin`, not only the score.
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
