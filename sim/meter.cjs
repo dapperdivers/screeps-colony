@@ -7,12 +7,13 @@ const FREE = ['say', 'pull'];
  * The actions of one tick, counted like intentsCount in @screeps/driver/lib/runtime/make.js, which isn't exported. The
  * engine charges 0.2 CPU for each. A tick it skips, because the bucket is empty, has no list.
  * @param {Object<string, Object<string, any>>} [intentsList]
+ * @param {string} [only] count the intents of this name alone
  */
-function countActions(intentsList) {
+function countActions(intentsList, only) {
   let count = 0;
   for (const intents of Object.values(intentsList || {})) {
     for (const [name, value] of Object.entries(intents)) {
-      if (!FREE.includes(name)) count += Array.isArray(value) ? value.length : 1;
+      if (only ? name === only : !FREE.includes(name)) count += Array.isArray(value) ? value.length : 1;
     }
   }
   return count;
@@ -24,6 +25,10 @@ const ACTION_CPU = 0.2; // what the engine charges for each action
 const CREEP_CPU = 0.1;
 const BUCKET_SIZE = 10000;
 const LOW_BUCKET = 5000; // a bucket below this counts in `lowBucketTicks`
+const MIN_BUCKET = 1000; // a run whose bucket falls below this fails: the live server would cut its ticks
+
+/** Whether the lowest bucket of a run is high enough to pass. @param {number} bucketMin */
+const bucketOk = (bucketMin) => bucketMin >= MIN_BUCKET;
 
 /**
  * The bucket after a tick: the limit comes in, and the actions and creeps go out, rounded up as the driver does.
@@ -218,13 +223,16 @@ async function startMeter(bot, server, home) {
   const spawn = watchSpawn(home, Object.keys(atStart.creeps || {}));
   const cpu = [];
   let actions = 0;
+  let moves = 0;
   let ticks = 0;
   let lateMinerTicks = 0;
   let lowBucketTicks = 0;
   const miners = { shut: new Set(), opened: {} };
   let bucketMin = await bot.cpuAvailable;
   config.on('runnerLoopStage', (stage, result) => {
-    if (stage === 'saveResultStart') actions += countActions(result && result.intentsList);
+    if (stage !== 'saveResultStart') return;
+    actions += countActions(result && result.intentsList);
+    moves += countActions(result && result.intentsList, 'move');
   });
   return {
     async tick(memory, sample) {
@@ -243,6 +251,7 @@ async function startMeter(bot, server, home) {
     },
     result: () => ({
       actionsPerTick: Number((actions / ticks).toFixed(3)),
+      movesPerTick: Number((moves / ticks).toFixed(3)),
       cpuMean: Number((cpu.reduce((a, b) => a + b, 0) / (cpu.length || 1)).toFixed(2)),
       bucketMin: Math.floor(bucketMin),
       lowBucketTicks,
@@ -253,4 +262,4 @@ async function startMeter(bot, server, home) {
   };
 }
 
-module.exports = { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn };
+module.exports = { addBucket, bucketOk, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn };

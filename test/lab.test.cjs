@@ -45,9 +45,9 @@ test('variants are listed best first, unfinished ones below', () => {
     { name: 'pending', state: 'running' },
     { name: 'fast', state: 'done', lab: lab(120000, 20) },
   ]).split('\n');
-  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+error\s+clear\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+bucket min\s+low bucket ticks\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks\s+cores killed\s+core ticks\s+spawn busy\s+remote hauler parts$/);
-  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+-\s+-\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
-  assert.match(out[2], /^slow .* -10%\s+-\s+-\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+error\s+clear\s+healthy\s+better\s+raid energy\s+actions\/tick\s+moves\/tick\s+mean CPU\s+bucket min\s+low bucket ticks\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks\s+cores killed\s+core ticks\s+spawn busy\s+remote hauler parts$/);
+  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+-\s+-\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[2], /^slow .* -10%\s+-\s+-\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   assert.match(out[3], /^In brackets: main/);
   assert.equal(out[4], 'pending: running');
 });
@@ -67,7 +67,7 @@ const numbers = (map, actionsPerTick, cpuMean, remoteRaids, closedTicks) => {
 
 test('CPU is the mean over the maps, raids and closed ticks are the sum, and main is in brackets', () => {
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [numbers(1, 30, 12, 0, 0), numbers(2, 31, 13, 3, 900)] };
-  assert.match(table([row]).split('\n')[1], /yes\s+yes\s+-\s+30\.5 \(20\)\s+12\.5 \(10\)\s+-\s+-\s+3 \(4\)\s+900 \(3,000\)\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(table([row]).split('\n')[1], /yes\s+yes\s+-\s+30\.5 \(20\)\s+-\s+12\.5 \(10\)\s+-\s+-\s+3 \(4\)\s+900 \(3,000\)\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
 });
 
 test('the bucket is the lowest over the maps and its low ticks are the sum, and older notices show -', () => {
@@ -93,7 +93,7 @@ test('without a usable notice from every map, the numbers are left out and the r
   const broken = { map: '2', main: {}, variant: {} };
   for (const missing of [undefined, [], [null, null], [numbers(1, 30, 12, 0, 0), null], [numbers(1, 30, 12, 0, 0), broken]]) {
     const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: missing };
-    assert.match(table([row]).split('\n')[1], /^a\s+20,000\s.*yes\s+yes(\s+-){14}$/);
+    assert.match(table([row]).split('\n')[1], /^a\s+20,000\s.*yes\s+yes(\s+-){15}$/);
   }
 });
 
@@ -215,4 +215,29 @@ test('the spawn columns are means over the maps, with main in brackets, and - wh
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [spawn(1, 0.7, 0.4), spawn(2, 0.9, 0.5)] };
   assert.match(table([row]).split('\n')[1], /0\.8 \(0\.5\)\s+0\.45 \(0\.3\)$/);
   assert.match(table([{ ...row, numbers: [spawn(1, 0.7, 0.4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /\s-\s+-$/);
+});
+
+test('moves per tick is the mean over the maps, right after actions per tick', () => {
+  const moving = (map, variant, main) => {
+    const m = numbers(map, 30, 12, 0, 0);
+    return { ...m, main: { ...m.main, movesPerTick: main }, variant: { ...m.variant, movesPerTick: variant } };
+  };
+  const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [moving(1, 15, 8), moving(2, 17, 10)] };
+  assert.match(table([row]).split('\n')[1], /30 \(20\)\s+16 \(9\)\s+12 \(10\)/);
+});
+
+test('better is marked when on some map the bucket was low with the variant and never with main', () => {
+  const low = (map, variant, main) => {
+    const m = numbers(map, 30, 12, 0, 0);
+    return { ...m, main: { ...m.main, lowBucketTicks: main }, variant: { ...m.variant, lowBucketTicks: variant } };
+  };
+  const of = (numbers, extra) => table([{ name: 'a', state: 'done', lab: lab(120000, 20, extra), numbers }]);
+  // Map by map: the sums are 10 and 500.
+  const marked = of([low(1, 10, 0), low(2, 0, 500)]);
+  assert.match(marked.split('\n')[1], /yes\s+yes \(low bucket\)\s/);
+  assert.match(marked, /^\(low bucket\): /m);
+  assert.match(of([low(1, 10, 0)], { better: false }).split('\n')[1], /yes\s+no \(low bucket\)\s/);
+  for (const fine of [[low(1, 0, 0), low(2, 900, 500)], [low(1, undefined, 0), low(2, 5, undefined)], [null], []]) {
+    assert.doesNotMatch(of(fine), /low bucket\)/);
+  }
 });
