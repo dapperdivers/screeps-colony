@@ -137,7 +137,7 @@ function missing(room, terminal, compound) {
 }
 
 // Credits still short for what is missing.
-const short = (known, wanted) => Game.market.credits < (known.need * wanted) / LOT;
+const short = (known, wanted) => Math.max(0, (known.need * wanted) / LOT - Game.market.credits);
 
 // Whether the terminal holds enough of our mineral to sell it to somebody.
 const mineralToSell = (known, terminal) => (known.sell || []).some((o) => o.resource !== RESOURCE_ENERGY && terminal.store[o.resource] >= Math.min(LEAST_DEAL, o.amount));
@@ -150,7 +150,10 @@ function trade(room, known) {
   if (!terminal || terminal.cooldown > 0) return;
   const wanted = missing(room, terminal, known.compound);
   if (wanted < LEAST_DEAL) return;
-  if (short(known, wanted) && (known.sell || []).some((o) => deal(room, terminal, known.sell, o, o.resource === RESOURCE_ENERGY ? ENERGY_CAP : terminal.store[o.resource] || 0))) return;
+  const credits = short(known, wanted);
+  // No more energy than the missing credits take. Our mineral is worth nothing else.
+  const forSale = (o) => (o.resource === RESOURCE_ENERGY ? Math.ceil(credits / o.price) : terminal.store[o.resource] || 0);
+  if (credits > 0 && (known.sell || []).some((o) => deal(room, terminal, known.sell, o, forSale(o)))) return;
   (known.buy || []).some((o) => deal(room, terminal, known.buy, o, Math.min(wanted, Math.floor(Game.market.credits / o.price))));
 }
 
@@ -179,9 +182,14 @@ function energyWanted(room, terminal) {
   const wanted = missing(room, terminal, known.compound);
   if (wanted < LEAST_DEAL) return 0;
   const fees = (list) => sum(list, (o) => fee(o, room.name));
-  if (!short(known, wanted)) return Math.min(ENERGY_CAP, fees(known.buy || []));
+  const transfer = fees(known.buy || []);
+  const credits = short(known, wanted);
+  if (!credits) return Math.min(ENERGY_CAP, transfer);
   if (mineralToSell(known, terminal)) return Math.min(ENERGY_CAP, fees(known.sell.filter((o) => o.resource !== RESOURCE_ENERGY)));
-  return (known.sell || []).some((o) => o.resource === RESOURCE_ENERGY) ? ENERGY_CAP : 0;
+  const buyer = (known.sell || []).find((o) => o.resource === RESOURCE_ENERGY);
+  if (!buyer) return 0;
+  const amount = Math.ceil(credits / buyer.price);
+  return Math.min(ENERGY_CAP, amount + fee({ amount, room: buyer.room }, room.name) + transfer);
 }
 
 /** @param {string} room */

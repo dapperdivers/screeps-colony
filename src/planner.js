@@ -143,6 +143,7 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
 const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
 // What boosted upgraders need, in this order: the terminal is what the lab is filled from.
 const INDUSTRY = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB];
+const MAX_SEARCHES = 20; // times planLab numbers the room again at most
 const SPOT_FREE = 4; // tiles around the drop spot without lab and terminal: upgraders wait there for a place
 
 // Ramparts over the spawn and the towers, one site at a time. Only a tower can keep them up, so it comes first.
@@ -183,11 +184,22 @@ function planLab({ spawn, spot, way, ways, isWall, blocked, occupied, parked, re
   const targets = reach.filter((target) => nextTo(open, target));
   const free = ({ x, y }) => x >= 2 && x <= 47 && y >= 2 && y <= 47 && range({ x, y }, spawn) > 1 && range({ x, y }, spot) > SPOT_FREE
     && !isWall(x, y) && !blocked.has(key(x, y)) && !occupied.has(key(x, y)) && !ways.has(key(x, y)) && !avoid.some((p) => range(p, { x, y }) < 2);
-  // Whether everything keeps its path with these tiles built on.
+  // Whether everything keeps its path with these tiles built on. The room is numbered again only where creeps can't
+  // simply go around them, and only MAX_SEARCHES times: that is heavy.
+  let searches = 0;
   const cutsNothing = (tiles) => {
-    for (const p of tiles) closed[key(p.x, p.y)] = 1;
-    const after = reachable(spawn, closed);
-    for (const p of tiles) closed[key(p.x, p.y)] = 0;
+    let after = open.slice();
+    let around = true;
+    for (const p of tiles) {
+      around = around && canGoAround(after, p);
+      after[key(p.x, p.y)] = 0;
+    }
+    if (!around) {
+      if (++searches > MAX_SEARCHES) return false;
+      for (const p of tiles) closed[key(p.x, p.y)] = 1;
+      after = reachable(spawn, closed);
+      for (const p of tiles) closed[key(p.x, p.y)] = 0;
+    }
     return targets.every((target) => nextTo(after, target)) && tiles.every((p) => nextTo(after, p));
   };
   const around = (pos, n) => {

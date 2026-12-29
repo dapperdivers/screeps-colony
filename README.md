@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, two with GCL 2, 5,000 from levels 4 to 8, on three wide maps and with invader cores
+npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, two with GCL 2, 5,000 from levels 4 to 8, from level 6 with a full terminal, on three wide maps and with invader cores
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -58,6 +58,7 @@ The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. The second is map
 same three play again with `--reserved`, with `"reserved":true` too and a `map <seed> poor reserved` heading.
 Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
 `map <seed> level 4 wide` heading. Then come five runs of 5,000 ticks on map 1 that start at controller levels 4 to 8, with `"level"` in their `RESULT` lines,
+one from level 6 with `--stock GH`, with `"stock":"GH"` too and a `map 1 level 6 stock GH` heading,
 and one from level 4 with `--cores 500`, with `"cores":true` too and a `map 1 level 4 cores` heading.
 Last is the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
 `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
@@ -66,7 +67,7 @@ Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--
 After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
 `map 20261228 rich` heading. It plays every day, also when today's map is the same one. It is the one to compare with
 older results; the rich line with `"gcl"` is another run.
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl`, `poor`, `rich` or `cores`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `gcl`, `poor`, `rich` or `cores`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map
@@ -177,6 +178,21 @@ room is finished at once for free. New spawns, extensions and towers are full, a
 back to `n` with no progress, and from there on everything costs what it costs. So the start is one this code could have
 reached, and a building the planner doesn't know is missing in the result. It can't be combined with `--scenario`.
 
+### Start with a full terminal
+
+```
+node sim/run.cjs 5000 --level 6 --map 1 --stock GH
+```
+
+`--stock <GH|GH2O|XGH2O>` (`run`, `compare` and `inspect`, with `--level` 6 or more; `"stock": "GH"` in `lab.json`) shows
+what boosted upgraders are worth, without a market. Before the first tick it writes a decision to build into
+`Memory.market` (`src/market.js`), so our planner places extractor, terminal and lab, and the warm-up finishes them for
+free. When the run starts, the terminal gets 1.5 of the compound for each tick of the run, and no energy. The upgraders of
+the warm-up stay without a boost. `RESULT` has `stock`. If our own `src/` has no terminal and lab by then, the run fails;
+another version of the code, such as `main` in `compare`, just plays without them.
+
+### All levels
+
 Every `RESULT` line, with or without `--level`, ends with three fields to read above level 4:
 
 - `controllerPerTick`: energy into the controller per tick of the run. It goes on at level 8, where `progress` stays 0.
@@ -236,6 +252,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
+- `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
@@ -245,7 +262,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -260,7 +277,7 @@ npm run lab -- 37 clean                # delete them
 Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
-Add `"level": 5` to start both sides at a controller level, `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
+Add `"level": 5` to start both sides at a controller level (from 6 on with `"stock": "GH"`, see "Start with a full terminal"), `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
 for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one world
