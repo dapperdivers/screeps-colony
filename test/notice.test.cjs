@@ -8,6 +8,11 @@ test('score lines go into one notice, other output does not', () => {
   assert.equal(notice('Scores', text), '::notice title=Scores::base RESULT {"rcl":2}%0Atotal controller energy  1  2  1%0AOK: no regression');
 });
 
+test('the summary line of the benchmark is let through', () => {
+  const line = 'benchmark seconds: 9999 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none';
+  assert.equal(notice('Scores', `map 1\n${line}`), `::notice title=Scores::${line}`);
+});
+
 test('a run without scores says so', () => {
   assert.match(notice('Scores', 'npm error'), /No scores/);
 });
