@@ -20,7 +20,8 @@ const PLENTY = 1000; // energy waiting at the controller, with remote income, fo
 /** @param {Room} room */
 function run(room) {
   // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
-  const spawn = remote.orderingSpawns(room).find((s) => !s.spawning);
+  const spawns = remote.orderingSpawns(room);
+  let spawn = spawns.find((s) => !s.spawning);
   if (!spawn) return;
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
@@ -36,7 +37,14 @@ function run(room) {
   const helping = own ? null : remote.help(room);
   const next = own || helping;
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
-  if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
+  // Haulers wait at the main spawn, so only that one renews, and a hauler that is due goes to another.
+  if (!next || next.role === 'remoteHauler') {
+    const main = economy.mainSpawn(room);
+    if (spawns.includes(main) && !main.spawning && renew.serve(main, abroad)) {
+      spawn = spawns.find((s) => s !== main && !s.spawning);
+      if (!spawn) return;
+    }
+  }
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
   const memory = Object.assign(

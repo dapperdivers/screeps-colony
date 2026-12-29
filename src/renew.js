@@ -32,7 +32,8 @@ function drop(creep, never) {
 function mayAsk(creep, spawn) {
   const { room } = creep;
   return (
-    Boolean(spawn) &&
+    // A main spawn that is off can't renew.
+    remote.orderingSpawns(room).includes(spawn) &&
     creep.ticksToLive <= startAt(creep) &&
     creep.ticksToLive >= TOO_OLD &&
     room.controller.level >= MIN_LEVEL &&
