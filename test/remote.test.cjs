@@ -1525,6 +1525,19 @@ test('below 650 capacity, and for a room that is not allowed, the crews further 
   }
 });
 
+test('a staffed room behind the neighbors waits for its reserver until every source is staffed, and then gets it', () => {
+  const { controller } = claimable();
+  rings(farRecord({ controller: { ...controller, distance: 90 } }), { controller, reserved: 3000 });
+  rooms.NORTH.sources.n = { ...plan(), distance: 130 };
+  add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
+  add('remoteHauler', { body: body(['carry', 50]) });
+  staffFar();
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['remoteMiner', 'NORTH']);
+  crew('NORTH', 'n');
+  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'NORTH', source: 'n' }, body: body(['carry', 50]) });
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'FAR']);
+});
+
 test('renewing a reservation and building it up against a rival come before the first one elsewhere', () => {
   for (const [east, over] of [[{ reserved: 1100 }, {}], [{ reserved: 2000, rival: 900 }, {}]]) {
     neighbors(east, over);
