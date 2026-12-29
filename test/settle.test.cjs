@@ -78,6 +78,8 @@ test('no claimer is ordered when any one condition fails', () => {
     'no controller': () => delete rooms.FAR.controller,
     'no route': () => delete rooms.FAR.controller.distance,
     'taken': () => (rooms.FAR.taken = true),
+    'an invader core in it': () => (rooms.FAR.core = { x: 1, y: 1, hits: 100000 }),
+    'reserved by the invaders': () => Object.assign(rooms.FAR, { taken: true, claimed: false, invaded: true }),
     'hostile': () => (rooms.FAR.hostile = 990),
     'the way is closed': () => (rooms.EAST.hostile = 990),
     'a room nobody has seen yet': () => (rooms.NEW = { scouts: 1 }),

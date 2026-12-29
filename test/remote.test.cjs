@@ -1716,3 +1716,195 @@ test('a creep that can no longer work is not counted, so one successor is ordere
   add('remoteMiner');
   assert.equal(next().role, 'remoteHauler');
 });
+
+// EAST with an invader core in it. Its controller has a known way of 40 steps.
+const CORE = { structureType: 'invaderCore', level: 0, pos: { x: 12, y: 22 }, hits: 100000 };
+const theirs = (ticksToEnd = 500) => ({ reservation: { username: 'Invader', ticksToEnd } });
+function cored({ core = {}, controller = theirs(), over = {}, structures = [] } = {}) {
+  world();
+  rooms.EAST.controller = { ...plan(), distance: 40 };
+  visible({ controller, hostileStructures: [...(core ? [{ ...CORE, ...core }] : []), ...structures], ...over });
+  remote.run(home(800, 4));
+}
+const attacking = (over = {}) => add('attacker', { name: `attacker-${Object.keys(creeps).length}`, body: body(['move', 6], ['attack', 6]), room: { name: 'EAST' }, pos: new Pos(11, 21, 'EAST'), ...over });
+
+test('an attacker is ordered for a level 0 core, also while the reservation is still ours', () => {
+  cored();
+  const { role, room, body: parts } = next(800);
+  assert.deepEqual([role, room], ['attacker', 'EAST']);
+  assert.ok(cost(parts) <= 800);
+  assert.ok(parts.filter((p) => p === 'attack').length >= 6);
+  assert.deepEqual(rooms.EAST.core, { x: 12, y: 22, hits: 100000 });
+  cored({ controller: { reservation: { username: 'me', ticksToEnd: 50 } } });
+  assert.equal(next(800).role, 'attacker');
+});
+
+test('no attacker for a core of level 1 or more, one with a tower, a player\'s reservation, an owned room, or armed creeps', () => {
+  const cases = {
+    'level 1': { core: { level: 1 } },
+    'a tower': { structures: [{ structureType: 'tower', pos: { x: 1, y: 1 } }] },
+    'a player reserves it': { controller: held(500) },
+    'a player owns it': { controller: { owner: { username: 'other' } } },
+    'an armed creep': { over: { hostiles: [foreign('attack')] } },
+    'no core': { core: null },
+  };
+  for (const [name, options] of Object.entries(cases)) {
+    cored(options);
+    assert.notEqual(next(800)?.role, 'attacker', name);
+  }
+  cored();
+  delete rooms.EAST.sources.s.distance;
+  assert.notEqual(next(800)?.role, 'attacker', 'no way to a source');
+  cored();
+  assert.notEqual(next(250)?.role, 'attacker', 'a body too small to finish');
+});
+
+test('home creeps come before an attacker', () => {
+  cored();
+  const orders = [];
+  const room = { ...home(800, 4), find: (what) => (what === 'spawns' ? [{ spawnCreep: (parts, name, opts) => (orders.push(opts.memory.role), 0) }] : what === 'structures' ? [{ structureType: 'tower', store: { energy: 1000 } }] : []) };
+  const original = survey.survey;
+  try {
+    survey.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 800, pile: 0 });
+    spawning.run(room);
+  } finally {
+    survey.survey = original;
+  }
+  assert.deepEqual(orders, ['harvester']);
+  assert.equal(remote.nextCreep(remote.survey(room), 800).role, 'attacker');
+});
+
+test('no third attacker after two that never arrived, for 5,000 ticks, and the next core starts the count again', () => {
+  cored();
+  Game.rooms = {};
+  for (let i = 0; i < 2; i++) {
+    assert.equal(next(800).role, 'attacker');
+    remote.ordered('HOME', { role: 'attacker', room: 'EAST' });
+  }
+  assert.notEqual(next(800)?.role, 'attacker');
+  Game.time += 5000;
+  rooms.EAST.seen = Game.time;
+  assert.equal(next(800).role, 'attacker');
+  // One of ours is there: it has arrived.
+  visible({ controller: theirs(), hostileStructures: [CORE], creeps: [{ memory: { role: 'attacker' } }] });
+  remote.run(home(800, 4));
+  assert.equal(rooms.EAST.attackers, 0);
+  rooms.EAST.attackers = 2;
+  visible({ controller: theirs() });
+  remote.run(home(800, 4));
+  assert.deepEqual([rooms.EAST.core, rooms.EAST.attackers, rooms.EAST.attackerAt], [undefined, undefined, undefined]);
+});
+
+test('one attacker per core, unless it dies too soon, and one that has finished takes the next core', () => {
+  cored();
+  const creep = attacking({ ticksToLive: 1000 });
+  assert.notEqual(next(800)?.role, 'attacker');
+  creep.ticksToLive = 100;
+  assert.equal(next(800).role, 'attacker');
+  creep.ticksToLive = 1000;
+  delete rooms.EAST.core;
+  rooms.WEST = { ...rooms.EAST, core: { x: 5, y: 5, hits: 100000 } };
+  assert.notEqual(next(800)?.role, 'attacker');
+  creep.moveTo = (to) => (creep.went = to.roomName);
+  remote.act(creep);
+  assert.deepEqual([creep.memory.room, creep.went], ['WEST', 'WEST']);
+  // One that would not live long enough stays, and another one is ordered.
+  Object.assign(creep, { ticksToLive: 300, went: null });
+  creep.memory.room = 'EAST';
+  assert.equal(next(800).role, 'attacker');
+  remote.act(creep);
+  assert.deepEqual([creep.memory.room, creep.went], ['EAST', null]);
+});
+
+test('an attacker walks to the core, hits it, and leaves a room with armed creeps', () => {
+  cored();
+  const did = [];
+  const structure = { ...CORE, id: 'core' };
+  const creep = attacking({
+    room: { name: 'EAST', find: (what, { filter }) => [structure].filter(filter) },
+    attack: (target) => did.push(target.id), moveTo: (to) => did.push(`to ${to.roomName}`),
+  });
+  remote.act(creep);
+  creep.pos = new Pos(30, 30, 'EAST');
+  remote.act(creep);
+  rooms.EAST.hostile = Game.time;
+  remote.act(creep);
+  assert.deepEqual(did, ['core', 'to EAST', 'to HOME']);
+});
+
+test('no reserver is ordered while a core stands, also to renew, and one comes for what the core has reserved', () => {
+  // Ours for a while still, with everything staffed.
+  cored({ controller: { reservation: { username: 'me', ticksToEnd: 60 } } });
+  attacking();
+  add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
+  add('remoteHauler', { body: body(['carry', 40], ['move', 40]) });
+  assert.equal(next(800), null);
+  delete rooms.EAST.core;
+  assert.equal(next(800).role, 'reserver');
+  // Theirs: none before the core is about to fall.
+  cored();
+  const creep = attacking();
+  assert.equal(next(800), null);
+  rooms.EAST.core.hits = 180 * 47;
+  assert.equal(next(800), null);
+  rooms.EAST.core.hits = 180 * 46;
+  assert.deepEqual([next(800).role, next(800).room], ['reserver', 'EAST']);
+  creep.room = { name: 'HOME' };
+  assert.equal(next(800), null);
+  cored({ core: null });
+  assert.equal(next(800).role, 'reserver');
+  assert.equal(next(550), null);
+  add('reserver');
+  assert.equal(next(800), null);
+});
+
+test('a reserver takes down what a core has reserved, then reserves the room', () => {
+  cored({ core: null });
+  rooms.EAST.reservers = 1;
+  const did = [];
+  const controller = { pos: new Pos(9, 11, 'EAST'), ...theirs() };
+  const creep = add('reserver', {
+    pos: new Pos(9, 10, 'EAST'), room: { name: 'EAST', controller }, fatigue: 0,
+    attackController: () => did.push('attack'), reserveController: () => did.push('reserve'), move: () => did.push('move'), moveTo: () => did.push('move'),
+  });
+  creep.memory.source = undefined;
+  remote.act(creep);
+  assert.equal(rooms.EAST.reservers, 0);
+  delete controller.reservation;
+  rooms.EAST.taken = false;
+  remote.act(creep);
+  assert.deepEqual(did, ['attack', 'reserve']);
+});
+
+test('once the core is gone and its reservation has ended, the room is looked at and mined without a wait', () => {
+  cored({ core: null, controller: theirs(120) });
+  Game.rooms = {};
+  Game.time = 1120;
+  assert.notEqual(next(550)?.role, 'scout');
+  Game.time = 1121;
+  assert.equal(next(550).role, 'scout');
+  visible({ controller: {} });
+  remote.run(home());
+  assert.deepEqual([rooms.EAST.taken, rooms.EAST.invaded], [false, undefined]);
+  assert.equal(next(550).role, 'remoteMiner');
+});
+
+test('a core renews its reservation, so a last tick of it is not the end', () => {
+  cored({ controller: theirs(1) });
+  assert.equal(rooms.EAST.taken, true);
+  cored({ core: null, controller: theirs(1) });
+  assert.equal(rooms.EAST.taken, false);
+});
+
+test('a core does not change what the colony thinks of its neighbors', () => {
+  const poor = () => {
+    rooms.EAST.sources = { s: plan(), t: plan() };
+    return remote.poorNeighbors('HOME');
+  };
+  cored();
+  assert.equal(poor(), false);
+  cored({ core: null });
+  assert.equal(poor(), false);
+  cored({ controller: held(500) });
+  assert.equal(poor(), true);
+});

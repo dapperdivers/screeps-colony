@@ -50,7 +50,7 @@ const FIGHT_TICKS = 200; // how long after an armed hostile was last seen a figh
 const RECHECK_TICKS = 5000; // when a room another player owns is looked at again
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
-const RETAKE = false;
+const RETAKE = true;
 const EARLY = false;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
