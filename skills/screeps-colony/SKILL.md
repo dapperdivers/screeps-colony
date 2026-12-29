@@ -306,6 +306,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A warm-up of 1,500 ticks ends before the colony has grown: in its last 500 ticks at level 6, 13.7 energy per tick reach
   the controller, and 38 from about tick 3,000. Don't measure an income there.
 
+- `getAllOrders` copies every order: with 5,000 per resource one read took about 100 CPU, and sorting with
+  `calcTransactionCost` in the comparison 450 more (#187). `src/market.js` reads one resource per tick and asks each
+  room's distance once. It measures income as `energySpent` of the event log, which a boost doesn't change.
+
 ## Rebuilding a spawn
 
 - A second room that loses its spawn and creeps is settled again (#165, `--scenario wipe-second`). Below level 4 that

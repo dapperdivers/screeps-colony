@@ -194,6 +194,21 @@ test('the terminal gets energy when nothing is hungry, then not again until that
   assert.deepEqual(supplying({ pile: 1000, terminal: { energy: 300 } }).did, ['move', 30]);
 });
 
+test('energy for the terminal counts as used by the upgraders only while they could miss it', () => {
+  const taken = (pile) => supplying({ hungry: false, pile }, { known: { energy: 13000, from: { time: 1, used: 500 } } }).known.from.used;
+  assert.deepEqual([taken(0), taken(999), taken(1000)], [700, 700, 500]);
+});
+
+// A trade takes its energy from the upgraders: the measured income has to stay what it would be without it.
+test('the same energy gives the same income, with and without a trade', () => {
+  const used = (upgraded, traded) => {
+    const from = { time: 1, used: upgraded };
+    if (traded) return supplying({}, { known: { energy: 13000, from } }).known.from.used;
+    return from.used;
+  };
+  assert.equal(used(800, true), used(1000, false));
+});
+
 test('one hauler at a time supplies the terminal, also a remote one that is nearer to it than to the drop spot', () => {
   const other = (feeds) => ({ creeps: [{ name: 'other', memory: { feeds } }] });
   assert.deepEqual(supplying(other(tick + 1)).did, ['move', 30]);

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('./fakes.cjs');
 Object.assign(globalThis, {
-  ORDER_BUY: 'buy', ORDER_SELL: 'sell', FIND_MINERALS: 'minerals',
+  ORDER_BUY: 'buy', ORDER_SELL: 'sell', EVENT_UPGRADE_CONTROLLER: 4, FIND_MINERALS: 'minerals',
   STRUCTURE_LAB: 'lab', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_EXTRACTOR: 'extractor',
   ERR_NOT_OWNER: -1, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_RESOURCES: -6, ERR_INVALID_TARGET: -7, ERR_FULL: -8, ERR_INVALID_ARGS: -10, ERR_TIRED: -11,
 });
@@ -14,6 +14,9 @@ const order = (type, resourceType, price, amount = 1e6, roomName = 'W2N1') => ({
 // At these prices a lot of GH costs 13,000 credits, which are 13,000 energy: 10 per unit, 8.67 per tick.
 const GOOD = () => [order('sell', 'GH', 10), order('buy', 'energy', 1)];
 
+// The market keeps a check in its module, so time goes on from test to test.
+let clock = 100;
+
 // A room and a market. Every unit costs `fee` energy to move. `asked` and `deals` tell what was called.
 function world(orders, { level = 6, income = 50, credits = 0, terminal = null, lab = terminal && {}, sites = [], deposit = 0, fee = 0, result = 0 } = {}) {
   const w = { asked: [], deals: [], orders, result };
@@ -24,8 +27,10 @@ function world(orders, { level = 6, income = 50, credits = 0, terminal = null, l
   };
   w.terminal = structures[0];
   globalThis.Memory = income === null ? {} : { market: { [HOME]: { income } } };
+  clock = Math.max(clock, (globalThis.Game || {}).time || 0) + 10000;
+  const start = clock;
   globalThis.Game = {
-    time: 100, map: {},
+    time: start, map: {},
     market: {
       credits,
       getAllOrders: (filter, room) => (w.asked.push([filter.type, filter.resourceType, room]), w.orders.filter((o) => o.type === filter.type && o.resourceType === filter.resourceType)),
@@ -33,12 +38,20 @@ function world(orders, { level = 6, income = 50, credits = 0, terminal = null, l
       deal: (id, amount, room) => (w.deals.push([id, amount, room]), w.result),
     },
   };
+  w.start = start;
+  w.room.getEventLog = () => [];
   w.known = () => Memory.market[HOME];
-  // The next check of the market.
+  // Plays the next check of the market, until it has decided. It jumps over the ticks between, so nothing is measured
+  // and the income stays.
   w.check = (times = 1) => {
     for (let i = 0; i < times; i++) {
-      Game.time = (w.known && Memory.market && w.known().next) || Game.time;
+      Game.time = Math.max(Game.time + 1, (Memory.market && w.known().next) || 0);
+      if (Memory.market) delete (w.known() || {}).from;
       market.run(w.room);
+      while (market.reading(HOME)) {
+        Game.time++;
+        market.run(w.room);
+      }
     }
     return w.known();
   };
@@ -107,55 +120,79 @@ test('without an income nothing pays', () => {
   assert.deepEqual([known.yes, known.build, known.compound], [0, false, null]);
 });
 
-// A market that is checked every 1,000 ticks, in a controller that gets `perTick` energy.
+// A market that is checked every 1,000 ticks, in a room whose upgraders use `w.rate` energy per tick, with `boost` times
+// the progress.
 function measured(options = {}) {
   const w = world([], { income: null, ...options });
-  Object.assign(w.room.controller, { progress: 5000 });
-  w.after = (perTick) => {
-    w.room.controller.progress += perTick * 1000;
-    return w.check().income;
+  w.rate = 0;
+  w.boost = 1;
+  w.room.getEventLog = () => [{ event: 1, data: { energySpent: 999 } }, { event: EVENT_UPGRADE_CONTROLLER, data: { amount: w.rate * w.boost, energySpent: w.rate } }];
+  w.tick = () => {
+    Game.time++;
+    market.run(w.room);
+  };
+  // Plays to the next check. The last one's reads are part of the window, so the result is rounded.
+  w.after = (rate) => {
+    w.rate = rate;
+    const { next } = w.known();
+    while (Game.time < next || market.reading(HOME)) w.tick();
+    return Math.round(w.known().income * 10) / 10;
   };
   market.run(w.room);
   return w;
 }
 
-test('the income is the progress of the controller from one check to the next', () => {
+test('the income is the energy the upgraders use from one check to the next, at every level', () => {
   const w = measured();
   assert.equal(w.known().income, undefined);
-  assert.deepEqual([w.after(37.5), w.after(20)], [37.5, 20]);
+  assert.equal(w.after(37.5), 37.5);
+  assert.equal(Math.round(w.after(20)), 20);
+  w.room.controller.level = 8;
+  assert.equal(Math.round(w.after(15)), 15);
 });
 
-test('after a level-up and at level 8 the last income stays', () => {
-  const w = measured();
-  w.after(30);
-  Object.assign(w.room.controller, { level: 7, progress: 100 });
-  assert.equal(w.check().income, 30);
-  assert.equal(w.after(40), 40);
-  Object.assign(w.room.controller, { level: 8, progress: undefined });
-  assert.deepEqual([w.check().income, w.check().income], [40, 40]);
+test('with a lab standing the income follows what the upgraders use, and boosting alone does not raise it', () => {
+  const w = measured({ terminal: { energy: 0 } });
+  assert.equal(w.after(30), 30);
+  w.boost = 2;
+  assert.equal(w.after(30), 30);
+  assert.equal(Math.round(w.after(12)), 12);
 });
 
-test('the income is not measured while a lab stands or a site of the boost is open, however briefly', () => {
+test('the income is not measured while a site of the boost is open, however briefly', () => {
   const w = measured();
   w.after(30);
   const { find } = w.room;
-  let extra = {};
-  w.room.find = (what) => [...find(what), ...(extra[what] || [])];
-  for (const spoil of [{ structures: [{ structureType: 'lab' }] }, { sites: [{ structureType: 'terminal' }] }]) {
-    extra = spoil;
-    assert.deepEqual([w.after(60), w.after(60)], [30, 30]);
-    extra = {};
-    assert.equal(w.after(60), 30); // the window began while it was there
-    assert.equal(w.after(30), 30);
-    // Open for one tick in the middle of a window.
-    w.room.controller.progress += 90000;
-    extra = spoil;
-    Game.time++;
-    market.run(w.room);
-    extra = {};
-    assert.equal(w.check().income, 30);
-    assert.equal(w.after(30), 30);
-  }
+  let extra = [];
+  w.room.find = (what) => [...find(what), ...(what === 'sites' ? extra : [])];
+  const open = [{ structureType: 'terminal' }];
+  extra = open;
+  assert.deepEqual([w.after(60), w.after(60)].map(Math.round), [30, 30]);
+  extra = [];
+  assert.equal(Math.round(w.after(60)), 30); // the window began while it was there
+  assert.equal(Math.round(w.after(30)), 30);
+  // Open for one tick in the middle of a window.
+  extra = open;
+  w.tick();
+  extra = [];
+  assert.equal(Math.round(w.after(90)), 30);
+});
+
+test('a measurement of the old shape is dropped and begun again', () => {
+  const w = measured();
+  w.after(30);
+  w.known().from = { time: Game.time - 500, level: 6, progress: 5000 };
+  w.tick();
+  assert.equal(w.known().from, undefined);
+  assert.equal(w.after(50), 30);
+  assert.equal(w.after(50), 50);
+});
+
+test('energy taken to the terminal counts as used by the upgraders', () => {
+  const w = measured();
+  w.after(30);
+  market.missed(w.room, 5000);
+  assert.equal(w.after(30), 35);
 });
 
 test('of several compounds the one that gains most is taken, not the cheapest', () => {
@@ -186,21 +223,197 @@ test('our mineral pays when that is cheaper than energy, and only while some is 
 
 test('the market is asked once per resource in 1,000 ticks, and always for our room', () => {
   const w = world(GOOD());
-  for (; Game.time < 1100; Game.time++) market.run(w.room);
+  for (; Game.time < w.start + 1000; Game.time++) market.run(w.room);
   assert.deepEqual(w.asked.map(([type, resource]) => `${type} ${resource}`).sort(), ['buy U', 'buy energy', 'sell GH', 'sell GH2O', 'sell XGH2O']);
   assert.ok(w.asked.every(([, , room]) => room === HOME));
-  market.run(w.room);
+  for (let i = 0; i < 5; i++, Game.time++) market.run(w.room);
   assert.equal(w.asked.length, 10);
 });
 
-test('a market that throws is not asked again before the next check', () => {
+test('a read that throws is not repeated before the next check, and the last decision stays', () => {
+  for (const at of [1, 3]) {
+    const w = world(GOOD());
+    w.check(3);
+    const decided = JSON.stringify([w.known().yes, w.known().build, w.known().compound, w.known().sell, w.known().buy]);
+    const { getAllOrders } = Game.market;
+    let calls = 0;
+    Game.market.getAllOrders = (filter, room) => {
+      if (++calls === at) throw new Error('no market');
+      return getAllOrders(filter, room);
+    };
+    delete w.known().from;
+    Game.time = w.known().next;
+    let thrown = 0;
+    for (let i = 0; i < 20; i++, Game.time++) {
+      try {
+        market.run(w.room);
+      } catch {
+        thrown++;
+      }
+    }
+    assert.deepEqual([calls, thrown, market.reading(HOME)], [at, 1, false]);
+    assert.equal(JSON.stringify([w.known().yes, w.known().build, w.known().compound, w.known().sell, w.known().buy]), decided);
+    assert.equal(w.check().yes, 4);
+    assert.equal(calls, at + 5);
+  }
+});
+
+test('no check starts with a bucket below 5,000, and one that began goes on', () => {
   const w = world(GOOD());
-  let calls = 0;
-  Game.market.getAllOrders = () => { calls++; throw new Error('no market'); };
-  assert.throws(() => market.run(w.room));
+  Game.cpu = { bucket: 4999 };
+  for (let i = 0; i < 10; i++, Game.time++) market.run(w.room);
+  assert.deepEqual([w.asked, w.known().next], [[], undefined]);
+  Game.cpu.bucket = 5000;
   market.run(w.room);
-  assert.equal(calls, 1);
-  assert.equal(market.builds(HOME), false);
+  Game.cpu.bucket = 0;
+  for (let i = 0; i < 4; i++) {
+    Game.time++;
+    market.run(w.room);
+  }
+  assert.deepEqual([w.asked.length, w.known().yes], [5, 1]);
+  delete Game.cpu;
+});
+
+test('two rooms never read in the same tick, and both decide', () => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const w = world(GOOD(), { deposit: 50000 });
+    const other = { ...w.room, name: 'W3N3' };
+    const rooms = order.map((i) => [w.room, other][i]);
+    Memory.market.W3N3 = { income: 50 };
+    for (let i = 0; i < 12; i++, Game.time++) {
+      const before = w.asked.length;
+      for (const room of rooms) market.run(room);
+      assert.ok(w.asked.length - before <= 1, `tick ${i}`);
+    }
+    assert.deepEqual([w.asked.length, Memory.market[HOME].yes, Memory.market.W3N3.yes], [10, 1, 1]);
+  }
+});
+
+test('a check of a room that is gone does not block the other one', () => {
+  const w = world(GOOD());
+  market.run(w.room);
+  const other = { ...w.room, name: 'W3N3' };
+  Memory.market.W3N3 = { income: 50 };
+  for (let i = 0; i < 8; i++) {
+    Game.time++;
+    market.run(other);
+  }
+  assert.equal(Memory.market.W3N3.yes, 1);
+});
+
+// What main did before the reads were spread over several ticks: everything at once, every order kept.
+function reference(orders, { income, deposit, home, cost }) {
+  const LOT = 1300;
+  const held = (o) => o.amount ?? o.remainingAmount ?? 0;
+  const fee = (amount, o) => cost(amount, o.roomName);
+  const per = (o) => cost(1000, o.roomName) / 1000;
+  const of = (type, resource) => orders.filter((o) => o.type === type && o.resourceType === resource && held(o) > 0 && o.price > 0);
+  const take = (list, want) => {
+    const taken = [];
+    for (const o of list) {
+      const amount = Math.min(held(o), want(o));
+      if (amount > 0) taken.push({ id: o.id, resource: o.resourceType, price: o.price, amount, room: o.roomName, o });
+    }
+    return taken;
+  };
+  const upTo = (list, total) => take(list, (o) => {
+    const part = Math.min(total, held(o));
+    total -= part;
+    return part;
+  });
+  const total = (list, get) => list.reduce((n, t) => n + get(t), 0);
+  const gain = (o) => o.price / (1 + per(o));
+  const energy = of('buy', 'energy').sort((a, b) => gain(b) - gain(a));
+  const rate = energy.length ? gain(energy[0]) : 0;
+  const sell = (credits) => {
+    let left = credits;
+    const taken = take(energy, (o) => {
+      const amount = Math.min(held(o), Math.ceil(Math.max(0, left) / o.price));
+      left -= amount * o.price;
+      return amount;
+    });
+    return left > 1e-6 ? null : { sell: taken, energy: total(taken, (t) => t.amount + fee(t.amount, t.o)) };
+  };
+  const mineral = deposit
+    ? of('buy', 'U').filter((o) => o.price > rate * per(o)).sort((a, b) => b.price - rate * per(b) - (a.price - rate * per(a)))
+    : [];
+  let best = null;
+  for (const [compound, factor] of [['GH', 10 / 7], ['GH2O', 12 / 7], ['XGH2O', 2]]) {
+    const price = (o) => o.price + rate * per(o);
+    const offers = of('sell', compound).sort((a, b) => price(a) - price(b));
+    if (total(offers, held) < LOT) continue;
+    const buy = upTo(offers, LOT);
+    const need = total(buy, (t) => t.amount * t.price);
+    const ways = [];
+    const alone = sell(need);
+    if (alone) ways.push({ mine: false, ...alone });
+    const ours = upTo(mineral, Math.min(800, deposit));
+    const rest = ours.length && sell(need - total(ours, (t) => t.amount * t.price));
+    if (rest) ways.push({ mine: true, sell: [...ours, ...rest.sell], energy: 800 + total(ours, (t) => fee(t.amount, t.o)) + rest.energy });
+    if (!ways.length) continue;
+    const [way] = ways.sort((a, b) => a.energy - b.energy);
+    const paid = way.energy + total(buy, (t) => fee(t.amount, t.o));
+    const gained = (income - paid / 1500) * factor - income;
+    if (gained > 0 && (!best || gained > best.gained)) best = { gained, compound, mine: way.mine, need, energy: paid, sell: way.sell, buy };
+  }
+  const plain = (list) => list.map(({ o, ...t }) => t);
+  return best
+    ? { compound: best.compound, mine: best.mine, need: best.need, energy: best.energy, sell: plain(best.sell), buy: plain(best.buy) }
+    : { compound: null, mine: false, need: 0, energy: 0, sell: [], buy: [] };
+}
+
+// Numbers that are the same in every run.
+function seeded(seed) {
+  return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+}
+
+test('with mixed books the check picks the same compound and orders as one that keeps every order', () => {
+  const random = seeded(187);
+  const upTo = (n) => Math.floor(random() * n);
+  let found = 0;
+  let mined = 0;
+  for (let book = 0; book < 400; book++) {
+    const many = book % 2 ? 300 : 12;
+    const scale = [5, 200, 2000, 20000][upTo(4)];
+    const orders = [];
+    for (const [type, resource, typical] of [['buy', 'energy', 1], ['buy', 'U', 4], ['sell', 'GH', 9], ['sell', 'GH2O', 16], ['sell', 'XGH2O', 28]]) {
+      for (let i = upTo(many); i > 0; i--) orders.push(order(type, resource, typical * (0.3 + upTo(1400) / 1000), upTo(scale), `W${upTo(40)}N1`));
+    }
+    const deposit = book % 3 ? 1 + upTo(3000) : 0;
+    const income = 10 + upTo(80);
+    const w = world(orders, { deposit, income, terminal: { energy: 0 } });
+    w.terminal.cooldown = 1;
+    const cost = (amount, room) => Math.ceil(amount * (1 - Math.exp(-Number(room.slice(1, -2)) / 30)));
+    Game.market.calcTransactionCost = (amount, from, to) => cost(amount, to);
+    const { compound, mine, need, energy, sell, buy } = w.check();
+    const expected = reference(orders, { income, deposit, home: HOME, cost });
+    assert.deepEqual({ compound, mine, need, energy, sell, buy }, expected, `book ${book}`);
+    if (compound) found++;
+    if (mine) mined++;
+  }
+  assert.ok(found > 100 && mined > 30, `${found} ${mined}`);
+});
+
+test('the work of a check does not grow with the size of the book', () => {
+  for (const n of [500, 5000]) {
+    const orders = [];
+    for (const [type, resource, price] of [['buy', 'energy', 1], ['buy', 'U', 4], ['sell', 'GH', 9], ['sell', 'GH2O', 18], ['sell', 'XGH2O', 30]]) {
+      for (let j = 0; j < n; j++) orders.push(order(type, resource, price * (0.5 + ((j * 7919) % 1000) / 1000), 500, `W${j % 60}N1`));
+    }
+    const w = world(orders, { deposit: 50000, income: 37 });
+    let calls = 0;
+    Game.market.calcTransactionCost = (amount) => (calls++, Math.ceil(amount * 0.2));
+    let most = 0;
+    for (let i = 0; i < 5; i++, Game.time++) {
+      const before = w.asked.length;
+      market.run(w.room);
+      most = Math.max(most, w.asked.length - before);
+    }
+    assert.deepEqual([w.asked.length, most, w.known().yes], [5, 1, 1]);
+    // Energy for a whole income, a lot of each compound, and the mineral of one creep.
+    const kept = Math.ceil((37 * 1500) / 500) + 3 * 3 + 2;
+    assert.ok(calls <= 60 + 6 * kept, `${n}: ${calls}`);
+  }
 });
 
 test('without a market, without orders or below level 5 nothing is decided', () => {
