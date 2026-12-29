@@ -19,7 +19,14 @@
 // level 4 colony after the warm-up (sim/wipe.cjs). All also fail if the colony isn't upgrading again in time.
 const fs = require('fs');
 const path = require('path');
-const { annotation, shorten } = require('../tools/notice.cjs');
+const { failure, superviseChild, wantsParent } = require('./parent.cjs');
+
+const args = process.argv.slice(2);
+// In GitHub Actions this process only watches a second one, which does the run: decided before the engine is loaded.
+if (wantsParent(process.env)) {
+  superviseChild(__filename, args);
+  return;
+}
 const levels = require('./level.cjs');
 const { startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
@@ -30,7 +37,6 @@ const { MAX_LATE, ROOM, startColony, stopColony } = require('./world.cjs');
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
 
-const args = process.argv.slice(2);
 const opt = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
 const ticks = /^\d+$/.test(args[0] || '') ? Number(args[0]) : 1500;
 const src = path.resolve(opt('--src', path.join(__dirname, '..', 'src')));
@@ -130,15 +136,7 @@ if (chosen && ticks < chosen.minTicks) {
 // Knights can't read job logs, so a failed run in GitHub Actions says why in an error annotation. On stderr: Deploy
 // reads only the RESULT line of stdout.
 function reportFailure(why) {
-  if (!process.env.GITHUB_ACTIONS) return;
-  const run = [
-    `map ${seed === null ? 'default' : seed}`,
-    ...(scenario ? [`scenario ${scenario}`] : []),
-    ...(level ? [`level ${level}`] : []),
-    ...[wide && '--wide', poor && '--poor', reserved && '--reserved', lapse && '--lapse', contest !== null && `--contest ${contest}`, split && '--split', gcl && `--gcl ${gcl}`, late && `--late ${late}`].filter(Boolean),
-    `${ticks} ticks`,
-  ].join(', ');
-  process.stderr.write(`\n${annotation('Simulator', shorten('Simulator', `${run}: ${why}`), 'error')}\n`);
+  if (process.env.GITHUB_ACTIONS) process.stderr.write(failure(args, why));
 }
 
 async function main() {
