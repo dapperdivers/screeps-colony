@@ -6,7 +6,7 @@ const path = require('path');
 const { DEFAULT_MAPS, LAB_TITLE, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main } = require('../sim/compare.cjs');
 const { notice } = require('../tools/notice.cjs');
 
-const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, actionsPerTick: 20.5, cpuMean: 4.5, bucketMin: 9000, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30, ...extra });
+const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, actionsPerTick: 20.5, cpuMean: 4.5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30, ...extra });
 
 test('energy is the progress plus the cost of every level already reached', () => {
   assert.equal(controllerEnergy(result(0, 0)), 0);
@@ -106,7 +106,7 @@ test('a working tree run that does not finish is a failed result: table, JSON, e
   assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /simulator pass +true +false/);
   const { head, ok } = JSON.parse(fs.readFileSync(out, 'utf8'));
   assert.equal(ok, false);
-  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false });
+  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, lowBucketTicks: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false });
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
 
@@ -347,9 +347,9 @@ async function printed(t, argv, results) {
 }
 
 test('the CPU and raid numbers have rows, and the Scores notice keeps them', async (t) => {
-  const lines = await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100, { actionsPerTick: 21, bucketMin: 8000 })]);
+  const lines = await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100, { actionsPerTick: 21, bucketMin: 8000, lowBucketTicks: 1200 })]);
   const scores = notice('Scores', lines.join('\n'));
-  for (const name of [/^mean CPU +4\.5 +4\.5 +0\.00$/, /^actions per tick +20\.5 +21 +0\.500$/, /^lowest bucket +9,000 +8,000 +-1,000$/, /^neighbor raids +1 +1 +0$/, /^neighbor ticks closed +200 +200 +0$/]) {
+  for (const name of [/^mean CPU +4\.5 +4\.5 +0\.00$/, /^actions per tick +20\.5 +21 +0\.500$/, /^lowest bucket +9,000 +8,000 +-1,000$/, /^low bucket ticks +0 +1,200 +1,200$/, /^neighbor raids +1 +1 +0$/, /^neighbor ticks closed +200 +200 +0$/]) {
     const line = lines.find((l) => name.test(l));
     assert.ok(line, String(name));
     assert.ok(scores.includes(line), line);
@@ -357,7 +357,7 @@ test('the CPU and raid numbers have rows, and the Scores notice keeps them', asy
 });
 
 test('one map prints a notice for the lab, several maps print none', async (t) => {
-  const numbers = { actionsPerTick: 20.5, cpuMean: 4.5, cpuMax: 5, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30 };
+  const numbers = { actionsPerTick: 20.5, cpuMean: 4.5, cpuMax: 5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30 };
   const notices = (lines) => lines.filter((l) => l.startsWith('::')).map((l) => l.split(`::notice title=${LAB_TITLE}::`));
   const one = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]));
   assert.equal(one.length, 1);

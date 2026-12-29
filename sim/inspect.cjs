@@ -22,6 +22,8 @@ const isEnergyDrop = (o) => o.type === 'energy' && o.resourceType === 'energy';
 const energyOf = (o) => (isEnergyDrop(o) ? o.energy : o.store && o.store.energy) || 0;
 const isPool = (o) => o && (o.type === 'spawn' || o.type === 'extension');
 const at = (o) => `${o.room},${o.x},${o.y}`;
+const NEAR = 3; // tiles from the home controller: the drop spot is 2 from it, and haulers also drop beside it
+const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 // The names are `<role>-<tick>`.
 const roleOf = (creep) => String(creep.name).split('-')[0];
 
@@ -44,6 +46,12 @@ function createTracker(objects, running = false) {
   const freeAtStart = running ? 0 : SPAWN_START;
   let before = new Map(objects.map((o) => [o._id, o]));
   const totals = { harvested: 0, controller: 0, bodies: 0, free: 0, recovered: 0, buildings: 0, decayed: 0 };
+  // `decayed` by where the pile lay: at the drop spot, in the rest of the home room, in the other rooms.
+  const decay = { decaySpot: 0, decayHome: 0, decayAway: 0 };
+  // Ticks of upgraders near the home controller, and those of them without energy.
+  const upgraders = { near: 0, dry: 0 };
+  const controller = objects.find((o) => o.type === 'controller' && o.room === ROOM);
+  const atController = (o) => Boolean(controller) && o.room === ROOM && range(o, controller) <= NEAR;
   const sources = new Map(); // id -> { source, harvested }
   const roles = {}; // role -> { working, moving, neither }
   const creeps = new Map(); // id -> { name, streak, longest }
@@ -57,13 +65,17 @@ function createTracker(objects, running = false) {
     ticks++;
     const now = new Map(current.map((o) => [o._id, o]));
     const acted = new Set();
+    const upgraded = new Set();
     let poolIn = 0;
     for (const { event, objectId, data } of events) {
       if (ACTIONS.includes(event)) acted.add(objectId);
       if (event === EVENT.harvest && sources.has(data.targetId)) {
         sources.get(data.targetId).harvested += data.amount;
         totals.harvested += data.amount;
-      } else if (event === EVENT.upgrade) totals.controller += data.energySpent;
+      } else if (event === EVENT.upgrade) {
+        totals.controller += data.energySpent;
+        upgraded.add(objectId);
+      }
       else if (event === EVENT.build) totals.buildings += data.amount;
       else if (event === EVENT.repair) totals.buildings += data.energySpent;
       else if (event === EVENT.transfer && data.resourceType === 'energy') {
@@ -88,10 +100,14 @@ function createTracker(objects, running = false) {
     // A pile loses ceil(amount / 1000) a tick, which is ceil(left / 999) from what is left. A pile made by an
     // expiring tombstone or ruin does not decay in that tick.
     const expired = new Set([...before.values()].filter((o) => (o.type === 'tombstone' || o.type === 'ruin') && !now.has(o._id)).map(at));
+    const lose = (pile, amount) => {
+      totals.decayed += amount;
+      decay[atController(pile) ? 'decaySpot' : pile.room === ROOM ? 'decayHome' : 'decayAway'] += amount;
+    };
     for (const o of current) {
-      if (isEnergyDrop(o) && !(expired.has(at(o)) && !before.has(o._id))) totals.decayed += Math.ceil(o.energy / 999);
+      if (isEnergyDrop(o) && !(expired.has(at(o)) && !before.has(o._id))) lose(o, Math.ceil(o.energy / 999));
     }
-    for (const o of before.values()) if (isEnergyDrop(o) && o.energy === 1 && !now.has(o._id)) totals.decayed += 1;
+    for (const o of before.values()) if (isEnergyDrop(o) && o.energy === 1 && !now.has(o._id)) lose(o, 1);
 
     const spawns = current.filter((o) => o.type === 'spawn' && o.room === ROOM);
     if (spawns.length) busy += spawns.filter((o) => o.spawning).length / spawns.length;
@@ -100,7 +116,13 @@ function createTracker(objects, running = false) {
       if (o.type !== 'creep' || o.spawning) continue;
       const old = before.get(o._id);
       const role = roleOf(o);
-      if (role === 'upgrader') upgradeWork += o.body.filter((p) => p.type === 'work').length;
+      if (role === 'upgrader') {
+        upgradeWork += o.body.filter((p) => p.type === 'work').length;
+        if (atController(o)) {
+          upgraders.near++;
+          if (old !== undefined && !energyOf(old) && !energyOf(o) && !upgraded.has(o._id)) upgraders.dry++;
+        }
+      }
       const share = (roles[role] = roles[role] || { working: 0, moving: 0, neither: 0 });
       const creep = creeps.get(o._id) || { name: o.name, streak: 0, longest: null };
       creeps.set(o._id, creep);
@@ -131,7 +153,7 @@ function createTracker(objects, running = false) {
     const objects = [...before.values()];
     const home = objects.filter((o) => o.room === ROOM);
     const count = (type) => home.filter((o) => o.type === type).length;
-    const controller = home.find((o) => o.type === 'controller');
+    const owned = home.find((o) => o.type === 'controller');
     const byRole = {};
     for (const o of objects) if (o.type === 'creep') byRole[roleOf(o)] = (byRole[roleOf(o)] || 0) + 1;
     return {
@@ -140,7 +162,9 @@ function createTracker(objects, running = false) {
       ...spentSoFar(),
       busy,
       upgradeWork,
-      level: controller ? controller.level : 0,
+      ...decay,
+      ...upgraders,
+      level: owned ? owned.level : 0,
       capacity: home.filter(isPool).reduce((sum, o) => sum + o.storeCapacityResource.energy, 0),
       extensions: count('extension'),
       sites: count('constructionSite'),
@@ -160,6 +184,8 @@ function createTracker(objects, running = false) {
       bodies: totals.bodies,
       recovered: totals.recovered,
       used,
+      decay: { ...decay },
+      upgraders: { ...upgraders },
       imbalance,
       sources: [...sources.values()]
         .filter((s) => s.source.room === ROOM || s.harvested > 0)
@@ -176,32 +202,36 @@ function createTracker(objects, running = false) {
 
 // What adds up over a run, in the order of the columns.
 const FLOWS = ['mined', 'controller', 'creeps', 'buildings', 'decayed', 'stored'];
+// The parts of `decayed`: columns of their own, after the flows.
+const DECAY = ['decaySpot', 'decayHome', 'decayAway'];
 
 /**
  * The window between two snapshots of one tracker; without `from`, from the start of the run. It is their difference,
- * so the windows of a run add up to its totals. `busy` and `upgradeWork` are averages over the window.
+ * so the windows of a run add up to its totals. `busy` and `upgradeWork` are averages over the window, and `dry` is the
+ * share of the upgraders' ticks near the controller that had no energy, from 0 to 1.
  */
 function between(from, to) {
   const since = (key) => to[key] - (from ? from[key] : 0);
   const length = since('ticks');
   return {
     ...to,
-    ...Object.fromEntries(FLOWS.map((key) => [key, since(key)])),
+    ...Object.fromEntries([...FLOWS, ...DECAY, 'near'].map((key) => [key, since(key)])),
     end: to.ticks,
     ticks: length,
     busy: since('busy') / length,
     upgradeWork: since('upgradeWork') / length,
+    dry: since('near') ? since('dry') / since('near') : 0,
   };
 }
 
-const WIDTHS = [6, 5, 8, 7, 7, 8, 8, 8, 8, 10, 9, 10, 5];
+const WIDTHS = [6, 5, 8, 7, 7, 8, 8, 8, 8, 8, 8, 8, 10, 9, 7, 10, 5];
 const columns = (values) => values.map((value, i) => String(value).padStart(WIDTHS[i])).join(' ');
-const WINDOW_HEADER = `${columns(['tick', 'level', 'capacity', 'mined/t', 'ctrl/t', 'creeps/t', 'build/t', 'decay/t', 'stored/t', 'spawn busy', 'upg WORK', 'extensions', 'sites'])}  creeps`;
+const WINDOW_HEADER = `${columns(['tick', 'level', 'capacity', 'mined/t', 'ctrl/t', 'creeps/t', 'build/t', 'decay/t', 'stored/t', 'spot/t', 'home/t', 'away/t', 'spawn busy', 'upg WORK', 'upg dry', 'extensions', 'sites'])}  creeps`;
 
 function windowLine(w) {
   const roles = Object.entries(w.roles).map(([role, n]) => `${role} ${n}`).join(', ');
-  return `${columns([w.end, w.level, w.capacity, ...FLOWS.map((key) => (w[key] / w.ticks).toFixed(2)),
-    percent(w.busy, 1), w.upgradeWork.toFixed(1), w.extensions, w.sites])}  ${roles || '-'}`;
+  return `${columns([w.end, w.level, w.capacity, ...[...FLOWS, ...DECAY].map((key) => (w[key] / w.ticks).toFixed(2)),
+    percent(w.busy, 1), w.upgradeWork.toFixed(1), percent(w.dry, 1), w.extensions, w.sites])}  ${roles || '-'}`;
 }
 
 const SYMBOLS = {
@@ -226,7 +256,8 @@ const percent = (part, whole) => `${whole ? ((100 * part) / whole).toFixed(1) : 
 function report(summary, terrain, errors = []) {
   const { ticks, running, harvested, free, made, bodies, recovered, used, imbalance } = summary;
   const row = (label, value) => `  ${label.padEnd(12)}${String(value).padStart(8)}  ${percent(value, harvested).padStart(6)}`;
-  const lines = [`Ran ${ticks} ticks, ${errors.length} errors`];
+  const { near, dry } = summary.upgraders;
+  const lines = [`Ran ${ticks} ticks, ${errors.length} errors; upgraders within ${NEAR} of the controller: ${near} ticks, ${percent(dry, near)} of them without energy`];
   if (errors.length) lines.push(`  first: ${errors[0].split('\n')[0]}`);
   lines.push('Sources (harvested / could supply)');
   // The home room's sources get a line each and the others share one, so the report stays short.
@@ -247,7 +278,8 @@ function report(summary, terrain, errors = []) {
     row('creeps', used.creeps),
     `    = bodies ${bodies} - free ${free}${recovered ? ` - from corpses ${recovered}` : ''}`,
     row('buildings', used.buildings),
-    row('decayed', used.decayed),
+    // On one line each, here and for the upgraders below: the report has no lines to spare.
+    `${row('decayed', used.decayed)} = drop spot ${summary.decay.decaySpot} + rest of ${ROOM} ${summary.decay.decayHome} + other rooms ${summary.decay.decayAway}`,
     row(running ? 'stored more' : 'still stored', used.stored),
     `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})`,
     'Creeps, share of ticks   working  moving  neither',

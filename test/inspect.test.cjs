@@ -100,6 +100,37 @@ test('the windows of a run add up to its totals', () => {
   }
 });
 
+test('decay is split by where the pile lay, and the parts sum to it', () => {
+  const home = { _id: 'c', type: 'controller', room: 'W0N1', x: 30, y: 30 };
+  const drop = (_id, x, y, energy, room = 'W0N1') => ({ _id, type: 'energy', resourceType: 'energy', room, x, y, energy });
+  // At the drop spot (3 tiles), past it, and in another room at the controller's place.
+  const piles = [drop('a', 27, 33, 2000), drop('b', 26, 30, 500), drop('d', 30, 30, 500, 'W0N2'), drop('g', 31, 31, 1)];
+  const pool = { ...spawn(300), storeCapacityResource: { energy: 300 } };
+  const tracker = createTracker([home, pool, ...piles]);
+  // The pile of 1 is gone: that was its last energy.
+  tracker.tick([home, pool, ...piles.slice(0, 3)], []);
+  const result = tracker.summary();
+  assert.deepEqual(result.decay, { decaySpot: 4, decayHome: 1, decayAway: 1 });
+  assert.equal(result.used.decayed, 6);
+  assert.match(report(result, '0'.repeat(2500)), /= drop spot 4 \+ rest of W0N1 1 \+ other rooms 1/);
+  const window = between(null, tracker.snapshot());
+  assert.deepEqual([window.decaySpot, window.decayHome, window.decayAway, window.decayed], [4, 1, 1, 6]);
+});
+
+test('an upgrader near the controller without energy before and after that did not upgrade is counted', () => {
+  const home = { _id: 'c', type: 'controller', room: 'W0N1', x: 14, y: 25 };
+  const upgrader = (energy, x = 11) => creep(energy, x, 'upgrader-1');
+  const tracker = createTracker([home, upgrader(0, 5)]);
+  const upgrade = event(EVENT.upgrade, 'upgrader-1', { energySpent: 1 });
+  // On the way (too far), arrives dry, waits dry, is fed and upgrades all of it, gets energy, holds it, runs out.
+  const ticks = [[0, 10], [0, 11], [0, 11], [0, 11, [upgrade]], [5, 11], [5, 11], [0, 11]];
+  for (const [energy, x, events = []] of ticks) tracker.tick([home, upgrader(energy, x)], events);
+  const result = tracker.summary();
+  assert.deepEqual(result.upgraders, { near: 6, dry: 2 });
+  assert.match(report(result, '0'.repeat(2500)), /within 3 of the controller: 6 ticks, 33\.3% of them without energy/);
+  assert.equal(between(null, tracker.snapshot()).dry, 2 / 6);
+});
+
 test('a creep is working, moving or neither, and the longest stop is kept', () => {
   const tracker = createTracker([source, creep(0)]);
   tracker.tick([source, creep(0, 12)], []);
