@@ -7,15 +7,17 @@
 // (`"long"`, #191). The map 1 run of the asked length is not played: its line is read off the long one (`"fromLong"`),
 // unless that has no `energyAt` entry for those ticks.
 // Then the runs as long as asked for: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, one of
-// RICH_SEED the same way, where the spawn is what limits (#169), one wide run of LEVEL_SEED from WIDE_LEVEL, then the
-// maps from level 1, the poor maps of the fixed seeds, those of RESERVED_SEEDS again with the free neighbor reserved by
-// the other player (`"reserved"`), and one more on the first of them with a rival who reserves the free neighbor from
-// CONTEST_FROM (`"contest"`), and RICH_SEED, the same map every day, whose neighbors offer more than the colony can use
-// (`"rich"`). Then LEVEL_SEED poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow: the raid
-// scenario on each map (fixed at RAID_TICKS, whatever ticks are asked for), then, LEVEL_TICKS long, one from STOCK_LEVEL
-// that has to buy STOCK at MARKET with a book of BOOK (`"market"`, sim/market.cjs), runs that start at each of LEVELS on
-// one map, one from STOCK_LEVEL with a terminal full of STOCK (`"stock"`), one from WIDE_LEVEL whose neighbors invader
-// cores take (`"cores"`), the wide map of LEVEL_SEED from SPAWNS_LEVEL, and last the other wide maps of the fixed seeds. Prints one RESULT line per run.
+// RICH_SEED the same way, where the spawn is what limits (#169; `"rich"`: the same map every day, whose neighbors offer
+// more than the colony can use), one wide run of LEVEL_SEED from WIDE_LEVEL, then the maps from level 1, the poor maps of
+// POOR_SEEDS, those of RESERVED_SEEDS again with the free neighbor reserved by the other player (`"reserved"`), and one
+// more on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). Then LEVEL_SEED
+// poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow, those that hardly ever move last, as they are
+// the ones lost when the time runs out (#207): LEVEL_TICKS long, the other wide maps of the fixed seeds, the wide map of
+// LEVEL_SEED from SPAWNS_LEVEL, one from STOCK_LEVEL that has to buy STOCK at MARKET with a book of BOOK (`"market"`,
+// sim/market.cjs), runs that start at each of LEVELS on one map, one from STOCK_LEVEL with a terminal full of STOCK
+// (`"stock"`), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map
+// (fixed at RAID_TICKS, whatever ticks are asked for), and last the run from LAST_LEVEL. Prints one RESULT line per run.
+// When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
 // Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have ended, if any of them fails or timed out.
 const os = require('os');
@@ -30,7 +32,8 @@ const LIMIT_MS = 50 * 60 * 1000;
 const GRACE_MS = 10000; // from SIGTERM to SIGKILL; longer than sim/parent.cjs gives its child
 const LONG = 3; // the long line plays this many times the ticks
 const RAID_TICKS = 2000;
-const LEVELS = [4, 5, 7, 8]; // level 6 without stock or market scored what level 5 does (#201)
+const LEVELS = [5, 7]; // level 6 without stock or market scored what level 5 does (#201), level 4 never moved alone (#207)
+const LAST_LEVEL = 8; // never moved in 29 benchmarks, so the first to be lost (#207)
 const LEVEL_TICKS = 5000;
 const LEVEL_SEED = '1';
 const WIDE_LEVEL = 4;
@@ -44,7 +47,8 @@ const STOCK = 'GH'; // the cheapest compound that boosts upgraders (#181)
 const MARKET = 'GH=9.15'; // the price the market line sells the compound at (#188)
 const BOOK = 1000; // worse orders per resource there: more slow the simulator down
 const FIXED_SEEDS = ['1', '2', '3'];
-const RESERVED_SEEDS = ['1', '3']; // the three reserved poor maps only ever moved together (#201)
+const POOR_SEEDS = ['1', '2']; // poor map 3 never moved alone (#207)
+const RESERVED_SEEDS = ['1']; // the reserved poor maps only ever moved together (#201, #207)
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
 const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0, 10).replaceAll('-', '')];
@@ -70,23 +74,24 @@ function deadline(limit, grace) {
 
 // Each run gets its own process, so a crash on one cannot stop the others. Its output is
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
-// object of its RESULT line.
+// object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock) {
   const { seed, ticks, raid, level, wide, poor, reserved, contest, cores, rich, long, gcl, stock, market, book } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(reserved ? ['--reserved'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
-  const heading = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
+  const heading = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
   const missing = (why) => ({ seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(long && { long }), ...(level && { level }), ...(stock && { stock }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
-    process.stdout.write(`${heading}RESULT ${JSON.stringify(result)}\n`);
-    return Promise.resolve({ passed: false, result });
+    process.stdout.write(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
+    return Promise.resolve({ passed: false, result, heading, seconds: 0, cut: 'neverStarted' });
   }
   return new Promise((resolve) => {
     const sim = start(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
     const run = { sim, stopped: false };
     clock.running.add(run);
-    let output = heading;
+    let output = `${heading}\n`;
+    const began = Date.now();
     sim.stdout.on('data', (chunk) => (output += chunk));
     sim.on('error', (err) => console.error(err.message));
     sim.on('close', (code) => {
@@ -110,7 +115,8 @@ function runMap(job, start, clock) {
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(result)}\n`;
       }
       process.stdout.write(output);
-      resolve({ passed: Boolean(result.pass) && code === 0, result });
+      const seconds = result.seconds ?? (Date.now() - began) / 1000; // a stopped or crashed run has no line of its own
+      resolve({ passed: Boolean(result.pass) && code === 0, result, heading, seconds, ...(run.stopped && { cut: 'stopped' }) });
     });
   });
 }
@@ -140,6 +146,16 @@ function fromLong(long, passed, ticks) {
   };
 }
 
+/**
+ * The line that shows how close the benchmark came to its limit (#207); tools/notice.cjs lets it through. The seconds of
+ * the runs are summed over runs side by side, so it says how many those are: compare the time taken with the limit.
+ */
+function summary(runs, atOnce, limit, took) {
+  const sum = runs.reduce((total, run) => total + run.seconds, 0);
+  const cut = (how) => runs.filter((run) => run.cut === how).map((run) => run.heading).join(', ') || 'none';
+  return `benchmark seconds: ${Math.round(sum)} summed over all runs, ${atOnce} at once; limit ${limit / 1000}, took ${Math.round(took / 1000)}; never started: ${cut('neverStarted')}; stopped: ${cut('stopped')}`;
+}
+
 async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grace = GRACE_MS) {
   let failed = 0;
   // Whether the long run has an `energyAt` entry at `ticks`, so that its map needs no run of its own.
@@ -150,30 +166,36 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     { seed: RICH_SEED, ticks, level: WIDE_LEVEL, gcl: GCL, rich: true },
     { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true },
     ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks })),
-    ...FIXED_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
+    ...POOR_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
     ...RESERVED_SEEDS.map((seed) => ({ seed, ticks, poor: true, reserved: true })),
     { seed: LEVEL_SEED, ticks, poor: true, contest: CONTEST_FROM },
-    { seed: RICH_SEED, ticks, rich: true },
     { seed: LEVEL_SEED, ticks: TWO_POOR_TICKS, level: WIDE_LEVEL, poor: true, gcl: GCL },
-    ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
+    ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
+    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, market: MARKET, book: BOOK },
     ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, stock: STOCK },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
-    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
-    ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
+    ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
+    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: LAST_LEVEL },
   ];
   const clock = deadline(limit, grace);
+  const began = Date.now();
+  const atOnce = os.availableParallelism();
+  const runs = [];
   const worker = async () => {
     while (queue.length) {
       const job = queue.shift();
-      const { passed, result } = await runMap(job, start, clock);
+      const run = await runMap(job, start, clock);
+      const { passed, result } = run;
+      runs.push(run);
       if (!passed) failed++;
       if (job.long && derive) process.stdout.write(`map ${job.seed}\nRESULT ${JSON.stringify(fromLong(result, passed, ticks))}\n`);
     }
   };
-  await Promise.all(Array.from({ length: os.availableParallelism() }, worker));
+  await Promise.all(Array.from({ length: atOnce }, worker));
   clock.clear();
+  process.stdout.write(`${summary(runs, atOnce, limit, Date.now() - began)}\n`);
   return failed ? 1 : 0;
 }
 

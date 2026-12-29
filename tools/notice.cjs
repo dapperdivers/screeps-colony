@@ -5,7 +5,7 @@
 // Usage: node tools/notice.cjs <title> <file>
 const fs = require('fs');
 
-const SCORE = /RESULT |total controller energy|level \(rcl\)|creeps  |^creeps that died|max CPU|^mean CPU|^actions per tick|^moves per tick|played again|^lowest bucket|^low bucket ticks|^neighbor raids|^neighbor ticks closed|^neighbor ticks ours|^neighbor ticks others|^neighbor rooms lost|^compound bought|^compound used|^energy traded|^ticks cut off|^spawn busy|^remote hauler parts|simulator pass|^OK:|^FAIL|^WINNER|^tick \d+ |^errors  |did not finish|cannot compare|^each side ran|^both in one world|^controller energy|^rooms owned|^highest level|^spawns  |^first without a spawn|^damage to|^DRAW|^room [WE]\d+[NS]\d+ |^\d+x, ticks/;
+const SCORE = /RESULT |^benchmark seconds|total controller energy|level \(rcl\)|creeps  |^creeps that died|max CPU|^mean CPU|^actions per tick|^moves per tick|played again|^lowest bucket|^low bucket ticks|^neighbor raids|^neighbor ticks closed|^neighbor ticks ours|^neighbor ticks others|^neighbor rooms lost|^compound bought|^compound used|^energy traded|^ticks cut off|^spawn busy|^remote hauler parts|simulator pass|^OK:|^FAIL|^WINNER|^tick \d+ |^errors  |did not finish|cannot compare|^each side ran|^both in one world|^controller energy|^rooms owned|^highest level|^spawns  |^first without a spawn|^damage to|^DRAW|^room [WE]\d+[NS]\d+ |^\d+x, ticks/;
 
 // GitHub reads one line, so line breaks and the escape character itself are written as codes.
 const annotation = (title, text, level = 'notice') => `::${level} title=${title}::${text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`;
