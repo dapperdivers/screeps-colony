@@ -481,7 +481,7 @@ function look(room, record) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   const claims = (c) => c.owner.username !== INVADER && c.getActiveBodyparts(CLAIM);
   if ((foreign && !controller.owner && foreign.username !== INVADER) || hostiles.some(claims)) record.rival = Game.time;
-  if (hostiles.some(defense.armed)) {
+  if (hostiles.some((c) => fighter.threatens(c, record))) {
     record.hostile = Game.time;
     const before = record.threat;
     record.threat = fighter.assess(room, hostiles, record);
