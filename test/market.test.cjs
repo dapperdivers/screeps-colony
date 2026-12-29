@@ -163,6 +163,17 @@ test('without credits energy is sold first, then the compound is bought', () => 
   assert.deepEqual(w.deals[1], [gh.id, 1300, HOME]);
 });
 
+test('a batch is bought as soon as the credits pay for it, and its way is not sold', () => {
+  const first = (credits, energy) => {
+    const w = world(GOOD(), { terminal: { energy }, credits, fee: 0.2 });
+    w.check();
+    return w.deals.map(([id, amount]) => [w.orders.find((o) => o.id === id).type === 'sell' ? 'bought' : 'sold', amount]);
+  };
+  assert.deepEqual(first(2999, 6000), [['sold', 5000]]);
+  assert.deepEqual(first(3000, 6000), [['bought', 300]]);
+  assert.deepEqual(first(3000, 15), []); // it waits for energy
+});
+
 test('our mineral is sold before energy', () => {
   const w = world([...GOOD(), order('buy', 'U', 5)], { terminal: { energy: 5000, U: 300 }, deposit: 50000, fee: 0.1 });
   w.check();
@@ -204,11 +215,7 @@ test('every return code of deal() leaves the tick in one piece, and a refused or
   // OK with half the credits: what is left of the order stays for the next deal.
   const w = world(GOOD(), { terminal: { energy: 9000 }, credits: 6500 });
   w.check();
-  assert.deepEqual(w.deals.map(([, amount]) => amount), [6500]); // energy first: the credits are short
-  w.terminal.store.energy = 50;
-  Game.time++;
-  market.run(w.room);
-  assert.equal(w.deals[1][1], 650);
+  assert.deepEqual(w.deals.map(([, amount]) => amount), [650]);
   assert.equal(w.known().buy[0].amount, 650);
 });
 

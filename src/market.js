@@ -14,6 +14,7 @@ const MINED = 800; // mineral that one creep (role.mineral.js) brings in its lif
 const MINER_COST = 800; // energy for that creep
 const ENERGY_CAP = 10000; // energy the terminal holds at most
 const LEAST_DEAL = 100; // units
+const BATCH = 300; // units of the compound worth buying at once: more than one upgrader takes
 
 const held = (o) => o.amount ?? o.remainingAmount ?? 0;
 /** @param {string} room */
@@ -142,7 +143,8 @@ const short = (known, wanted) => Math.max(0, (known.need * wanted) / LOT - Game.
 // Whether the terminal holds enough of our mineral to sell it to somebody.
 const mineralToSell = (known, terminal) => (known.sell || []).some((o) => o.resource !== RESOURCE_ENERGY && terminal.store[o.resource] >= Math.min(LEAST_DEAL, o.amount));
 
-// One deal at a time: the terminal cools down after each. Selling comes first while the credits are short.
+// One deal at a time: the terminal cools down after each. It buys once the credits pay for a batch, so that the first
+// upgraders don't wait for a whole lot, and sells until then.
 /** @param {Room} room */
 function trade(room, known) {
   if (!known.compound) return;
@@ -150,11 +152,15 @@ function trade(room, known) {
   if (!terminal || terminal.cooldown > 0) return;
   const wanted = missing(room, terminal, known.compound);
   if (wanted < LEAST_DEAL) return;
+  if (short(known, Math.min(BATCH, wanted)) === 0) {
+    // Without a deal it waits for energy: sold now, it would be missing for the way of the compound.
+    (known.buy || []).some((o) => deal(room, terminal, known.buy, o, Math.min(wanted, Math.floor(Game.market.credits / o.price))));
+    return;
+  }
   const credits = short(known, wanted);
   // No more energy than the missing credits take. Our mineral is worth nothing else.
   const forSale = (o) => (o.resource === RESOURCE_ENERGY ? Math.ceil(credits / o.price) : terminal.store[o.resource] || 0);
-  if (credits > 0 && (known.sell || []).some((o) => deal(room, terminal, known.sell, o, forSale(o)))) return;
-  (known.buy || []).some((o) => deal(room, terminal, known.buy, o, Math.min(wanted, Math.floor(Game.market.credits / o.price))));
+  (known.sell || []).some((o) => deal(room, terminal, known.sell, o, forSale(o)));
 }
 
 // Makes one deal over as much as the terminal's energy pays for. An order that fails is dropped until the next check,
@@ -185,7 +191,7 @@ function energyWanted(room, terminal) {
   const transfer = fees(known.buy || []);
   const credits = short(known, wanted);
   if (!credits) return Math.min(ENERGY_CAP, transfer);
-  if (mineralToSell(known, terminal)) return Math.min(ENERGY_CAP, fees(known.sell.filter((o) => o.resource !== RESOURCE_ENERGY)));
+  if (mineralToSell(known, terminal)) return Math.min(ENERGY_CAP, transfer + fees(known.sell.filter((o) => o.resource !== RESOURCE_ENERGY)));
   const buyer = (known.sell || []).find((o) => o.resource === RESOURCE_ENERGY);
   if (!buyer) return 0;
   const amount = Math.ceil(credits / buyer.price);
