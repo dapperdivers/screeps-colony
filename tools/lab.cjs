@@ -69,7 +69,10 @@ function numberCells({ lab, numbers = [] }) {
   const sum = (values) => values.reduce((a, b) => a + b, 0);
   const mean = (values) => Number((sum(values) / values.length).toFixed(2));
   const energy = (values) => Math.round(sum(values) / values.length);
-  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum), cell('storageGain', energy), cell('decayPerTick', mean), cell('lateMinerTicks', (values) => values.join('/'), String)];
+  // Means over several starts have fractions: none are shown for ticks, and one digit for raids.
+  const ticks = (values) => Math.round(sum(values));
+  const raids = (values) => Number(sum(values).toFixed(1));
+  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', raids), cell('closedTicks', ticks), cell('storageGain', energy), cell('decayPerTick', mean), cell('lateMinerTicks', (values) => values.map(Math.round).join('/'), String)];
 }
 
 const total = (values) => values.reduce((a, b) => a + b, 0);
@@ -93,10 +96,12 @@ function noise({ lab, numbers = [] }) {
   return { error, clear: change !== 0 && Math.abs(change) > 2 * error };
 }
 
-// ` x3` for a variant played from three starts, so that nobody compares its mean with a single run.
+// ` x3` for a variant played from three starts, so that nobody compares its mean with a single run, and ` from 3` for
+// one played from a single start other than 0.
 function times({ numbers = [] }) {
-  const several = numbers.find((m) => m && Array.isArray(m.starts) && m.starts.length > 1);
-  return several ? ` x${several.starts.length}` : '';
+  const { starts } = numbers.find((m) => m && Array.isArray(m.starts)) || {};
+  if (!starts) return '';
+  return starts.length > 1 ? ` x${starts.length}` : ` from ${starts[0]}`;
 }
 
 // One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has

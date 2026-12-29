@@ -95,7 +95,9 @@ invaders can't come to the neighbor in front of it any more.
 
 ### Another start of the same code
 
-One run is one sample: moving the start of the bot by a few ticks changes its score by up to 1.2%. `node sim/run.cjs
+One run is one sample: moving the start of the bot by a few ticks changes its score. Over 20,000 ticks the average of
+maps 1, 2 and 3 moved by up to 1.2% on the normal maps (one map: 2.6%), 2.7% on the poor maps (one map: 7.2%) and 0.2%
+with two rooms from level 4 (one map: 1.1%). `node sim/run.cjs
 --late <n>` (0 to 30) has the bot do nothing in the first `n` ticks of the game, and puts `late` into `RESULT` when `n`
 isn't 0. A start 50 ticks late would fail the check for a colony that is dead for 50 ticks. It works with `--level`,
 where those ticks are the first of the warm-up, and with `--gcl`, but not with `--scenario`.
@@ -213,7 +215,7 @@ normal run; `!` marks a map where the variant failed it, and a line below the ta
 (`sim/duel.cjs`), with safe mode on both homes for `safe` ticks (20,000 by default). The bots are those of
 `npm run versus`. The score is our controller energy, and a map passes when we still have a spawn.
 `{ "starts": [0, 3, 7] }` plays every side from each of those starts ("Another start of the same code"), and the scores
-are means. `ticks` then shows their number (`20,000 x3`). `error` is the standard error of `change`, from how far the
+are means. `ticks` then shows their number (`20,000 x3`; a single start other than 0 shows as `20,000 from 3`). `error` is the standard error of `change`, from how far the
 starts of each side are apart (not paired: a start number means nothing across two versions of the code), and `clear` is
 `yes` when the change, up or down, is more than twice as large. Both are `-` with one start, or when a map has no scores.
 The raid is played once. `--wait` gives up after 60 minutes.

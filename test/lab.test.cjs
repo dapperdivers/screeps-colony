@@ -171,9 +171,17 @@ test('one start, or a map without its scores, leaves error and clear empty', () 
   const failed = started('a', STARTS['1cb9eab'], STARTS['0201301']);
   failed.lab.failed = [4];
   for (const row of [one, missing, failed]) assert.equal(noise(row), null);
-  assert.match(table([one]).split('\n')[1], /^a\s+20,000\s+10\s.*\+100%\s+-\s+-\s+yes/);
+  assert.match(table([one]).split('\n')[1], /^a\s+20,000 from 3\s+10\s.*\+100%\s+-\s+-\s+yes/);
 });
 
 test('--wait outlasts a job of the Lab workflow', () => {
   assert.ok(WAIT_MS >= 60 * 60 * 1000);
+});
+
+test('means over several starts are rounded in the table', () => {
+  const row = started('a', [[1, 2]], [[1, 2]]);
+  const side = { remoteRaids: 17.333, closedTicks: 915.666, lateMinerTicks: 113.333 };
+  Object.assign(row.numbers[0].main, side);
+  Object.assign(row.numbers[0].variant, side);
+  assert.match(table([row]).split('\n')[1], /17\.3 \(17\.3\)\s+916 \(916\)\s.*113 \(113\)$/);
 });

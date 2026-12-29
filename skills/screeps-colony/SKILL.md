@@ -102,10 +102,20 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
-- **One start decides nothing under 2%**: moving the start of the bot by a few ticks changes a score by up to 1.2%.
-  When the difference you expect is that small, put `"starts": [0, 3, 7]` into `lab.json` (one to five numbers from 0 to
-  30; not with a siege or a duel). The scores are then means, and you ship only what `clear` calls `yes` (the change is
-  more than twice its `error`). `better` alone says only that the mean is higher.
+- **Try ideas with one start, then play the best one or two with `"starts": [0, 3, 7]` before the pull request** (one to
+  five numbers from 0 to 30 in `lab.json`; not with a siege or a duel). The scores are then means. A change that `clear`
+  doesn't call `yes` (more than twice its `error`) is no gain, so the simpler code wins. `better` alone says only that the
+  mean is higher.
+- How far one start is off from another of the same code (20,000 ticks; the first three rows are 66004a5, starts 0, 3, 7):
+
+  | Maps | Against start 0, up to: average, one map | `error` with three starts |
+  |---|---|---|
+  | normal | 0.5%, 1.7% | 0.35% |
+  | poor | 2.7%, 7.2% | 1.14% |
+  | level 4, `gcl` 2 | 0.2%, 1.1% | 0.20% |
+  | normal, 0201301 and 1cb9eab | 1.2%, 2.6% | |
+
+  So a gain has to be about 0.7% on the normal maps to be `clear`, and about 2.3% on the poor maps.
   A job of one map takes 4 to 8 minutes with one start and 9 to 17 with three. With two rooms (`"level": 4, "gcl": 2`)
   three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
   may also queue for a runner.
@@ -250,7 +260,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 - The simulator is one process (`sim/server.cjs`). The engine's own messages go to `logs/engine.log` in its
   `screeps-sim-*` temp folder.
-- The simulator repeats exactly: any difference in energy, level or creeps comes from the change. `cpuMax` varies from
+- The simulator repeats exactly, so a difference in energy, level or creeps comes from the change, but often only because
+  it shifts the timing: the same code from another start scores differently (`starts` in the lab). `cpuMax` varies from
   run to run, by up to about 5.
 - For CPU, compare `actionsPerTick`: it repeats exactly, and each action costs 0.2 CPU. `cpuMean` and `bucketMin` depend on
   the machine, so only compare them between runs on the same one.
