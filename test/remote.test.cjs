@@ -450,6 +450,80 @@ test('a reserver is replaced once, in time for the walk', () => {
   assert.equal(next(800).role, 'reserver');
 });
 
+// A reserved room with a rival on record: 6 ticks to spawn, 70 to walk and 1,100 of reserve make 1,176.
+const rivaled = (over = {}) => claimable({ reserved: 2176, rival: 900, ...over });
+
+test('with a rival the reservation is built up to 1,100 ticks, without one it only has to last', () => {
+  world(rivaled());
+  staff(25, 5);
+  assert.deepEqual(next(800), { role: 'reserver', room: 'EAST', body: ['claim', 'move'] });
+  rooms.EAST.reserved = 2177;
+  assert.equal(next(800), null);
+  rooms.EAST.reserved = 2176;
+  delete rooms.EAST.rival;
+  assert.equal(next(800), null);
+  // A reserve close to the 5,000 the game allows is never added to.
+  rooms.EAST.rival = 900;
+  rooms.EAST.reserved = 5900;
+  assert.equal(next(1300), null);
+});
+
+test('a rival seen in one neighbor counts for the reservations of the others', () => {
+  world(claimable({ reserved: 2176 }));
+  rooms.WEST = { seen: 990, scouts: 0, taken: true, claimed: false, until: 3000, rival: 900, sources: {} };
+  staff(25, 5);
+  assert.equal(next(800).room, 'EAST');
+});
+
+test('the reserve waits for a missing miner and goes before the haulers, the last 100 ticks go before both', () => {
+  world(rivaled());
+  assert.equal(next(800).role, 'remoteMiner');
+  add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
+  assert.equal(next(800).role, 'remoteHauler'); // nothing comes in yet
+  add('remoteHauler');
+  assert.equal(next(800).role, 'reserver'); // though half the haulers are missing
+  // A source further on without a miner holds it back too: the order by source goes on until that one is there.
+  rooms.EAST.sources.t = { ...plan(), distance: 61 };
+  assert.equal(next(800).role, 'remoteHauler');
+  add('remoteHauler');
+  assert.equal(next(800).role, 'remoteMiner');
+  rooms.EAST.reserved = 1176;
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('two reservers on their way are enough for the reserve, so the room is not given up', () => {
+  world(rivaled({ reserved: 1500 }));
+  staff(25, 5);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(next(800).role, 'reserver');
+    remote.ordered('HOME', { role: 'reserver', room: 'EAST' });
+  }
+  assert.equal(next(800), null);
+  assert.equal(rooms.EAST.reservers, 2);
+  // Alive ones count too, after a reservation was seen.
+  rooms.EAST.reservers = 0;
+  add('reserver', { ticksToLive: 100 });
+  add('reserver', { ticksToLive: 100 });
+  assert.equal(next(800), null);
+});
+
+test('a reservation or a CLAIM creep of another player is a rival, an owner, the invaders and our own are not', () => {
+  const rival = (over) => {
+    world();
+    visible(over);
+    remote.run(home());
+    return rooms.EAST.rival;
+  };
+  const reservedBy = (username) => ({ controller: { reservation: { username, ticksToEnd: 300 } } });
+  assert.equal(rival(reservedBy('other')), 1000);
+  assert.equal(rival(reservedBy('Invader')), undefined);
+  assert.equal(rival(reservedBy('me')), undefined);
+  assert.equal(rival({ controller: { owner: { username: 'other' } } }), undefined);
+  assert.equal(rival({ hostiles: [foreign('claim', 'move')] }), 1000);
+  assert.equal(rival({ hostiles: [foreign('move')] }), undefined);
+  assert.equal(rival({ hostiles: [{ ...foreign('claim'), owner: { username: 'Invader' } }] }), undefined);
+});
+
 test('reservers that never arrive are given up for a while', () => {
   world(claimable());
   staff(13);
