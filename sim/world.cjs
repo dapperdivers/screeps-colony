@@ -43,7 +43,7 @@ async function buildRoom(world, room) {
   }
 }
 
-const RIVAL = 'rival'; // owns a room on a poor map, and does nothing
+const RIVAL = 'rival'; // owns a room on a poor map or what is left over in others, and does nothing
 const LAPSE_FROM = 5000; // the tick from which it reserves the free neighbor of a lapse map
 const LAPSE_GROWS = 800; // for this long the time left grows by one a tick, as with two CLAIM; then it runs down
 
@@ -114,12 +114,55 @@ async function buildMap(world, map) {
   }
 }
 
+// What a former owner leaves in a room (--leftovers): per type the energy it holds at most, and its hits.
+const LEFTOVERS = [
+  { type: 'spawn', count: 1, capacity: 300, hits: 5000 },
+  { type: 'tower', count: 1, capacity: 1000, hits: 3000 },
+  { type: 'extension', count: 10, capacity: 50, hits: 1000 },
+];
+
+// Tiles for `count` of those in a generated room, nearest to its controller first, where ours would go. They are a
+// checkerboard with no wall around any of them, so whatever goes through one can go round it: nothing is cut off.
+function leftoverTiles({ terrain, objects }, count) {
+  const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const controller = objects.find((o) => o.type === 'controller');
+  const sources = objects.filter((o) => o.type === 'source');
+  const open = ({ x, y }) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => terrain[(y + dy) * 50 + x + dx] !== '1'));
+  const tiles = [];
+  for (let y = 2; y < 48; y++) {
+    for (let x = 2; x < 48; x++) {
+      const at = { x, y };
+      if ((x + y) % 2 === 0 && range(at, controller) >= 4 && sources.every((s) => range(at, s) >= 3) && open(at)) tiles.push(at);
+    }
+  }
+  if (tiles.length < count) throw new Error('no room for the leftovers');
+  return tiles.sort((a, b) => range(a, controller) - range(b, controller)).slice(0, count);
+}
+
+// Puts them into every room but home that has two sources and no owner. Returns how many rooms got them.
+async function addLeftovers(world, map) {
+  const rooms = Object.entries(map.rooms).filter(([name, { objects }]) =>
+    name !== ROOM && objects.filter((o) => o.type === 'source').length === 2 && objects.some((o) => o.type === 'controller' && !o.taken));
+  for (const [name, room] of rooms) {
+    const things = LEFTOVERS.flatMap((thing) => new Array(thing.count).fill(thing));
+    const tiles = leftoverTiles(room, things.length);
+    for (const [i, { type, capacity, hits }] of things.entries()) {
+      await world.addRoomObject(name, type, tiles[i].x, tiles[i].y, {
+        user: RIVAL, store: { energy: 0 }, storeCapacityResource: { energy: capacity }, hits, hitsMax: hits, notifyWhenAttacked: false,
+        ...(type === 'spawn' && { name: `Rival-${name}`, spawning: null }),
+      });
+    }
+  }
+  return rooms.length;
+}
+
 // Starts a server with the colony from `src` in the default room, or in the world generated from `seed`.
 // Console lines that start with ERROR are collected in `errors`. The caller stops the server.
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
-// With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs).
+// With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs). With `leftovers` another player's
+// buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false, contest = null, split = false, late = 0 }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false, contest = null, split = false, late = 0, leftovers = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
@@ -128,13 +171,14 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     const map = seed === null ? null : generateMap(seed, { wide, poor, reserved, lapse, contest, split });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
+    const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
     const spawn = map ? map.spawn : { x: 25, y: 25 };
     // 20 CPU: what an account without a CPU unlock gets on the official server.
     const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: lateModules(loadModules(src), late) });
     // A real account lists the rooms it owns, and the engine counts them before a claim. The mockup leaves the list out,
     // so claimController throws. The engine adds and removes rooms from then on.
     const { db } = await server.world.load();
-    if (poor) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
+    if (poor || leftovers) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
     await db.users.update({ _id: bot.id }, { $set: { rooms: [ROOM] } });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
     if (prepare) await prepare(server.world, spawn);
@@ -142,7 +186,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     if (map && map.lapse) addLapse(server, map.lapse);
     const rival = map && map.contest ? addContest(server, map.contest, contest) : null;
     await server.start();
-    return { server, bot, errors, rival, rooms: map ? Object.keys(map.rooms) : [ROOM] };
+    return { server, bot, errors, rival, leftovers: left, rooms: map ? Object.keys(map.rooms) : [ROOM] };
   } catch (err) {
     stopColony(server);
     throw err;
