@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { WAIT_MS, noise, parseArgs, parseNotice, parseNumbers, table } = require('../tools/lab.cjs');
+const { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, playsAlone, settings, status, table, waitState } = require('../tools/lab.cjs');
 
 const lab = (average, change, extra = {}) => ({
   ticks: 20000,
@@ -21,6 +21,7 @@ test('the issue number comes first, then the command', () => {
   assert.deepEqual(parseArgs(['37', '--wait']), { issue: '37', command: 'show', wait: true });
   assert.deepEqual(parseArgs(['37', 'push', 'four-builders']), { issue: '37', command: 'push', name: 'four-builders' });
   assert.deepEqual(parseArgs(['37', 'clean']), { issue: '37', command: 'clean' });
+  assert.deepEqual(parseArgs(['37', 'stop', 'a']), { issue: '37', command: 'stop', name: 'a' });
 });
 
 test('bad arguments are errors, not guesses', () => {
@@ -252,4 +253,160 @@ test('ticks ours and others and rooms lost are sums over the maps, with main in 
   const row = { name: 'a', state: 'done', lab: lab(120000, 20), numbers: [held(1, 3000, 0), held(2, 4000, 1)] };
   assert.match(table([row]).split('\n')[1], /7,000 \(2,000\)\s+200 \(1,000\)\s+1 \(4\)$/);
   assert.match(table([{ ...row, numbers: [held(1, 3000, 0), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /(\s+-){3}$/);
+});
+
+const IDS = ['040000 tree aaaa\tsim', '040000 tree bbbb\ttools'];
+const BASE = '1234567890abcdef';
+const branch = (lab, base = BASE, ids = IDS) => mainBranch(base, lab, ids);
+
+test('variants with the same base and settings share one branch of main', () => {
+  const shared = branch({ starts: [0, 3, 7], wide: true });
+  assert.match(shared, /^lab\/main\/12345678-[0-9a-f]{10}$/);
+  // The defaults filled in, the order of maps and starts, and `alone` make no difference.
+  assert.equal(branch({ wide: true, starts: [7, 0, 3], maps: [3, 1, 2], ticks: 20000, alone: true }), shared);
+  assert.equal(branch({ wide: false, starts: [0] }), branch({}));
+  assert.deepEqual(settings({ maps: [2, 1], alone: false }), { maps: [1, 2], ticks: 20000 });
+});
+
+test('another base, level, wide, list of starts or simulator gets its own branch of main', () => {
+  const all = [branch({}), branch({}, 'fedcba0987654321'), branch({ level: 4 }), branch({ wide: true }), branch({ starts: [0, 3, 7] }), branch({ starts: [3] }), branch({ ticks: 5000 }), branch({}, BASE, ['040000 tree cccc\tsim', IDS[1]])];
+  assert.equal(new Set(all).size, all.length);
+});
+
+test('a duel never plays alone, and lab.json wins over the rule', () => {
+  assert.equal(playsAlone({ scenario: 'duel', bot: 'hivemind' }), false);
+  assert.equal(playsAlone({ starts: [0, 3, 7] }), true);
+  // With one start a job is not much shorter alone, and main would cost three more.
+  assert.equal(playsAlone({}), false);
+  assert.equal(playsAlone({ starts: [3] }), false);
+  assert.equal(playsAlone({ starts: [0, 3, 7], alone: false }), false);
+  assert.equal(playsAlone({ alone: true }), true);
+});
+
+// The same scores as the two ways of playing tell them: one joint run, or the variant and main each alone, with the
+// arithmetic of the Lab workflow's jq (halves away from zero). `scores` are [main, variant] per map.
+function bothWays(scores, { starts, scenario, mainPass = true } = {}) {
+  const jq = (x) => Math.sign(x) * Math.round(Math.abs(x)) || 0;
+  const pct = (a, b) => (b > 0 ? jq(((a - b) / b) * 1000) / 10 : 0);
+  const mean = (values) => jq(values.reduce((a, b) => a + b, 0) / values.length);
+  const side = (score) => ({ actionsPerTick: 20, lowBucketTicks: 0, raidEnergy: score, scores: starts ? [score - 100, score, score + 100] : [score] });
+  const notice = (rows) => {
+    const maps = rows.map(([main, variant], i) => ({ map: i + 1, main, variant, pass: true, raid: true, change: pct(variant, main) }));
+    const [main, average] = [mean(maps.map((m) => m.main)), mean(maps.map((m) => m.variant))];
+    const healthy = maps.every((m) => m.change >= -5);
+    return { variant: 'lab/1/a', base: '12345678', ticks: 20000, failed: [], maps, main, average, change: pct(average, main), healthy, better: healthy && average > main };
+  };
+  const extra = { ...(starts && { starts }), ...(scenario && { scenario }) };
+  const numbersOf = (make) => scores.map((pair, i) => ({ map: String(i + 1), ...extra, ...make(pair) }));
+  const joint = { lab: notice(scores), numbers: numbersOf(([main, variant]) => ({ main: { ...side(main), ...(scenario && { pass: mainPass }) }, variant: side(variant) })) };
+  const alone = (column) => {
+    const lab = notice(scores.map((pair) => [0, pair[column]]));
+    if (column === 0 && !mainPass) for (const m of lab.maps) m.pass = false;
+    return { state: 'done', lab, numbers: numbersOf((pair) => ({ alone: true, variant: side(pair[column]) })) };
+  };
+  return { joint, variant: alone(1), main: alone(0) };
+}
+
+test('separate notices joined equal what a joint run says', () => {
+  const cases = [
+    [[[550021, 567105], [513976, 520413], [385971, 397180]], { starts: [0, 3, 7] }],
+    // -5.04% is still healthy, -5.06% is not, and a negative half is rounded away from zero.
+    [[[100000, 94960], [100000, 110000]]],
+    [[[100000, 94940], [100000, 110000]]],
+    [[[2000, 1999], [2000, 1999]]],
+    [[[100000, 100000]]],
+    [[[100000, 120000]], { scenario: 'siege', mainPass: false }],
+  ];
+  for (const [scores, extra] of cases) {
+    const { joint, variant, main } = bothWays(scores, extra);
+    const found = join(variant, main);
+    assert.deepEqual(found, joint, JSON.stringify(scores));
+    const out = (row) => table([{ name: 'a', ...row }]);
+    assert.equal(out(found), out(joint));
+  }
+  assert.equal(join(...Object.values(bothWays([[100000, 94960], [100000, 110000]])).slice(1)).lab.healthy, true);
+  const low = bothWays([[100000, 94940], [100000, 110000]]);
+  const found = join(low.variant, low.main);
+  assert.deepEqual([found.lab.maps[0].change, found.lab.healthy, found.lab.better], [-5.1, false, false]);
+  const half = bothWays([[2000, 1999]]);
+  assert.equal(join(half.variant, half.main).lab.change, -0.1);
+  const siege = bothWays([[100000, 120000]], { scenario: 'siege', mainPass: false });
+  assert.match(table([{ name: 'a', ...join(siege.variant, siege.main) }]), /main failed the siege too on map 1/);
+});
+
+test('with main missing, under way or failed there is no change and no yes', () => {
+  const { variant, main } = bothWays([[100000, 120000], [100000, 130000]]);
+  const unfinished = structuredClone(main);
+  // What the workflow says of a run that did not finish: an ordinary map with a score of 0, and no numbers.
+  unfinished.lab.maps[1].variant = 0;
+  unfinished.numbers[1].variant = null;
+  const crashed = structuredClone(main);
+  crashed.lab.maps.splice(1, 1);
+  crashed.lab.failed = [2];
+  const cases = [
+    [undefined, /is missing$/m],
+    [{ state: 'running' }, /is still running$/m],
+    [{ state: 'waiting for GitHub to start it' }, /is still running$/m],
+    [{ state: 'cancelled' }, /is without a result \(cancelled\)$/m],
+    [unfinished, /is failed on map 2$/m],
+    [crashed, /is failed on map 2$/m],
+  ];
+  for (const [other, why] of cases) {
+    const found = join(variant, other);
+    assert.deepEqual([found.lab.main, found.lab.change, found.lab.healthy, found.lab.better], [undefined, undefined, undefined, undefined]);
+    const out = table([{ name: 'a', main: 'lab/main/x', ...found }]);
+    assert.match(out.split('\n')[1], /^a\s+20,000\s+-\s+120,000\s+130,000\s+125,000\s+-\s+-\s+-\s+-\s+-(\s+-)+$/);
+    assert.doesNotMatch(out.split('\n')[1], /yes|%/);
+    assert.match(out, why);
+  }
+});
+
+test('an alone notice is kept, also when its run did not finish', () => {
+  for (const notice of [{ map: '1', alone: true, variant: { actionsPerTick: 1 } }, { map: '1', alone: true, variant: null }]) assert.deepEqual(parseNumbers(JSON.stringify(notice)), notice);
+});
+
+const check = (name, state, conclusion = null, started = 0, id = 1) => ({ id, name, status: state, conclusion, started_at: new Date(started).toISOString() });
+const sweep = check('Delete old lab branches', 'completed', 'skipped');
+
+test('the state of a lab comes from its own checks, and a queued job has not started', () => {
+  const of = (...runs) => status([sweep, ...runs], () => null);
+  assert.equal(of().state, 'waiting for GitHub to start it');
+  assert.deepEqual(of(check('Plan', 'queued')), { state: 'running', started: [] });
+  assert.equal(of(check('Plan', 'completed', 'success')).state, 'running');
+  assert.equal(of(check('Plan', 'completed', 'cancelled')).state, 'cancelled');
+  assert.equal(of(check('Plan', 'completed', 'failure')).state, 'finished without a result: read its check runs');
+  assert.equal(of(check('Plan', 'completed', 'success'), check('Lab result', 'completed', 'cancelled', 0, 2)).state, 'cancelled');
+  const maps = of(check('Map 1', 'queued', null, 5), check('Map 2', 'in_progress', null, 6), check('Map 3', 'completed', 'success', 7), check('Map ${{ matrix.map }}', 'completed', 'cancelled', 8));
+  assert.deepEqual(maps.started.sort(), [6, 7]);
+});
+
+test('--wait counts from the first map job of what is not finished, and three hours in all', () => {
+  const none = new Map();
+  const running = (...started) => ({ state: 'running', started });
+  const done = { state: 'done', started: [0] };
+  const now = 10 * WAIT_MS;
+  assert.equal(waitState([done], none, now, now), 'finished');
+  // The queue doesn't count: nothing has started.
+  assert.equal(waitState([running()], none, now + TOTAL_MS - 1, now), 'wait');
+  assert.match(waitState([running()], none, now + TOTAL_MS, now), /3 hours/);
+  // An old variant of the same issue does not end the wait.
+  assert.equal(waitState([done, running(now)], none, now + WAIT_MS - 1, now), 'wait');
+  assert.match(waitState([done, running(now)], none, now + WAIT_MS, now), /60 minutes/);
+  // A finished variant waits for main, and not for one that is missing or failed.
+  const alone = { ...done, alone: true, main: 'm' };
+  assert.equal(waitState([alone], new Map([['m', running(now)]]), now, now), 'wait');
+  assert.match(waitState([alone], new Map([['m', running(now)]]), now + WAIT_MS, now), /60 minutes/);
+  assert.equal(waitState([alone], none, now, now), 'finished');
+  assert.equal(waitState([alone], new Map([['m', done]]), now, now), 'finished');
+  // A finished main started long ago says nothing about the wait.
+  assert.equal(waitState([{ ...running(), alone: true, main: 'm' }], new Map([['m', done]]), now, now), 'wait');
+});
+
+test('the waiting and running jobs are those of every queued and running workflow run', () => {
+  const api = (url) => {
+    if (url.includes('status=queued')) return JSON.stringify({ workflow_runs: [{ id: 1 }, { id: 2 }] });
+    if (url.includes('status=in_progress')) return JSON.stringify({ workflow_runs: [{ id: 2 }] });
+    return JSON.stringify({ jobs: url.includes('/1/') ? [{ status: 'queued' }, { status: 'completed' }] : [{ status: 'in_progress' }, { status: 'waiting' }] });
+  };
+  assert.deepEqual(countJobs(api), { waiting: 2, running: 1 });
 });
