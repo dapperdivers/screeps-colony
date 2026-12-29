@@ -903,11 +903,11 @@ test('a room behind a neighbor without a controller is not mined, fought in or s
   assert.ok(!survey.scout.includes('FAR') && survey.fights.length === 0 && !survey.sources.some((s) => s.room === 'FAR'));
 });
 
-test('the rooms behind the neighbors are staffed before a neighbor is reserved', () => {
+test('a staffed neighbor is reserved before the crews of the rooms behind the neighbors', () => {
   rings(farRecord(), { controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } });
-  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['remoteMiner', 'FAR']);
-  staffFar();
   assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'EAST']);
+  add('reserver', { memory: { role: 'reserver', home: 'HOME', room: 'EAST' }, ticksToLive: 500 });
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['remoteMiner', 'FAR']); // while it walks
 });
 
 test('nothing is ordered behind the neighbors while CPU is short, and the neighbors go on', () => {
@@ -1486,15 +1486,71 @@ test('extensions come first at level 2 with two neighbor sources, from level 3 f
 });
 let raceTests = 0;
 
-test('of several free neighbors the one with the most sources gets the first reserver', () => {
-  const two = { s: plan(), t: plan() };
-  world(claimable({ sources: two }));
-  rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 40 } } });
-  for (const [room, source] of [['EAST', 's'], ['EAST', 't'], ['WEST', 'w']]) {
-    add('remoteMiner', { getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room, source } });
-    add('remoteHauler', { getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room, source } });
+const crew = (room, source) => {
+  add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source } });
+  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source }, body: body(['carry', 25], ['move', 25]) });
+};
+// EAST has two sources 60 and 80 steps away, WEST one further off.
+function neighbors(east = {}, west = {}) {
+  world(claimable({ sources: { s: plan(), t: { ...plan(), distance: 80 } }, ...east }));
+  rooms.WEST = claimable({ sources: { w: { ...plan(), distance: 90 } }, ...west });
+}
+const reserverFor = (capacity = 800) => {
+  const { role, room, source } = next(capacity);
+  return [role, room, source];
+};
+
+test('a neighbor gets its reserver once its own sources are staffed, though a further source has no miner', () => {
+  neighbors();
+  crew('EAST', 's');
+  assert.deepEqual(reserverFor(), ['remoteMiner', 'EAST', 't']); // one of two is not enough
+  crew('EAST', 't');
+  assert.deepEqual(reserverFor(), ['reserver', 'EAST', undefined]);
+});
+
+test('of two staffed neighbors the nearer starts first, and only one at a time', () => {
+  neighbors();
+  for (const [room, source] of [['EAST', 's'], ['EAST', 't'], ['WEST', 'w']]) crew(room, source);
+  assert.deepEqual(reserverFor(), ['reserver', 'EAST', undefined]);
+  add('reserver', { memory: { role: 'reserver', home: 'HOME', room: 'EAST' }, ticksToLive: 500 });
+  assert.equal(next(800), null);
+});
+
+test('below 650 capacity, and for a room that is not allowed, the crews further away go on', () => {
+  for (const [capacity, east] of [[600, {}], [800, { core: 2000 }], [800, { reservers: 3, reserverAt: 990 }]]) {
+    neighbors(east);
+    crew('EAST', 's');
+    crew('EAST', 't');
+    assert.deepEqual(reserverFor(capacity), ['remoteMiner', 'WEST', 'w']);
   }
-  assert.equal(next(800).room, 'EAST'); // though WEST is nearer
+});
+
+test('renewing a reservation and building it up against a rival come before the first one elsewhere', () => {
+  for (const [east, over] of [[{ reserved: 1100 }, {}], [{ reserved: 2000, rival: 900 }, {}]]) {
+    neighbors(east, over);
+    add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
+    add('remoteHauler', { body: body(['carry', 25], ['move', 25]) });
+    crew('WEST', 'w');
+    assert.deepEqual(reserverFor(), ['reserver', 'EAST', undefined]);
+  }
+});
+
+test('a miner gets no spare CARRY in a grown home while it orders for the rooms behind its neighbors', () => {
+  const carry = (level, far, bucket, capacity = 800) => {
+    rings(far, {});
+    delete creeps[Object.keys(creeps)[0]]; // the miner at EAST
+    Game.cpu.bucket = bucket;
+    const miner = nextAt(capacity, level);
+    assert.deepEqual([miner.role, miner.room], ['remoteMiner', 'EAST']);
+    assert.ok(cost(miner.body) <= capacity);
+    return miner.body.filter((p) => p === 'carry').length;
+  };
+  // A known source keeps the far room open at level 3 too.
+  assert.equal(carry(3, farRecord(), 5000), 8);
+  assert.equal(carry(4, farRecord(), 5000), 0);
+  assert.equal(carry(4, farRecord(), 4999), 8);
+  assert.equal(carry(4, null, 5000), 8);
+  for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 5000, capacity), 0);
 });
 
 test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
