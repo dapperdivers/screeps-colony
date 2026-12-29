@@ -284,6 +284,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   starts 0, 3 and 7: wide +2.5% (error 0.38%, lowest bucket 5,942), not wide +1.4% (0.34%). At 9,900 the bucket fell to
   4,584 (one start), and without the leftover rule to 4,851. With one room the rule is off: from level 1 it lost 1.6% on
   the poor maps (error 0.85%). Read `bucketMin` of a two-room variant, not only its score.
+- With several rooms a miner beside its container keeps its energy until two more ticks of it don't fit (#211): wide
+  maps 1 and 2, `gcl` 2, starts 0, 3 and 7, lowest bucket 6,640 to 7,867 and 5,704 to 8,018, energy -0.1% (error 0.50%).
+  With one room it is off: the normal maps lost 0.3% (one start). The same for `handOver()` to a hauler did not ship:
+  on top of it +0.5% (error 0.52%), and map 1's bucket 6,686.
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for

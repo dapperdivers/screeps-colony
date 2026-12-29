@@ -1,5 +1,6 @@
 // The miner parks at its source. When to order one, and how big.
 const economy = require('economy');
+const remote = require('remote');
 const { harvest } = require('role.harvester');
 
 // Shares of its container's hits below which the miner repairs it: with the source empty that costs no harvest.
@@ -26,7 +27,22 @@ function mine(creep) {
   const [holder] = middle.pos.lookFor(LOOK_CREEPS);
   if (!holder) creep.moveTo(middle, { reusePath: 10 });
   else if (!creep.pos.isNearTo(middle) || !creep.pos.isNearTo(source)) moveBeside(creep, source, middle.pos);
-  else if (creep.store[RESOURCE_ENERGY] > 0) creep.transfer(container || holder, RESOURCE_ENERGY);
+  else if (creep.store[RESOURCE_ENERGY] > 0 && !(container && holdsMore(creep, source))) {
+    creep.transfer(container || holder, RESOURCE_ENERGY);
+  }
+}
+
+// Whether it keeps its energy. Handing over costs CPU however little it is, so it waits until its store can't take two
+// more ticks of mining (what doesn't fit falls on the ground) or the source is empty. Only with several rooms, where CPU
+// runs short: on the normal maps from level 1 waiting cost 0.3% (#211).
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ */
+function holdsMore(creep, source) {
+  const next = 2 * HARVEST_POWER * creep.getActiveBodyparts(WORK);
+  if (source.energy === 0 || creep.store.getFreeCapacity(RESOURCE_ENERGY) < next) return false;
+  return Object.keys(Game.rooms).filter(remote.owned).length > 1;
 }
 
 // Walks to a free tile that touches both the source and its container. Without one, any tile at the source will do.
