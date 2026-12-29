@@ -72,6 +72,7 @@ function decision(orders) {
     name: 'W0N1',
     controller: { my: true, level: 6 },
     find: (what) => ({ structures, sites: [], minerals: [{ mineralType: 'U', mineralAmount: 100000 }] })[what] || [],
+    getEventLog: () => [],
   };
   globalThis.Game = {
     time: 100,
@@ -85,7 +86,8 @@ function decision(orders) {
       deal: () => -1,
     },
   };
-  market.run(room);
+  // The check reads one resource a tick.
+  for (let i = 0; i < 10; i++, Game.time++) market.run(room);
   const { compound, mine, sell, buy, need, energy } = Memory.market.W0N1;
   return { compound, mine, sell, buy, need, energy };
 }
