@@ -277,11 +277,22 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   That was claiming a one-source room on the wide maps instead of a two-source one. Where no room has two (normal maps,
   level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
   2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
-- No third room is claimed while the CPU limit is 20 (#219, `SMALL_LIMIT` in `settle.js`), so `"gcl": 3` plays like 2.
-  Wide maps, level 5, 20,000 ticks, one start, maps 1 / 2 / 3: three rooms gave 959,103 on average with a lowest bucket of
-  **0** / 2,219 / 9,998, two rooms 896,897 with 8,045 / 7,406 / 9,937. Holding back crews behind the neighbors and claims never
-  saved map 1: by the bucket's trend 739, above 65, 60 or 50 creeps 739, 861 and 2,117 (energy -1.0%, -4.6% and -3.5%).
-  The third room is claimed at about 40 to 45 creeps and a full bucket, so neither shows what is coming.
+- A third room (#222) is claimed once every room of ours is at level 4 with a spawn, and no fourth at 20 CPU
+  (`remote.crowded()`). From then on homes at level 4 or more order nothing behind their neighbors. Wide maps, level 5,
+  `"gcl": 3`, 40,000 ticks, start 0, energy and lowest bucket on maps 1 / 2 / 3, against two rooms:
+
+  | Rule from the third room on | Average | Lowest bucket |
+  |---|---|---|
+  | none, two rooms only | 1,906,817 | 8,045 / 7,406 / 9,937 |
+  | the wait alone | 2,036,699 (+6.8%) | **2,910** / **4,489** / 9,937 |
+  | nothing behind the neighbors (in `src/`) | 2,000,002 (+4.9%) | 8,045 / 7,406 / 9,937 |
+  | the same only under a bucket of 9,500 | 2,019,266 (+5.9%) | 5,305 / 7,406 / 9,937 |
+  | no source there over 100 tiles away | 2,028,350 (+6.4%) | **2,699** / 7,406 / 9,937 |
+  | 12 extensions from level 4 to 6 | 2,020,013 (+5.9%) | **3,685** / 5,425 / 9,937 |
+
+  The numbers of #219 were measured with both claims open at once, over 20,000 ticks: three rooms 959,103 with a lowest bucket
+  of **0** / 2,219 / 9,998, two rooms 896,897. Holding back crews and claims by the bucket's trend or above 50 to 65 creeps
+  never saved map 1 then (739 to 2,117). The bucket is full when the third room is claimed, so it can't show what is coming.
 - With two rooms home's spawn can be the limit while the young room's is idle (#172, level 4, `"gcl": 2`). So a home below level 4
   gets a room both can mine when its route is less than 25 tiles longer (`YOUNG_LEAD`), but only from a home that mines
   another room behind its neighbors (`minesBehind`), and then keeps it until level 4 or until it stops growing. The gain

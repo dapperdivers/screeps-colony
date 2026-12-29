@@ -923,6 +923,44 @@ test('nothing is ordered behind the neighbors while CPU is short, and the neighb
   }
 });
 
+test('with three rooms at 20 CPU a grown home orders nothing behind the neighbors, and all the rest as before', () => {
+  const ours = (...names) => {
+    for (const name of names) Game.rooms[name] = { name, controller: { my: true, level: 4 }, find: () => [] };
+  };
+  for (const far of [farRecord(), { scouts: 0, via: 'EAST', way: way('EAST') }]) {
+    rings(far);
+    Game.cpu.limit = 20;
+    ours('HOME', 'SECOND');
+    assert.equal(nextAt().room, 'FAR'); // two rooms
+    ours('THIRD');
+    assert.equal(nextAt(), null);
+    Game.cpu.limit = 30;
+    assert.equal(nextAt().room, 'FAR');
+    Game.cpu.limit = 20;
+    delete creeps[Object.keys(creeps)[0]];
+    assert.equal(nextAt().room, 'EAST');
+  }
+  // A young home has little else to do.
+  rings(farRecord());
+  delete rooms.EAST.sources.s;
+  Game.cpu.limit = 20;
+  ours('HOME', 'SECOND', 'THIRD');
+  assert.equal(nextAt(550, 3).room, 'FAR');
+  // A neighbor's reservation is renewed. One behind it lapses with its crew.
+  const reserved = { reserved: Game.time + 50, controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } };
+  rings({ ...farRecord(), ...reserved });
+  staffFar();
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'FAR']);
+  ours('HOME', 'SECOND', 'THIRD');
+  Game.cpu.limit = 20;
+  assert.notEqual(nextAt(800)?.room, 'FAR');
+  rings(farRecord(), reserved);
+  staff(26);
+  ours('HOME', 'SECOND', 'THIRD');
+  Game.cpu.limit = 20;
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'EAST']);
+});
+
 test('a hauler on its way through a neighbor leaves the piles there', () => {
   rings();
   rooms.FAR.sources.f.path = [['HOME', '4610'], ['EAST', '00100710'], ['FAR', '0010']];
@@ -2124,6 +2162,18 @@ test('a young home with a full spawn builds a hauler for another home whose spaw
   assert.deepEqual(remote.help(young), {
     role: 'remoteHauler', room: 'EAST', source: 's', home: 'HOME', body: economy.haulerBody(550, 13),
   });
+});
+
+test('a young home builds no hauler for what another home holds back behind its neighbors', () => {
+  const { young } = helping();
+  creeps = {};
+  Game.creeps = creeps;
+  Memory.remote.HOME.FAR = { seen: 990, scouts: 0, taken: false, via: 'EAST', way: { via: 'EAST', path: [] }, sources: { b: { ...plan(), distance: 90 } } };
+  add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source: 'b' } });
+  Game.cpu.limit = 20;
+  assert.equal(remote.help(young).room, 'FAR');
+  Game.rooms.THIRD = { name: 'THIRD', controller: { my: true, level: 4 }, find: () => [] };
+  assert.equal(remote.help(young), null);
 });
 
 test('a spawn that is off does not count as free', () => {
