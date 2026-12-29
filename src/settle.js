@@ -47,7 +47,12 @@ function choose(room) {
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my).length;
-  if (Game.gcl.level <= mine) return null;
+  if (Game.gcl.level <= mine) {
+    // The room after this one is waited for afresh.
+    for (const record of Object.values(rooms)) delete record.waitedFrom;
+    return null;
+  }
+  const held = holding(rooms);
   // A room nobody has seen yet may be nearer.
   if (Object.values(rooms).some((record) => remote.unseen(rooms, record))) return null;
   const [best] = Object.keys(rooms)
@@ -55,7 +60,7 @@ function choose(room) {
     .sort((a, b) => count(rooms[b]) - count(rooms[a]) || rooms[a].controller.distance - rooms[b].controller.distance);
   if (!best) return null;
   // The claim is for good, so a better room that is only out of reach for now is waited for.
-  if (count(rooms[best]) < MIN_SOURCES && Object.keys(rooms).some((name) => later(rooms, name))) return null;
+  if (count(rooms[best]) < MIN_SOURCES && held) return null;
   return claimer.next(best, capacity);
 }
 
@@ -105,8 +110,25 @@ function staying(rooms, claimed) {
     .filter((source) => source.distance).length;
 }
 
-// Whether a room with two sources may still be claimed later: invaders are in it or in the neighbor on the way, or the way
-// to its controller has not been searched yet.
+// Whether some room that may be claimed later still holds up the claim: not for more than RECHECK_TICKS in a row, as a
+// core may never be destroyed, or keep coming back. Marks every such room with the tick the wait for it began.
+/** @param {Record<string, any>} rooms */
+function holding(rooms) {
+  let held = false;
+  for (const name in rooms) {
+    const record = rooms[name];
+    if (!later(rooms, name)) {
+      delete record.waitedFrom;
+      continue;
+    }
+    record.waitedFrom = record.waitedFrom || Game.time;
+    if (Game.time < record.waitedFrom + RECHECK_TICKS) held = true;
+  }
+  return held;
+}
+
+// Whether a room with two sources may still be claimed later: invaders hold it, by a core or its reservation, or are in it
+// or in the neighbor on the way, or the way to its controller has not been searched yet. A stronghold's room is just taken.
 /**
  * @param {Record<string, any>} rooms
  * @param {string} name
@@ -114,11 +136,11 @@ function staying(rooms, claimed) {
 function later(rooms, name) {
   const record = rooms[name];
   const { controller, via } = record;
-  if (count(record) < MIN_SOURCES || !controller || record.taken || remote.owned(name) || givenUp(record)) return false;
+  if (count(record) < MIN_SOURCES || !controller || (record.taken && !record.invaded) || remote.owned(name) || givenUp(record)) return false;
   // A neighbor that another player owns stays closed.
   if (via && rooms[via].taken && rooms[via].claimed !== false && !remote.owned(via)) return false;
   if (!controller.made) return true;
-  return Boolean(controller.distance && (record.hostile || (via && rooms[via].hostile)));
+  return Boolean(controller.distance && (record.hostile || record.core || record.invaded || (via && rooms[via].hostile)));
 }
 
 // What to order for the new room, when home itself wants nothing.

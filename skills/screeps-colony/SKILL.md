@@ -224,12 +224,17 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   (three starts). One start each: 8 `WORK` without a second row +0.5%, a second drop spot -1.4%. One start says little here.
   Early in level 4 more `WORK` pays (+8% in 5,000 ticks from level 4). In `inspect` 5,000 then lay at the neighbor sources
   while the container ran empty at times, so the haulers look like the next limit.
+- With two rooms the second row stays (#168): leaving it out, extensions first in the second room, and both gave -0.1%, -0.3%
+  and +0.1% on `"gcl": 2` wide maps (starts 0, 3 and 7), none clear. The -0.9% of #159 on the benchmark's `"gcl":2` line
+  was one start.
 - A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
   has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
   source gave +17%, and helping until level 3 lost.
   That was claiming a one-source room on the wide maps instead of a two-source one. Where no room has two (normal maps,
   level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
   2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
+- A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
+  before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
   the 600 ticks it lives, less the walk, and two build up a reserve. A room we can't see hides how much is left, so its last
   tick is kept in `Memory.remote` (#44).
