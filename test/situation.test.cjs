@@ -11,6 +11,7 @@ Object.assign(globalThis, {
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_DROPPED_RESOURCES: 'dropped', STRUCTURE_TOWER: 'tower', FIND_STRUCTURES: 'structures',
   STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container', RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10,
   ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', WORK: 'work', EVENT_ATTACK: 1,
+  TOUGH: 'tough', MOVE: 'move', CARRY: 'carry', CLAIM: 'claim', OK: 0,
 });
 const economy = require('economy');
 const survey = require('survey');

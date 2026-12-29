@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parked, box } = require('./fakes.cjs');
+const economy = require('economy');
+const remote = require('remote');
+const upgrader = require('role.upgrader');
 
 test('an upgrader on its place stays and refills from a pile beside it', () => {
   assert.deepEqual(parked('upgrader', 11, 10), [['pickup', 'pile']]);
@@ -58,4 +61,104 @@ test('an upgrader has one MOVE and as much WORK as the capacity pays for, and mo
   const capacities = [300, 550, 600, 700, 800, 1300];
   assert.deepEqual(capacities.map((c) => parts(c, 48)), [[2, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1]]);
   assert.deepEqual(capacities.map((c) => parts(c, 49)), [[2, 1], [4, 1], [4, 1], [5, 2], [6, 2], [8, 2]]);
+});
+
+// The second row stands at 10,9 and 10,11. Of the places, 11,9 and 11,10, the first tile touches both and the second 11,10 only.
+const REAR = [[10, 9], [10, 11]];
+const inFront = (energy, gave = [], { work = 7, role = 'upgrader', id = {} } = {}) => ({
+  id, my: true, memory: { role }, store: { energy }, getActiveBodyparts: () => work,
+  transfer: (_, type, amount) => (gave.push([type, amount]), 0),
+});
+const behind = (x, y, front, over = {}, container) => parked('upgrader', x, y, [], 0, container, null, { energy: 21, work: 7, rear: REAR, front, ...over });
+
+test('a new upgrader goes to the second row only when every place at the drop spot is taken', () => {
+  const walk = (front, role = 'upgrader') => parked(role, 20, 10, [], 0, undefined, null, { energy: 0, rear: REAR, front })[0];
+  assert.deepEqual(walk({ '11,9': {} }), ['move', 11, 10]);
+  assert.deepEqual(walk({ '11,9': {}, '11,10': {} }), ['move', 10, 9]);
+  assert.deepEqual(walk({ '11,9': {}, '11,10': {}, '10,9': {} }), ['move', 10, 11]);
+  // Both rows are full, or it is an idle builder: it waits away from the spot.
+  assert.deepEqual(walk({ '11,9': {}, '11,10': {}, '10,9': {}, '10,11': {} }), ['move', 12, 10]);
+  assert.deepEqual(walk({ '11,9': {}, '11,10': {} }, 'builder'), ['move', 12, 10]);
+});
+
+test('an upgrader behind moves up when a place beside it gets free, and upgrades on the way', () => {
+  assert.deepEqual(behind(10, 9, { '11,9': {}, '10,9': {} }), [['move', 11, 10], ['upgrade']]);
+  // 11,9 is not beside 10,11: a new upgrader takes that one.
+  const front = inFront(50);
+  assert.deepEqual(behind(10, 11, { '11,10': front, '10,11': {} }, { energy: 50 }), [['upgrade']]);
+});
+
+test('an upgrader behind is fed by the fullest one in front, which keeps enough for its own next upgrade', () => {
+  const [near, full] = [[], []];
+  behind(10, 9, { '11,9': inFront(29, near), '11,10': inFront(43, full) });
+  assert.deepEqual([near, full], [[], [['energy', 29]]]);
+  const given = (energy, over, container) => {
+    const gave = [];
+    behind(10, 9, { '11,9': inFront(energy, gave), '11,10': {} , ...over }, {}, container);
+    return gave.map(([, amount]) => amount);
+  };
+  assert.deepEqual(given(15), [1]);
+  assert.deepEqual(given(14), []);
+  // While it repairs the container a tick costs it twice as much.
+  const worn = { ...box(500), hits: 100000, hitsMax: 250000 };
+  assert.deepEqual([given(22, {}, worn), given(21, {}, worn)], [[1], []]);
+});
+
+test('an upgrader behind asks for energy only when it runs low, and never an idle builder or another player', () => {
+  const asked = (energy, front) => {
+    const gave = [];
+    behind(10, 9, { '11,9': { ...inFront(50, gave), ...front }, '11,10': {} }, { energy });
+    return gave.length;
+  };
+  assert.deepEqual([asked(22), asked(21), asked(0)], [0, 1, 1]);
+  assert.equal(asked(0, { memory: { role: 'builder' } }), 0);
+  assert.equal(asked(0, { my: false, memory: undefined }), 0);
+});
+
+test('one in front is asked by one behind it per tick, because its second order would replace the first', () => {
+  const { claim } = require('energy');
+  const gave = [];
+  behind(10, 9, { '11,9': inFront(50, gave, { id: 'asked' }), '11,10': {} });
+  assert.equal(gave.length, 1);
+  assert.equal(claim('asked', 0), 1);
+});
+
+// An upgrader of the second row, over many ticks: each move goes one tile toward its target, round the upgraders in front.
+function walkFrom(start, ticks) {
+  const front = { '11,9': {}, '11,10': {} };
+  const trail = [start];
+  for (let tick = 0; tick < ticks; tick++) {
+    const [x, y] = trail[trail.length - 1];
+    const move = parked('upgrader', x, y, [], 0, undefined, null, { energy: 0, rear: REAR, front }).find(([what]) => what === 'move');
+    if (!move) {
+      trail.push([x, y]);
+      continue;
+    }
+    const steps = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [x + dx, y + dy]))
+      .filter(([sx, sy]) => !front[`${sx},${sy}`] && !(sx === 12 && sy === 10));
+    const left = ([sx, sy]) => (sx - move[1]) ** 2 + (sy - move[2]) ** 2;
+    trail.push(steps.sort((a, b) => left(a) - left(b))[0]);
+  }
+  return trail;
+}
+
+test('when the neighbors turn poor, one in the second row leaves and settles away from the spot, and comes back', (t) => {
+  const poor = t.mock.method(remote, 'poorNeighbors', () => true);
+  const trail = walkFrom([10, 9], 20);
+  const last = trail[trail.length - 1];
+  const distance = Math.max(Math.abs(last[0] - 12), Math.abs(last[1] - 10));
+  assert.ok(distance === 3 || distance === 4, `${last}`);
+  // It stands there: no walking back and forth.
+  assert.deepEqual(trail.slice(-10), Array(10).fill(last));
+  poor.mock.mockImplementation(() => false);
+  const back = walkFrom(last, 20);
+  assert.ok(REAR.some(([x, y]) => `${back[back.length - 1]}` === `${x},${y}`), `${back[back.length - 1]}`);
+});
+
+test('there is no second row where the neighbors offer little', (t) => {
+  economy.rearPlaces = () => [{}, {}];
+  const poor = t.mock.method(remote, 'poorNeighbors', () => true);
+  assert.deepEqual(upgrader.rearPlaces({ name: 'HOME' }), []);
+  poor.mock.mockImplementation(() => false);
+  assert.equal(upgrader.rearPlaces({ name: 'HOME' }).length, 2);
 });

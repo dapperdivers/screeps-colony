@@ -1,5 +1,6 @@
 // What the spawn decides on, read from the room.
 const economy = require('economy');
+const upgrader = require('role.upgrader');
 
 const HARVEST_PER_WORK = 2;
 const MAX_MINERS = 3; // per source
@@ -104,6 +105,7 @@ function survey(room, spawn) {
     upgraderWork: work(staying),
     way,
     places: economy.dropRing(room).places.length,
+    rear: upgrader.rearPlaces(room).length,
     pile: economy.controllerPile(room),
     energy: room.energyAvailable,
     hasSites: sites.length > 0,

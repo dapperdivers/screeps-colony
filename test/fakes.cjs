@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   STRUCTURE_RAMPART: 'rampart',
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'allStructures',
 });
-Object.assign(globalThis, { Game: { getObjectById: () => null }, Memory: {} });
+Object.assign(globalThis, { Game: { getObjectById: () => null, map: { describeExits: () => ({}) } }, Memory: {} });
 const economy = require('economy');
 const remote = require('remote');
 const roles = require('roles');
@@ -30,10 +30,12 @@ const position = (x, y) => ({
 // What haulers move is booked for one tick, so each fake creep acts in its own unless a test says otherwise.
 let tick = 0;
 
-// The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on.
-function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }, { energy = 50, work = 50 } = {}) {
-  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (taken.includes(`${tx},${ty}`) ? [{}] : []) });
+// The spot is 2 from the controller, as economy.dropSpot picks it. `taken` lists the tiles other creeps stand on, `rear` the
+// tiles of the second row, and `front` who stands on which tile: { '11,9': creep }.
+function parked(role, x, y, taken = [], waited = 0, container = undefined, pile = { id: 'pile' }, { energy = 50, work = 50, rear = [], front = {} } = {}) {
+  const tile = (tx, ty) => ({ ...position(tx, ty), lookFor: () => (front[`${tx},${ty}`] ? [front[`${tx},${ty}`]] : taken.includes(`${tx},${ty}`) ? [{}] : []) });
   economy.dropSpot = () => tile(12, 10);
+  economy.rearPlaces = () => rear.map(([tx, ty]) => tile(tx, ty));
   economy.dropRing = () => ({ haulers: [tile(13, 9), tile(13, 10)], places: [tile(11, 9), tile(11, 10)] });
   economy.pilesBeside = () => (pile ? [pile] : []);
   economy.controllerContainer = () => container && { ...container, pos: tile(12, 10) };
@@ -111,7 +113,7 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
 function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000 } = {}) {
   const did = [];
   const source = { id: 'source', energy: left, pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
-  globalThis.Game = { getObjectById: () => source, time: ++tick };
+  globalThis.Game = { getObjectById: () => source, time: ++tick, map: { describeExits: () => ({}) } };
   const holder = { id: 'holder' };
   const placed = (o) => o && { ...o, pos: { ...o.pos, lookFor: () => (taken ? [holder] : []) } };
   economy.sourceContainer = () => placed(container);

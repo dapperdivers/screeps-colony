@@ -5,9 +5,12 @@ const assert = require('node:assert/strict');
 // Screeps modules load each other by bare name.
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
-Object.assign(globalThis, { WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
+Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, map: { describeExits: () => ({}) } }, Memory: {}, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
 const economy = require('../src/economy.js');
-const { nextCreep } = require('../src/spawning.js');
+const remote = require('../src/remote.js');
+const settle = require('../src/settle.js');
+const survey = require('../src/survey.js');
+const { run, nextCreep } = require('../src/spawning.js');
 
 const COST = { work: 100, carry: 50, move: 50 };
 const cost = (body) => body.reduce((n, p) => n + COST[p], 0);
@@ -146,6 +149,41 @@ test('upgraders never outnumber the places, idle builders not counted, but one u
   assert.equal(s({ upgraders: 0, builders: 3 }).role, 'upgrader');
 });
 
+test('the second row is ordered only behind a full first one, and only while enough energy waits', () => {
+  const s = (over) => nextCreep(colony({ places: 3, rear: 2, upgraderWork: 0, pile: 2000, remoteIncome: 50, ...over }), 800);
+  assert.equal(s({ upgraders: 2, pile: 200 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 3 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 4 }).role, 'upgrader');
+  assert.equal(s({ upgraders: 5 }), null);
+  assert.equal(s({ upgraders: 3, pile: 1799 }), null);
+  assert.equal(s({ upgraders: 3, upgraderWork: 58 }), null); // no more income than their WORK
+  assert.equal(s({ upgraders: 2, towerSite: true, builders: 3 }), null);
+  // With no second row, or no energy waiting, the orders are what they were.
+  for (const upgraders of [1, 2, 3, 4]) {
+    assert.deepEqual(s({ upgraders, pile: 1700 }), s({ upgraders, pile: 1700, rear: 0 }));
+    assert.equal(s({ upgraders, pile: 0 }), null);
+  }
+});
+
+test('where the neighbors offer little nothing is ordered for a second row, also while a creep still waits there', () => {
+  // The survey then counts no second row; one or two upgraders more than places are left over from before.
+  for (const upgraders of [3, 4, 5]) {
+    assert.equal(nextCreep(colony({ places: 3, rear: 0, upgraders, upgraderWork: 0, pile: 2000, remoteIncome: 50 }), 800), null);
+  }
+});
+
+test('only an order for the second row is marked as one', () => {
+  const s = (upgraders) => nextCreep(colony({ places: 3, rear: 2, upgraders, upgraderWork: 0, pile: 2000, remoteIncome: 50 }), 800);
+  assert.deepEqual([s(2).rear, s(3).rear], [undefined, true]);
+});
+
+test('nothing for the second row comes before the first miner, hauler and upgrader', () => {
+  const s = (over) => nextCreep(colony({ rear: 2, pile: 2000, ...over }), 800).role;
+  assert.equal(nextCreep(dead({ rear: 2, pile: 2000, upgraders: 6 }), 800).role, 'harvester');
+  assert.equal(s({ upgraders: 6, sources: [source({ miners: 0 })] }), 'miner');
+  assert.equal(s({ upgraders: 6, sources: [source({ carry: 3 })] }), 'hauler');
+});
+
 test('once a miner that empties the source alone fits, a missing part brings that one', () => {
   const s = colony({ sources: [source({ miners: 2, missingWork: 1 })] });
   assert.equal(count(nextCreep(s, 500).body, WORK), 1);
@@ -248,3 +286,53 @@ test('plenty of waiting energy and remote income do not stop a restart from zero
   assert.deepEqual(next, { role: 'harvester', body: [WORK, CARRY, MOVE] });
 });
 
+
+// run() with a spawn of 800 capacity, and what the second room and the neighbors want. `colony` is what survey() sees.
+function spawned(t, seen, { away = null, settling = null, affordable = true } = {}) {
+  const calls = [];
+  const spawn = {
+    spawning: null,
+    spawnCreep: (body, name, { memory }) => (calls.push(memory), affordable ? 0 : -6),
+  };
+  t.mock.method(survey, 'survey', () => seen);
+  t.mock.method(remote, 'survey', () => ({ sources: [{ income: 50 }] }));
+  t.mock.method(remote, 'ordered', () => {});
+  t.mock.method(settle, 'ordered', () => {});
+  const asked = t.mock.method(remote, 'nextCreep', () => away);
+  t.mock.method(settle, 'nextCreep', () => settling);
+  run({ name: 'HOME', energyCapacityAvailable: 800, find: () => [spawn] });
+  assert.ok(asked.mock.callCount() <= 1, 'the neighbors are asked at most once');
+  return calls;
+}
+
+const rear = () => colony({ places: 3, rear: 2, upgraders: 3, upgraderWork: 0, pile: 2000 });
+const reserver = { role: 'reserver', body: ['claim', 'move'], room: 'EAST' };
+const crew = { role: 'miner', body: ['work', 'carry', 'move'], room: 'NORTH', settles: 'NORTH', as: 'miner' };
+
+test('an upgrader for the second row waits for the neighbors and the second room', (t) => {
+  assert.deepEqual(spawned(t, rear(), { away: reserver }).map((m) => [m.role, m.room]), [['reserver', 'EAST']]);
+  t.mock.restoreAll();
+  assert.deepEqual(spawned(t, rear(), { settling: crew }).map((m) => [m.role, m.settles]), [['miner', 'NORTH']]);
+  t.mock.restoreAll();
+  assert.deepEqual(spawned(t, rear()), [{ role: 'upgrader', working: false }]);
+});
+
+test('a creep for the neighbors the spawn cannot pay for yet holds up the second row, not the first', (t) => {
+  const tried = spawned(t, rear(), { away: reserver, affordable: false });
+  assert.deepEqual(tried.map((m) => m.role), ['reserver']);
+  t.mock.restoreAll();
+  const first = colony({ places: 3, rear: 2, upgraders: 2, upgraderWork: 0, pile: 2000 });
+  assert.deepEqual(spawned(t, first, { away: reserver, settling: crew }).map((m) => m.role), ['upgrader']);
+});
+
+test('with no creeps, or no miner or hauler, home comes first whatever the other rooms want', (t) => {
+  const wanted = { away: reserver, settling: crew };
+  for (const [seen, role] of [
+    [dead({ rear: 2, pile: 2000 }), 'harvester'],
+    [colony({ rear: 2, pile: 2000, upgraders: 6, sources: [source({ miners: 0 })] }), 'miner'],
+    [colony({ rear: 2, pile: 2000, upgraders: 6, sources: [source({ carry: 3 })] }), 'hauler'],
+  ]) {
+    assert.deepEqual(spawned(t, seen, wanted).map((m) => [m.role, m.room]), [[role, undefined]]);
+    t.mock.restoreAll();
+  }
+});

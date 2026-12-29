@@ -3,6 +3,8 @@
 const MINER_WORK = 5; // empties a source: 10 energy per tick
 const CARRY_CAPACITY = 50;
 const HAULER_TILES = 2; // tiles beside the drop spot that no upgrader may take: one in, one out
+const UPGRADE_RANGE = 3; // tiles from which a creep can upgrade the controller
+const REAR_PLACES = 4; // upgraders at most in the second row
 const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and traffic
 
 /** @type {Record<string, RoomPosition>} */
@@ -71,6 +73,57 @@ function dropRing(room) {
   const places = ring.slice(0, -HAULER_TILES);
   // In a ring this small the upgrader takes the spot itself, and haulers drop beside it.
   return { haulers: ring.slice(-HAULER_TILES), places: places.length > 0 ? places : [spot] };
+}
+
+// Tiles for a second row of upgraders: in upgrade range, not beside the drop spot, but beside an upgrader's place, whose
+// upgrader hands them energy. None is beside a hauler tile, so the haulers' way in stays open. Farthest from the spawn
+// first, as the places.
+/** @param {Room} room */
+function rearPlaces(room) {
+  const spot = dropSpot(room);
+  const { haulers, places } = dropRing(room);
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  const far = (t) => (spawn ? (t.x - spawn.pos.x) ** 2 + (t.y - spawn.pos.y) ** 2 : 0);
+  const terrain = room.getTerrain();
+  const tiles = [];
+  for (let x = spot.x - 2; x <= spot.x + 2; x++) {
+    for (let y = spot.y - 2; y <= spot.y + 2; y++) {
+      if (!isOpen(terrain, x, y)) continue;
+      const tile = new RoomPosition(x, y, room.name);
+      if (tile.getRangeTo(spot) !== 2 || tile.getRangeTo(room.controller.pos) > UPGRADE_RANGE) continue;
+      if (haulers.some((h) => tile.getRangeTo(h) <= 1) || !places.some((p) => tile.getRangeTo(p) === 1)) continue;
+      if (!isBlocked(tile)) tiles.push(tile);
+    }
+  }
+  const walkable = spawn ? tiles.filter((t) => canReach(room, spawn.pos, t, places)) : tiles;
+  return walkable.sort((a, b) => far(b) - far(a)).slice(0, REAR_PLACES);
+}
+
+// Whether an upgrader gets from the spawn to a tile while every place at the drop spot is taken. One that can't would
+// stand in the haulers' way. Searched once per tile and global reset: buildings rarely change it.
+/** @type {Record<string, boolean>} */
+const reached = {};
+/**
+ * @param {Room} room
+ * @param {RoomPosition} from
+ * @param {RoomPosition} tile
+ * @param {RoomPosition[]} places
+ */
+function canReach(room, from, tile, places) {
+  const key = `${room.name}:${from.x},${from.y}:${tile.x},${tile.y}`;
+  if (reached[key] === undefined) {
+    const roomCallback = () => {
+      const matrix = new PathFinder.CostMatrix();
+      for (const { x, y } of places) matrix.set(x, y, 255);
+      const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+      for (const o of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
+        if (obstacles.includes(o.structureType)) matrix.set(o.pos.x, o.pos.y, 255);
+      }
+      return matrix;
+    };
+    reached[key] = !PathFinder.search(from, { pos: tile, range: 0 }, { maxRooms: 1, roomCallback }).incomplete;
+  }
+  return reached[key];
 }
 
 // The tile where haulers drop energy: 2 from the controller, so every tile around it is in upgrade range.
@@ -145,6 +198,6 @@ function controllerPile(room) {
 }
 
 module.exports = {
-  MINER_WORK, repeat, haulerBody, carryNeeded, dropSpot, dropRing, controllerContainer, sourceContainer, sourceSite,
+  MINER_WORK, repeat, haulerBody, carryNeeded, dropSpot, dropRing, rearPlaces, controllerContainer, sourceContainer, sourceSite,
   openAround, pilesBeside, controllerPile,
 };
