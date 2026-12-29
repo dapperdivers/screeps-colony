@@ -4,7 +4,8 @@
 // From level 4 on, 3 where the neighbors offer little and 2 where they offer nothing, the rooms behind them are mined too. Such a record keeps `via`,
 // the neighbor on the way, and is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
-// A room that two homes could mine belongs to the one with the shorter route, where a young home gets a lead.
+// A room that two homes could mine belongs to the one with the shorter route. A young home gets a lead over a grown one that
+// mines rooms behind its neighbors, and so has something else to do.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
 const defense = require('defense');
@@ -152,7 +153,9 @@ function reach(record) {
 
 // Which home of ours mines this room: the one with the shorter route, or the lower name if both are as long. A home that
 // doesn't know its way yet, or can't mine abroad, takes nothing. Where a grown home could mine it too, the routes of a
-// young one that grows count as `lead` tiles shorter: its spawn is idle, and the grown one's is busy.
+// young one that grows count as `lead` tiles shorter: its spawn is idle. Only while the grown one has rooms behind its
+// neighbors to mine instead, or its own spawn would stand idle. A room once given stays until the young home is grown or
+// stops growing.
 /**
  * @param {string} home the one that asks, which counts even if it can't mine now
  * @param {string} name
@@ -168,8 +171,31 @@ function minerOf(home, name, lead) {
   if (homes.length < 2) return homes[0];
   const grown = (other) => Game.rooms[other].controller.level >= GROWN_LEVEL;
   const led = lead > 0 && homes.some(grown);
-  const steps = (other) => reach(Memory.remote[other][name]) - (led && !grown(other) && growing(Game.rooms[other]) ? lead : 0);
-  return homes.reduce((a, b) => (steps(b) < steps(a) || (steps(b) === steps(a) && b < a) ? b : a));
+  const leads = (other) => {
+    if (!led || grown(other) || !growing(Game.rooms[other])) {
+      if (lead > 0) delete Memory.remote[other][name].given;
+      return false;
+    }
+    return Boolean(Memory.remote[other][name].given) || homes.some((o) => grown(o) && minesBehind(o, name));
+  };
+  const young = new Set(homes.filter(leads));
+  const steps = (other) => reach(Memory.remote[other][name]) - (young.has(other) ? lead : 0);
+  const best = homes.reduce((a, b) => (steps(b) < steps(a) || (steps(b) === steps(a) && b < a) ? b : a));
+  if (young.has(best)) Memory.remote[best][name].given = true;
+  return best;
+}
+
+// Whether a home mines a room behind its neighbors, other than that one.
+/**
+ * @param {string} home
+ * @param {string} name
+ */
+function minesBehind(home, name) {
+  const rooms = Memory.remote[home];
+  return Object.entries(rooms).some(
+    ([other, record]) =>
+      other !== name && record.via && mineable(record) && !shut(rooms, record) && reach(record) !== undefined && minerOf(home, other, 0) === home,
+  );
 }
 
 // Whether another home of ours mines this room.
