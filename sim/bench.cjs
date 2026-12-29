@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Runs sim/run.cjs on several maps, as many at once as there are cores: three fixed seeds and one made from today's date (UTC),
-// so there is always a map nobody has tuned for. The runs as long as asked for come first, the longest first, so that no
-// core stands idle at the end: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, and one of
+// so there is always a map nobody has tuned for. The longest runs come first, so that no core stands idle at the end:
+// LEVEL_SEED from level 1, LONG times as long as asked for, to see levels 5 and 6 and a second room come (`"long"`, #191).
+// Then the runs as long as asked for: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, and one of
 // RICH_SEED the same way, where the spawn is what limits (#169), then the maps from level 1, then the poor maps of the fixed seeds, the same again with
 // the free neighbor reserved by the other player (`"reserved"`), and one more
 // on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`), and RICH_SEED, the same map every day, whose neighbors offer more than the
@@ -15,6 +16,7 @@ const { spawn } = require('child_process');
 const { parseMarket, prices } = require('./market.cjs');
 
 const TICKS = 20000;
+const LONG = 3; // the long line plays this many times the ticks
 const RAID_TICKS = 2000;
 const LEVELS = [4, 5, 6, 7, 8];
 const LEVEL_TICKS = 5000;
@@ -36,19 +38,20 @@ const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0
 // Each run gets its own process, so a crash on one cannot stop the others. Its output is
 // printed in one piece when it ends, so runs living side by side don't mix.
 function runMap(job, start = spawn) {
-  const { seed, ticks, raid, level, wide, poor, reserved, contest, cores, rich, gcl, stock, market, book } = job;
+  const { seed, ticks, raid, level, wide, poor, reserved, contest, cores, rich, long, gcl, stock, market, book } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(reserved ? ['--reserved'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
   return new Promise((resolve) => {
     const sim = start(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
-    let output = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
+    let output = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${stock ? ` stock ${stock}` : ''}${market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${reserved ? ' reserved' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
     sim.stdout.on('data', (chunk) => (output += chunk));
     sim.on('error', (err) => console.error(err.message));
     sim.on('close', (code) => {
       // To the simulator it is a map like any other: only the bench knows that it doesn't count for an average.
       if (rich) output = output.replace(/^RESULT \{/m, 'RESULT {"rich":true,');
+      if (long) output = output.replace(/^RESULT \{/m, 'RESULT {"long":true,');
       const line = output.split('\n').slice(0, -1).find((l) => l.startsWith('RESULT '));
       if (!line) {
-        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(level && { level }), ...(stock && { stock }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
+        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(reserved && { reserved }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(rich && { rich }), ...(long && { long }), ...(level && { level }), ...(stock && { stock }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(crashed)}\n`;
       }
       process.stdout.write(output);
@@ -60,6 +63,7 @@ function runMap(job, start = spawn) {
 async function main(ticks, maps = seeds(), start = spawn) {
   let failed = 0;
   const queue = [
+    { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
     { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true, gcl: GCL },
     { seed: RICH_SEED, ticks, level: WIDE_LEVEL, gcl: GCL, rich: true },
     ...maps.map((seed) => ({ seed, ticks })),

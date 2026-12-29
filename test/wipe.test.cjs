@@ -130,4 +130,8 @@ test('a second room is settled again on --scenario wipe-second', { skip: SKIP },
   const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
   console.log(`\n${annotation('wipe-second', line || `did not finish: ${stderr.slice(0, 500)}`)}`);
   assert.ok(!err, line);
+  // With --gcl 2: the second room was claimed during the run, before it was lost. Level 4 is where the run starts.
+  const { room, lostAt, roomsAt, levelAt = {} } = JSON.parse(line.slice('RESULT '.length));
+  assert.ok(roomsAt[room] > 0 && roomsAt[room] < lostAt, line);
+  assert.ok(Object.keys(levelAt).every((level) => level > 4), line);
 });
