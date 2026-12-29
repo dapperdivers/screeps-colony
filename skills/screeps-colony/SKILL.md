@@ -112,7 +112,11 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 
 - Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
   raid on each map. `better: yes` means it would pass Deploy's check.
-- Variants run side by side. Push every idea you have before you wait: five cost the same seven minutes as one.
+- Variants run side by side, but we share 20 runners: push the ideas you need, and `stop <name>` one that nobody needs any
+  more (`clean` stops what still runs, too).
+- `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings share; the variant is
+  played alone (`"alone": true`, added by `push`; `false` plays both in one job). The table shows no change until `main`'s
+  run has finished. Duels play both sides.
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
@@ -133,7 +137,8 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   A job of one map takes 4 to 8 minutes with one start and 9 to 17 with three. With two rooms (`"level": 4, "gcl": 2`)
   three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
   may also queue for a runner.
-  Run `--wait` in the background: it waits up to 60 minutes, longer than a foreground command may.
+  Run `--wait` in the background: it waits up to 60 minutes from the first map job's start and three hours in all, longer
+  than a foreground command may.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
 - `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one
   world (#138). It takes 10 to 20 minutes. The score is our controller energy, and a map passes when we keep our spawn.

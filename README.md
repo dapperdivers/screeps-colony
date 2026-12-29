@@ -312,12 +312,13 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 ```
 npm run lab -- 37 push four-builders   # the current commit becomes the variant lab/37/four-builders
 npm run lab -- 37 --wait               # one table of every variant of issue 37, once they have finished
-npm run lab -- 37 clean                # delete them
+npm run lab -- 37 stop four-builders   # cancel the run of a variant nobody needs any more
+npm run lab -- 37 clean                # stop what still runs, and delete them
 ```
 
 Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
-side, so five take as long as one. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
+side. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level (from 6 on with `"stock": "GH"`, see "Start with a full terminal"), `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
 for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
@@ -328,7 +329,18 @@ normal run; `!` marks a map where the variant failed it, and a line below the ta
 are means. `ticks` then shows their number (`20,000 x3`; a single start other than 0 shows as `20,000 from 3`). `error` is the standard error of `change`, from how far the
 starts of each side are apart (not paired: a start number means nothing across two versions of the code), and `clear` is
 `yes` when the change, up or down, is more than twice as large. Both are `-` with one start, or when a map has no scores.
-The raid is played once. `--wait` gives up after 60 minutes.
+The raid is played once.
+
+`main` is played once for all variants with the same base and settings. `push` adds `"alone": true` to the variant's
+`lab.json`, so that only the variant is played, and pushes `main` to `lab/main/<base>-<hash of the settings and of sim/,
+tools/ and the package files>` unless that is there already. `main` is played with the variant's `sim/`, and the table
+joins the two. While `main`'s run is missing, under way or failed, the table shows `-` for `main`, `change`, `error`,
+`clear`, `healthy` and `better`, and says why. A duel always plays both sides. `"alone": false` in `lab.json` plays both
+in one job, as before.
+
+`--wait` waits up to 60 minutes from when the first map job of an unfinished variant (or of its `main`) starts, and three
+hours in all, the queue included; run it again to go on. It and `push` say how many jobs of the repository are running
+and waiting. `stop` pushes a commit that the Plan step refuses, and GitHub then cancels the old run.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
 its average is higher: what Deploy asks before it uploads. `better` reads `yes (low bucket)` or `no (low bucket)` when on
