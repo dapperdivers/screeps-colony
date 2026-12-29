@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, two with GCL 2, 5,000 from levels 4 to 8, from level 6 with a full terminal, on three wide maps and with invader cores
+npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, two with GCL 2, 5,000 from levels 4 to 8, from level 6 with a full terminal, on three wide maps and with invader cores, and first of all 60,000 on map 1 from level 1
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -52,7 +52,9 @@ exits to two to four neighboring rooms with sources and a mineral. Each of those
 it, so the game's invaders can come there too. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. It starts the
 runs in the order of the paragraphs below, the long ones first, and prints each line when its run ends.
-The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. The second is map 20261228 `--level 4 --gcl 2`, with
+The first is map 1 from level 1, three times as many ticks (60,000; `npm run bench <ticks>` plays three times those), without
+`--gcl`, with `"long":true` and a `map 1 long` heading: levels 5 and 6 and a second room should come in it without help.
+Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. The next is map 20261228 `--level 4 --gcl 2`, with
 `"rich":true` and `"gcl":2` and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then come the maps from level 1, and seeds 1, 2 and 3 with
 `--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. The
 same three play again with `--reserved`, with `"reserved":true` too and a `map <seed> poor reserved` heading.
@@ -68,7 +70,10 @@ Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--
 After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
 `map 20261228 rich` heading. It plays every day, also when today's map is the same one. It is the one to compare with
 older results; the rich line with `"gcl"` is another run.
-An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich` or `cores`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich`, `cores` or `long`.
+Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
+10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
+left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map
