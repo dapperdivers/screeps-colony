@@ -2066,7 +2066,7 @@ test('a spawn that the busy rule holds back does not count as free', () => {
   rooms.grown.controller.level = 7;
   Memory.homes = { HOME: { load: 0.5 } };
   assert.equal(remote.help(rooms.young).home, 'HOME');
-  Memory.homes.HOME.load = 0.9; // now the second one orders, so the home has a free spawn
+  Memory.homes.HOME.load = 0.95; // now the second one orders, so the home has a free spawn
   assert.equal(remote.help(rooms.young), null);
 });
 

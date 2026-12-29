@@ -8,8 +8,8 @@ const REAR_PLACES = 4; // upgraders at most in the second row
 const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and traffic
 // The busy rule for a second spawn (#195): it is built, and orders, only while time is short.
 const SHORT_LEVEL = 7; // the first level with a second spawn
-const LOAD_TICKS = 1000; // the busy share of the first spawn is averaged over about this many ticks
-const SHORT_LOAD = 0.85; // busy share from which time is short: about 0.98 beside wide maps, 0.67 without them
+const LOAD_TICKS = 1500; // the busy share of the first spawn is averaged over about this many ticks
+const SHORT_LOAD = 0.92; // busy share from which time is short: about 0.98 beside wide maps, bursts without them
 
 /** @type {Record<string, RoomPosition>} */
 const spots = {};

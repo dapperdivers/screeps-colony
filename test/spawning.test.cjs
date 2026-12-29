@@ -388,8 +388,8 @@ test('the other spawn orders only once the first has been busy nearly all of the
   Memory.homes = { R: {} };
   t.mock.method(survey, 'survey', () => dead());
   t.mock.method(remote, 'survey', () => ({ sources: [] }));
-  for (let i = 0; i < 1500; i++) run(room);
+  for (let i = 0; i < 3500; i++) run(room);
   assert.deepEqual(orders, []);
-  for (let i = 0; i < 700; i++) run(room);
+  for (let i = 0; i < 500; i++) run(room);
   assert.equal(orders.at(-1), 'b');
 });

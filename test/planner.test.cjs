@@ -465,7 +465,7 @@ test('a second spawn that stands or has its site is not placed again, and a lost
 });
 
 test('a second spawn is placed only while the first is short of time, and one that stands is kept', () => {
-  for (const [load, placed] of [[undefined, 0], [0.85, 0], [0.9, 1]]) {
+  for (const [load, placed] of [[undefined, 0], [0.92, 0], [0.95, 1]]) {
     const r = fakeRoom(7);
     Memory.homes = { [r.name]: { load } };
     run(r);
