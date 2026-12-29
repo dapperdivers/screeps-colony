@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { run: child } = require('./child.cjs');
 const C = require('@screeps/common/lib/constants');
-const { STORAGE_START, finish, parseLevel, standing } = require('../sim/level.cjs');
+const { STORAGE_START, fillStock, finish, isOwn, parseLevel, parseStock, standing, wantStock } = require('../sim/level.cjs');
 
 // The engine asks for its driver by this name. The server sets it when it starts, and there is none here.
 process.env.DRIVER_MODULE = '@screeps/driver';
@@ -64,6 +64,38 @@ test('the result counts buildings by type and the energy in storage', () => {
   assert.deepEqual(standing(objects), { storage: 0, buildings: { spawn: 1, extension: 2 } });
   const storage = { type: 'storage', store: { energy: 700 } };
   assert.deepEqual(standing([...objects, storage]), { storage: 700, buildings: { spawn: 1, extension: 2, storage: 1 } });
+});
+
+test('--stock takes a compound for upgraders, from level 6 on, and exits 2 on anything else', async () => {
+  assert.deepEqual(['GH', 'GH2O', 'XGH2O'].map((type) => parseStock(type, 6)), ['GH', 'GH2O', 'XGH2O']);
+  for (const [type, level] of [['KH', 6], ['energy', 6], [undefined, 6], ['GH', 5], ['GH', null]]) assert.throws(() => parseStock(type, level), /--stock/);
+  const cases = ['run.cjs', 'inspect.cjs', 'compare.cjs'].flatMap((script) => [[script, '--level', '6', '--stock', 'KH'], [script, '--stock', 'GH']]);
+  const results = await Promise.all(cases.map((args) => run(...args)));
+  for (const [i, { code, stdout, stderr }] of results.entries()) {
+    assert.equal(code, 2, cases[i].join(' '));
+    assert.match(stderr, /--stock/);
+    assert.doesNotMatch(stdout, /RESULT/);
+  }
+});
+
+test('a stock tells the colony to build, fills the terminal, and fails only our own code without one', async () => {
+  const updates = [];
+  const kept = {};
+  const env = { keys: { MEMORY: 'memory:' }, get: async (k) => kept[k], set: async (k, v) => { kept[k] = v; } };
+  const server = (objects) => ({
+    world: { gameTime: Promise.resolve(1), roomObjects: async () => objects },
+    common: { storage: { env, db: { 'rooms.objects': { update: async (_, change) => updates.push(change.$set.store) } } } },
+  });
+  await wantStock(server([]), { id: 'us' }, 'W0N1', 'GH');
+  assert.deepEqual(JSON.parse(kept['memory:us']).market.W0N1, { next: 1502, compound: 'GH', build: true, mine: false, yes: 0 });
+  const terminal = { _id: 't', type: 'terminal', store: { energy: 0 } };
+  await fillStock(server([terminal, { type: 'lab' }]), 'W0N1', 'GH', 5000, true);
+  assert.deepEqual(updates, [{ energy: 0, GH: 7500 }]);
+  await assert.rejects(fillStock(server([terminal]), 'W0N1', 'GH', 5000, true), /no lab/);
+  await assert.rejects(fillStock(server([]), 'W0N1', 'GH', 5000, true), /no terminal/);
+  await fillStock(server([]), 'W0N1', 'GH', 5000, false);
+  assert.equal(updates.length, 1);
+  assert.deepEqual([isOwn('src'), isOwn('/tmp/base/src')], [true, false]);
 });
 
 // Plays a short warm-up, too short for the controller to gain energy. It has its own process, because a server keeps the

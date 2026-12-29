@@ -1,5 +1,7 @@
-// Places tower, rampart, extension and container sites near the spawn whenever the controller level allows more.
+// Places tower, rampart, extension and container sites near the spawn whenever the controller level allows more, and at
+// level 6 what boosted upgraders need, if the market says that it pays.
 const economy = require('economy');
+const market = require('market');
 const remote = require('remote');
 
 const MAX_RANGE = 10;
@@ -54,6 +56,17 @@ function canGoAround(open, pos) {
     for (let i = beside.length - 1; i >= 0; i--) if (range(tile, beside[i]) === 1) linked.push(...beside.splice(i, 1));
   }
   return beside.length === 0;
+}
+
+// Whether a creep on one tile can touch both of these.
+function shareTile(closed, a, b) {
+  for (let x = a.x - 1; x <= a.x + 1; x++) {
+    for (let y = a.y - 1; y <= a.y + 1; y++) {
+      const tile = { x, y };
+      if (!closed[key(x, y)] && range(tile, a) === 1 && range(tile, b) === 1) return true;
+    }
+  }
+  return false;
 }
 
 function closedTiles(isWall, tiles) {
@@ -128,6 +141,11 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
 
 // The tower comes first, so it gets the best tile and is never kept waiting by extensions.
 const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
+// What boosted upgraders need, in this order: the terminal is what the lab is filled from.
+const INDUSTRY = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB];
+const MAX_SEARCHES = 20; // times planLab numbers the room again at most
+const LAB_RANGE = 5; // tiles from the terminal for a lab that finds no place beside the upgraders' way
+const SPOT_FREE = 4; // tiles around the drop spot without lab and terminal: upgraders wait there for a place
 
 // Ramparts over the spawn and the towers, one site at a time. Only a tower can keep them up, so it comes first.
 /**
@@ -152,8 +170,117 @@ const POOR_EXTENSIONS = 7;
 /** @param {string} type @param {Room} room */
 function limit(type, room) {
   const { level } = room.controller;
+  // The extractor only when our mineral is to be sold: without that it is 5,000 energy for nothing.
+  if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
+  if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION || level < 3 || level > 6) return CONTROLLER_STRUCTURES[type][level];
   return remote.poorNeighbors(room.name) ? POOR_EXTENSIONS : CONTROLLER_STRUCTURES[type][3];
+}
+
+// The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from
+// the spawn to the drop spot, the first tile it passes, so that it is boosted without a detour or a stop. The terminal
+// goes so near that a hauler on one tile touches both. `terminal` is given once it stands. `ways` holds every tile
+// that the creeps walk between spawn, sources and drop spot: none of them is built on. `reach` lists what must keep a path.
+function planLab({ spawn, spot, way, ways, isWall, blocked, occupied, parked, reach, avoid, terminal = null }) {
+  const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
+  const open = reachable(spawn, closed);
+  const targets = reach.filter((target) => nextTo(open, target));
+  const free = ({ x, y }) => x >= 2 && x <= 47 && y >= 2 && y <= 47 && range({ x, y }, spawn) > 1 && range({ x, y }, spot) > SPOT_FREE
+    && !isWall(x, y) && !blocked.has(key(x, y)) && !occupied.has(key(x, y)) && !ways.has(key(x, y)) && !avoid.some((p) => range(p, { x, y }) < 2);
+  // Whether everything keeps its path with these tiles built on. The room is numbered again only where creeps can't
+  // simply go around them, and only MAX_SEARCHES times: that is heavy.
+  let searches = 0;
+  const cutsNothing = (tiles) => {
+    let after = open.slice();
+    let around = true;
+    for (const p of tiles) {
+      around = around && canGoAround(after, p);
+      after[key(p.x, p.y)] = 0;
+    }
+    if (!around) {
+      if (++searches > MAX_SEARCHES) return false;
+      for (const p of tiles) closed[key(p.x, p.y)] = 1;
+      after = reachable(spawn, closed);
+      for (const p of tiles) closed[key(p.x, p.y)] = 0;
+    }
+    return targets.every((target) => nextTo(after, target)) && tiles.every((p) => nextTo(after, p));
+  };
+  const around = (pos, n) => {
+    const tiles = [];
+    for (let y = pos.y - n; y <= pos.y + n; y++) for (let x = pos.x - n; x <= pos.x + n; x++) if (free({ x, y })) tiles.push({ x, y });
+    return tiles;
+  };
+  if (terminal) {
+    // The creeps walk around the terminal now, maybe over the tile that was meant for the lab. A terminal without a lab
+    // is worth nothing, so any tile beside their way will do then, and at last any near the terminal.
+    const beside = way.flatMap((step) => around(step, 1));
+    const together = beside.filter((lab) => range(lab, terminal) <= 2 && shareTile(closed, lab, terminal));
+    const lab = [...together, ...beside, ...around(terminal, LAB_RANGE)].find((tile) => cutsNothing([tile]));
+    return lab ? { lab, terminal } : null;
+  }
+  const tried = new Set();
+  for (const step of way) {
+    for (const lab of around(step, 1)) {
+      if (tried.has(key(lab.x, lab.y))) continue;
+      tried.add(key(lab.x, lab.y));
+      for (const other of around(lab, 2)) {
+        if (range(lab, other) > 0 && shareTile(closed, lab, other) && cutsNothing([lab, other])) return { lab, terminal: other };
+      }
+    }
+  }
+  return null;
+}
+
+// Extractor, terminal and lab, one after the other, once everything else stands and no site is open: together they
+// cost 155,000 energy.
+/**
+ * @param {Room} room
+ * @param {Structure[]} structures
+ */
+function industry(room, structures) {
+  const type = INDUSTRY.find((t) => limit(t, room) > structures.filter((s) => s.structureType === t).length);
+  if (!type) return;
+  const [deposit] = room.find(FIND_MINERALS);
+  if (type === STRUCTURE_EXTRACTOR) {
+    if (deposit) room.createConstructionSite(deposit.pos.x, deposit.pos.y, type);
+    return;
+  }
+  if (type === STRUCTURE_TERMINAL && !market.connected(room.name)) return;
+  const spawn = room.find(FIND_MY_SPAWNS)[0].pos;
+  const spot = economy.dropSpot(room);
+  const sources = room.find(FIND_SOURCES).map((s) => s.pos);
+  const path = (from, to) => from.findPathTo(to, { ignoreCreeps: true, maxRooms: 1 }).map(({ x, y }) => ({ x, y }));
+  const way = path(spawn, spot);
+  const ways = new Set([way, ...sources.flatMap((s) => [path(s, spawn), path(s, spot)])].flat().map((p) => key(p.x, p.y)));
+  const containers = structures.filter((s) => s.structureType === STRUCTURE_CONTAINER);
+  const parked = containers.filter((c) => range(c.pos, spot) > 0 && sources.some((s) => range(c.pos, s) <= 1)).map((c) => c.pos);
+  const standing = structures.find((s) => s.structureType === STRUCTURE_TERMINAL);
+  const avoid = [room.controller.pos, ...sources, ...(deposit ? [deposit.pos] : [])];
+  const places = planLab({
+    spawn, spot, way, ways, parked, avoid, ...tilesOf(room, structures),
+    reach: [...avoid, spot, ...parked, ...structures.filter((s) => 'store' in s).map((s) => s.pos)],
+    terminal: standing ? standing.pos : null,
+  });
+  const at = places && (type === STRUCTURE_TERMINAL ? places.terminal : places.lab);
+  if (at) room.createConstructionSite(at.x, at.y, type);
+}
+
+// `blocked` holds the tiles creeps can't walk on, `occupied` every other tile that can't take a site.
+/**
+ * @param {Room} room
+ * @param {(Structure | ConstructionSite)[]} objects
+ */
+function tilesOf(room, objects) {
+  const blocked = new Set();
+  const occupied = new Set();
+  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+  for (const o of objects) (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
+  const { haulers } = economy.dropRing(room);
+  // Haulers drop energy here and come and go beside it, so these tiles have to stay walkable.
+  for (const tile of [economy.dropSpot(room), ...haulers]) occupied.add(key(tile.x, tile.y));
+  const terrain = room.getTerrain();
+  const isWall = (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL;
+  return { blocked, occupied, isWall };
 }
 
 /** @param {Room} room */
@@ -175,19 +302,11 @@ function run(room) {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
     return { type, count: limit(type, room) - placed };
   }).filter(({ count }) => count > 0);
+  if (missing.length === 0 && sites.length === 0) industry(room, structures);
   if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 
-  const blocked = new Set();
-  const occupied = new Set();
-  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
-  for (const o of [...structures, ...sites]) {
-    (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
-  }
-  const { haulers, places } = economy.dropRing(room);
-  // Haulers drop energy here and come and go beside it, so these tiles have to stay walkable.
-  for (const tile of [spot, ...haulers]) occupied.add(key(tile.x, tile.y));
-  const terrain = room.getTerrain();
-  const isWall = (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL;
+  const { blocked, occupied, isWall } = tilesOf(room, [...structures, ...sites]);
+  const { places } = economy.dropRing(room);
   /** @type {{ x: number, y: number }[]} */
   const parked = containers.filter((c) => !onSpot(c) && sources.some((s) => range(c.pos, s) <= 1)).map((c) => c.pos);
 
@@ -237,4 +356,4 @@ function run(room) {
   }
 }
 
-module.exports = { run, plan, planSourceContainer };
+module.exports = { run, plan, planLab, planSourceContainer };

@@ -17,7 +17,7 @@ function runName(args) {
     `map ${opt('--map') ?? 'default'}`,
     ...[opt('--scenario') && `scenario ${opt('--scenario')}`, opt('--level') && `level ${Number(opt('--level'))}`].filter(Boolean),
     ...['--wide', '--poor', '--reserved', '--lapse'].filter((flag) => args.includes(flag)),
-    ...[valued('--contest'), args.includes('--split') && '--split', valued('--cores'), valued('--gcl'), Number(opt('--late')) > 0 && valued('--late')].filter(Boolean),
+    ...[valued('--contest'), args.includes('--split') && '--split', valued('--cores'), valued('--gcl'), valued('--stock'), Number(opt('--late')) > 0 && valued('--late')].filter(Boolean),
     `${/^\d+$/.test(args[0] || '') ? Number(args[0]) : 1500} ticks`,
   ].join(', ');
 }

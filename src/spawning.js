@@ -6,6 +6,7 @@ const miner = require('role.miner');
 const hauler = require('role.hauler');
 const upgrader = require('role.upgrader');
 const builder = require('role.builder');
+const mineral = require('role.mineral');
 const harvester = require('role.harvester');
 
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
@@ -27,7 +28,7 @@ function run(room) {
   const first = home && !home.rear;
   const settling = first ? null : settle.nextCreep(room);
   const away = first ? null : settling || remote.nextCreep(abroad, capacity);
-  const next = away || home;
+  const next = away || home || mineral.next(room, capacity);
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
   const memory = Object.assign(

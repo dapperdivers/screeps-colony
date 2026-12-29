@@ -1,5 +1,6 @@
 // The hauler carries what is mined at its source. When to order one, and how big.
 const economy = require('economy');
+const boost = require('boost');
 const { claim, take, pickUpNearest } = require('energy');
 const { deliver, headToLoad, headToUnload, loadAt, awaitLoad, skipsSpawn } = require('delivery');
 
@@ -52,6 +53,7 @@ function topUp(creep, source, from, held) {
 function haul(creep) {
   const container = economy.controllerContainer(creep.room);
   if (!skipsSpawn(creep, container, 0) && deliver(creep)) return;
+  if (boost.feed(creep)) return;
   if (container) return fill(creep, container);
   const spot = economy.dropSpot(creep.room);
   const onSpot = creep.pos.isEqualTo(spot);
