@@ -57,7 +57,7 @@ function parseNumbers(message) {
 const n = (value) => (typeof value === 'number' ? value.toLocaleString('en-US') : '-');
 const signed = (value) => (typeof value === 'number' ? `${value > 0 ? '+' : ''}${value}%` : '-');
 
-// CPU, the bucket, raids, the raid's energy, storage and decay of a variant over its maps, with main's in brackets. Only when every map told them: a mean or a sum over
+// CPU, the bucket, raids, the raid's energy, storage, decay and the spawn of a variant over its maps, with main's in brackets. Only when every map told them: a mean or a sum over
 // some of the maps would look like the others.
 function numberCells({ lab, numbers = [] }) {
   const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
@@ -73,7 +73,7 @@ function numberCells({ lab, numbers = [] }) {
   const ticks = (values) => Math.round(sum(values));
   const raids = (values) => Number(sum(values).toFixed(1));
   const lowest = (values) => Math.min(...values);
-  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('bucketMin', lowest), cell('lowBucketTicks', ticks), cell('remoteRaids', raids), cell('closedTicks', ticks), cell('storageGain', energy), cell('decayPerTick', mean), cell('lateMinerTicks', (values) => values.map(Math.round).join('/'), String), cell('coresKilled', raids), cell('coreTicks', ticks)];
+  return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('bucketMin', lowest), cell('lowBucketTicks', ticks), cell('remoteRaids', raids), cell('closedTicks', ticks), cell('storageGain', energy), cell('decayPerTick', mean), cell('lateMinerTicks', (values) => values.map(Math.round).join('/'), String), cell('coresKilled', raids), cell('coreTicks', ticks), cell('spawnBusy', mean), cell('haulerParts', mean)];
 }
 
 const total = (values) => values.reduce((a, b) => a + b, 0);
@@ -120,7 +120,7 @@ function closedCells({ lab, numbers = [] }) {
 function table(rows) {
   const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
-  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'error', 'clear', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'bucket min', 'low bucket ticks', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks', 'cores killed', 'core ticks'];
+  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'error', 'clear', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'bucket min', 'low bucket ticks', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks', 'cores killed', 'core ticks', 'spawn busy', 'remote hauler parts'];
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
   const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
@@ -137,7 +137,7 @@ function table(rows) {
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = done.length ? [line(head), ...body.map(line)] : [];
-  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; the bucket is the lowest of the maps; ticks with the bucket below 5,000, raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map. Core ticks are those in which invaders held a neighbor\'s reservation, a sum like the cores destroyed.');
+  if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; the bucket is the lowest of the maps; ticks with the bucket below 5,000, raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map. Core ticks are those in which invaders held a neighbor\'s reservation, a sum like the cores destroyed. Spawn busy is the share of ticks in which the home spawn made a creep, remote hauler parts their share of the body parts it made; both are means.');
   if (done.some(noise)) out.push('Several starts: scores are means. error is the standard error of the change, and clear says that the change is more than twice as large.');
   if (done.some((r) => r.lab.maps.some((m) => !(m.pass && m.raid)))) out.push('! = the simulator or the raid failed on that map');
   for (const r of done.filter(siege)) {

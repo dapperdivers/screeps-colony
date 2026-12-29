@@ -31,7 +31,7 @@ async function play(t, codes, ticks, safe) {
     return d;
   });
   const out = path.join(dir, 'out.json');
-  const { err, stderr } = await run([DUEL, '--play', ...dirs, String(ticks), '1', String(safe), out]);
+  const { err, stderr } = await run([DUEL, '--play', ...dirs, String(ticks), '1', String(safe), out], { result: out });
   if (err) throw new Error(stderr || err.message);
   return JSON.parse(fs.readFileSync(out, 'utf8')).sides;
 }

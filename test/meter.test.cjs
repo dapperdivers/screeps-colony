@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote } = require('../sim/meter.cjs');
+const { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 
@@ -189,4 +189,16 @@ test('closed ticks are split by why, add up, and the reason goes on while nobody
   read(closed(), []);
   assert.deepEqual(reasons.seen, { invaders: 2, hurt: 2, unhurt: 2 });
   assert.equal(remote.seen.closedTicks, 6);
+});
+
+test('the spawn is busy while home makes a creep, and each new creep of home counts its parts once', () => {
+  const spawn = watchSpawn('H', ['old']);
+  const creep = (name, room, parts, spawning) => ({ name, room, spawning, body: new Array(parts).fill({ type: 'move' }) });
+  const memory = { creeps: { old: { role: 'miner' }, a: { role: 'remoteHauler', home: 'H' }, scout: { role: 'scout', home: 'H' }, b: { role: 'miner' }, far: { role: 'miner', home: 'R' } } };
+  spawn.read(memory, [creep('old', 'H', 5), creep('a', 'H', 6, true), creep('far', 'R', 9, true)]);
+  spawn.read(memory, [creep('a', 'E', 6), creep('scout', 'E', 1), creep('b', 'H', 3)]);
+  spawn.read(memory, []);
+  assert.deepEqual(spawn.result(2000), { spawnBusy: 0.33, spawnParts: { remoteHauler: 3, scout: 1, miner: 2 } });
+  // Roles that round to nothing are left out.
+  assert.deepEqual(spawn.result(100000).spawnParts, {});
 });

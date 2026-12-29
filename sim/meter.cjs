@@ -178,13 +178,44 @@ function lateSources(memory, creeps, time, seen = { shut: new Set(), opened: {} 
 }
 
 /**
- * Starts measuring. Call it after the server has started and after any warm-up, then `tick` after every tick with
- * Memory, and with `sample` for the ticks whose CPU goes into the mean.
+ * What the spawn of `home` is busy with. Call `read` with Memory and the colony's creeps, then `result` with the ticks
+ * of the run. A creep of home's counts its parts once, when first seen. `known` are the names ordered before the run.
  */
-async function startMeter(bot, server) {
+function watchSpawn(home, known) {
+  const seen = new Set(known);
+  const parts = {};
+  let busy = 0;
+  let samples = 0;
+  return {
+    read({ creeps: memory = {} } = {}, creeps = []) {
+      samples++;
+      if (creeps.some((c) => c.spawning && c.room === home)) busy++;
+      for (const { name, room, body } of creeps) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const { role = 'unknown', home: from = room } = memory[name] || {};
+        // A scout may have left home before the first sample, so its memory says more than its room.
+        if (from === home) parts[role] = (parts[role] || 0) + body.length;
+      }
+    },
+    result: (ticks) => ({
+      spawnBusy: Number((busy / (samples || 1)).toFixed(2)),
+      // Per 1,000 ticks.
+      spawnParts: Object.fromEntries(Object.entries(parts).map(([role, n]) => [role, Math.round((1000 * n) / ticks)]).filter(([, n]) => n > 0)),
+    }),
+  };
+}
+
+/**
+ * Starts measuring. Call it after the server has started and after any warm-up, then `tick` after every tick with
+ * Memory, and with `sample` for the ticks whose CPU goes into the mean. `home` is the room whose spawn is measured.
+ */
+async function startMeter(bot, server, home) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
-  const remote = watchRemote(JSON.parse((await bot.memory) || '{}'));
+  const atStart = JSON.parse((await bot.memory) || '{}');
+  const remote = watchRemote(atStart);
+  const spawn = watchSpawn(home, Object.keys(atStart.creeps || {}));
   const cpu = [];
   let actions = 0;
   let ticks = 0;
@@ -202,6 +233,7 @@ async function startMeter(bot, server) {
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
         const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
+        spawn.read(memory, creeps);
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
       }
       const bucket = await bot.cpuAvailable;
@@ -216,8 +248,9 @@ async function startMeter(bot, server) {
       lowBucketTicks,
       ...remote.seen,
       lateMinerTicks,
+      ...spawn.result(ticks),
     }),
   };
 }
 
-module.exports = { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote };
+module.exports = { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn };

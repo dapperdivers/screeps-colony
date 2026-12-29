@@ -72,3 +72,8 @@ test('a line too long for a notice is cut, and the others arrive', () => {
   assert.ok(got.lines[1].startsWith('RESULT é'));
   assert.deepEqual([got.lines[0], got.lines[2]], [long(1), long(2)]);
 });
+
+test('the rows about the spawn are published', () => {
+  const lines = ['spawn busy                        0.76           0.8          0.04', 'remote hauler parts                  -          0.36             -'];
+  assert.equal(notice('Scores', lines.join('\n')), `::notice title=Scores::${lines.join('%0A')}`);
+});

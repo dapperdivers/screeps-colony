@@ -29,6 +29,7 @@ const { execFile, execFileSync } = require('child_process');
 
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
+const { diedFrom } = require('./ending.cjs');
 const { parseGcl, parseLevel } = require('./level.cjs');
 const { BOTS, download } = require('./versus.cjs');
 const { RAID_TICKS } = require('./bench.cjs');
@@ -204,6 +205,18 @@ function verdict(base, head) {
   return { ok: reasons.length === 0, reasons, baseEnergy, headEnergy, drop };
 }
 
+// The mean parts of each role over several runs. A run without a role made none of it.
+function meanParts(runs) {
+  const roles = [...new Set(runs.flatMap((parts) => Object.keys(parts || {})))];
+  return Object.fromEntries(roles.map((role) => [role, Number((runs.reduce((sum, parts) => sum + ((parts || {})[role] || 0), 0) / runs.length).toFixed(3))]));
+}
+
+// The share of remote haulers in all the parts the spawn made, 0 to 1. Undefined when the run didn't say or made none.
+function haulerParts({ spawnParts }) {
+  const all = Object.values(spawnParts || {}).reduce((a, b) => a + b, 0);
+  return all > 0 ? Number(((spawnParts.remoteHauler || 0) / all).toFixed(2)) : undefined;
+}
+
 // The runs of one side from several starts as one result. Its energy is the rounded mean, it passes only if every run
 // does, `cpuMax` is the highest and `bucketMin` the lowest, and the other numbers are means. A level, its progress and the
 // tick a rival came can't be averaged: they are left to the runs, as are lists.
@@ -214,6 +227,7 @@ function merge(runs) {
     const values = runs.map((r) => r[key]);
     if (key === 'cpuMax') out[key] = Math.max(...values);
     else if (key === 'bucketMin') out[key] = Math.min(...values);
+    else if (key === 'spawnParts') out[key] = meanParts(values);
     else if (typeof first === 'number') out[key] = Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
     else if (typeof first !== 'object') out[key] = first;
   }
@@ -258,7 +272,7 @@ const howItEnded = ({ status, signal }) => (signal ? `died from ${signal}` : `ex
 async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, ticks, spawn) {
   const game = await spawn(process.execPath, duelSim().playArgs(srcDir, theirs, { ticks, map, safe }, jsonFile), { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (game.status || game.signal || !fs.existsSync(jsonFile)) {
-    console.error(`${label}: the duel did not finish (${howItEnded(game)})`);
+    console.error(`${label}: the duel did not finish (${game.signal ? diedFrom(game.signal, jsonFile) : howItEnded(game)})`);
     return null;
   }
   const played = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
@@ -308,7 +322,7 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks }, raided) => ({
+  const numbers = ({ spawnBusy, spawnParts, actionsPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks }, raided) => ({
     actionsPerTick,
     cpuMean,
     cpuMax,
@@ -322,6 +336,8 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
     // What the run itself put into the storage: a warm-up gives a new one a reserve.
     ...(Number.isFinite(storageStart) && { storageGain: storage - storageStart }),
     decayPerTick,
+    spawnBusy,
+    haulerParts: haulerParts({ spawnParts }),
     ...(coreTicks !== undefined && { coresKilled, coreTicks }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
@@ -458,6 +474,9 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(row('neighbor raids', base.remoteRaids, head.remoteRaids, diff(head.remoteRaids, base.remoteRaids)));
     console.log(row('neighbor ticks closed', n(base.closedTicks), n(head.closedTicks), n(head.closedTicks - base.closedTicks)));
     console.log(row('late miner ticks', n(base.lateMinerTicks), n(head.lateMinerTicks), count(head.lateMinerTicks, base.lateMinerTicks)));
+    console.log(row('spawn busy', raw(base.spawnBusy), raw(head.spawnBusy), less(head.spawnBusy, base.spawnBusy, 2)));
+    const [haulers, headHaulers] = [haulerParts(base), haulerParts(head)];
+    console.log(row('remote hauler parts', raw(haulers), raw(headHaulers), less(headHaulers, haulers, 2)));
     if (base.coreTicks !== undefined) {
       console.log(row('cores destroyed', base.coresKilled, raw(head.coresKilled), less(head.coresKilled, base.coresKilled)));
       console.log(row('neighbor ticks held by invaders', n(base.coreTicks), n(head.coreTicks), count(head.coreTicks, base.coreTicks)));

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Runs sim/run.cjs on several maps, as many at once as there are cores: three fixed seeds and one made from today's date (UTC),
 // so there is always a map nobody has tuned for. The runs as long as asked for come first, the longest first, so that no
-// core stands idle at the end: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, then the maps
-// from level 1, then the poor maps of the fixed seeds, the same again with
+// core stands idle at the end: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, and one of
+// RICH_SEED the same way, where the spawn is what limits (#169), then the maps from level 1, then the poor maps of the fixed seeds, the same again with
 // the free neighbor reserved by the other player (`"reserved"`), and one more
 // on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`), and RICH_SEED, the same map every day, whose neighbors offer more than the
 // colony can use (`"rich"`). Then LEVEL_SEED poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow: the wide maps of the fixed seeds from level
@@ -56,6 +56,7 @@ async function main(ticks, maps = seeds(), start = spawn) {
   let failed = 0;
   const queue = [
     { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true, gcl: GCL },
+    { seed: RICH_SEED, ticks, level: WIDE_LEVEL, gcl: GCL, rich: true },
     ...maps.map((seed) => ({ seed, ticks })),
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks, poor: true, reserved: true })),

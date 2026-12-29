@@ -28,7 +28,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich line `"rich":true`, the cores line `"cores":true`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`; second in the queue it also plays from level 4 with `--gcl 2`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -46,7 +46,7 @@ gh api "repos/dapperdivers/screeps-colony/check-runs/<id>/annotations" --jq '.[]
 
 A red CI or Deploy run names what failed in error annotations titled `Test` and `Simulator`, and the notice `Test times` has
 the slowest tests: the same `gh api` call with `--jq '.[] | select(.title == "Test" or .title == "Simulator") | .message'`.
-A simulator that crashed is named with its signal (`died from SIGSEGV`) and whether the `RESULT` line was already out.
+A simulator that crashed is named with its signal (`died from SIGSEGV`) and whether the `RESULT` line was already out. A duel or score run says whether it died before or after its result was written.
 
 Versus and Duel don't run for your pull request or your merge. Use the latest results on `main`, and say which commit
 they are from, since it can be older than the last merge:
@@ -134,6 +134,8 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   every capacity +1.4% (one run each), with one `MOVE` less at 550 +5.4% (three runs, one on maps 1 and 2 only).
 - The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
   (each costs 0.2 CPU); the mean CPU also moves with the machine. `-` means that a map didn't publish them.
+  `spawn busy` near 1 means the one home spawn is the limit: a change that needs more parts takes them from another role
+  (`remote hauler parts` is the haulers' share; `spawnParts` in `RESULT` has every role).
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
   shows main beside the variant.
 - Open the pull request from the winner alone: `git checkout -b rt/<issue>-<slug> <winning commit>`. Put the lab table
