@@ -204,7 +204,7 @@ test('the spawn is busy while home makes a creep, and each new creep of home cou
   spawn.read(memory, [creep('old', 'H', 5), creep('a', 'H', 6, true), creep('far', 'R', 9, true)]);
   spawn.read(memory, [creep('a', 'E', 6), creep('scout', 'E', 1), creep('b', 'H', 3)]);
   spawn.read(memory, []);
-  assert.deepEqual(spawn.result(2000), { spawnBusy: 0.33, spawnParts: { remoteHauler: 3, scout: 1, miner: 2 } });
+  assert.deepEqual(spawn.result(2000), { spawnBusy: 0.33, renewTicks: 0, spawnParts: { remoteHauler: 3, scout: 1, miner: 2 } });
   // Roles that round to nothing are left out.
   assert.deepEqual(spawn.result(100000).spawnParts, {});
 });
@@ -215,7 +215,7 @@ test('a spawn that works half the time gives 0.5, and the spawn of a second room
   const memory = { creeps: { a: { role: 'miner', home: 'H' }, far: { role: 'miner', home: 'R' } } };
   spawn.read(memory, [creep('a', 'H', true), creep('far', 'R', true)]);
   spawn.read(memory, [creep('a', 'H', false), creep('far', 'R', true)]);
-  assert.deepEqual(spawn.result(1000), { spawnBusy: 0.5, spawnParts: { miner: 1 } });
+  assert.deepEqual(spawn.result(1000), { spawnBusy: 0.5, renewTicks: 0, spawnParts: { miner: 1 } });
 });
 
 test('a lowest bucket of 999 fails, and 1,000 passes', () => {
@@ -266,4 +266,11 @@ test('a run longer than 20,000 ticks has its energy every 10,000 ticks', () => {
   assert.deepEqual(points(20000), []);
   assert.deepEqual(points(25000), [10000, 20000]);
   assert.deepEqual(points(60000), [10000, 20000, 30000, 40000, 50000, 60000]);
+});
+
+test('a later ageTime counts as renew ticks of the spawn, by the size of the creep', () => {
+  const spawn = watchSpawn('H', []);
+  const creep = (ageTime) => ({ name: 'a', room: 'H', ageTime, body: new Array(20).fill({ type: 'move' }) });
+  for (const ageTime of [2000, 2000, 2300, 2300]) spawn.read({}, [creep(ageTime)]);
+  assert.equal(spawn.result(1000).renewTicks, 10);
 });
