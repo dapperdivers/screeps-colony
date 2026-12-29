@@ -201,10 +201,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   while racing did not pay.
 - Against the rival of `--contest 1000 --level 3` (#179, maps 1 to 3, 20,000 ticks) `main` lost neighbors 19 times, and
   `RESERVE_MARGIN` 2,100 (not in `src/`, #177) lost none and scored +37.4%. One Hivemind duel on map 1 gave it -28.6%.
-  A reserve once a rival was seen (#177, not in `src/`; code and tests in bdbfe34, PR #185). Hivemind duels against the
-  mean of 16 of `main`'s on 90f08c9 (331,820), three each: 1,100 before a missing miner +18.3% (+33.5% on that contest),
-  but -0.4% (error 0.28%) on `--poor --lapse`; the same ending 5,000 ticks after the rival +3.5%, below the +8% bar;
-  1,600 after the miners +9.3%, its cost on `--poor --lapse` and `--reserved` not measured.
+  A reserve of 1,100 ticks once a rival was seen, ordered before a missing miner (#177, `RIVAL_MARGIN`): six Hivemind
+  duels on 0dce32f gave +10.4% over the six of `main` beside them (397,847 against 360,335), rooms lost 34 against 42.
+  Older, on 90f08c9 (before #183, three duels each, against 16 of `main`'s): it gave +18.3% and +33.5% on that contest,
+  with an end 5,000 ticks after the rival +3.5%, a margin of 1,600 after the miners +9.3%. Beside a rival that already
+  holds a room: -0.4% (error 0.28%, not clear) on `--poor --lapse`, +0.7% on `--reserved`. Without a rival it is `main`.
 - With no free neighbor source the far rooms open at level 2 (#107): +5.6% on `--poor --reserved` (means of starts 0, 3 and
   7). Opening with 1 free source too gave +2.9% on the poor maps for 8.7% more actions. Keeping an opened room open when
   the level asked for rises again (a neighbor turns free) adds 5.5% with the neighbor reserved from tick 1,500 and 1.7% from
