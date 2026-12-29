@@ -78,6 +78,7 @@ Then, 5,000 ticks on map 1 each: one from level 6 with `--market GH=9.15 --book 
 `map 1 level 6 market` heading; runs that start at controller levels 4, 5, 7 and 8, with `"level"` in their `RESULT` lines;
 one from level 6 with `--stock GH`, with `"stock":"GH"` and a `map 1 level 6 stock GH` heading; and one from level 4 with
 `--cores 500`, with `"cores":true` and a `map 1 level 4 cores` heading.
+Then map 1 `--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195).
 Last are seeds 2 and 3 with `--wide` from level 4, 5,000 ticks each, with a `map <seed> level 4 wide` heading.
 
 An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich`, `cores` or `long`.
@@ -173,8 +174,8 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
 - `cutTicks`: ticks of the run that the engine cut because their time ran out, so `Memory.stats` was not written. A run
   with one fails (`tick cut off`).
-- `spawnBusy`: the share of ticks in which the home spawn was making a creep, 0 to 1. `spawnParts`: the body parts it
-  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333. Both come from the
+- `spawnBusy`: the share of their time in which the home spawns were making a creep, the mean over them, 0 to 1. `spawnParts`: the body parts it
+  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333, two twice that. Both come from the
   creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
   `remoteHauler` in all parts.
 - `remoteRaids` and `closedTicks`: how often a neighbor room became closed to the colony because of armed hostiles, and
