@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8] [--gcl 2-8]
-// [--scenario raid|siege|wipe|wipe-creeps|wipe-late] [--src dir] [--json file]
+// [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
@@ -11,6 +11,8 @@
 // --split, with --poor, cuts the free neighbor in two with walls.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
+// --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
+// Not with --scenario. With --level those ticks are the first of the warm-up.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps, wipe-late the spawn and extensions of a
@@ -23,7 +25,7 @@ const { startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
-const { ROOM, startColony, stopColony } = require('./world.cjs');
+const { MAX_LATE, ROOM, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
@@ -84,9 +86,22 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8] [--gcl 2-8] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]]] [--level 2-8] [--gcl 2-8] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
+}
+let late = 0;
+if (args.includes('--late')) {
+  const value = opt('--late', '');
+  if (!/^\d+$/.test(value) || Number(value) > MAX_LATE) {
+    console.error(`--late needs a whole number of ticks from 0 to ${MAX_LATE}: a colony that starts 50 ticks late fails the check "dead for 50 ticks"`);
+    process.exit(2);
+  }
+  if (args.includes('--scenario')) {
+    console.error('--late and --scenario cannot be combined: a scenario sets its own start');
+    process.exit(2);
+  }
+  late = Number(value);
 }
 const scenario = opt('--scenario', null);
 const wipe = (name) => {
@@ -120,7 +135,7 @@ function reportFailure(why) {
     `map ${seed === null ? 'default' : seed}`,
     ...(scenario ? [`scenario ${scenario}`] : []),
     ...(level ? [`level ${level}`] : []),
-    ...[wide && '--wide', poor && '--poor', reserved && '--reserved', lapse && '--lapse', contest !== null && `--contest ${contest}`, split && '--split', gcl && `--gcl ${gcl}`].filter(Boolean),
+    ...[wide && '--wide', poor && '--poor', reserved && '--reserved', lapse && '--lapse', contest !== null && `--contest ${contest}`, split && '--split', gcl && `--gcl ${gcl}`, late && `--late ${late}`].filter(Boolean),
     `${ticks} ticks`,
   ].join(', ');
   process.stderr.write(`\n${annotation('Simulator', shorten('Simulator', `${run}: ${why}`), 'error')}\n`);
@@ -131,7 +146,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, rival, rooms } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split });
+  const { server, bot, errors, rival, rooms } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split, late });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -187,6 +202,7 @@ async function main() {
       ...(split && { split }),
       ...(level && { level }),
       ...(gcl && { gcl }),
+      ...(late && { late }),
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
       rcl: room ? room.rcl : 0,

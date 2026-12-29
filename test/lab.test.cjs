@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseArgs, parseNotice, parseNumbers, table } = require('../tools/lab.cjs');
+const { WAIT_MS, noise, parseArgs, parseNotice, parseNumbers, table } = require('../tools/lab.cjs');
 
 const lab = (average, change, extra = {}) => ({
   ticks: 20000,
@@ -45,9 +45,9 @@ test('variants are listed best first, unfinished ones below', () => {
     { name: 'pending', state: 'running' },
     { name: 'fast', state: 'done', lab: lab(120000, 20) },
   ]).split('\n');
-  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks$/);
-  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
-  assert.match(out[2], /^slow .* -10%\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[0], /^variant\s+ticks\s+main\s+map 1\s+map 2\s+average\s+change\s+error\s+clear\s+healthy\s+better\s+raid energy\s+actions\/tick\s+mean CPU\s+raids\s+closed ticks\s+storage\s+decay\/tick\s+late miner ticks$/);
+  assert.match(out[1], /^fast\s+20,000\s+100,000\s+120,010\s+119,990\s+120,000\s+\+20%\s+-\s+-\s+yes\s+yes\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(out[2], /^slow .* -10%\s+-\s+-\s+NO\s+no\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
   assert.match(out[3], /^In brackets: main/);
   assert.equal(out[4], 'pending: running');
 });
@@ -131,4 +131,49 @@ test('a duel names the bot in the ticks column, and the maps where main lost its
   assert.match(out, /duel hivemind/);
   assert.match(out, /a: main lost its spawn too on map 1$/m);
   assert.doesNotMatch(out, /NaN|undefined/);
+});
+
+// The scores of starts 0, 3 and 7 on maps 1, 2 and 3 (#142).
+const STARTS = {
+  '1cb9eab': [[550021, 564334, 544527], [513976, 514752, 507882], [385971, 387791, 385130]],
+  '0201301': [[567105, 558980, 561748], [520413, 512389, 511044], [397180, 396535, 394568]],
+  '66004a5': [[554796, 563557, 561590], [514806, 513700, 511044], [397180, 396274, 390236]],
+};
+
+function started(name, main, variant) {
+  const mean = (values) => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+  const maps = main.map((scores, i) => ({ map: i + 1, main: mean(scores), variant: mean(variant[i]), pass: true, raid: true }));
+  const [before, after] = ['main', 'variant'].map((side) => mean(maps.map((m) => m[side])));
+  const numbers = main.map((scores, i) => ({ map: String(i + 1), starts: [0, 3, 7], main: { scores }, variant: { scores: variant[i] } }));
+  const change = Math.round(((after - before) / before) * 1000) / 10;
+  return { name, state: 'done', lab: { ticks: 20000, main: before, average: after, change, healthy: true, better: after > before, maps, failed: [] }, numbers };
+}
+
+test('error and clear come from the spread of the starts', () => {
+  const gain = started('gain', STARTS['1cb9eab'], STARTS['0201301']);
+  const loss = started('loss', STARTS['0201301'], STARTS['66004a5']);
+  assert.equal(noise(gain).error.toFixed(2), '0.51');
+  assert.equal(noise(gain).clear, true);
+  assert.equal(noise(loss).error.toFixed(2), '0.36');
+  assert.equal(noise(loss).clear, false);
+  assert.match(table([gain]).split('\n')[1], /^gain\s+20,000 x3\s.*\+1\.5%\s+0\.51%\s+yes\s+yes/);
+  assert.match(table([loss]).split('\n')[1], /-0\.4%\s+0\.36%\s+no\s+yes/);
+  // A loss can be clear too, and no change never is.
+  assert.equal(noise(started('a', STARTS['0201301'], STARTS['1cb9eab'])).clear, true);
+  assert.equal(noise(started('a', [[5, 5]], [[5, 5]])).clear, false);
+});
+
+test('one start, or a map without its scores, leaves error and clear empty', () => {
+  const one = started('a', [[10]], [[20]]);
+  one.numbers[0].starts = [3];
+  const missing = started('a', STARTS['1cb9eab'], STARTS['0201301']);
+  missing.numbers[1] = null;
+  const failed = started('a', STARTS['1cb9eab'], STARTS['0201301']);
+  failed.lab.failed = [4];
+  for (const row of [one, missing, failed]) assert.equal(noise(row), null);
+  assert.match(table([one]).split('\n')[1], /^a\s+20,000\s+10\s.*\+100%\s+-\s+-\s+yes/);
+});
+
+test('--wait outlasts a job of the Lab workflow', () => {
+  assert.ok(WAIT_MS >= 60 * 60 * 1000);
 });

@@ -10,7 +10,8 @@ const { execFileSync } = require('child_process');
 const { LAB_TITLE } = require('../sim/compare.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
-const WAIT_MS = 20 * 60 * 1000;
+// Long enough for three starts and a queue: a job of the Lab workflow may take 45 minutes.
+const WAIT_MS = 60 * 60 * 1000;
 const POLL_MS = 20 * 1000;
 
 const USAGE = 'usage: npm run lab -- <issue> [push <name> | clean | --wait]';
@@ -71,25 +72,57 @@ function numberCells({ lab, numbers = [] }) {
   return [cell('raidEnergy', energy), cell('actionsPerTick', mean), cell('cpuMean', mean), cell('remoteRaids', sum), cell('closedTicks', sum), cell('storageGain', energy), cell('decayPerTick', mean), cell('lateMinerTicks', (values) => values.join('/'), String)];
 }
 
+const total = (values) => values.reduce((a, b) => a + b, 0);
+
+// How far apart the runs of one side are: the sample variance.
+const variance = (values) => total(values.map((v) => (v - total(values) / values.length) ** 2)) / (values.length - 1);
+
+// The standard error of a variant's change in percent, from the scores of each start, and whether the change is more than
+// twice that. Not paired: a start number means nothing across two versions of the code. Null with one start, or without
+// the scores of every map.
+function noise({ lab, numbers = [] }) {
+  if (!lab.maps.length || (lab.failed || []).length) return null;
+  const maps = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
+  const whole = (side) => side && Array.isArray(side.scores) && side.scores.length > 1 && side.scores.every(Number.isFinite);
+  if (!maps.every((m) => m && whole(m.main) && whole(m.variant))) return null;
+  const mean = (side) => total(maps.map((m) => total(m[side].scores) / m[side].scores.length));
+  const [main, variant] = [mean('main'), mean('variant')];
+  if (!(main > 0)) return null;
+  const error = (100 * Math.sqrt(total(maps.map((m) => (variance(m.main.scores) + variance(m.variant.scores)) / m.main.scores.length)))) / main;
+  const change = (100 * (variant - main)) / main;
+  return { error, clear: change !== 0 && Math.abs(change) > 2 * error };
+}
+
+// ` x3` for a variant played from three starts, so that nobody compares its mean with a single run.
+function times({ numbers = [] }) {
+  const several = numbers.find((m) => m && Array.isArray(m.starts) && m.starts.length > 1);
+  return several ? ` x${several.starts.length}` : '';
+}
+
 // One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has
 // finished, and numbers those of its maps, where there are any.
 function table(rows) {
   const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
-  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks'];
+  const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'error', 'clear', 'healthy', 'better', 'raid energy', 'actions/tick', 'mean CPU', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks'];
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
   const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
   const body = done.map((variant) => {
     const { name, lab } = variant;
     const by = Object.fromEntries(lab.maps.map((m) => [m.map, m]));
+    const noiseCells = (v) => {
+      const found = noise(v);
+      return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
+    };
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
+    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy ? 'yes' : 'NO', lab.better ? 'yes' : 'no', ...numberCells(variant)];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   const out = done.length ? [line(head), ...body.map(line)] : [];
   if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map.');
+  if (done.some(noise)) out.push('Several starts: scores are means. error is the standard error of the change, and clear says that the change is more than twice as large.');
   if (done.some((r) => r.lab.maps.some((m) => !(m.pass && m.raid)))) out.push('! = the simulator or the raid failed on that map');
   for (const r of done.filter(siege)) {
     const failed = r.numbers.filter((m) => m && m.main.pass === false).map((m) => m.map);
@@ -180,4 +213,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { parseArgs, parseNotice, parseNumbers, table };
+module.exports = { WAIT_MS, noise, parseArgs, parseNotice, parseNumbers, table };

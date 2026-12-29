@@ -101,3 +101,26 @@ test('runs from levels 5 and 8 pass, and count energy where progress stays 0', {
   assert.ok(eight.controllerPerTick > 0);
   for (const r of [five, eight]) assert.ok(Number.isFinite(r.storageStart) && r.decayPerTick > 0, JSON.stringify(r));
 });
+
+test('--late takes 0 to 30, and no scenario', async () => {
+  const cases = [[['--late'], /from 0 to 30/], [['--late', '31'], /from 0 to 30/], [['--late', '-1'], /from 0 to 30/], [['--late', 'x'], /from 0 to 30/], [['--late', '3', '--scenario', 'raid'], /cannot be combined/]];
+  const results = await Promise.all(cases.map(([args]) => run('run.cjs', '2000', ...args)));
+  for (const [i, { code, stderr }] of results.entries()) {
+    assert.equal(code, 2, cases[i][0].join(' '));
+    assert.match(stderr, cases[i][1]);
+  }
+});
+
+test('a late bot keeps its own main, and calls it only after those ticks', () => {
+  const { lateModules } = require('../sim/world.cjs');
+  const modules = { main: 'the colony', roles: 'roles' };
+  assert.equal(lateModules(modules, 0), modules);
+  const late = lateModules(modules, 3);
+  assert.equal(late.late_main, 'the colony');
+  let calls = 0;
+  const module = { exports: {} };
+  const Game = { time: 0 };
+  new Function('require', 'module', 'Game', late.main)(() => ({ loop: () => calls++ }), module, Game);
+  for (Game.time = 1; Game.time <= 5; Game.time++) module.exports.loop();
+  assert.equal(calls, 2);
+});

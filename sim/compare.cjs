@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--level 2-8] [--gcl 2-8] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--level 2-8] [--gcl 2-8] [--starts 0,3,7] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
@@ -10,7 +10,9 @@
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
 // neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
 // --split, with it, cuts the free neighbor in two with walls.
-// A lab.json in the repository root, which only a lab branch has, can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario`
+// With --starts both sides are played once for each start (--late of sim/run.cjs), and compared by their means: one run
+// is off by up to 1.2%. A side passes only if each of its starts does. Not with a siege or a duel.
+// A lab.json in the repository root, which only a lab branch has, can set `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl`, `starts` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
@@ -29,6 +31,9 @@ const duelSim = () => require('./duel.cjs');
 const { parseGcl, parseLevel } = require('./level.cjs');
 const { BOTS, download } = require('./versus.cjs');
 const { RAID_TICKS } = require('./bench.cjs');
+// As MAX_LATE of world.cjs, which loads the engine's mockup and so is not required here.
+const MAX_LATE = 30;
+const MAX_STARTS = 5;
 const { MIN_TICKS: SIEGE_TICKS } = require('./siege.cjs');
 const { annotation } = require('../tools/notice.cjs');
 
@@ -40,7 +45,15 @@ const LAB_FILE = path.join(ROOT, 'lab.json');
 const LAB_TITLE = 'Lab numbers'; // tools/lab.cjs finds the notice of a single map by it
 const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
 
-// `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl` and `scenario` from the text of a lab.json. The Lab workflow reads its other keys, `ticks` and `maps`.
+function checkStarts(starts, name) {
+  const late = (s) => Number.isInteger(s) && s >= 0 && s <= MAX_LATE;
+  if (!(Array.isArray(starts) && starts.length >= 1 && starts.length <= MAX_STARTS && starts.every(late) && new Set(starts).size === starts.length)) {
+    throw new Error(`${name} must be one to ${MAX_STARTS} different whole numbers from 0 to ${MAX_LATE}, got ${JSON.stringify(starts)}`);
+  }
+  return starts;
+}
+
+// `level`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `gcl`, `starts` and `scenario` from the text of a lab.json. The Lab workflow reads its other keys, `ticks` and `maps`.
 function parseLab(text) {
   let lab;
   try {
@@ -49,7 +62,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, wide, gcl, scenario, poor, reserved, lapse, contest, split, bot, safe } = lab;
+  const { level, wide, gcl, scenario, poor, reserved, lapse, contest, split, bot, safe, starts } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -68,7 +81,8 @@ function parseLab(text) {
   if (lapse !== undefined && typeof lapse !== 'boolean') throw new Error(`lapse in lab.json must be true or false, got ${JSON.stringify(lapse)}`);
   if (contest !== undefined && !(Number.isInteger(contest) && contest >= 1)) throw new Error(`contest in lab.json must be a whole number from 1 up, got ${JSON.stringify(contest)}`);
   if (split !== undefined && typeof split !== 'boolean') throw new Error(`split in lab.json must be true or false, got ${JSON.stringify(split)}`);
-  return Object.fromEntries(Object.entries({ level, wide, gcl, scenario, poor, reserved, lapse, contest, split, bot, safe }).filter(([, value]) => value !== undefined));
+  if (starts !== undefined) checkStarts(starts, 'starts in lab.json');
+  return Object.fromEntries(Object.entries({ level, wide, gcl, scenario, poor, reserved, lapse, contest, split, bot, safe, starts }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -107,6 +121,10 @@ function parseArgs(argv, labText = null) {
       if (!/^[1-9]\d*$/.test(v)) throw new Error(`--contest must be a tick, a whole number from 1 up, got "${v}"`);
       opts.contest = Number(v);
       i++;
+    } else if (a === '--starts') {
+      const v = value(i, '--starts');
+      opts.starts = checkStarts(/^\d+(,\d+)*$/.test(v) ? v.split(',').map(Number) : v, '--starts');
+      i++;
     } else if (a === '--split') {
       opts.split = true;
     } else if (a === '--ticks') {
@@ -115,7 +133,7 @@ function parseArgs(argv, labText = null) {
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --poor, --reserved, --lapse, --contest <tick>, --split, --level <n>, --gcl <n> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --poor, --reserved, --lapse, --contest <tick>, --split, --level <n>, --gcl <n>, --starts <n,n,...> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -141,6 +159,11 @@ function parseArgs(argv, labText = null) {
       if (opts.safe === undefined) opts.safe = duelSim().SAFE_MODE;
     }
     if (opts.scenario === 'siege' && opts.ticks < SIEGE_TICKS) throw new Error(`the ${opts.scenario} needs at least ${SIEGE_TICKS} ticks, got ${opts.ticks}`);
+  }
+  if (opts.starts) {
+    if (opts.scenario) throw new Error(`the ${opts.scenario} has one start: it cannot be combined with starts`);
+    // Only the start at tick 0 is a run without starts.
+    if (opts.starts.length === 1 && opts.starts[0] === 0) delete opts.starts;
   }
   return opts;
 }
@@ -168,6 +191,24 @@ function verdict(base, head) {
   if (!head.pass) reasons.push('the new code fails the simulator');
   if (drop > MAX_DROP) reasons.push(`total controller energy is ${(drop * 100).toFixed(1)}% lower than the base`);
   return { ok: reasons.length === 0, reasons, baseEnergy, headEnergy, drop };
+}
+
+// The runs of one side from several starts as one result. Its energy is the rounded mean, it passes only if every run
+// does, `cpuMax` is the highest and `bucketMin` the lowest, and the other numbers are means. A level, its progress and the
+// tick a rival came can't be averaged: they are left to the runs, as are lists.
+function merge(runs) {
+  const out = {};
+  for (const [key, first] of Object.entries(runs[0])) {
+    if (['rcl', 'progress', 'rivalFrom', 'late', 'pass'].includes(key)) continue;
+    const values = runs.map((r) => r[key]);
+    if (key === 'cpuMax') out[key] = Math.max(...values);
+    else if (key === 'bucketMin') out[key] = Math.min(...values);
+    else if (typeof first === 'number') out[key] = Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
+    else if (typeof first !== 'object') out[key] = first;
+  }
+  out.controllerEnergy = Math.round(runs.reduce((sum, r) => sum + controllerEnergy(r), 0) / runs.length);
+  out.pass = runs.every((r) => r.pass);
+  return out;
 }
 
 // Writes the src/*.js files of a git ref into dir, so the simulator can load them like the working tree.
@@ -212,10 +253,10 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
 }
 
 // Returns null if the run did not finish, for example because the colony code made run.cjs throw.
-async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, start, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(level ? ['--level', String(level)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : [])],
+    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(level ? ['--level', String(level)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -250,7 +291,8 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // energy. A side that did not finish is null.
 // `raid` is the two raid results, where they were played, and a side that did not finish has no number for it. A siege
 // notice also says which scenario it was and whether main passed it.
-function labNotice({ map, base, head, raid = {}, scenario, bot }) {
+// With starts, it lists them and each side's energy from each of them, in the same order.
+function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
   const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, remoteRaids, closedTicks, lateMinerTicks, storage, storageStart, decayPerTick }, raided) => ({
     actionsPerTick,
     cpuMean,
@@ -264,8 +306,14 @@ function labNotice({ map, base, head, raid = {}, scenario, bot }) {
     decayPerTick,
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
-  const main = { ...numbers(base, raid.base), ...(scenario && { pass: base.pass }) };
-  return annotation(LAB_TITLE, JSON.stringify({ map, ...(scenario && { scenario }), ...(bot && { bot }), main, variant: head === UNFINISHED ? null : numbers(head, raid.head) }));
+  const side = (result, raided, own) => ({
+    ...numbers(result, raided),
+    ...(starts && { scores: own.map(controllerEnergy) }),
+    ...(starts && own.some((r) => r.rivalFrom !== undefined) && { rivalFrom: own.map((r) => r.rivalFrom) }),
+  });
+  const main = { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
+  const variant = head === UNFINISHED ? null : side(head, raid.head, runs && runs.head);
+  return annotation(LAB_TITLE, JSON.stringify({ map, ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), main, variant }));
 }
 
 function row(name, base, head, diff) {
@@ -279,10 +327,10 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--level 2-8] [--gcl 2-8] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse | --contest tick] [--split]] [--level 2-8] [--gcl 2-8] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, bot, safe } = opts;
+  const { ref, ticks, jsonOut, map, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, bot, safe, starts } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -311,20 +359,39 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       }
     }
     const duelled = scenario === 'duel' ? { bot, safe, theirs } : {};
-    const jobs = maps.flatMap((m, i) => [
-      { label: `base (${ref})${tag(m)}`, srcDir: baseSrc, jsonFile: path.join(tmp, `base-${i}.json`), map: m, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, ...duelled },
-      { label: `head (working tree)${tag(m)}`, srcDir: headSrc, jsonFile: path.join(tmp, `head-${i}.json`), map: m, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, ...duelled },
-    ]);
+    const played = [
+      { side: 'base', name: `base (${ref})`, srcDir: baseSrc },
+      { side: 'head', name: 'head (working tree)', srcDir: headSrc },
+    ];
+    const jobs = maps.flatMap((m, i) =>
+      (starts || [0]).flatMap((start) =>
+        played.map(({ side, name, srcDir }) => ({
+          label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
+          srcDir,
+          jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
+          map: m, side, start, level, wide, poor, reserved, lapse, contest, split, gcl, scenario, ...duelled,
+        })),
+      ),
+    );
     // Like the Lab workflow's own raid, these ignore level, wide and gcl.
     if (raided) {
       for (const [side, srcDir] of [['base', baseSrc], ['head', headSrc]]) {
-        jobs.push({ label: `${side} raid`, srcDir, jsonFile: path.join(tmp, `raid-${side}.json`), map, ticks: RAID_TICKS, scenario: 'raid' });
+        jobs.push({ label: `${side} raid`, side, raid: true, srcDir, jsonFile: path.join(tmp, `raid-${side}.json`), map, ticks: RAID_TICKS, scenario: 'raid' });
       }
     }
     // Every run finishes before any verdict, so a base that did not finish gives exit 2 even if a head also failed.
     const results = await runPool(jobs, ticks, spawn);
-    sides = maps.map((m, i) => ({ map: m, base: results[2 * i], head: results[2 * i + 1], scenario, ...(bot && { bot }) }));
-    if (raided) sides[0].raid = { base: results[2], head: results[3] };
+    const of = (side, m, start) => results[jobs.findIndex((j) => !j.raid && j.side === side && j.map === m && j.start === start)];
+    sides = maps.map((m) => {
+      const runs = Object.fromEntries(['base', 'head'].map((side) => [side, (starts || [0]).map((start) => of(side, m, start))]));
+      // Never the mean of the starts that did finish.
+      const whole = (own) => (own.every(Boolean) ? (starts ? merge(own) : own[0]) : null);
+      return { map: m, base: whole(runs.base), head: whole(runs.head), scenario, ...(bot && { bot }), ...(starts && { starts, runs }) };
+    });
+    if (raided) {
+      const raidOf = (side) => results[jobs.findIndex((j) => j.raid && j.side === side)];
+      sides[0].raid = { base: raidOf('base'), head: raidOf('head') };
+    }
     const unfinished = sides.filter((s) => !s.base).map((s) => mapLabel(s.map));
     if (unfinished.length) {
       throw new Error(`cannot compare: the simulator run of ${ref} did not finish${multi ? ` (${unfinished.join(', ')})` : ''}`);
@@ -345,9 +412,20 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log('');
     console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${level ? `, from level ${level}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
-    console.log(row('ticks', base.ticks, head.ticks, head.ticks - base.ticks));
-    console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
-    console.log(row('controller progress', n(base.progress), n(head.progress), count(head.progress, base.progress)));
+    const times = starts && starts.length > 1 ? ` x${starts.length}` : '';
+    console.log(row('ticks', `${base.ticks}${times}`, `${head.ticks}${times}`, head.ticks - base.ticks));
+    if (starts) {
+      starts.forEach((start, k) => {
+        const [b, h] = [s.runs.base[k], s.runs.head[k] || UNFINISHED];
+        console.log(row(`level (rcl), start ${start}`, b.rcl, h.rcl, h.rcl - b.rcl));
+        console.log(row(`progress, start ${start}`, n(b.progress), n(h.progress), count(h.progress, b.progress)));
+        console.log(row(`energy, start ${start}`, n(controllerEnergy(b)), n(controllerEnergy(h)), n(controllerEnergy(h) - controllerEnergy(b))));
+        if (b.rivalFrom !== undefined) console.log(row(`rivalFrom, start ${start}`, raw(b.rivalFrom), raw(h.rivalFrom), less(h.rivalFrom ?? undefined, b.rivalFrom ?? undefined)));
+      });
+    } else {
+      console.log(row('level (rcl)', base.rcl, head.rcl, head.rcl - base.rcl));
+      console.log(row('controller progress', n(base.progress), n(head.progress), count(head.progress, base.progress)));
+    }
     console.log(row('total controller energy', n(v.baseEnergy), n(v.headEnergy), n(v.headEnergy - v.baseEnergy)));
     console.log(row('rooms owned', base.rooms || 0, head.rooms || 0, (head.rooms || 0) - (base.rooms || 0)));
     console.log(row('creeps', base.creeps, head.creeps, head.creeps - base.creeps));
@@ -388,9 +466,11 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       ...(gcl && { gcl }),
       ...(scenario && { scenario }),
       ...(scenario === 'duel' && { bot, safe }),
+      ...(starts && { starts }),
       ticks,
       base: s.base,
       head: s.head,
+      ...(starts && { runs: s.runs }),
       baseEnergy: s.v.baseEnergy,
       headEnergy: s.v.headEnergy,
       drop: s.v.drop,
@@ -413,4 +493,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { DEFAULT_MAPS, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, parseArgs, runPool, verdict, main };
+module.exports = { DEFAULT_MAPS, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, parseArgs, runPool, verdict, main };

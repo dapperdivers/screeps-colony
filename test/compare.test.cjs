@@ -567,3 +567,71 @@ test('a duel downloads the bot once, plays both sides against it and prints no n
   const fails = async () => { throw new Error('no network'); };
   await assert.rejects(() => main(['HEAD', '--map', '1'], spawn, labFile, {}, fails), /no network/);
 });
+
+// A run.cjs that answers by side, map and start, so that the order of the runs doesn't matter. A null does not finish.
+function startsSim(answer, calls = []) {
+  return async (cmd, args) => {
+    const at = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
+    const jsonFile = at('--json');
+    const call = { side: path.basename(jsonFile).split('-')[0], map: at('--map'), start: Number(at('--late') || 0), scenario: at('--scenario') };
+    calls.push(call);
+    const run = answer(call);
+    if (!run) return { status: 1, stdout: '' };
+    fs.writeFileSync(jsonFile, JSON.stringify(run));
+    return { status: 0, stdout: `RESULT ${JSON.stringify(run)}` };
+  };
+}
+
+const scored = (controllerEnergy, extra = {}) => result(3, controllerEnergy, { controllerEnergy, ...extra });
+
+test('starts come from lab.json or --starts, and [0] is a run without them', () => {
+  assert.deepEqual(parseArgs([], '{"starts":[0,3,7]}').starts, [0, 3, 7]);
+  assert.deepEqual(parseArgs(['--starts', '1,30'], '{"starts":[0,3,7]}').starts, [1, 30]);
+  assert.equal(parseArgs(['--starts', '0']).starts, undefined);
+  assert.equal(parseArgs([], '{"starts":[0]}').starts, undefined);
+  for (const bad of ['31', '1,1', '0,1,2,3,4,5', '-1', '1.5', 'a', '1,']) assert.throws(() => parseArgs(['--starts', bad]), /--starts/, bad);
+  for (const bad of ['[]', '[31]', '[1,1]', '3', '["3"]']) assert.throws(() => parseArgs([], `{"starts":${bad}}`), /starts in lab\.json/, bad);
+  assert.throws(() => parseArgs(['--starts', '0,3', '--ticks', '10000'], '{"scenario":"siege"}'), /starts/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"scenario":"duel","bot":"hivemind","starts":[0]}'), /starts/);
+});
+
+test('each side is played from every start, and the means are compared', async (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'out.json');
+  const calls = [];
+  const sim = startsSim(({ side, start }) => scored((side === 'base' ? 1000 : 2000) + start, { cpuMax: start, bucketMin: 100 - start, creeps: start }), calls);
+
+  const code = await main(['HEAD', '--map', '7', '--starts', '0,3,7', '--json', out], sim, path.join(dir, 'lab.json'), { GITHUB_REF_NAME: 'lab/1/a' });
+
+  assert.equal(code, 0);
+  assert.deepEqual(calls.filter((c) => c.scenario).map((c) => c.side), ['raid', 'raid']);
+  assert.deepEqual(calls.slice(-2).map((c) => c.scenario), ['raid', 'raid']);
+  assert.equal(calls.length, 8);
+  const json = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual([json.starts, json.baseEnergy, json.headEnergy], [[0, 3, 7], 1003, 2003]);
+  assert.deepEqual([json.head.cpuMax, json.head.bucketMin, json.head.creeps, json.head.rcl], [7, 93, 3.333, undefined]);
+  const text = log.mock.calls.map((c) => c.arguments[0]).join('\n');
+  assert.match(text, /ticks +\S+ x3/);
+  assert.match(text, /level \(rcl\), start 7/);
+  const notice = text.split('\n').find((l) => l.includes(`title=${LAB_TITLE}::`));
+  assert.ok(Buffer.byteLength(notice) < 4000);
+  const numbers = JSON.parse(notice.split('::').at(-1));
+  assert.deepEqual([numbers.starts, numbers.main.scores, numbers.variant.scores], [[0, 3, 7], [1000, 1003, 1007], [2000, 2003, 2007]]);
+});
+
+test('one start of the head that fails or does not finish fails the whole head', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const args = ['HEAD', '--map', '7', '--starts', '0,3'];
+  const failing = startsSim(({ side, start }) => scored(1000, { pass: !(side === 'head' && start === 3) }));
+  assert.equal(await main(args, failing), 1);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'out.json');
+  assert.equal(await main([...args, '--json', out], startsSim(({ side, start }) => (side === 'head' && start === 3 ? null : scored(1000)))), 1);
+  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).headEnergy, 0);
+  await assert.rejects(() => main(args, startsSim(({ side, start }) => (side === 'base' && start === 3 ? null : scored(1000)))), /did not finish/);
+});
