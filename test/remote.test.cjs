@@ -220,12 +220,12 @@ test('the miner comes first, then haulers for 5 energy per tick over the round t
   // 5 * (2 * 60 + 4) / 50 = 12.4, so 13 CARRY.
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 13);
   assert.equal(next(550).body.length, 10);
-  add('remoteHauler', { body: body(['carry', 10], ['move', 10]) });
-  assert.deepEqual(next(), { role: 'remoteHauler', room: 'EAST', source: 's', body: ['carry', 'carry', 'carry', 'move', 'move', 'move'] });
+  add('remoteHauler', { body: body(['carry', 12], ['move', 12]) });
+  assert.deepEqual(next(), { role: 'remoteHauler', room: 'EAST', source: 's', body: ['carry', 'move'] });
   add('remoteHauler', { body: body(['carry', 1], ['move', 1]) });
   assert.equal(next(), null);
   rooms.EAST.sources.s.distance = 80;
-  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 6);
+  assert.equal(next(5600).body.filter((p) => p === 'carry').length, 4);
 });
 
 test('the nearest source comes first', () => {
@@ -557,10 +557,10 @@ test('a reserved source is planned with 10 energy per tick, and with 5 again whe
   assert.deepEqual(next(800).body, [...new Array(5).fill('work'), 'move', 'move', 'move', 'carry', 'carry', 'carry']);
   add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 12);
-  add('remoteHauler', { body: body(['carry', 9], ['move', 9]) });
-  assert.equal(next(800).body.length, 10); // three CARRY are missing, but no creep is that small
+  add('remoteHauler', { body: body(['carry', 11], ['move', 11]) });
+  assert.equal(next(800).body.length, 10); // one CARRY is missing, but no creep is that small
   assert.equal(next(550), null); // cannot pay for the bigger miner
-  add('remoteHauler', { body: body(['carry', 3], ['move', 3]) });
+  add('remoteHauler', { body: body(['carry', 1], ['move', 1]) });
   assert.equal(remote.survey(home(800)).sources[0].income, 10);
   rooms.EAST.reserved = 1000;
   assert.equal(remote.survey(home(800)).sources[0].rate, 5);
@@ -2003,8 +2003,23 @@ test('a core does not change what the colony thinks of its neighbors', () => {
   assert.equal(poor(), true);
 });
 
-test('a source with a hauler gets no second one for 1 or 2 missing CARRY, one without gets one however little it needs', () => {
+// Rooms of ours beside HOME, which the tests don't otherwise show.
+const own = (...names) => names.forEach((name) => (Game.rooms[name] = { name, controller: { my: true } }));
+
+test('with one room a source gets a hauler also for 1 or 2 missing CARRY', () => {
   world();
+  own('HOME');
+  add('remoteMiner');
+  const hauled = add('remoteHauler');
+  for (const by of [1, 2]) {
+    hauled.body = body(['carry', 13 - by], ['move', 13 - by]);
+    assert.equal(next(5600).body.filter((p) => p === 'carry').length, by);
+  }
+});
+
+test('with two rooms a source with a hauler gets no second one for 1 or 2 missing CARRY, one without gets one however little it needs', () => {
+  world();
+  own('HOME', 'YOUNG');
   add('remoteMiner');
   const hauled = add('remoteHauler'); // 13 CARRY is the whole need
   const short = (by) => (hauled.body = body(['carry', 13 - by], ['move', 13 - by]));
@@ -2053,6 +2068,24 @@ test('nobody is helped by a grown, unfilled or small home, at a bucket that is n
   ]) {
     assert.equal(remote.help(helping(over).young), null, JSON.stringify(over));
   }
+});
+
+test('nobody is helped who is not ours or not growing, and nobody helps who is not growing', () => {
+  for (const [why, change] of [
+    ['a home we lost', ({ grown }) => (grown.controller.my = false)],
+    ['a home we cannot see', () => delete Game.rooms.HOME],
+    // Without safe mode or a tower it fortifies.
+    ['a home that is not growing', ({ grown }) => delete grown.controller.safeMode],
+    ['a helper that is not growing', ({ young }) => (young.controller.level = 3)],
+  ]) {
+    const both = helping();
+    change(both);
+    assert.equal(remote.help(both.young), null, why);
+  }
+  // Level 3 is not the reason: a safe one helps.
+  const { young } = helping({ level: 3 });
+  young.controller.safeMode = 1000;
+  assert.equal(remote.help(young).home, 'HOME');
 });
 
 // A creep ordered this tick is in Game.creeps at once, spawning, with its body and memory; spawn.spawning is not set yet.
