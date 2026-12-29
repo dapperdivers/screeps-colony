@@ -9,6 +9,7 @@ Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, ma
 const economy = require('../src/economy.js');
 const remote = require('../src/remote.js');
 const settle = require('../src/settle.js');
+const roadWorker = require('../src/role.roadWorker.js');
 const survey = require('../src/survey.js');
 const { run, nextCreep } = require('../src/spawning.js');
 
