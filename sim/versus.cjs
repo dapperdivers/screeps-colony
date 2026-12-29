@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const { diedFrom } = require('./ending.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
@@ -85,10 +86,10 @@ function parseArgs(argv) {
   return opts;
 }
 
-// Runs a command without blocking. Rejects with its error output if it fails.
+// Runs a command without blocking. Rejects with its error output if it fails, and `signal` if one stopped it.
 function run(command, args, options) {
   return new Promise((resolve, reject) => {
-    execFile(command, args, options, (err, stdout, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout)));
+    execFile(command, args, options, (err, stdout, stderr) => (err ? reject(Object.assign(new Error(stderr.trim() || err.message), { signal: err.signal })) : resolve(stdout)));
   });
 }
 
@@ -141,7 +142,7 @@ async function play(name, src, { ticks, map }, out) {
     await run(process.execPath, [path.join(__dirname, 'score.cjs'), src, String(ticks), map, out], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
     return JSON.parse(fs.readFileSync(out, 'utf8'));
   } catch (err) {
-    console.error(`${name} did not finish: ${err.message}`);
+    console.error(`${name} did not finish: ${err.signal ? `${diedFrom(err.signal, out)}\n` : ''}${err.message}`);
     return null;
   }
 }

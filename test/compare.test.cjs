@@ -664,3 +664,39 @@ test('one start of the head that fails or does not finish fails the whole head',
   assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).headEnergy, 0);
   await assert.rejects(() => main(args, startsSim(({ side, start }) => (side === 'base' && start === 3 ? null : scored(1000)))), /did not finish/);
 });
+
+test('the spawn has two rows and two numbers in the lab notice, and a side that did not say shows -', async (t) => {
+  const busy = result(2, 100, { spawnBusy: 0.8, spawnParts: { remoteHauler: 90, miner: 30, upgrader: 130 } });
+  const lines = await printed(t, ['HEAD', '--map', '1'], [result(2, 100), busy]);
+  assert.ok(lines.some((l) => /^spawn busy +- +0\.8 +-$/.test(l)));
+  assert.ok(lines.some((l) => /^remote hauler parts +- +0\.36 +-$/.test(l)));
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([variant.spawnBusy, variant.haulerParts, variant.spawnParts], [0.8, 0.36, undefined]);
+  assert.deepEqual(['spawnBusy' in main, 'haulerParts' in main], [false, false]);
+});
+
+test('several starts average the parts of each role, and a role one of them lacks counts as 0 there', async (t) => {
+  const json = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-')), 'out.json');
+  t.after(() => fs.rmSync(path.dirname(json), { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  const sim = startsSim(({ start }) => scored(1000, { spawnParts: start ? { miner: 20 } : { miner: 10, scout: 3 } }), []);
+  await main(['HEAD', '--map', '1', '--starts', '0,3', '--json', json], sim);
+  assert.deepEqual(JSON.parse(fs.readFileSync(json, 'utf8')).head.spawnParts, { miner: 15, scout: 1.5 });
+});
+
+test('a duel that dies from a signal fails, with its result written or not, and says which', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const labFile = path.join(dir, 'lab.json');
+  fs.writeFileSync(labFile, DUEL);
+  t.mock.method(console, 'log', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  for (const [written, when] of [[true, 'after the result was written, so in the shutdown'], [false, 'before the result was written']]) {
+    const spawn = async (cmd, args) => {
+      if (written) fs.writeFileSync(args.at(-1), JSON.stringify({ ticks: 500, seed: '1', safe: 0, control: [], sides: [{ history: [], errorKinds: [] }, { history: [], errorKinds: [] }] }));
+      return { status: null, signal: 'SIGSEGV', stdout: '' };
+    };
+    await assert.rejects(() => main(['HEAD', '--map', '1'], spawn, labFile, {}, async () => 'bot-src'), /did not finish/);
+    assert.ok(error.mock.calls.some((c) => c.arguments[0].includes(`the duel did not finish (died from SIGSEGV ${when})`)), when);
+  }
+});

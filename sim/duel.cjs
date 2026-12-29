@@ -10,6 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { diedFrom } = require('./ending.cjs');
 const { ErrorLog, isError } = require('./score.cjs');
 const { addInvaders } = require('./invaders.cjs');
 const { generateArena } = require('./map.cjs');
@@ -239,7 +240,7 @@ async function main(argv) {
     try {
       await run(process.execPath, playArgs(opts.src || path.join(__dirname, '..', 'src'), theirs, opts, out), { maxBuffer: 64 * 1024 * 1024 });
     } catch (err) {
-      console.error(`the duel did not finish: ${err.message}`);
+      console.error(`the duel did not finish: ${err.signal ? `${diedFrom(err.signal, out)}\n` : ''}${err.message}`);
       return 1;
     }
     const result = JSON.parse(fs.readFileSync(out, 'utf8'));

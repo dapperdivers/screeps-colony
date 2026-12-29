@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, one with GCL 2, 5,000 from levels 4 to 8, on three wide maps and with invader cores
+npm run bench   # 20,000 ticks on four generated maps, three poor ones, the same reserved and one contest, the raid on each, two with GCL 2, 5,000 from levels 4 to 8, on three wide maps and with invader cores
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -52,7 +52,8 @@ exits to two to four neighboring rooms with sources and a mineral. Each of those
 it, so the game's invaders can come there too. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. It starts the
 runs in the order of the paragraphs below, the long ones first, and prints each line when its run ends.
-The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. Then come the maps from level 1, and seeds 1, 2 and 3 with
+The first is map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`. The second is map 20261228 `--level 4 --gcl 2`, with
+`"rich":true` and `"gcl":2` and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then come the maps from level 1, and seeds 1, 2 and 3 with
 `--poor` from level 1, as many ticks, with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. The
 same three play again with `--reserved`, with `"reserved":true` too and a `map <seed> poor reserved` heading.
 Then come seeds 1, 2 and 3 with `--wide` from level 4, 5,000 ticks each, with `"wide"` in their `RESULT` lines and a
@@ -63,7 +64,8 @@ Last is the raid (2,000 ticks, whatever tick count is given) on each map, one mo
 Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--contest 6700`, with `"contest":6700` and
 `"rivalFrom"` in its `RESULT` line.
 After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
-`map 20261228 rich` heading. It plays every day, also when today's map is the same one.
+`map 20261228 rich` heading. It plays every day, also when today's map is the same one. It is the one to compare with
+older results; the rich line with `"gcl"` is another run.
 An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl`, `poor`, `rich` or `cores`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
@@ -133,6 +135,10 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
   repeats on every machine. `lowBucketTicks`: the ticks after which it was below 5,000, where the colony holds back.
 - What still depends on the machine: `cpuMean`, `cpuMax`, `seconds`, and a tick that the engine cuts because its real time
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
+- `spawnBusy`: the share of ticks in which the home spawn was making a creep, 0 to 1. `spawnParts`: the body parts it
+  made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333. Both come from the
+  creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
+  `remoteHauler` in all parts.
 - `remoteRaids` and `closedTicks`: how often a neighbor room became closed to the colony because of armed hostiles, and
   for how many ticks, added up over the rooms. They come from `hostile` in `Memory.remote`, read after every tick, so they
   are what the colony knows: a room it can't see stays closed until it looks again. A room that was already closed at the
@@ -248,6 +254,7 @@ A variant is `better` when the simulator and the raid pass on every map, no map 
 its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
 The last columns show actions per tick, CPU, raids and closed ticks (see "CPU, and invaders next door"), the energy the run
 added to the storage (a warm-up's free reserve doesn't count) and what piles lose per tick, with `main`'s in brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
+`spawn busy` and `remote hauler parts` are means over the maps, too.
 
 ### Play against another bot
 
