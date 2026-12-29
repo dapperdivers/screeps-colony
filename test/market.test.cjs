@@ -230,6 +230,8 @@ test('the terminal wants energy only for a deal or a sale, and never more than 1
   assert.equal(wants({ terminal: { energy: 0 }, credits: 12000, fee: 0.1 }), 1230); // 1,000 to sell, its way and that of the compound
   assert.equal(wants({ terminal: { energy: 0, GH: 1300 } }), 0);
   assert.equal(wants({ terminal: { energy: 0 } }, []), 0);
+  // Our mineral alone pays: the way of the compound still takes energy, before more of it is dug.
+  assert.equal(wants({ terminal: { energy: 0 }, credits: 5000, deposit: 50000, fee: 0.1 }, [order('sell', 'GH', 10), order('buy', 'U', 20)]), 130);
   const w = world([], { terminal: { energy: 0 } });
   assert.equal(market.energyWanted(w.room, w.terminal), 0); // no record at all
 });

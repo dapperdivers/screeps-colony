@@ -196,7 +196,7 @@ function energyWanted(room, terminal) {
   if (!credits) return Math.min(ENERGY_CAP, transfer);
   if (mineralToSell(known, terminal)) return Math.min(ENERGY_CAP, transfer + fees(known.sell.filter((o) => o.resource !== RESOURCE_ENERGY)));
   const buyer = (known.sell || []).find((o) => o.resource === RESOURCE_ENERGY);
-  if (!buyer) return 0;
+  if (!buyer) return Math.min(ENERGY_CAP, transfer); // the mineral pays for all of it, a batch at a time
   const amount = Math.ceil(credits / buyer.price);
   return Math.min(ENERGY_CAP, amount + fee({ amount, room: buyer.room }, room.name) + transfer);
 }
