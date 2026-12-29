@@ -144,6 +144,7 @@ const STRUCTURES = [STRUCTURE_TOWER, STRUCTURE_EXTENSION];
 // What boosted upgraders need, in this order: the terminal is what the lab is filled from.
 const INDUSTRY = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB];
 const MAX_SEARCHES = 20; // times planLab numbers the room again at most
+const LAB_RANGE = 5; // tiles from the terminal for a lab that finds no place beside the upgraders' way
 const SPOT_FREE = 4; // tiles around the drop spot without lab and terminal: upgraders wait there for a place
 
 // Ramparts over the spawn and the towers, one site at a time. Only a tower can keep them up, so it comes first.
@@ -207,15 +208,19 @@ function planLab({ spawn, spot, way, ways, isWall, blocked, occupied, parked, re
     for (let y = pos.y - n; y <= pos.y + n; y++) for (let x = pos.x - n; x <= pos.x + n; x++) if (free({ x, y })) tiles.push({ x, y });
     return tiles;
   };
+  if (terminal) {
+    // The creeps walk around the terminal now, maybe over the tile that was meant for the lab. A terminal without a lab
+    // is worth nothing, so any tile beside their way will do then, and at last any near the terminal.
+    const beside = way.flatMap((step) => around(step, 1));
+    const together = beside.filter((lab) => range(lab, terminal) <= 2 && shareTile(closed, lab, terminal));
+    const lab = [...together, ...beside, ...around(terminal, LAB_RANGE)].find((tile) => cutsNothing([tile]));
+    return lab ? { lab, terminal } : null;
+  }
   const tried = new Set();
   for (const step of way) {
     for (const lab of around(step, 1)) {
       if (tried.has(key(lab.x, lab.y))) continue;
       tried.add(key(lab.x, lab.y));
-      if (terminal) {
-        if (range(lab, terminal) <= 2 && shareTile(closed, lab, terminal) && cutsNothing([lab])) return { lab, terminal };
-        continue;
-      }
       for (const other of around(lab, 2)) {
         if (range(lab, other) > 0 && shareTile(closed, lab, other) && cutsNothing([lab, other])) return { lab, terminal: other };
       }

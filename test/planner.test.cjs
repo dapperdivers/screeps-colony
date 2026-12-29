@@ -419,3 +419,19 @@ test('lab and terminal cut no path, and none is found where they would', () => {
   const rock = planLab(input((x, y) => (y !== 25 && y !== 24) || (x === 28 && y === 25)));
   assert.ok(rock === null || (range(rock.lab, { x: 28, y: 24 }) > 0 && range(rock.terminal, { x: 28, y: 24 }) > 0));
 });
+
+test('a lab is found for a terminal that stands, also when the creeps\' way has moved off it', () => {
+  const spawn = { x: 25, y: 25 };
+  const way = Array.from({ length: 10 }, (_, i) => ({ x: 26 + i, y: 25 }));
+  const lab = (terminal, over = {}) => planLab({
+    spawn, spot: { x: 36, y: 25 }, way, ways: new Set(way.map(key)), isWall: () => false, blocked: new Set([key(spawn), key(terminal)]), occupied: new Set(), parked: [], reach: [terminal], avoid: [], terminal, ...over,
+  }).lab;
+  const besideWay = (tile) => way.some((step) => range(step, tile) === 1);
+  const near = lab({ x: 28, y: 23 });
+  assert.ok(besideWay(near) && range(near, { x: 28, y: 23 }) <= 2);
+  // Too far for a tile that touches both: beside the way comes first.
+  assert.ok(besideWay(lab({ x: 28, y: 35 })));
+  // No tile beside the way is free: near the terminal then.
+  const taken = new Set(way.flatMap(({ x, y }) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => key({ x: x + dx, y: y + dy })))));
+  assert.ok(range(lab({ x: 28, y: 23 }, { occupied: taken }), { x: 28, y: 23 }) <= 5);
+});
