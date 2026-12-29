@@ -19,8 +19,7 @@ const PLENTY = 1000; // energy waiting at the controller, with remote income, fo
 /** @param {Room} room */
 function run(room) {
   // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
-  economy.trackLoad(room);
-  const spawn = economy.orderingSpawns(room).find((s) => !s.spawning);
+  const spawn = remote.orderingSpawns(room).find((s) => !s.spawning);
   if (!spawn) return;
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);

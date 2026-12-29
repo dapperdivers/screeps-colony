@@ -32,7 +32,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 3800 --scenario wipe-second --map 1` | Level 4, `gcl` 2, wide: the second room loses spawn, extensions and creeps 200 ticks after its spawn stood; passes with a spawn there again within 2,000 (`room`, `lostAt`, `spawnAt`). CI plays it on map 1 | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date, then the market line, then on the poor maps 1, 2 and 3, the same with `--reserved`, and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`; second in the queue it also plays from level 4 with `--gcl 2`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 7 on wide map 1, then from level 4 on the wide maps 1, 2 and 3, from levels 4 to 8 on map 1, from level 6 with `--stock GH` too (`"stock":"GH"`), and on map 1 from level 4 with `--cores 500`, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>` (the stock and market lines have one too), wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (three of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`, and the long line `"long":true`: leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, by what matters and the long runs first: the long line, the GCL runs on wide map 1 and map 20261228 (`"rich":true`), 20,000 ticks on wide map 1 from level 4 (`"wide":true`; 5,000 ticks and 167,438 before #201), of `main` on seeds 2, 3 and today's date (map 1 is read off the long line, `"fromLong":true`) and on the poor maps 1, 2 and 3, with `--reserved` on poor maps 1 and 3, on poor map 1 with `--contest 6700`, on map 20261228 (six neighbor sources, `"rich":true`), 8,000 ticks on poor map 1 from level 4 with `--gcl 2`; then the raid (2,000 ticks) on each seed, then 5,000 ticks on map 1 from level 6 with `--market GH=9.15 --book 1000` (`"market":true`), from levels 4, 5, 7 and 8, from level 6 with `--stock GH` (`"stock":"GH"`), from level 4 with `--cores 500`, and last on the wide maps 2 and 3. After 50 minutes it stops: a run missing or stopped has `"pass":false,"timedOut":true` (#201), so never count its score as a full one. Raid lines have `"scenario":"raid"`, level lines `"level":<n>` (the stock and market lines have one too), wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true` (two of them also `"reserved":true`, one `"contest":6700`), the rich lines `"rich":true` (compare older results with the one without `gcl`), the cores line `"cores":true`, and the long line `"long":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -93,7 +93,6 @@ Plan and split work by file: two changes to different files don't collide.
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
 | A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
-| Which of two spawns: the main one, and those that are on | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`. Which may order now, and whether to build the second: `economy.orderingSpawns` and `shortOfTime` |
 | The market: when a boost pays, the deals; lab and who fills it; mining the mineral | `market.js`; `boost.js`; `role.mineral.js` |
 | Postures; stats | `situation.js`; `stats.js` |
 
@@ -147,7 +146,7 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 - The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
   (each costs 0.2 CPU; `moves/tick` are the walking ones). `(low bucket)` beside `better`: the variant's bucket fell below
   5,000 on a map where main's never did; a run below 1,000 fails. The mean CPU also moves with the machine. `-` means that a map didn't publish them.
-  `spawn busy` near 1 means the home spawns are the limit: a change that needs more parts takes them from another role
+  `spawn busy` near 1 means the one home spawn is the limit: a change that needs more parts takes them from another role
   (`remote hauler parts` is the haulers' share; `spawnParts` in `RESULT` has every role).
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
   shows main beside the variant.
@@ -173,11 +172,6 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 ## The numbers that decide most designs
 
-- A second spawn at level 7 (#195; 20,000 ticks, `"level": 7`). Always used: wide +30.8%, not wide -5.4%, two rooms +8.9%
-  at a `bucketMin` of 4,316; a third at level 8 gave nothing over two. Built and used only while the first is busy
-  (`shortOfTime`): at 85% over 1,000 ticks wide +12.5%, not wide -2.3% (bursts built it on map 2), two rooms -2.3%; at
-  92% over 1,500 ticks (in `src/`) wide +16.0%, not wide 0.0%, two rooms -1.6% with map 2 -7% (one start), `bucketMin`
-  8,410. One start said +24.1% wide at 85%, three said +12.5%.
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
@@ -200,7 +194,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   maps 1 and 2 (#68). Safe mode covers all of a lab run, so measure no-safe-mode rules with the raid and the siege. Starting it while
   extensions are still being built beat waiting for them on map 1 (#33).
 - From level 4 the rooms behind the neighbors are mined too (#85): +4% at 20,000 ticks on `--wide`. Putting the neighbors
-  and their reservations first, or stopping while 1,000 waits at the controller, lost in the lab. A limit of 8 sources
+  and their reservations first lost in the lab then, and so did stopping while 1,000 waits at the controller. Since #196
+  a neighbor is reserved as soon as its own sources are staffed: a spawn that is always busy never got to it (+4.2% on the
+  wide maps from level 4, one start; ordering crews by energy per body part scored less). A limit of 8 sources
   in all won at 5,000 ticks and lost at 20,000 (-0.4%): judge stop rules on the long run.
 - On the poor maps (#99) the rooms behind the neighbors opening at level 3 gave +12.9%. Reserving from 650 capacity gave
   +1.7% on maps 1 to 3. Seven extensions beside poor neighbors gave +13.7% on the poor maps (everywhere: -4.8% on 1 to
@@ -297,7 +293,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - The simulator stops processing a room with nothing of ours in it, so an invader left there doesn't age. Count closed
   rooms from `hostile` in `Memory.remote`, never from the invader.
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
-  lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps.
+  lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps. Not in a grown home
+  that orders for sources behind its neighbors, where the spawn is the limit (#196): with the rule above +8.6% on the wide
+  maps (starts 0, 3 and 7), while none anywhere lost 3.2% on the normal maps, and none while another source lacked a miner
+  lost 0.4% on the poor ones. A highway behind a neighbor has no source: counting it cost 1.0% on the normal maps.
 - A waiting remote hauler just inside an exit can lock the room, and one on the route's last tile keeps the miner 2 tiles
   from its source (#130). Shipped: hauler swaps near exits, also with an empty one bound for another source, and a miner
   takes any free tile at its source only when the route's last tile is taken. Means of starts 0, 3 and 7 ticks late:

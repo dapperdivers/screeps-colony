@@ -6,10 +6,6 @@ const HAULER_TILES = 2; // tiles beside the drop spot that no upgrader may take:
 const UPGRADE_RANGE = 3; // tiles from which a creep can upgrade the controller
 const REAR_PLACES = 4; // upgraders at most in the second row
 const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and traffic
-// The busy rule for a second spawn (#195): it is built, and orders, only while time is short.
-const SHORT_LEVEL = 7; // the first level with a second spawn
-const LOAD_TICKS = 1500; // the busy share of the first spawn is averaged over about this many ticks
-const SHORT_LOAD = 0.92; // busy share from which time is short: about 0.98 beside wide maps, bursts without them
 
 /** @type {Record<string, RoomPosition>} */
 const spots = {};
@@ -41,31 +37,6 @@ function workingSpawns(room) {
   const main = mainSpawn(room);
   const on = over ? spawns.filter((s) => s.isActive()) : spawns;
   return [...on].sort((a, b) => Number(b === main) - Number(a === main));
-}
-
-// Keeps the share of the time in which the first spawn has been busy lately, in Memory.homes, also while it is the only
-// one: the planner places the second by it. Once per tick (spawning.js).
-/** @param {Room} room */
-function trackLoad(room) {
-  const [first] = workingSpawns(room);
-  const home = Memory.homes && Memory.homes[room.name];
-  if (!first || !home || !(room.controller.level >= SHORT_LEVEL)) return;
-  home.load = (home.load || 0) + ((first.spawning ? 1 : 0) - (home.load || 0)) / LOAD_TICKS;
-}
-
-// Whether the first spawn has been busy nearly all of the time lately: then it delays orders, and another one pays.
-/** @param {Room} room */
-function shortOfTime(room) {
-  const home = Memory.homes && Memory.homes[room.name];
-  return Boolean(home) && home.load > SHORT_LOAD;
-}
-
-// The spawns that may order now: all that are on while time is short, else only the first. The creeps of another one
-// cost more than they bring then.
-/** @param {Room} room */
-function orderingSpawns(room) {
-  const spawns = workingSpawns(room);
-  return spawns.length < 2 || shortOfTime(room) ? spawns : spawns.slice(0, 1);
 }
 
 // One MOVE per CARRY keeps a full hauler at one tile per tick without roads.
@@ -254,5 +225,4 @@ function controllerPile(room) {
 module.exports = {
   MINER_WORK, repeat, haulerBody, carryNeeded, dropSpot, dropRing, rearPlaces, controllerContainer, sourceContainer, sourceSite,
   openAround, pilesBeside, controllerPile, mainSpawn, workingSpawns,
-  trackLoad, shortOfTime, orderingSpawns,
 };

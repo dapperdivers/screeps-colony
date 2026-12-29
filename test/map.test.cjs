@@ -1,10 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const os = require('os');
 const { createHash } = require('crypto');
 const { EventEmitter } = require('events');
 const { HOME, generateMap } = require('../sim/map.cjs');
 const { addContest, addLapse, lapseLeft, rivalTakes } = require('../sim/world.cjs');
-const { seeds, main, RAID_TICKS } = require('../sim/bench.cjs');
+const { seeds, main, LIMIT_MS, RAID_TICKS } = require('../sim/bench.cjs');
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => String(i + 1));
 const NEIGHBORS = { W0N2: [0, -1], E0N1: [1, 0], W0N0: [0, 1], W1N1: [-1, 0] };
@@ -237,8 +238,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn), 1);
-  // The long run comes first, then the runs with GCL, the wide map 1 and the rich map, then the maps, the market, three poor ones, the same three reserved, the contest and the rich map, poor map 1 with GCL, the wide map 1 from level 7, three wide ones, five levels on map 1, one more with a stock, the cores and the raids.
-  assert.deepEqual(started, ['1', '1', '20261228', 'bad', 'good', '1', '1', '2', '3', '1', '2', '3', '1', '20261228', '1', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', '1', 'bad', 'good']);
+  // The long run comes first, then the runs with GCL, the wide map 1, then the maps, three poor ones, two of them reserved, the contest and the rich map, poor map 1 with GCL, the raids, the market, four levels on map 1, the stock, the cores, the wide map 1 from level 7 and two wide ones.
+  assert.deepEqual(started, ['1', '1', '20261228', '1', 'bad', 'good', '1', '2', '3', '1', '3', '1', '20261228', '1', 'bad', 'good', '1', '1', '1', '1', '1', '1', '1', '1', '2', '3']);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -257,7 +258,7 @@ test('a reserved poor run has its own heading, and says so when it crashes', asy
   };
   assert.equal(await main(100, ['1'], fakeSpawn), 1);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.ok(printed.includes('map 2 poor reserved\nRESULT {"seed":"2","poor":true,"reserved":true,"ticks":100,"pass":false,"crashed":true}\n'));
+  assert.ok(printed.includes('map 3 poor reserved\nRESULT {"seed":"3","poor":true,"reserved":true,"ticks":100,"pass":false,"crashed":true}\n'));
 });
 
 test('a level run that crashes says which level it was', async (t) => {
@@ -265,14 +266,14 @@ test('a level run that crashes says which level it was', async (t) => {
   const fakeSpawn = (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
-      if (!args.includes('6')) child.stdout.emit('data', 'RESULT {"pass":true}\n');
+      if (!args.includes('5')) child.stdout.emit('data', 'RESULT {"pass":true}\n');
       child.emit('close', 0);
     });
     return child;
   };
   assert.equal(await main(100, ['1'], fakeSpawn), 1);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.ok(printed.includes('map 1 level 6\nRESULT {"seed":"1","level":6,"ticks":5000,"pass":false,"crashed":true}\n'));
+  assert.ok(printed.includes('map 1 level 5\nRESULT {"seed":"1","level":5,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
 test('a wide run has its own heading, and says it was wide when it crashes', async (t) => {
@@ -335,7 +336,7 @@ test('the run with a market has its own heading, and says so when it crashes', a
   assert.ok(printed.includes('map 1 level 6 market\nRESULT {"seed":"1","level":6,"market":true,"prices":{"GH":9.15},"book":1000,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
-test('the bench runs the long runs first and the raid on every map last, at a fixed length', async (t) => {
+test('the bench runs the long runs first, then the raid on every map at a fixed length, and the wide maps 2 and 3 last', async (t) => {
   t.mock.method(process.stdout, 'write', () => true);
   const runs = [];
   const fakeSpawn = (cmd, args) => {
@@ -350,27 +351,128 @@ test('the bench runs the long runs first and the raid on every map last, at a fi
 
   assert.equal(RAID_TICKS, 2000);
   assert.equal(await main(20000, ['1', '2'], fakeSpawn), 0);
-  assert.equal(runs.length, 28);
-  assert.deepEqual(runs[2], ['20000', '--map', '20261228', '--level', '4', '--gcl', '2']);
-  assert.deepEqual(runs[13], ['20000', '--map', '20261228']);
-  assert.deepEqual(runs[14], ['8000', '--map', '1', '--level', '4', '--poor', '--gcl', '2']);
-  // The long line: map 1 from level 1, three times as long, without --gcl. It takes longest, so it starts first.
-  assert.deepEqual(runs[0], ['60000', '--map', '1']);
-  // Of the runs as long as asked for, the one with GCL on the wide map 1 from level 4 takes longest.
-  assert.deepEqual(runs[1], ['20000', '--map', '1', '--level', '4', '--wide', '--gcl', '2']);
-  assert.equal(runs.filter((args) => args.includes('--gcl')).length, 3);
-  assert.deepEqual(runs.slice(3, 5), [['20000', '--map', '1'], ['20000', '--map', '2']]);
-  assert.deepEqual(runs.slice(9, 12), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor', '--reserved']));
-  assert.deepEqual(runs[12], ['20000', '--map', '1', '--poor', '--contest', '6700']);
-  // The poor and wide maps are the fixed seeds, whatever maps the other runs got.
-  assert.deepEqual(runs.slice(6, 9), ['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']));
-  assert.deepEqual(runs[15], ['5000', '--map', '1', '--level', '7', '--wide']);
-  assert.deepEqual(runs.slice(16, 19), ['1', '2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']));
-  assert.deepEqual(runs.slice(19, 24), ['4', '5', '6', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]));
-  assert.deepEqual(runs[24], ['5000', '--map', '1', '--level', '6', '--stock', 'GH']);
-  assert.deepEqual(runs[5], ['5000', '--map', '1', '--level', '6', '--market', 'GH=9.15', '--book', '1000']);
-  assert.deepEqual(runs[25], ['5000', '--map', '1', '--level', '4', '--cores', '500']);
-  assert.deepEqual(runs.slice(26), [['2000', '--map', '1', '--scenario', 'raid'], ['2000', '--map', '2', '--scenario', 'raid']]);
+  assert.deepEqual(runs, [
+    // The long line: map 1 from level 1, three times as long, without --gcl. It takes longest, so it starts first.
+    ['60000', '--map', '1'],
+    ['20000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
+    ['20000', '--map', '20261228', '--level', '4', '--gcl', '2'],
+    ['20000', '--map', '1', '--level', '4', '--wide'],
+    // Map 1 from level 1 is read off the long line.
+    ['20000', '--map', '2'],
+    // The poor and wide maps are the fixed seeds, whatever maps the other runs got.
+    ...['1', '2', '3'].map((seed) => ['20000', '--map', seed, '--poor']),
+    ...['1', '3'].map((seed) => ['20000', '--map', seed, '--poor', '--reserved']),
+    ['20000', '--map', '1', '--poor', '--contest', '6700'],
+    ['20000', '--map', '20261228'],
+    ['8000', '--map', '1', '--level', '4', '--poor', '--gcl', '2'],
+    ...['1', '2'].map((seed) => ['2000', '--map', seed, '--scenario', 'raid']),
+    ['5000', '--map', '1', '--level', '6', '--market', 'GH=9.15', '--book', '1000'],
+    ...['4', '5', '7', '8'].map((level) => ['5000', '--map', '1', '--level', level]),
+    ['5000', '--map', '1', '--level', '6', '--stock', 'GH'],
+    ['5000', '--map', '1', '--level', '4', '--cores', '500'],
+    ['5000', '--map', '1', '--level', '7', '--wide'],
+    ...['2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']),
+  ]);
+});
+
+// A simulator that ends at once, with `line(args)` as its output, or, for `hangs(args)`, only when it is killed: by
+// `dies`, after printing `partial`.
+function fakeSim({ line = () => 'RESULT {"pass":true}\n', hangs = () => false, partial = () => '', dies = 'SIGTERM' } = {}) {
+  const sims = [];
+  const start = (cmd, args) => {
+    const sim = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), args: args.slice(1), signals: [] });
+    sim.kill = (signal) => {
+      sim.signals.push(signal);
+      if (signal === dies) setImmediate(() => sim.emit('close', null));
+      return true;
+    };
+    sims.push(sim);
+    setImmediate(() => {
+      if (hangs(sim.args)) return sim.stdout.emit('data', partial(sim.args));
+      sim.stdout.emit('data', line(sim.args));
+      sim.emit('close', 0);
+    });
+    return sim;
+  };
+  return { sims, start };
+}
+
+const resultsOf = (write) => {
+  const lines = write.mock.calls.map((c) => String(c.arguments[0])).join('').split('\n');
+  return lines.filter((l) => l.startsWith('RESULT ')).map((l) => JSON.parse(l.slice(7)));
+};
+
+test('past the limit no run starts, the running ones are stopped, and every planned run has one RESULT line', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 3);
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  // The long run has printed its RESULT, the next half of one, the third nothing.
+  const partial = (args) => (args[0] === '60000' ? 'RESULT {"seed":"1","pass":true,"energyAt":[5,7]}\n' : args.includes('--wide') ? 'tick 250: {}\nRESULT {"se' : '');
+  const { sims, start } = fakeSim({ hangs: () => true, partial });
+
+  assert.equal(await main(20000, ['1', '2'], start, 20, 10000), 1);
+  assert.equal(sims.length, 3);
+  assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
+  const results = resultsOf(write);
+  // 25 runs and the line read off the long one.
+  assert.equal(results.length, 26);
+  assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
+  assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
+  assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
+  assert.ok(results.some((r) => r.seed === '3' && r.wide && r.level === 4 && r.ticks === 5000));
+});
+
+test('a long run that never ends gives a timedOut fromLong line without a score, and what is still there gets SIGKILL', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 2);
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  const { sims, start } = fakeSim({ hangs: (args) => args[0] === '60000', dies: 'SIGKILL' });
+
+  assert.equal(await main(20000, ['1'], start, 200, 20), 1);
+  assert.deepEqual(sims[0].signals, ['SIGTERM', 'SIGKILL']);
+  assert.ok(sims.slice(1).every((sim) => sim.signals.length === 0));
+  assert.deepEqual(resultsOf(write).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, timedOut: true });
+});
+
+test('the limit is 50 minutes, and its timer does not outlast the runs', async (t) => {
+  assert.equal(LIMIT_MS, 50 * 60 * 1000);
+  t.mock.method(process.stdout, 'write', () => true);
+  const set = t.mock.method(global, 'setTimeout');
+  const cleared = t.mock.method(global, 'clearTimeout');
+  const { sims, start } = fakeSim();
+  assert.equal(await main(100, ['1'], start), 0);
+  assert.ok(sims.every((sim) => sim.signals.length === 0));
+  const call = set.mock.calls.find((c) => c.arguments[1] === LIMIT_MS);
+  assert.ok(cleared.mock.calls.some((c) => c.arguments[0] === call.result));
+});
+
+test('the map 1 line has the score and level of the long run at those ticks', async (t) => {
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  const long = { seed: '1', pass: true, rcl: 6, energyAt: [11, 22, 33], levelAt: { 2: 200, 3: 900, 4: 20000, 5: 20010 }, roomsAt: { W1N0: 30000 } };
+  const { sims, start } = fakeSim({ line: (args) => `RESULT ${JSON.stringify(args[0] === '60000' ? long : { pass: true })}\n` });
+
+  assert.equal(await main(20000, ['1'], start), 0);
+  assert.ok(!sims.some((sim) => sim.args.join(' ') === '20000 --map 1'));
+  const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.ok(printed.includes('map 1\nRESULT {"seed":"1","ticks":20000,"fromLong":true,"controllerEnergy":22,"rcl":4,"levelAt":{"2":200,"3":900,"4":20000},"pass":true}\n'));
+});
+
+test('the map 1 line is a crashed line when the long run crashed', async (t) => {
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  const { start } = fakeSim({ line: (args) => (args[0] === '60000' ? '' : 'RESULT {"pass":true}\n') });
+
+  assert.equal(await main(20000, ['1'], start), 1);
+  assert.deepEqual(resultsOf(write).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, crashed: true });
+});
+
+test('map 1 is played when the long run can have no energyAt entry for its ticks', async (t) => {
+  t.mock.method(process.stdout, 'write', () => true);
+  // Not a whole 10,000, or a long run too short for a curve.
+  for (const ticks of [15000, 100]) {
+    const { sims, start } = fakeSim();
+    assert.equal(await main(ticks, ['1'], start), 0);
+    assert.equal(sims.filter((sim) => sim.args.join(' ') === `${ticks} --map 1`).length, 1);
+    // The wide map 1 line plays as many.
+    assert.ok(sims.some((sim) => sim.args.join(' ') === `${ticks} --map 1 --level 4 --wide`));
+  }
 });
 
 test('the long line has its own heading and mark, three times the ticks, also when it crashes', async (t) => {
@@ -445,9 +547,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn), 1);
-  assert.equal(finished, 30);
+  assert.equal(finished, 27);
   const printed = write.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?)?\n/g).length, 30);
+  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?)?\n/g).length, 28); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 

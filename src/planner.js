@@ -143,9 +143,8 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
 
 // A missing spawn comes first, then the tower, so that it gets the best tile left and is never kept waiting by extensions.
 const STRUCTURES = [STRUCTURE_SPAWN, STRUCTURE_TOWER, STRUCTURE_EXTENSION];
-// From level 7 one spawn is busy nearly all the time beside wide maps: the second is placed once it has been
-// (economy.shortOfTime, the busy rule of #195), and stays when the load falls. Without wide maps it would cost 15,000
-// and hardly order. Level 8 allows a third, which did not pay.
+// A second one from level 7, once time is short (remote.shortOfTime): the home mines rooms behind its neighbors. It stays
+// when that ends. Level 8 allows a third, which did not pay.
 const MOST_SPAWNS = 2;
 // What boosted upgraders need, in this order: the terminal is what the lab is filled from.
 const INDUSTRY = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB];
@@ -176,7 +175,7 @@ const POOR_EXTENSIONS = 7;
 /** @param {string} type @param {Room} room */
 function limit(type, room) {
   const { level } = room.controller;
-  if (type === STRUCTURE_SPAWN) return economy.shortOfTime(room) ? Math.min(MOST_SPAWNS, CONTROLLER_STRUCTURES[type][level]) : 1;
+  if (type === STRUCTURE_SPAWN) return remote.shortOfTime(room) ? Math.min(MOST_SPAWNS, CONTROLLER_STRUCTURES[type][level]) : 1;
   // The extractor only when our mineral is to be sold: without that it is 5,000 energy for nothing.
   if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;

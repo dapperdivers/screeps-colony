@@ -353,4 +353,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10 } = {}
   };
 }
 
-module.exports = { addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchFighters, watchGrowth, watchHeld, watchReasons, watchRemote, watchSpawn };
+module.exports = { CURVE_EVERY, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchFighters, watchGrowth, watchHeld, watchReasons, watchRemote, watchSpawn };
