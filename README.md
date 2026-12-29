@@ -331,12 +331,13 @@ starts of each side are apart (not paired: a start number means nothing across t
 `yes` when the change, up or down, is more than twice as large. Both are `-` with one start, or when a map has no scores.
 The raid is played once.
 
-`main` is played once for all variants with the same base and settings. `push` adds `"alone": true` to the variant's
+From two starts on, `main` is played once for all variants with the same base and settings (with one start a job is not
+much shorter alone, so both sides play in it as before). `push` adds `"alone": true` to the variant's
 `lab.json`, so that only the variant is played, and pushes `main` to `lab/main/<base>-<hash of the settings and of sim/,
 tools/ and the package files>` unless that is there already. `main` is played with the variant's `sim/`, and the table
 joins the two. While `main`'s run is missing, under way or failed, the table shows `-` for `main`, `change`, `error`,
-`clear`, `healthy` and `better`, and says why. A duel always plays both sides. `"alone": false` in `lab.json` plays both
-in one job, as before.
+`clear`, `healthy` and `better`, and says why. A duel always plays both sides. `"alone"` in `lab.json` wins over that rule:
+`true` shares `main` with one start too, `false` plays both sides in one job.
 
 `--wait` waits up to 60 minutes from when the first map job of an unfinished variant (or of its `main`) starts, and three
 hours in all, the queue included; run it again to go on. It and `push` say how many jobs of the repository are running

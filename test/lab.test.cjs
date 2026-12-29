@@ -276,6 +276,9 @@ test('another base, level, wide, list of starts or simulator gets its own branch
 test('a duel never plays alone, and lab.json wins over the rule', () => {
   assert.equal(playsAlone({ scenario: 'duel', bot: 'hivemind' }), false);
   assert.equal(playsAlone({ starts: [0, 3, 7] }), true);
+  // With one start a job is not much shorter alone, and main would cost three more.
+  assert.equal(playsAlone({}), false);
+  assert.equal(playsAlone({ starts: [3] }), false);
   assert.equal(playsAlone({ starts: [0, 3, 7], alone: false }), false);
   assert.equal(playsAlone({ alone: true }), true);
 });

@@ -26,8 +26,9 @@ const POLL_MS = 20 * 1000;
 const COUNT_MS = 5 * 60 * 1000;
 // How long `clean` waits for the old runs to be cancelled before it deletes the branches anyway.
 const CANCEL_MS = 2 * 60 * 1000;
-// `push` adds "alone" from this many starts on.
-const ALONE_FROM_STARTS = 1;
+// `push` adds "alone" from this many starts on. With one start a job has only two long runs for its four places, and
+// playing the variant alone did not make it a third shorter (#203), which is what main's own three jobs would cost.
+const ALONE_FROM_STARTS = 2;
 // What main is played with comes from the variant, so that both sides have the same simulator.
 const SIM_PATHS = ['sim', 'tools', 'package.json', 'package-lock.json', '.nvmrc'];
 const STOPPED = { ticks: 0, stopped: true }; // the Plan step refuses ticks below 100

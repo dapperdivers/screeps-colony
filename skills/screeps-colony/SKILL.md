@@ -114,9 +114,9 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   raid on each map. `better: yes` means it would pass Deploy's check.
 - Variants run side by side, but we share 20 runners: push the ideas you need, and `stop <name>` one that nobody needs any
   more (`clean` stops what still runs, too).
-- `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings share; the variant is
-  played alone (`"alone": true`, added by `push`; `false` plays both in one job). The table shows no change until `main`'s
-  run has finished. Duels play both sides.
+- From two starts on, `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings
+  share; the variant is played alone (`"alone": true`, added by `push`; `false` plays both in one job). The table shows no
+  change until `main`'s run has finished. With one start, and in duels, a job plays both sides.
 - For a quick look, commit a `lab.json` on the variant: `{ "ticks": 5000, "maps": [1] }`. Leave it out of the pull
   request: CI fails a pull request that has one. `"level": 5` starts both sides at that level, and `"wide": true` plays
   the wide maps. `"poor": true` plays the poor maps. `"gcl": 2` allows a second room. The raid ignores all four, and its energy is the `raid energy` column.
