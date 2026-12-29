@@ -134,7 +134,7 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   | normal, 0201301 and 1cb9eab | 1.2%, 2.6% | |
 
   So a gain has to be about 0.7% on the normal maps to be `clear`, and about 2.3% on the poor maps.
-  A job of one map takes 4 to 8 minutes with one start and 9 to 17 with three. With two rooms (`"level": 4, "gcl": 2`)
+  A job of one map takes 4 to 8 minutes with one start, and with three 6 to 10 alone (#203) or 9 to 17 playing both sides. With two rooms (`"level": 4, "gcl": 2`)
   three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
   may also queue for a runner.
   Run `--wait` in the background: it waits up to 60 minutes from the first map job's start and three hours in all, longer

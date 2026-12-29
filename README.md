@@ -303,7 +303,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts` and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
