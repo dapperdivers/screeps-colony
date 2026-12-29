@@ -737,9 +737,9 @@ test('against a melee invader with a shooter one fighter of each kind goes, one 
 test('a fighter that has lost its weapons does not hold up the next one', () => {
   world();
   meet([invader()]);
-  const broken = add('fighter', { body: [{ type: 'attack', hits: 0 }, { type: 'move', hits: 50 }] });
+  const broken = add('fighter', { body: body(['attack', 6], ['move', 6]).map((p) => ({ type: p.type, hits: p.type === 'attack' ? 0 : 50 })) });
   assert.equal(next(800).role, 'fighter');
-  broken.body[0].hits = 1;
+  broken.body.find((p) => p.type === 'attack').hits = 1;
   assert.equal(next(800), null);
 });
 
@@ -2204,6 +2204,11 @@ test('the two homes do not order the same hauler, whichever runs first', () => {
   assert.equal(remote.nextCreep(remote.survey(rooms.grown), 800), null);
 });
 
+// The raider of the pair on map 2 (#178): 600 hits, 20 damage, and 36 healing with the healer beside it.
+const tough = (over = {}) => ({ ...foreign('move', 'ranged_attack', 'ranged_attack', 'heal', 'move', 'move'), ticksToLive: 1000, ...over });
+const medic = () => ({ ...foreign('heal', 'heal', 'move', 'move'), id: 'medic' });
+const fighterOf = (over = {}) => add('fighter', { name: `f${Object.keys(creeps).length}`, body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]), ...over });
+
 test('a raider with a broken weapon keeps the room closed and the count', () => {
   world();
   meet([raider()], hitBy('foe'));
@@ -2234,4 +2239,127 @@ test('a melee raider with a broken ATTACK keeps the count, and one that never hu
   world();
   meet([broken]);
   assert.equal(rooms.EAST.hostile, undefined);
+});
+
+// A room with the pair of map 2 in it, which has hurt us.
+function beset(over) {
+  world();
+  meet([tough(over), medic()], hitBy('foe'));
+}
+function order(capacity = 800) {
+  const next_ = next(capacity);
+  remote.ordered('HOME', next_);
+  return next_;
+}
+
+test('a pair is ordered only when one can\'t win and two can, and counts as one try', () => {
+  beset();
+  assert.equal(next(799), null);
+  const first = order();
+  assert.deepEqual([first.role, first.pair, first.second], ['fighter', Game.time, undefined]);
+  assert.equal(first.body.filter((p) => p === 'tough').length, 10);
+  const one = fighterOf({ spawning: true });
+  one.memory.pair = first.pair;
+  Game.time += 60;
+  meet([tough(), medic()]);
+  const second = order();
+  assert.deepEqual([second.pair, second.second, second.body], [first.pair, true, first.body]);
+  assert.equal(rooms.EAST.fighters, 1);
+  fighterOf().memory = { ...one.memory, second: true };
+  assert.equal(next(800), null);
+  // One alone wins: no pair. Two can't: none either.
+  world();
+  meet([tough()], hitBy('foe'));
+  assert.equal(next(800).pair, undefined);
+  world();
+  meet([tough(), medic(), { ...medic(), id: 'm2' }, { ...medic(), id: 'm3' }], hitBy('foe'));
+  assert.equal(next(800), null);
+});
+
+const npc = (creep) => ({ ...creep, owner: { username: 'Invader' } });
+
+test('a pair goes against invaders too, when the room brings more than it costs', () => {
+  world();
+  meet([npc(tough()), npc(medic())]);
+  assert.equal(next(799), null);
+  assert.ok(next(800).pair);
+  world();
+  meet([npc(tough({ ticksToLive: 300 })), npc(medic())]);
+  assert.equal(next(800), null);
+});
+
+test('no pair for a player that hurt nobody, a room that brings less than it costs, or after 300 ticks', () => {
+  world();
+  meet([tough(), medic()]);
+  assert.equal(next(800), null);
+  beset({ ticksToLive: 300 }); // 1,500 energy of a source in that time
+  assert.equal(next(800), null);
+  beset();
+  const { pair } = order();
+  fighterOf().memory.pair = pair;
+  Game.time += 300;
+  meet([tough(), medic()]);
+  assert.equal(next(800), null);
+});
+
+test('a pair of the other weapon and a lone fighter that would lose hold up no pair', () => {
+  beset();
+  add('fighter', { memory: { role: 'fighter', home: 'HOME', room: 'EAST', pair: 1 } }); // ATTACK: it has won its fight
+  assert.ok(next(800).pair);
+  world();
+  meet([tough(), medic()], hitBy('foe'));
+  fighterOf(); // alone it loses
+  assert.ok(next(800).pair);
+  fighterOf({ memory: { role: 'fighter', home: 'HOME', room: 'EAST', pair: 2 } });
+  assert.equal(next(800), null);
+});
+
+// Runs a fighter of a pair in `at`, and says what it did.
+function step(creep, at, hostiles = []) {
+  const did = [];
+  Object.assign(creep, {
+    room: { name: at, find: (_, { filter }) => hostiles.filter(filter) },
+    pos: { findClosestByRange: (_, { filter }) => hostiles.filter(filter)[0] || null, inRangeTo: () => true },
+    rangedAttack: (c) => did.push(`shoot ${c.id}`),
+    moveTo: (to) => did.push(to.id ? `follow ${to.id}` : `to ${to.roomName} ${to.x}`),
+  });
+  remote.act(creep);
+  return did;
+}
+
+const spawnRoom = (did) => ({
+  find: (what) => (what === 'spawns' ? [{ pos: { x: 20, y: 20, roomName: 'HOME' }, recycleCreep: () => (did.push('recycle'), 0) }] : []),
+});
+
+test('the first of a pair waits for the second, then both shoot at the same creep, and the survivor goes home', () => {
+  beset();
+  const one = fighterOf({ memory: { role: 'fighter', home: 'HOME', room: 'EAST', pair: Game.time, wait: { x: 17, y: 17 } } });
+  assert.deepEqual(step(one, 'HOME'), ['to HOME 17']);
+  const two = fighterOf({ memory: { ...one.memory, second: true }, spawning: true });
+  assert.deepEqual(step(one, 'HOME'), ['to HOME 17']);
+  two.spawning = false;
+  assert.deepEqual(step(one, 'HOME'), ['to EAST 25']);
+  assert.deepEqual(step(two, 'HOME'), ['to EAST 25']);
+  const other = { ...tough(), id: 'other' };
+  assert.deepEqual(step(one, 'EAST', [other, tough()]), ['shoot foe']);
+  delete creeps[Object.keys(creeps).find((name) => creeps[name] === two)];
+  assert.deepEqual(step(one, 'EAST', [tough()]), ['to HOME 25']);
+  assert.equal(one.memory.off, true);
+});
+
+test('without a second one for 300 ticks the first is recycled, unless there is something it beats', () => {
+  beset();
+  const memory = { role: 'fighter', home: 'HOME', room: 'EAST', pair: Game.time, wait: { x: 17, y: 17 } };
+  const one = fighterOf({ memory: { ...memory } });
+  const did = [];
+  Game.rooms.HOME = spawnRoom(did);
+  Game.time += 299;
+  assert.deepEqual(step(one, 'HOME'), ['to HOME 17']);
+  Game.time += 1;
+  step(one, 'HOME');
+  assert.deepEqual(did, ['recycle']);
+  const two = fighterOf({ memory: { ...memory, pair: memory.pair } });
+  delete creeps[Object.keys(creeps).find((name) => creeps[name] === one)];
+  rooms.EAST.threat = { id: 'foe', hurt: true, shooter: { hits: 400, damage: 10, heal: 12 } };
+  assert.deepEqual(step(two, 'HOME'), ['to EAST 25']);
 });

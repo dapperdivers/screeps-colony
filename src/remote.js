@@ -607,8 +607,9 @@ function survey(room) {
   const scout = [];
   /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, waiting: number, allowed: boolean }[]} */
   const reservations = [];
-  /** @type {{ room: string, body: BodyPartConstant[] }[]} */
+  /** @type {{ room: string, body: BodyPartConstant[], pair?: number, second?: boolean }[]} */
   const fights = [];
+  const paired = creeps.filter((c) => c.memory.pair && !c.memory.off);
   /** @type {{ room: string, body: BodyPartConstant[] }[]} */
   const cores = [];
   /** @type {string[]} */
@@ -625,15 +626,10 @@ function survey(room) {
     const theirs = ceded(room.name, name);
     const kept = keeps(room.name, name);
     // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
-    if (
-      kept &&
-      Game.time <= record.hostile + FIGHT_TICKS &&
-      !record.taken &&
-      Object.values(record.sources).some((s) => s.distance) &&
-      !creeps.some((c) => c.memory.role === 'fighter' && record.threat && fighter.suits(c, record.threat))
-    ) {
-      const body = fighter.wanted(record, room.energyCapacityAvailable);
-      if (body) fights.push({ room: name, body });
+    if (kept && Game.time <= record.hostile + FIGHT_TICKS && !record.taken && Object.values(record.sources).some((s) => s.distance)) {
+      const fight = fightFor(room, name, record, creeps, paired);
+      // The second of a pair goes before any other fighter.
+      if (fight) fights[fight.second ? 'unshift' : 'push'](fight);
     }
     if (kept && Object.values(record.sources || {}).some((s) => s.distance)) {
       const body = attacker.wanted(rooms, name, creeps, room.energyCapacityAvailable);
@@ -704,6 +700,40 @@ function survey(room) {
     reservations,
     far,
   };
+}
+
+// The fighter to order for a room with a threat, or nothing. One body if any wins alone; else two, if the room brings more
+// than the fighters cost while the enemy lives. One pair at a time for each kind of weapon, in all rooms.
+/**
+ * @param {Room} room the home
+ * @param {string} name
+ * @param {any} record
+ * @param {Creep[]} creeps those of the home
+ * @param {Creep[]} paired those of them that belong to a pair
+ */
+function fightFor(room, name, record, creeps, paired) {
+  const { threat } = record;
+  if (!threat) return null;
+  const capacity = room.energyCapacityAvailable;
+  // A pair that has won, or that can't fight this kind of enemy, holds up no other.
+  const suited = paired.filter((c) => fighter.suits(c, threat));
+  const [first] = suited;
+  if (suited.length === 1 && first.memory.room === name && !first.memory.left && !first.memory.second && first.memory.pair === record.pair) {
+    const plan = fighter.pairPlan(record, capacity, true);
+    return plan && plan.count === 2 && Game.time < record.pair + fighter.PAIR_WAIT ? { room: name, body: plan.body, pair: record.pair, second: true } : null;
+  }
+  // A lone one that would lose is no help.
+  const there = (c) =>
+    c.memory.role === 'fighter' && fighter.suits(c, threat) && ((c.memory.pair && !c.memory.off) || fighter.beats(c, threat, true));
+  if (creeps.some(there)) return null;
+  const alone = fighter.wanted(record, capacity);
+  if (alone) return { room: name, body: alone };
+  const plan = fighter.pairPlan(record, capacity);
+  if (!plan) return null;
+  const sources = Object.values(record.sources).filter((s) => s.distance).length;
+  const brings = sources * (record.reserved > Game.time ? RESERVED_PER_TICK : ENERGY_PER_TICK) * (threat.until - Game.time);
+  if (brings <= plan.cost) return null;
+  return plan.count === 2 ? { room: name, body: plan.body, pair: Game.time } : { room: name, body: plan.body };
 }
 
 // Whether to send a reserver into a room at all: not after too many that never arrived, and not if it doesn't pay.
@@ -890,7 +920,7 @@ function holding(body, capacity, most) {
 // Called when a creep has been ordered.
 /**
  * @param {string} home
- * @param {{ role: string, room: string }} next
+ * @param {{ role: string, room: string, pair?: number, second?: boolean }} next
  */
 function ordered(home, next) {
   const record = roomsOf(home)[next.room];
@@ -898,7 +928,11 @@ function ordered(home, next) {
     record.scouts++;
     record.scoutAt = Game.time;
   }
-  if (next.role === 'fighter') record.fighters = (record.fighters || 0) + 1;
+  // A pair is one try.
+  if (next.role === 'fighter' && !next.second) {
+    record.fighters = (record.fighters || 0) + 1;
+    if (next.pair) record.pair = next.pair;
+  }
   if (next.role === 'attacker') attacker.ordered(record);
   if (next.role === 'reserver') {
     record.reservers = (record.reservers || 0) + 1;

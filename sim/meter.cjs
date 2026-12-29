@@ -215,7 +215,7 @@ function whyNone(rooms, record, { fighter, game }, capacity, time, homes = []) {
   if (threat === undefined) return 'notSeen';
   game.time = time;
   const fresh = { threat, fighters: 0 };
-  if (!threat || (!fighter.wanted(fresh, capacity) && !fighter.pairBody?.(fresh, capacity))) return 'noBody';
+  if (!threat || (!fighter.wanted(fresh, capacity) && !fighter.pairPlan?.(fresh, capacity))) return 'noBody';
   if ((record.fighters || 0) >= MAX_FIGHTERS && !(time >= record.foughtAt + RETRY_TICKS)) return 'usedUp';
   return time > record.hostile + FIGHT_TICKS ? 'notSeen' : 'notOrdered';
 }

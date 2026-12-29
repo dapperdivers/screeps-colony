@@ -2,8 +2,10 @@
 // closed for the rest of their life. remote.js orders it and calls it.
 // One with ATTACK comes first and kills the melee invader: with the same energy RANGED_ATTACK loses to a boosted one. An
 // invader that only shoots runs from everything closer than 3 tiles, so nobody catches it. But it stands still at 3, where
-// one with RANGED_ATTACK beats it. So a pair takes one of each, one after the other.
+// one with RANGED_ATTACK beats it. So against both kinds one of each goes, one after the other.
+// Against an enemy that no fighter beats alone, two of the same kind go together: a pair.
 const { armed } = require('defense');
+const economy = require('economy');
 
 const INVADER = 'Invader'; // the game's own creeps. A player's creep is only fought after it has hurt one of ours.
 const PAIR = 130; // energy for one ATTACK and the MOVE that carries it
@@ -18,6 +20,7 @@ const MARGIN = 1.5; // how many times longer than its enemies a fighter must las
 const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy before the room is left to the scouts
 const MAX_ENEMIES = 2; // armed creeps in a room it goes to
 const SHOOTING_RANGE = 3;
+const PAIR_WAIT = 300; // ticks the first of a pair waits for the second before it is on its own
 
 // Whether a player's creep that hurt us has only broken its weapon for now: its HEAL still works, so it mends itself and
 // is back a few ticks later.
@@ -113,9 +116,13 @@ function assess(room, hostiles, record) {
   const hurt = fighting.every((c) => c.owner.username === INVADER || c.id in kept);
   const all = fighting.reduce((n, c) => n + damage(c), 0);
   const heal = healing(whole);
+  // A player's creep alone, or the game's own, may be worth a pair, while it lives long enough.
+  const npc = fighting.every((c) => c.owner.username === INVADER);
+  const pairable = fighting.length > 0 && hurt && (npc || fighting.length === 1);
   return {
     id: first.id,
     hurt,
+    ...(pairable && { until: Game.time + first.ticksToLive }),
     ...(melee[0] && { melee: { hits: Math.ceil(toughness(melee[0])), damage: all, heal } }),
     ...(shooter && { shooter: { hits: Math.ceil(toughness(shooter)), damage: damage(shooter), heal } }),
   };
@@ -149,17 +156,18 @@ function wins(enemy, power, size) {
   return net > 0 && (size * 100) / enemy.damage >= (MARGIN * enemy.hits) / net;
 }
 
-// The body against a melee enemy, or null if none we can pay for clearly wins.
+// The body against a melee enemy, or null if none we can pay for clearly wins. `count` fighters shoot at it together, and
+// it has to fall while the first of them still stands: their damage adds up, their hits don't.
 /**
  * @param {{ hits: number, damage: number, heal: number }} enemy
  * @param {number} capacity
  * @returns {BodyPartConstant[] | null}
  */
-function meleeBody(enemy, capacity) {
+function meleeBody(enemy, capacity, count = 1) {
   const most = Math.min(Math.floor(capacity / PAIR), MAX_CREEP_SIZE / 2);
   for (let pairs = Math.min(most, PAIRS); pairs > 0 && pairs <= most; pairs++) {
     // The parts in front break first. The last MOVE keeps it walking.
-    if (wins(enemy, pairs * ATTACK_POWER, 2 * pairs)) return [...new Array(pairs - 1).fill(MOVE), ...new Array(pairs).fill(ATTACK), MOVE];
+    if (wins(enemy, count * pairs * ATTACK_POWER, 2 * pairs)) return [...new Array(pairs - 1).fill(MOVE), ...new Array(pairs).fill(ATTACK), MOVE];
   }
   return null;
 }
@@ -170,16 +178,16 @@ function meleeBody(enemy, capacity) {
  * @param {number} capacity
  * @returns {BodyPartConstant[] | null}
  */
-function shooterBody(enemy, capacity) {
+function shooterBody(enemy, capacity, count = 1) {
   for (let pairs = 1; pairs <= SMALL_PAIRS; pairs++) {
     // One MOVE less when only that fits: it walks a plain tile in 2 ticks instead of 1.
     const moves = pairs * 200 <= capacity ? pairs : pairs - 1;
-    if (moves > 0 && pairs * 150 + moves * 50 <= capacity && wins(enemy, pairs * RANGED_ATTACK_POWER, pairs + moves)) {
+    if (moves > 0 && pairs * 150 + moves * 50 <= capacity && wins(enemy, count * pairs * RANGED_ATTACK_POWER, pairs + moves)) {
       return [...new Array(moves - 1).fill(MOVE), ...new Array(pairs).fill(RANGED_ATTACK), MOVE];
     }
   }
   const power = SHOOTER.filter((part) => part === RANGED_ATTACK).length * RANGED_ATTACK_POWER;
-  return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length) ? SHOOTER : null;
+  return capacity >= SHOOTER_COST && wins(enemy, count * power, SHOOTER.length) ? SHOOTER : null;
 }
 
 // The body to order next for a closed room, or null. Half a victory opens no room, so it must win against all of them.
@@ -193,6 +201,89 @@ function wanted({ threat, fighters = 0 }, capacity) {
   if (threat.melee) bodies.push(meleeBody(threat.melee, capacity));
   if (threat.shooter) bodies.push(shooterBody(threat.shooter, capacity));
   return bodies.every(Boolean) ? bodies[0] : null;
+}
+
+// How to fight what no single fighter beats: each stage, the melee one first, takes one fighter or two that shoot at it
+// together. Null if a stage takes more, or none takes two. `body` and `count` are of the first stage, `cost` of all.
+// `started` tells that the first of a pair is there, and counted as a try already.
+/**
+ * @param {any} record
+ * @param {number} capacity
+ * @param {boolean} [started]
+ * @returns {{ body: BodyPartConstant[], count: number, cost: number } | null}
+ */
+function pairPlan({ threat, fighters = 0 }, capacity, started = false) {
+  if (!threat || !threat.until || (!started && fighters >= MAX_FIGHTERS)) return null;
+  const stages = [];
+  for (const [bodyFor, enemy] of /** @type {const} */ ([[meleeBody, threat.melee], [shooterBody, threat.shooter]])) {
+    if (!enemy) continue;
+    const alone = bodyFor(enemy, capacity);
+    const body = alone || bodyFor(enemy, capacity, 2);
+    if (!body) return null;
+    stages.push({ body, count: alone ? 1 : 2 });
+  }
+  if (stages.every((s) => s.count === 1)) return null;
+  const cost = stages.reduce((n, s) => n + s.count * s.body.reduce((sum, part) => sum + BODYPART_COST[part], 0), 0);
+  return { ...stages[0], cost };
+}
+
+// Whether this fighter alone clearly wins against what is on record: as hurt as it is, or with `whole` as it was built.
+/**
+ * @param {Creep} creep
+ * @param {any} threat
+ * @param {boolean} [whole]
+ */
+function beats(creep, threat, whole = false) {
+  const weapon = weaponAgainst(threat);
+  const power = creep.body.filter((p) => p.type === weapon && (whole || p.hits > 0)).length * (threat.melee ? ATTACK_POWER : RANGED_ATTACK_POWER);
+  const size = whole ? creep.body.length : creep.body.reduce((n, p) => n + p.hits / 100, 0);
+  return [threat.melee, threat.shooter].filter(Boolean).every((enemy) => wins(enemy, power, size));
+}
+
+// Where the first of a pair waits: a free tile near the spawn, away from the exits, the drop spot, the sources, the
+// controller and the routes of the remote haulers.
+/** @param {Room} room */
+function parking(room) {
+  const [spawn] = room.find(FIND_MY_SPAWNS);
+  if (!spawn) return null;
+  const taken = new Set();
+  for (const record of Object.values(Memory.remote?.[room.name] || {})) {
+    for (const plan of [...Object.values(record.sources || {}), record.controller, record.way]) {
+      for (const [name, tiles] of plan?.path || []) {
+        if (name === room.name) for (let i = 0; i < tiles.length; i += 4) taken.add(tiles.slice(i, i + 4));
+      }
+    }
+  }
+  const busy = [economy.dropSpot(room), room.controller.pos, ...room.find(FIND_SOURCES).map((s) => s.pos)];
+  const terrain = room.getTerrain();
+  const digits = (n) => String(n).padStart(2, '0');
+  const free = (x, y) =>
+    x >= 3 && x <= 46 && y >= 3 && y <= 46 &&
+    terrain.get(x, y) !== TERRAIN_MASK_WALL &&
+    !taken.has(digits(x) + digits(y)) &&
+    busy.every((p) => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) > 3) &&
+    room.lookForAt(LOOK_STRUCTURES, x, y).length + room.lookForAt(LOOK_CONSTRUCTION_SITES, x, y).length === 0;
+  for (let range = 3; range <= 12; range++) {
+    for (let dx = -range; dx <= range; dx++) {
+      for (let dy = -range; dy <= range; dy++) {
+        const [x, y] = [spawn.pos.x + dx, spawn.pos.y + dy];
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === range && free(x, y)) return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+// Whether a fighter of a pair still has to wait at home for the other. Both leave once the second is spawned. Without one
+// after PAIR_WAIT ticks, or once the other is dead, it is on its own (`off`), and only fights what it beats.
+/** @param {Creep} creep */
+function waits(creep) {
+  const { memory } = creep;
+  if (!memory.pair || memory.off) return false;
+  const mate = Object.values(Game.creeps).find((c) => c.name !== creep.name && c.memory.pair === memory.pair);
+  if (!memory.left && mate && !mate.spawning) memory.left = true;
+  if (!mate && (memory.left || memory.second || Game.time >= memory.pair + PAIR_WAIT)) memory.off = true;
+  return !memory.left && !memory.off;
 }
 
 const weaponAgainst = (threat) => (threat.melee ? ATTACK : RANGED_ATTACK);
@@ -213,13 +304,25 @@ const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst
  */
 function act(creep, rooms) {
   const { memory } = creep;
+  if (waits(creep)) {
+    const home = Game.rooms[memory.home];
+    memory.wait = memory.wait || (home && parking(home));
+    if (memory.wait) creep.moveTo(new RoomPosition(memory.wait.x, memory.wait.y, memory.home), { reusePath: 20 });
+    return;
+  }
   // Not behind a neighbor with hostiles in it: that one comes first.
   const worth = ({ hostile, threat, via }) =>
-    Boolean(hostile && threat && threat.hurt && suits(creep, threat) && !rooms[via]?.hostile);
+    Boolean(hostile && threat && threat.hurt && suits(creep, threat) && !rooms[via]?.hostile && (!memory.off || beats(creep, threat)));
   // Its enemy is still here, but has lost its weapon for now, so the room counts as clear: finish it, don't go elsewhere.
   const busy = creep.room.name === memory.room && creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy }).length > 0;
   if (!busy && !worth(rooms[memory.room])) memory.room = Object.keys(rooms).find((name) => worth(rooms[name])) || memory.room;
   const record = rooms[memory.room];
+  // One whose second never came, with nothing it can beat, gives its energy back.
+  if (memory.off && !memory.left && !Object.keys(rooms).some((name) => worth(rooms[name]))) {
+    const [spawn] = Game.rooms[memory.home]?.find(FIND_MY_SPAWNS) || [];
+    if (spawn && spawn.recycleCreep(creep) !== OK) creep.moveTo(spawn);
+    return;
+  }
   const flees = record.hostile && !worth(record);
   const room = flees ? memory.home : memory.room;
   // As a scout does: from home to a room behind a neighbor by way of that one.
@@ -228,7 +331,10 @@ function act(creep, rooms) {
   // It also finishes one that has just lost its last weapon.
   const [last] = creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy });
   const melee = (c) => c.getActiveBodyparts(ATTACK) > 0;
+  // A pair shoots at the same creep: the one on record.
+  const [shared] = memory.pair && !memory.off ? creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === record.threat?.id }) : [];
   const enemy =
+    shared ||
     last ||
     creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: melee }) ||
     creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => threatens(c, record) });
@@ -246,4 +352,4 @@ function act(creep, rooms) {
   creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
 }
 
-module.exports = { act, assess, suits, threatens, wanted };
+module.exports = { act, assess, PAIR_WAIT, beats, pairPlan, suits, threatens, wanted };
