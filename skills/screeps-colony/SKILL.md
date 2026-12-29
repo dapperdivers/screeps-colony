@@ -87,6 +87,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Area | Files in `src/` |
 |---|---|
 | A home role: behavior, when to order one, body | `role.miner.js`, `role.hauler.js`, `role.upgrader.js`, `role.builder.js`, `role.harvester.js` |
+| Renewing old, loaded remote haulers at the main spawn | `renew.js` |
 | Picking up energy; delivering it | `energy.js`; `delivery.js` |
 | Which role acts; the order of spawn orders | `roles.js`; `spawning.js` |
 | Reading the room for the spawn | `survey.js` |
@@ -356,10 +357,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - `getAllOrders` copies every order: with 5,000 per resource one read took about 100 CPU, and sorting with
   `calcTransactionCost` in the comparison 450 more (#187). `src/market.js` reads one resource per tick and asks each
   room's distance once. It measures income as `energySpent` of the event log, which a boost doesn't change.
-- Renewing old, loaded remote haulers at the spawn (#206, not in `src/`; code on branch `rt/206-renew-haulers`) gains on the
-  wide maps from level 5 (+2.0%, starts 0, 3 and 7) but with two rooms (level 4, `gcl` 2: +1.2%) the lowest bucket fell
-  from 5,704 to 4,401, and poor maps 2 and 3 lost 3.8% and 1.3% (normal maps +0.3%, not clear). Next try: no renewing with a low
-  bucket, and only where the spawn is the limit. A renewing spawn isn't counted in `spawnBusy`: read `renewTicks`.
+- A spawn renews old, loaded remote haulers (#206, #212, `src/renew.js`) only with a bucket of 10,000, where the spawn is
+  the limit and with one ordering spawn. Means of starts 0, 3 and 7: wide level 5 +2.0% (clear), two rooms (level 4, `gcl`
+  2) +0.6% with a lowest bucket of 5,656, normal and poor maps exactly `main` (one start). Without those conditions two
+  rooms fell to 4,401 and poor maps lost up to 3.8%. Two spawns at level 7 (the main one renewing, the other ordering)
+  gave +1.4% (error 1.08%, not clear), so they don't renew. A renewing spawn isn't counted in `spawnBusy`: read `renewTicks`.
 
 ## Rebuilding a spawn
 

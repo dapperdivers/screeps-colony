@@ -1,6 +1,7 @@
 // Decides which creep to build next, and how big. The order is here; what a role wants is in its role.<name>.js.
 const economy = require('economy');
 const remote = require('remote');
+const renew = require('renew');
 const settle = require('settle');
 const survey = require('survey');
 const miner = require('role.miner');
@@ -34,6 +35,8 @@ function run(room) {
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
   const next = own || helping;
+  // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
+  if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
   const memory = Object.assign(
