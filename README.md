@@ -127,12 +127,13 @@ where those ticks are the first of the warm-up, and with `--gcl`, but not with `
 Every `RESULT` line has these fields, and `npm run compare` a row for each. They leave out the warm-up of `--level`.
 
 - `actionsPerTick`: actions per tick, counted as the engine does. It charges 0.2 CPU for each, so 20 actions cost 4 CPU.
-  It is the same in every run of the same code, on any machine.
+  It is the same in every run of the same code, on any machine. `movesPerTick`: how many of them are `move`.
 - `cpuMean`: the mean of `Memory.stats.cpu`, read every tenth tick. `cpuMax` is the highest of the same samples. Both
   depend on the machine and its load, so code that got slow shows here.
 - `bucketMin`: the lowest CPU bucket after any tick. It starts at 10,000. The simulator sets the bucket itself after every
   tick, the warm-up too: 20 CPU come in, and 0.2 for each of the bot's actions and 0.1 for each of its creeps go out. So it
   repeats on every machine. `lowBucketTicks`: the ticks after which it was below 5,000, where the colony holds back.
+  A run whose `bucketMin` is below 1,000 fails (`CPU bucket empty`), whatever it scores.
 - What still depends on the machine: `cpuMean`, `cpuMax`, `seconds`, and a tick that the engine cuts because its real time
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
 - `spawnBusy`: the share of ticks in which the home spawn was making a creep, 0 to 1. `spawnParts`: the body parts it
@@ -207,7 +208,10 @@ npm run compare -- origin/main --map 7           # both sides on the generated m
 ticks, and prints both results side by side. Without `--map` it plays two maps, the default room (closed, no neighbors)
 and map 1 (with neighbor rooms), and prints one table for each. It exits 1 if the working tree fails the simulator or its
 total controller energy is more than 5% below the ref on any map played, and 2 if the arguments are bad, the ref is
-unknown or the ref's run does not finish on any map. With `--json`, the top level is the default room and map 1 is in a
+unknown or the ref's run does not finish on any map. A run that a signal such as SIGSEGV ended after it wrote its result
+is played once more, after all the others, if that can be over 38 minutes after the start: only the second run's end
+counts, and the output says what happened. A signal from outside (SIGTERM, SIGINT, SIGKILL) and a duel are not played
+again, and neither is the raid that the Lab and Deploy workflows start themselves. With `--json`, the top level is the default room and map 1 is in a
 `map1` object.
 
 - `[ref]` is any commit-ish; it may come before or after the options. The default is `origin/main`.
@@ -251,8 +255,9 @@ starts of each side are apart (not paired: a start number means nothing across t
 The raid is played once. `--wait` gives up after 60 minutes.
 The `raid energy` column is the energy the raid run put into the controller, `main`'s in brackets.
 A variant is `better` when the simulator and the raid pass on every map, no map is more than 5% below `main`, and
-its average is higher: what Deploy asks before it uploads. Lab branches are deleted after two days.
-The last columns show actions per tick, CPU, raids and closed ticks (see "CPU, and invaders next door"), the energy the run
+its average is higher: what Deploy asks before it uploads. `better` reads `yes (low bucket)` or `no (low bucket)` when on
+some map the bucket fell below 5,000 with the variant and never with `main`: a warning, not a failure. Lab branches are deleted after two days.
+The last columns show actions per tick and how many of them are moves, CPU, raids and closed ticks (see "CPU, and invaders next door"), the energy the run
 added to the storage (a warm-up's free reserve doesn't count) and what piles lose per tick, with `main`'s in brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
 `spawn busy` and `remote hauler parts` are means over the maps, too.
 

@@ -134,7 +134,8 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   with `hurt` kept per creep id +10.8% (in `src/`), `hurt` alone +0.6%. Shooter alone: pairs below 800 capacity -3.8%, at
   every capacity +1.4% (one run each), with one `MOVE` less at 550 +5.4% (three runs, one on maps 1 and 2 only).
 - The last columns of the table are CPU and invaders next door, with main's in brackets. Compare the actions per tick
-  (each costs 0.2 CPU); the mean CPU also moves with the machine. `-` means that a map didn't publish them.
+  (each costs 0.2 CPU; `moves/tick` are the walking ones). `(low bucket)` beside `better`: the variant's bucket fell below
+  5,000 on a map where main's never did; a run below 1,000 fails. The mean CPU also moves with the machine. `-` means that a map didn't publish them.
   `spawn busy` near 1 means the one home spawn is the limit: a change that needs more parts takes them from another role
   (`remote hauler parts` is the haulers' share; `spawnParts` in `RESULT` has every role).
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already

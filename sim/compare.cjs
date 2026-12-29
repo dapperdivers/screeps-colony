@@ -17,6 +17,8 @@
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
+// A run that a signal of its own ended after it wrote its result is played once more, after all the others, if there is
+// still time (RETRY_BY). Only the second run's own end counts. Not for duels.
 // ("duel", with `bot`, a key of BOTS in sim/versus.cjs, and `safe`, 20,000 by default: both sides play that bot in one
 // world through sim/duel.cjs. It needs --map.)
 // Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
@@ -29,7 +31,7 @@ const { execFile, execFileSync } = require('child_process');
 
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
-const { diedFrom } = require('./ending.cjs');
+const { diedFrom, wroteResult } = require('./ending.cjs');
 const { parseGcl, parseLevel } = require('./level.cjs');
 const { BOTS, download } = require('./versus.cjs');
 const { RAID_TICKS } = require('./bench.cjs');
@@ -43,6 +45,10 @@ const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
 const MAX_DROP = 0.05;
 const MAX_PARALLEL = 4;
+// The jobs of Compare and the lab end after 45 minutes, and setup and the lab's own raid need the rest.
+const RETRY_BY = 38 * 60 * 1000; // a run is played again only if it can be over this long after main() began
+const RETRY_MARGIN = 1.2; // times what the crashed run took
+const FROM_OUTSIDE = ['SIGTERM', 'SIGINT', 'SIGKILL']; // somebody ended the run: that is no crash
 const LAB_FILE = path.join(ROOT, 'lab.json');
 const LAB_TITLE = 'Lab numbers'; // tools/lab.cjs finds the notice of a single map by it
 const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
@@ -280,7 +286,8 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
   return duelResult(played);
 }
 
-// Returns null if the run did not finish, for example because the colony code made run.cjs throw.
+// `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
+// signal of a run that crashed after it wrote its result, which is worth playing again.
 async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserved, lapse, contest, split, cores, gcl, scenario, start, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
@@ -291,28 +298,50 @@ async function runSim({ label, srcDir, jsonFile, map, level, wide, poor, reserve
   // A signal after the RESULT line is a crash in the shutdown: never a pass.
   if (sim.signal || !resultLine || !fs.existsSync(jsonFile)) {
     console.error(`${label}: the simulator did not finish (${howItEnded(sim)})`);
-    return null;
+    // By the JSON file: in GitHub Actions sim/parent.cjs holds the RESULT line of a crashed run back.
+    const crashed = sim.signal && !FROM_OUTSIDE.includes(sim.signal) && wroteResult(jsonFile);
+    return { result: null, ...(crashed && { crash: sim.signal }) };
   }
   console.log(`${label} ${resultLine}`);
-  return JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
+  return { result: JSON.parse(fs.readFileSync(jsonFile, 'utf8')) };
 }
 
-// Runs the jobs with at most min(MAX_PARALLEL, cores) at once. Returns the results in job order; a null is a run that did not finish.
-async function runPool(jobs, ticks, spawn) {
+// Runs the jobs with at most min(MAX_PARALLEL, cores) at once. Returns the results in job order; a null is a run that
+// did not finish. A run that crashed after its result goes to the end of the queue once, so it delays no first run.
+// `began` is when main() did, by the clock `now`.
+async function runPool(jobs, ticks, spawn, now = Date.now, began = now()) {
   const results = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      results[i] = await (jobs[i].scenario === 'duel' ? runDuel : runSim)(jobs[i], ticks, spawn);
+  const queue = jobs.map((job, i) => ({ job, i }));
+  const minutes = (ms) => `${Math.round(ms / 60000)} min`;
+  const play = async ({ job, i, crashedRun }) => {
+    if (job.scenario === 'duel') {
+      results[i] = await runDuel(job, ticks, spawn);
+      return;
     }
+    const start = now();
+    if (crashedRun) {
+      if (start - began + RETRY_MARGIN * crashedRun.took > RETRY_BY) {
+        console.error(`${job.label}: not played again: no time, ${minutes(start - began)} have gone and it took ${minutes(crashedRun.took)}`);
+        return;
+      }
+      console.error(`${job.label}: played again, because it died from ${crashedRun.signal} after its result was written`);
+      // Or a crash before the result would look like a run that wrote one.
+      fs.rmSync(job.jsonFile, { force: true });
+    }
+    const { result, crash } = await runSim(job, ticks, spawn);
+    results[i] = result;
+    if (crashedRun) console.error(`${job.label}: played again, and ${result ? 'it finished' : 'it did not finish either'}`);
+    else if (crash) queue.push({ job, i, crashedRun: { signal: crash, took: now() - start } });
+  };
+  const worker = async () => {
+    while (queue.length) await play(queue.shift());
   };
   await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, os.availableParallelism()) }, worker));
   return results;
 }
 
 // Stands in for a working-tree run that did not finish, so it is reported as a failure.
-const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, lowBucketTicks: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false };
+const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, movesPerTick: 0, cpuMean: 0, bucketMin: 0, lowBucketTicks: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false };
 
 const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 
@@ -322,8 +351,9 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ spawnBusy, spawnParts, actionsPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks }, raided) => ({
+  const numbers = ({ spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks }, raided) => ({
     actionsPerTick,
+    movesPerTick,
     cpuMean,
     cpuMax,
     bucketMin,
@@ -355,7 +385,8 @@ function row(name, base, head, diff) {
   return `${name.padEnd(24)}${String(base).padStart(14)}${String(head).padStart(14)}${String(diff).padStart(14)}`;
 }
 
-async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fetchBot = download) {
+async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fetchBot = download, now = Date.now) {
+  const began = now();
   let opts;
   let labText;
   try {
@@ -415,7 +446,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       }
     }
     // Every run finishes before any verdict, so a base that did not finish gives exit 2 even if a head also failed.
-    const results = await runPool(jobs, ticks, spawn);
+    const results = await runPool(jobs, ticks, spawn, now, began);
     const of = (side, m, start) => results[jobs.findIndex((j) => !j.raid && j.side === side && j.map === m && j.start === start)];
     sides = maps.map((m) => {
       const runs = Object.fromEntries(['base', 'head'].map((side) => [side, (starts || [0]).map((start) => of(side, m, start))]));
@@ -469,6 +500,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(row('max CPU', base.cpuMax, head.cpuMax, less(head.cpuMax, base.cpuMax, 2)));
     console.log(row('mean CPU', raw(base.cpuMean), raw(head.cpuMean), less(head.cpuMean, base.cpuMean, 2)));
     console.log(row('actions per tick', raw(base.actionsPerTick), raw(head.actionsPerTick), less(head.actionsPerTick, base.actionsPerTick, 3)));
+    console.log(row('moves per tick', raw(base.movesPerTick), raw(head.movesPerTick), less(head.movesPerTick, base.movesPerTick, 3)));
     console.log(row('lowest bucket', n(base.bucketMin), n(head.bucketMin), count(head.bucketMin, base.bucketMin)));
     console.log(row('low bucket ticks', n(base.lowBucketTicks), n(head.lowBucketTicks), count(head.lowBucketTicks, base.lowBucketTicks)));
     console.log(row('neighbor raids', base.remoteRaids, head.remoteRaids, diff(head.remoteRaids, base.remoteRaids)));

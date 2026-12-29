@@ -35,7 +35,7 @@ if (wantsParent(process.env)) {
 const levels = require('./level.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
-const { startMeter } = require('./meter.cjs');
+const { bucketOk, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -258,6 +258,7 @@ async function main() {
       'never upgraded': result.rcl > 1 || result.progress > 0,
       'fewer than 3 creeps': result.creeps >= 3,
       'dead for 50 ticks': maxDeadTicks < 50,
+      'CPU bucket empty': bucketOk(result.bucketMin),
       errors: errors.length === 0,
     };
     // A colony that starts above level 1 has not proved anything by its level.

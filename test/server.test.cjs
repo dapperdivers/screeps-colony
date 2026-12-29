@@ -141,6 +141,19 @@ test('a colony that loops forever is stopped by the CPU limit and fails its run'
   for (let i = 1; i < cpu.length; i++) assert.ok(cpu[i - 1][2] - cpu[i][2] >= 450, `bucket went ${cpu[i - 1][2]} -> ${cpu[i][2]}`);
 });
 
+test('a run whose CPU bucket runs empty fails, and says so', async (t) => {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'colony-'));
+  t.after(() => fs.rmSync(src, { recursive: true, force: true }));
+  // Loses about 480 of the bucket a tick.
+  fs.writeFileSync(path.join(src, 'main.js'), 'module.exports.loop = () => { for (;;); };');
+  const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), '30', '--src', src];
+  const { err, stderr } = await run(args, { env: { ...process.env, GITHUB_ACTIONS: 'true' } });
+  assert.equal(err.code, 1);
+  // Not printed on a mismatch: GitHub would take the line for a real error.
+  const line = stderr.split('\n').find((l) => l.startsWith('::error title=Simulator::'));
+  assert.ok(line && line.includes('CPU bucket empty'), 'the bucket is not named');
+});
+
 test('a failing run says why in an error on stderr, in GitHub Actions only, and stdout is as before', async (t) => {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'colony-'));
   t.after(() => fs.rmSync(src, { recursive: true, force: true }));

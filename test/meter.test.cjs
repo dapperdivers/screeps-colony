@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
+const { addBucket, bucketOk, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 
@@ -12,6 +12,9 @@ test('every intent counts once, each entry of a list counts, and say and pull ar
     room: { createConstructionSite: [{ x: 1 }, { x: 2 }, { x: 3 }] },
   };
   assert.equal(countActions(intents), 5);
+  assert.equal(countActions(intents, 'move'), 1);
+  assert.equal(countActions({ a: { move: {} }, b: { move: {}, harvest: {} } }, 'move'), 2);
+  assert.equal(countActions(undefined, 'move'), 0);
   // A tick that the engine skipped, because the bucket was empty.
   assert.equal(countActions(undefined), 0);
 });
@@ -210,4 +213,29 @@ test('a spawn that works half the time gives 0.5, and the spawn of a second room
   spawn.read(memory, [creep('a', 'H', true), creep('far', 'R', true)]);
   spawn.read(memory, [creep('a', 'H', false), creep('far', 'R', true)]);
   assert.deepEqual(spawn.result(1000), { spawnBusy: 0.5, spawnParts: { miner: 1 } });
+});
+
+test('a lowest bucket of 999 fails, and 1,000 passes', () => {
+  assert.equal(bucketOk(999), false);
+  assert.equal(bucketOk(1000), true);
+});
+
+test('movesPerTick counts the move intents on the ticks of actionsPerTick', async () => {
+  const { config } = require('@screeps/driver');
+  const listeners = config.listeners('runnerLoopStage');
+  const bot = { get memory() { return Promise.resolve('{}'); }, get cpuAvailable() { return Promise.resolve(10000); } };
+  try {
+    const meter = await startMeter(bot, {});
+    const tick = async (intentsList) => {
+      config.emit('runnerLoopStage', 'saveResultStart', { intentsList });
+      await meter.tick({}, false);
+    };
+    await tick({ a: { move: {}, harvest: {} }, b: { move: {} } });
+    await tick({ a: { build: {} } });
+    await tick(undefined);
+    const { actionsPerTick, movesPerTick } = meter.result();
+    assert.deepEqual([actionsPerTick, movesPerTick], [1.333, 0.667]);
+  } finally {
+    for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
+  }
 });

@@ -6,7 +6,7 @@ const path = require('path');
 const { DEFAULT_MAPS, LAB_TITLE, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main } = require('../sim/compare.cjs');
 const { notice } = require('../tools/notice.cjs');
 
-const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, actionsPerTick: 20.5, cpuMean: 4.5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30, ...extra });
+const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, actionsPerTick: 20.5, movesPerTick: 9, cpuMean: 4.5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30, ...extra });
 
 test('energy is the progress plus the cost of every level already reached', () => {
   assert.equal(controllerEnergy(result(0, 0)), 0);
@@ -106,23 +106,94 @@ test('a working tree run that does not finish is a failed result: table, JSON, e
   assert.match(log.mock.calls.map((c) => c.arguments[0]).join('\n'), /simulator pass +true +false/);
   const { head, ok } = JSON.parse(fs.readFileSync(out, 'utf8'));
   assert.equal(ok, false);
-  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, lowBucketTicks: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false });
+  assert.deepEqual(head, { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, movesPerTick: 0, cpuMean: 0, bucketMin: 0, lowBucketTicks: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false });
   assert.equal(fs.existsSync(path.dirname(jsonFiles[0])), false);
 });
 
-test('a side that died from a signal after its RESULT did not finish', async (t) => {
-  t.mock.method(console, 'log', () => {});
+// A run.cjs that answers each side's runs in turn: 'good', 'after' or 'before' (a crash after or before the result was
+// written). A crash prints nothing, as sim/parent.cjs holds the RESULT line back in GitHub Actions. Each run takes `ms`.
+async function crashes(t, plan, { ms = 0, signal = 'SIGSEGV' } = {}) {
+  const log = t.mock.method(console, 'log', () => {});
   const error = t.mock.method(console, 'error', () => {});
-  // Every side writes its RESULT and JSON file; the one at `dies` then crashes.
-  const crashing = (dies) => {
-    const sim = fakeSim([result(2, 100, { ticks: 1500 }), result(2, 100, { ticks: 1500 })], []);
-    let n = 0;
-    return (cmd, args) => ({ ...sim(cmd, args), ...(n++ === dies && { status: null, signal: 'SIGSEGV' }) });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'out.json');
+  let time = 0;
+  const calls = [];
+  const spawn = async (cmd, args) => {
+    const jsonFile = args[args.indexOf('--json') + 1];
+    const side = path.basename(jsonFile).split('-')[0];
+    const how = plan[side].shift();
+    assert.ok(how, `one run too many of ${side}`);
+    calls.push(`${side} ${fs.existsSync(jsonFile) ? 'with a file' : how}`);
+    time += ms;
+    const run = result(2, 100, { ticks: 1500 });
+    if (how !== 'before') fs.writeFileSync(jsonFile, JSON.stringify(run));
+    return how === 'good' ? { status: 0, stdout: `RESULT ${JSON.stringify(run)}\n` } : { status: null, signal, stdout: '' };
   };
+  t.mock.method(os, 'availableParallelism', () => 1);
+  let code;
+  let thrown;
+  try {
+    code = await main(['HEAD', '--map', '7', '--json', out], spawn, path.join(dir, 'lab.json'), {}, undefined, () => time);
+  } catch (err) {
+    thrown = err.message;
+  }
+  const said = error.mock.calls.map((c) => c.arguments[0]);
+  const table = log.mock.calls.map((c) => c.arguments[0]).join('\n');
+  const scores = notice('Scores', [...said, table].join('\n'));
+  log.mock.restore();
+  error.mock.restore();
+  return { code, thrown, calls, said: said.join('\n'), scores, json: fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : null };
+}
 
-  assert.equal(await main(['HEAD', '--map', '7'], crashing(1)), 1);
-  assert.match(error.mock.calls.map((c) => c.arguments[0]).join('\n'), /the simulator did not finish \(died from SIGSEGV\)/);
-  await assert.rejects(() => main(['HEAD', '--map', '7'], crashing(0)), /HEAD did not finish/);
+test('a run that crashes after its result is played again, after all first runs, and the second counts', async (t) => {
+  for (const side of ['base', 'head']) {
+    const plan = { base: ['good'], head: ['good'] };
+    plan[side] = ['after', 'good'];
+    const out = await crashes(t, plan);
+    assert.equal(out.code, 0, side);
+    // The second run comes last, and without the first one's file.
+    assert.deepEqual(out.calls, [side === 'base' ? 'base after' : 'base good', side === 'base' ? 'head good' : 'head after', `${side} good`]);
+    assert.equal(out.json.headEnergy, 300);
+    assert.match(out.scores, /played again, because it died from SIGSEGV after its result was written/);
+    assert.match(out.scores, /played again, and it finished/);
+  }
+});
+
+test('a run that crashes twice has failed, and there is no third run', async (t) => {
+  const head = await crashes(t, { base: ['good'], head: ['after', 'after'] });
+  assert.equal(head.code, 1);
+  assert.equal(head.calls.length, 3);
+  assert.match(head.scores, /played again, and it did not finish either/);
+  assert.match(head.said, /the simulator did not finish \(died from SIGSEGV\)/);
+  const base = await crashes(t, { base: ['after', 'after'], head: ['good'] });
+  assert.match(base.thrown, /HEAD did not finish/);
+  assert.equal(base.calls.length, 3);
+  // A crash of the second run before its result is not mistaken for one after it.
+  const early = await crashes(t, { base: ['good'], head: ['after', 'before'] });
+  assert.equal(early.code, 1);
+  assert.equal(early.calls.length, 3);
+});
+
+test('a crash before the result, or a signal from outside, is not played again', async (t) => {
+  const before = await crashes(t, { base: ['good'], head: ['before'] });
+  assert.deepEqual([before.code, before.calls.length], [1, 2]);
+  assert.doesNotMatch(before.said, /played again/);
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGKILL']) {
+    const out = await crashes(t, { base: ['good'], head: ['after'] }, { signal });
+    assert.deepEqual([out.code, out.calls.length], [1, 2], signal);
+  }
+});
+
+test('a second run starts only if it can be over 38 minutes after the start', async (t) => {
+  const minutes = 60 * 1000;
+  // Two first runs of 11.875 minutes: 23.75 have gone, and 1.2 times 11.875 more is 38.
+  const fits = await crashes(t, { base: ['good'], head: ['after', 'good'] }, { ms: 11.875 * minutes });
+  assert.deepEqual([fits.code, fits.calls.length], [0, 3]);
+  const late = await crashes(t, { base: ['good'], head: ['after'] }, { ms: 11.9 * minutes });
+  assert.deepEqual([late.code, late.calls.length], [1, 2]);
+  assert.match(late.scores, /not played again: no time, 24 min have gone and it took 12 min/);
 });
 
 test('a ref run that does not finish throws (exit 2) and leaves no temp directory', async (t) => {
@@ -349,7 +420,7 @@ async function printed(t, argv, results) {
 test('the CPU and raid numbers have rows, and the Scores notice keeps them', async (t) => {
   const lines = await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100, { actionsPerTick: 21, bucketMin: 8000, lowBucketTicks: 1200 })]);
   const scores = notice('Scores', lines.join('\n'));
-  for (const name of [/^mean CPU +4\.5 +4\.5 +0\.00$/, /^actions per tick +20\.5 +21 +0\.500$/, /^lowest bucket +9,000 +8,000 +-1,000$/, /^low bucket ticks +0 +1,200 +1,200$/, /^neighbor raids +1 +1 +0$/, /^neighbor ticks closed +200 +200 +0$/]) {
+  for (const name of [/^mean CPU +4\.5 +4\.5 +0\.00$/, /^actions per tick +20\.5 +21 +0\.500$/, /^moves per tick +9 +9 +0\.000$/, /^lowest bucket +9,000 +8,000 +-1,000$/, /^low bucket ticks +0 +1,200 +1,200$/, /^neighbor raids +1 +1 +0$/, /^neighbor ticks closed +200 +200 +0$/]) {
     const line = lines.find((l) => name.test(l));
     assert.ok(line, String(name));
     assert.ok(scores.includes(line), line);
@@ -357,7 +428,7 @@ test('the CPU and raid numbers have rows, and the Scores notice keeps them', asy
 });
 
 test('one map prints a notice for the lab, several maps print none', async (t) => {
-  const numbers = { actionsPerTick: 20.5, cpuMean: 4.5, cpuMax: 5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30 };
+  const numbers = { actionsPerTick: 20.5, movesPerTick: 9, cpuMean: 4.5, cpuMax: 5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30 };
   const notices = (lines) => lines.filter((l) => l.startsWith('::')).map((l) => l.split(`::notice title=${LAB_TITLE}::`));
   const one = notices(await printed(t, ['HEAD', '--map', '1'], [result(2, 100), result(2, 100)]));
   assert.equal(one.length, 1);
