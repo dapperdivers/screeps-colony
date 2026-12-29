@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
-const { ROOM, startColony, stopColony } = require('./world.cjs');
+const { ROOM, addRival, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. Keep this one for the report.
 const console = globalThis.console;
@@ -354,10 +354,10 @@ async function main(args) {
     if (split && !poor) throw new Error('--split needs --poor');
     if (lapse && !poor) throw new Error('--lapse needs --poor');
     if (lapse && reserved) throw new Error('--lapse cannot be combined with --reserved');
-    if (contest && !poor) throw new Error('--contest needs --poor');
+    if (contest && seed === null) throw new Error('--contest needs --map: the default room has no neighbors');
     if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8] [--gcl 2-8] [--every n]`);
     return 2;
   }
   const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, reserved, lapse, contest, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
@@ -365,6 +365,7 @@ async function main(args) {
     if (level) await warmUp(server, ROOM, level);
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
+    if (contest && !poor) addRival(server, bot, neighborsOf(rooms), contest);
     const { db, env } = server.common.storage;
     const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
     let objects = await read();

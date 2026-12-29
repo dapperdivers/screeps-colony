@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
 // --reserved, with --poor, also has that player reserve the free neighbor.
 // --contest, with --poor, has it own that room too, and reserve the free one from that tick on whenever we don't hold it.
+// --contest, with --map and without --poor, has a rival take any neighbor we don't hold from that tick of the run on, and
+// one reserver of ours die every 1,500 ticks (sim/world.cjs). Not with --scenario.
 // --lapse, with --poor, has it own the room behind the free one, and reserve the free one from tick 5,000 to 6,600.
 // --split, with --poor, cuts the free neighbor in two with walls.
 // --leftovers, with --map, leaves another player's spawn, tower and extensions in each room with two sources that nobody
@@ -39,7 +41,7 @@ const { bucketOk, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
-const { MAX_LATE, ROOM, startColony, stopColony } = require('./world.cjs');
+const { MAX_LATE, ROOM, addRival, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
@@ -75,8 +77,8 @@ if (lapse && (!poor || reserved)) {
   process.exit(2);
 }
 const contest = args.includes('--contest') ? Number(opt('--contest')) : null;
-if (contest !== null && (!(Number.isInteger(contest) && contest >= 1) || !poor || reserved || lapse)) {
-  console.error(!(Number.isInteger(contest) && contest >= 1) ? '--contest needs a tick, a whole number from 1 up' : !poor ? '--contest needs --poor' : '--contest cannot be combined with --reserved or --lapse');
+if (contest !== null && (!(Number.isInteger(contest) && contest >= 1) || seed === null || reserved || lapse || args.includes('--scenario'))) {
+  console.error(!(Number.isInteger(contest) && contest >= 1) ? '--contest needs a tick, a whole number from 1 up' : seed === null ? '--contest needs --map: the default room has no neighbors' : `--contest cannot be combined with ${reserved || lapse ? '--reserved or --lapse' : '--scenario'}`);
   process.exit(2);
 }
 if (poor && (seed === null || wide || args.includes('--scenario'))) {
@@ -109,7 +111,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse | --contest tick] [--split]] [--cores tick]] [--level 2-8] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -170,7 +172,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, rival, rooms, leftovers: left } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split, late, leftovers });
+  const { server, bot, errors, rival: poorRival, rooms, leftovers: left } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split, late, leftovers });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -181,6 +183,8 @@ async function main() {
     const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
     const cores = coresFrom && (await addCores(server, seed, neighborsOf(rooms), Number(coresFrom)));
+    // The rival of a poor map is there from the start (sim/world.cjs); this one, like the cores, comes after the warm-up.
+    const rival = contest !== null && !poor ? addRival(server, bot, neighborsOf(rooms), contest) : poorRival;
     const storageStart = levels.standing(await server.world.roomObjects(ROOM)).storage; // what the warm-up gave for free
     let decay = 0; // summed over the samples that have the home room
     let decaySamples = 0;
@@ -188,7 +192,7 @@ async function main() {
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const meter = await startMeter(bot, server, ROOM);
+    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1 });
     const started = Date.now();
     for (let i = 1; i <= ticks; i++) {
       if (i === ticks) energyScored = await levels.energySpent(server, bot);
@@ -223,7 +227,7 @@ async function main() {
       ...(poor && { poor }),
       ...(reserved && { reserved }),
       ...(lapse && { lapse }),
-      ...(rival && { contest, rivalFrom: rival.rivalFrom }),
+      ...(rival && { contest, ...rival }),
       ...(split && { split }),
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
