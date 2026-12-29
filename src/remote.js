@@ -9,6 +9,7 @@
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
+const attacker = require('role.attacker');
 const situation = require('situation');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
@@ -49,13 +50,15 @@ const FIGHT_TICKS = 200; // how long after an armed hostile was last seen a figh
 const RECHECK_TICKS = 5000; // when a room another player owns is looked at again
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
+const RETAKE = false;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
 
-const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter'];
+const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter', 'attacker'];
+const INVADER = 'Invader'; // the name of the game's own player, whose cores take reservations
 
 // Routes from Memory, unpacked. Only a cache: they are rebuilt after a global reset.
 /** @type {Record<string, { made: number, tiles: RoomPosition[], index: Record<string, number>, twice: boolean }>} */
@@ -79,6 +82,10 @@ const mineable = (record) => Boolean(record.seen) && !record.taken && !record.ho
 
 /** @param {string} name */
 const owned = (name) => Boolean(Game.rooms[name] && Game.rooms[name].controller && Game.rooms[name].controller.my);
+
+// Whether the invaders hold a room's reservation, which a core of theirs took.
+/** @param {any} record */
+const invaded = (record) => Boolean(record.taken && record.invaded);
 
 // Whether a creep can walk through a neighbor: somebody else's reservation stops nobody, an owner has towers. A record
 // from before `claimed` says neither, so it is closed until a scout has looked again.
@@ -168,6 +175,8 @@ function needsScout(record) {
   if (!record.taken) return false;
   if (record.claimed === undefined) return true;
   if (record.claimed) return Game.time > record.seen + RECHECK_TICKS;
+  // Nothing renews what a core has left behind, so it ends when it said it would.
+  if (invaded(record) && !record.core) return Game.time > record.until;
   // A reservation can't end before the time it had left when it was last seen.
   return Game.time > Math.max(record.seen + RESERVED_RECHECK_TICKS, record.until || 0);
 }
@@ -187,14 +196,14 @@ function growing(room) {
 }
 
 // The controller level from which the rooms behind the neighbors are mined. Invaders don't count: a room they close for a
-// while is still free, or the answer would change with every raid. Until every neighbor has been seen, it is the usual one.
+// while is still free, and so is one whose reservation their core took, or the answer would change with every raid. Until every neighbor has been seen, it is the usual one.
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {string[]} near the neighbors of the home
  */
 function farLevel(rooms, near) {
   if (!near.every((name) => rooms[name]?.seen)) return FAR_LEVEL;
-  const free = near.filter((name) => !rooms[name].taken).reduce((n, name) => n + Object.keys(rooms[name].sources || {}).length, 0);
+  const free = near.filter((name) => !rooms[name].taken || invaded(rooms[name])).reduce((n, name) => n + Object.keys(rooms[name].sources || {}).length, 0);
   if (free === 0) return NONE_FAR_LEVEL;
   return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
 }
@@ -385,6 +394,9 @@ function look(room, record) {
   if (foreign) record.until = Game.time + foreign.ticksToEnd;
   else delete record.until;
   record.claimed = Boolean(controller && controller.owner);
+  if (foreign && foreign.username === INVADER) record.invaded = true;
+  else delete record.invaded;
+  attacker.look(room, record);
   // Unarmed creeps of other players pass through all the time and hurt nobody.
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   if (hostiles.some(defense.armed)) {
@@ -502,6 +514,10 @@ function survey(room) {
   const reservations = [];
   /** @type {{ room: string, body: BodyPartConstant[] }[]} */
   const fights = [];
+  /** @type {{ room: string, body: BodyPartConstant[] }[]} */
+  const cores = [];
+  /** @type {string[]} */
+  const retake = [];
   /** @type {Set<string>} */
   const far = new Set();
   for (const name in rooms) {
@@ -522,6 +538,11 @@ function survey(room) {
     ) {
       const body = fighter.wanted(record, room.energyCapacityAvailable);
       if (body) fights.push({ room: name, body });
+    }
+    if (!theirs && Object.values(record.sources || {}).some((s) => s.distance)) {
+      const body = attacker.wanted(rooms, name, creeps, room.energyCapacityAvailable);
+      if (body) cores.push({ room: name, body });
+      if (RETAKE && retakes(room, name, record, creeps)) retake.push(name);
     }
     const way = !record.via || Boolean(record.way?.via === record.via && record.way.path);
     if (way && needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
@@ -564,9 +585,8 @@ function survey(room) {
         reservers.reduce((n, c) => n + parts(c, CLAIM) * (c.ticksToLive || CREEP_CLAIM_LIFE_TIME), 0),
       active,
       starting: reservers.length > 0 && !active,
-      allowed:
-        !(record.reservers >= MAX_RESERVERS && Game.time < record.reserverAt + RECHECK_TICKS) &&
-        gain(Object.values(record.sources), controller.distance) >= MIN_GAIN,
+      // Beside a core one CLAIM can't even hold the level.
+      allowed: !record.core && reservable(record),
     });
   }
   const ordering = open(room) && growing(room);
@@ -576,10 +596,32 @@ function survey(room) {
     further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET,
     scout,
     fights,
+    cores,
+    retake,
     sources: sources.sort((a, b) => a.distance - b.distance),
     reservations,
     far,
   };
+}
+
+// Whether to send a reserver into a room at all: not after too many that never arrived, and not if it doesn't pay.
+/** @param {any} record */
+const reservable = (record) =>
+  !(record.reservers >= MAX_RESERVERS && Game.time < record.reserverAt + RECHECK_TICKS) &&
+  gain(Object.values(record.sources), record.controller.distance) >= MIN_GAIN;
+
+// Whether to order the reserver that takes down what is left of the invaders' reservation, and then holds the room for us.
+// It should arrive when the core falls.
+/**
+ * @param {Room} room the home
+ * @param {string} name
+ * @param {any} record
+ * @param {Creep[]} creeps those of the home
+ */
+function retakes(room, name, record, creeps) {
+  if (!invaded(record) || record.hostile || room.energyCapacityAvailable < RESERVE_CAPACITY || !record.controller?.distance) return false;
+  if (creeps.some((c) => c.memory.role === 'reserver' && c.memory.room === name) || !reservable(record)) return false;
+  return attacker.ticksLeft(name, record, creeps) <= 3 * RESERVER_BODY.length + record.controller.distance;
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
@@ -624,7 +666,11 @@ function nextCreep(remote, capacity) {
   const reservations = remote.reservations.filter(wanted);
   if (scout.length > 0) return { role: 'scout', room: scout[0], body: [MOVE] };
   if (fights.length > 0) return { role: 'fighter', ...fights[0] };
+  const cores = remote.cores.filter(wanted);
+  if (cores.length > 0) return { role: 'attacker', ...cores[0] };
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
+  const retake = remote.retake.find((room) => wanted({ room }));
+  if (retake) return { role: 'reserver', room: retake, body: reserver };
   // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there.
   const renew = reservations.find(
     (r) =>
@@ -679,6 +725,7 @@ function ordered(home, next) {
     record.scoutAt = Game.time;
   }
   if (next.role === 'fighter') record.fighters = (record.fighters || 0) + 1;
+  if (next.role === 'attacker') attacker.ordered(record);
   if (next.role === 'reserver') {
     record.reservers = (record.reservers || 0) + 1;
     record.reserverAt = Game.time;
@@ -706,6 +753,10 @@ function act(creep) {
     fighter.act(creep, rooms);
     return true;
   }
+  if (role === 'attacker') {
+    attacker.act(creep, rooms);
+    return true;
+  }
   const plan = role === 'reserver' ? record.controller : record.sources[source];
   const route = plan && plan.path && routeOf(home, source || `${room} controller`, plan);
   if (!route) return true;
@@ -718,7 +769,9 @@ function act(creep) {
     if (nearExit(creep.pos)) follow(creep, route, 1);
     return true;
   }
-  if (!cutOff && closed(rooms, record)) {
+  // What a core has reserved, a reserver takes down.
+  const retaking = RETAKE && role === 'reserver' && invaded(record) && passable(rooms, room);
+  if (!cutOff && !retaking && closed(rooms, record)) {
     if (atHome && creep.store[RESOURCE_ENERGY] > 0) return false;
     if (!atHome || nearExit(creep.pos)) follow(creep, route, -1);
     return true;
@@ -855,7 +908,12 @@ function travel(creep, way) {
 function reserve(creep, route) {
   const { controller } = creep.room;
   const there = controller && creep.room.name === creep.memory.room;
-  if (there && creep.pos.isNearTo(controller)) creep.reserveController(controller);
+  if (there && creep.pos.isNearTo(controller)) {
+    if (controller.reservation?.username === INVADER) {
+      roomsOf(creep.memory.home)[creep.room.name].reservers = 0; // it has arrived
+      creep.attackController(controller);
+    } else creep.reserveController(controller);
+  }
   // The one it relieves may still stand at the end of the route.
   else if (there && creep.pos.inRangeTo(controller, 3)) creep.moveTo(controller, { range: 1, reusePath: 3, maxRooms: 1 });
   else follow(creep, route, 1);
