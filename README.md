@@ -108,11 +108,14 @@ where those ticks are the first of the warm-up, and with `--gcl`, but not with `
 Every `RESULT` line has these fields, and `npm run compare` a row for each. They leave out the warm-up of `--level`.
 
 - `actionsPerTick`: actions per tick, counted as the engine does. It charges 0.2 CPU for each, so 20 actions cost 4 CPU.
-  It is the same in every run of the same code, on any machine, so compare this one. The one exception is a colony whose
-  bucket runs empty (`bucketMin` near 0): the engine then cuts ticks short or skips them, and which ones depends on the machine.
+  It is the same in every run of the same code, on any machine.
 - `cpuMean`: the mean of `Memory.stats.cpu`, read every tenth tick. `cpuMax` is the highest of the same samples. Both
-  depend on the machine and its load.
-- `bucketMin`: the lowest CPU bucket after any tick. It starts at 10,000, and depends on the machine too.
+  depend on the machine and its load, so code that got slow shows here.
+- `bucketMin`: the lowest CPU bucket after any tick. It starts at 10,000. The simulator sets the bucket itself after every
+  tick, the warm-up too: 20 CPU come in, and 0.2 for each of the bot's actions and 0.1 for each of its creeps go out. So it
+  repeats on every machine. `lowBucketTicks`: the ticks after which it was below 5,000, where the colony holds back.
+- What still depends on the machine: `cpuMean`, `cpuMax`, `seconds`, and a tick that the engine cuts because its real time
+  ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
 - `remoteRaids` and `closedTicks`: how often a neighbor room became closed to the colony because of armed hostiles, and
   for how many ticks, added up over the rooms. They come from `hostile` in `Memory.remote`, read after every tick, so they
   are what the colony knows: a room it can't see stays closed until it looks again. A room that was already closed at the
@@ -159,12 +162,14 @@ npm run inspect -- 2000 --map 7 --every 500   # and a line for each 500 ticks
 
 `npm run inspect` runs the colony like the simulator and reads the rooms after every tick. Its report is at most 80 lines:
 the harvest from each source, where the energy went, how each role spent its ticks, the creeps that stood still longest,
-and the room as text. It doesn't pass or fail a change.
+and the room as text. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
+controller), the rest of the home room and the other rooms, and says in what share of their ticks near the controller the
+upgraders had no energy. It doesn't pass or fail a change.
 
 `--every <n>` also prints a line as soon as each `n` ticks have run, before the report; the last one is shorter if `n`
 doesn't divide the ticks. It has the tick it ends at, the level and energy capacity of the home room, the energy per tick
-mined, into the controller, into creeps, into buildings, decayed and stored, the share of ticks the spawn was busy, the
-upgraders' average `WORK`, and the extensions, open sites and creeps per role at the end.
+mined, into the controller, into creeps, into buildings, decayed and stored, the three parts of the decayed, the share of
+ticks the spawn was busy, the upgraders' average `WORK` and their share of ticks without energy, and the extensions, open sites and creeps per role at the end.
 
 ### Compare with a git ref
 

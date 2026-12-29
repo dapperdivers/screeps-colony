@@ -277,8 +277,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - The simulator repeats exactly, so a difference in energy, level or creeps comes from the change, but often only because
   it shifts the timing: the same code from another start scores differently (`starts` in the lab). `cpuMax` varies from
   run to run, by up to about 5.
-- For CPU, compare `actionsPerTick`: it repeats exactly, and each action costs 0.2 CPU. `cpuMean` and `bucketMin` depend on
-  the machine, so only compare them between runs on the same one.
+- For CPU, compare `actionsPerTick`: it repeats exactly, and each action costs 0.2 CPU. The bucket repeats too (#158): the
+  simulator charges 0.2 per action and 0.1 per creep, not time, so `bucketMin` and `lowBucketTicks` (ticks below 5,000)
+  are the same on every machine. `cpuMean`, `cpuMax` and `seconds` are real time, as is a tick the engine cuts (over 500 ms,
+  or a bucket near 0). Two-room results from before #158 may differ by up to 1% through the machine.
+- `npm run inspect` says where energy rots (drop spot, rest of the home room, other rooms) and how often upgraders near the
+  controller had no energy; `--every` has both per window.
 - `remoteRaids` and `closedTicks` say how often invaders closed a neighbor room and for how many ticks in all.
 - To judge a change for a level above 4, use `--level`. A type missing from `buildings` is one the planner doesn't place yet;
   `progress` stays 0 at level 8, so compare `controllerPerTick`.

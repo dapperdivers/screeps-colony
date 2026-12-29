@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { countActions, lateSources, watchReasons, watchRemote } = require('../sim/meter.cjs');
+const { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 
@@ -14,6 +14,68 @@ test('every intent counts once, each entry of a list counts, and say and pull ar
   assert.equal(countActions(intents), 5);
   // A tick that the engine skipped, because the bucket was empty.
   assert.equal(countActions(undefined), 0);
+});
+
+test('the bucket gets the limit and pays for actions and creeps, rounded up, between 0 and 10,000', () => {
+  assert.equal(nextBucket(5000, 20, 0, 0), 5020);
+  assert.equal(nextBucket(5000, 20, 100, 50), 4995); // 20 + 5 CPU
+  assert.equal(nextBucket(5000, 20, 1, 1), 5019); // 0.3 is rounded up
+  assert.equal(nextBucket(5000, 20, 3, 4), 5019); // 0.2 * 3 + 0.1 * 4 is 1, not a hair more
+  assert.equal(nextBucket(10000, 20, 10, 10), 10000);
+  assert.equal(nextBucket(5, 20, 1000, 0), 0);
+  // 120 actions and 40 creeps cost 28 a tick, so the bucket falls by 8 of them.
+  let bucket = 10000;
+  for (let i = 0; i < 100; i++) bucket = nextBucket(bucket, 20, 120, 40);
+  assert.equal(bucket, 9200);
+});
+
+test('the hook sets the bucket from what the bot did, and keeps the driver\'s value for a tick the engine cut', async () => {
+  const { config } = require('@screeps/driver');
+  const user = { _id: 'u', cpu: 20, cpuAvailable: 10000 };
+  const db = {
+    users: { findOne: async () => ({ ...user }), update: async (query, { $set }) => Object.assign(user, $set) },
+    'rooms.objects': { count: async () => 40 },
+  };
+  let others = 0;
+  const server = { common: { storage: { db } }, afterTick: async () => others++ };
+  const bot = { id: 'u', username: 'colony', get cpuAvailable() { return Promise.resolve(user.cpuAvailable); } };
+  const listeners = config.listeners('runnerLoopStage');
+  await addBucket(server, bot);
+  const run = (username, actions, error) => config.emit('runnerLoopStage', 'saveResultStart',
+    { username, error, intentsList: { a: { build: new Array(actions).fill({}) } } });
+  const tick = async (driverValue, ...runs) => {
+    for (const args of runs) run(...args);
+    user.cpuAvailable = driverValue; // what the driver charged, by the clock
+    await server.afterTick();
+    return user.cpuAvailable;
+  };
+  try {
+    // A raider's actions are not the bot's.
+    assert.equal(await tick(123, ['colony', 120], ['raider', 500]), 9992);
+    assert.equal(await tick(9999, ['colony', 120]), 9984);
+    assert.equal(await tick(9500, ['colony', 0, 'Script execution timed out: CPU time limit reached']), 9500);
+    assert.equal(await tick(-30, ['colony', 0, 'Script execution timed out.']), 0);
+    assert.equal(await tick(7, ['colony', 0, 'TypeError: x']), 16);
+    assert.equal(others, 5);
+  } finally {
+    for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
+  }
+});
+
+test('lowBucketTicks counts the ticks after which the bucket is below 5,000', async () => {
+  const { config } = require('@screeps/driver');
+  const listeners = config.listeners('runnerLoopStage');
+  let bucket = 10000;
+  const bot = { get memory() { return Promise.resolve('{}'); }, get cpuAvailable() { return Promise.resolve(bucket); } };
+  try {
+    const meter = await startMeter(bot, {});
+    // Under 10 ticks, so that the meter never reads the creeps.
+    for (bucket of [9000, 5000, 4999, 0, 6000, 100]) await meter.tick({}, false);
+    const { lowBucketTicks, bucketMin } = meter.result();
+    assert.deepEqual([lowBucketTicks, bucketMin], [3, 0]);
+  } finally {
+    for (const added of config.listeners('runnerLoopStage')) if (!listeners.includes(added)) config.removeListener('runnerLoopStage', added);
+  }
 });
 
 test('a raid is a room that closes, and every closed room counts in every tick', () => {

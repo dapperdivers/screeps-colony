@@ -6,6 +6,7 @@ const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
 const { addInvaders } = require('./invaders.cjs');
 const { HOME: ROOM, generateMap } = require('./map.cjs');
+const { addBucket } = require('./meter.cjs');
 const { InProcessServer } = require('./server.cjs');
 
 function loadModules(dir) {
@@ -185,6 +186,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, poo
     if (map) await addInvaders(server, seed);
     if (map && map.lapse) addLapse(server, map.lapse);
     const rival = map && map.contest ? addContest(server, map.contest, contest) : null;
+    await addBucket(server, bot);
     await server.start();
     return { server, bot, errors, rival, leftovers: left, rooms: map ? Object.keys(map.rooms) : [ROOM] };
   } catch (err) {

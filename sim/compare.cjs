@@ -287,7 +287,7 @@ async function runPool(jobs, ticks, spawn) {
 }
 
 // Stands in for a working-tree run that did not finish, so it is reported as a failure.
-const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false };
+const UNFINISHED = { ticks: 0, rcl: 0, progress: 0, creeps: 0, cpuMax: 0, actionsPerTick: 0, cpuMean: 0, bucketMin: 0, lowBucketTicks: 0, remoteRaids: 0, closedTicks: 0, lateMinerTicks: 0, pass: false };
 
 const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 
@@ -297,10 +297,12 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick }, raided) => ({
+  const numbers = ({ actionsPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, lost, lateMinerTicks, storage, storageStart, decayPerTick }, raided) => ({
     actionsPerTick,
     cpuMean,
     cpuMax,
+    bucketMin,
+    lowBucketTicks,
     ...(rivalFrom !== undefined && { rivalFrom }),
     remoteRaids,
     closedTicks,
@@ -440,6 +442,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(row('mean CPU', raw(base.cpuMean), raw(head.cpuMean), less(head.cpuMean, base.cpuMean, 2)));
     console.log(row('actions per tick', raw(base.actionsPerTick), raw(head.actionsPerTick), less(head.actionsPerTick, base.actionsPerTick, 3)));
     console.log(row('lowest bucket', n(base.bucketMin), n(head.bucketMin), count(head.bucketMin, base.bucketMin)));
+    console.log(row('low bucket ticks', n(base.lowBucketTicks), n(head.lowBucketTicks), count(head.lowBucketTicks, base.lowBucketTicks)));
     console.log(row('neighbor raids', base.remoteRaids, head.remoteRaids, diff(head.remoteRaids, base.remoteRaids)));
     console.log(row('neighbor ticks closed', n(base.closedTicks), n(head.closedTicks), n(head.closedTicks - base.closedTicks)));
     console.log(row('late miner ticks', n(base.lateMinerTicks), n(head.lateMinerTicks), count(head.lateMinerTicks, base.lateMinerTicks)));

@@ -18,6 +18,60 @@ function countActions(intentsList) {
   return count;
 }
 
+const ACTION_CPU = 0.2; // what the engine charges for each action
+// The bot's own JavaScript, per creep and tick. A guess that keeps the bucket the same on every machine: the live colony
+// uses 0.267 CPU per creep (#48, 32 to 50 creeps), of which the 0.83 actions per creep of a run with two rooms are 0.167.
+const CREEP_CPU = 0.1;
+const BUCKET_SIZE = 10000;
+const LOW_BUCKET = 5000; // a bucket below this counts in `lowBucketTicks`
+
+/**
+ * The bucket after a tick: the limit comes in, and the actions and creeps go out, rounded up as the driver does.
+ * @param {number} bucket before the tick @param {number} limit CPU per tick
+ */
+function nextBucket(bucket, limit, actions, creeps) {
+  // toFixed, because 0.2 * 3 + 0.1 * 4 is a hair over 1.
+  const used = Math.ceil(Number((ACTION_CPU * actions + CREEP_CPU * creeps).toFixed(6)));
+  return Math.max(0, Math.min(BUCKET_SIZE, bucket + limit - used));
+}
+
+/**
+ * Makes the bot's CPU bucket repeat. The driver charges it the time the code took, which depends on the machine, so after
+ * every tick this sets it from the bot's actions and creeps. A tick that the engine cut because its time ran out keeps
+ * the driver's value: an endless loop has no actions and would cost nothing. `afterTick` holds one function, so the one
+ * before is kept. Call it once, before the server starts.
+ */
+async function addBucket(server, bot) {
+  // Loaded here, because the server sets it up.
+  const { config } = require('@screeps/driver');
+  const { db } = server.common.storage;
+  const { cpu: limit, cpuAvailable } = await db.users.findOne({ _id: bot.id });
+  let bucket = cpuAvailable;
+  let actions = 0;
+  let cut = false;
+  config.on('runnerLoopStage', (stage, result) => {
+    // A raider and a rival run too. A tick that the engine skipped has no name, and costs no actions.
+    if (stage !== 'saveResultStart' || !result || result.username !== bot.username) return;
+    actions += countActions(result.intentsList);
+    // The engine words it in two ways, by where the time ran out.
+    cut ||= /Script execution timed out|CPU time limit reached/.test(String(result.error));
+  });
+  const before = server.afterTick;
+  server.afterTick = async () => {
+    if (before) await before();
+    if (cut) {
+      bucket = Math.max(0, Math.min(BUCKET_SIZE, await bot.cpuAvailable));
+    } else {
+      // Counted by the database, which is much cheaper than reading the creeps.
+      const creeps = await db['rooms.objects'].count({ $and: [{ user: bot.id }, { type: 'creep' }] });
+      bucket = nextBucket(bucket, limit, actions, creeps);
+    }
+    await db.users.update({ _id: bot.id }, { $set: { cpuAvailable: bucket } });
+    actions = 0;
+    cut = false;
+  };
+}
+
 /**
  * Follows `hostile` in Memory.remote[home][room], which the colony sets while a neighbor room is closed to it. Call
  * `read` with Memory after every tick. A raid is a room that closes. What is closed at the start is no new raid.
@@ -135,6 +189,7 @@ async function startMeter(bot, server) {
   let actions = 0;
   let ticks = 0;
   let lateMinerTicks = 0;
+  let lowBucketTicks = 0;
   const miners = { shut: new Set(), opened: {} };
   let bucketMin = await bot.cpuAvailable;
   config.on('runnerLoopStage', (stage, result) => {
@@ -149,17 +204,20 @@ async function startMeter(bot, server) {
         const creeps = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
       }
-      bucketMin = Math.min(bucketMin, await bot.cpuAvailable);
+      const bucket = await bot.cpuAvailable;
+      bucketMin = Math.min(bucketMin, bucket);
+      if (bucket < LOW_BUCKET) lowBucketTicks++;
       if (sample && memory.stats) cpu.push(memory.stats.cpu);
     },
     result: () => ({
       actionsPerTick: Number((actions / ticks).toFixed(3)),
       cpuMean: Number((cpu.reduce((a, b) => a + b, 0) / (cpu.length || 1)).toFixed(2)),
       bucketMin: Math.floor(bucketMin),
+      lowBucketTicks,
       ...remote.seen,
       lateMinerTicks,
     }),
   };
 }
 
-module.exports = { countActions, lateSources, startMeter, watchReasons, watchRemote };
+module.exports = { addBucket, countActions, lateSources, nextBucket, startMeter, watchReasons, watchRemote };
