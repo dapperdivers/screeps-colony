@@ -407,7 +407,7 @@ function commit({ parent, lab, from, files = [], subject }) {
   try {
     own(['read-tree', parent]);
     for (const file of files) {
-      own(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', file]);
+      own(['rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', file]);
       const [mode, type, id] = own(['ls-tree', from, '--', file]).split(/\s+/);
       if (type === 'tree') own(['read-tree', `--prefix=${file}/`, id]);
       else if (type === 'blob') own(['update-index', '--add', '--cacheinfo', `${mode},${id},${file}`]);
