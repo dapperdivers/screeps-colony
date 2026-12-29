@@ -448,6 +448,7 @@ test('a second spawn is placed at levels 7 and 8 before anything else, and none 
     Object.assign(CONTROLLER_STRUCTURES.extension, { 8: 60 });
     CONTROLLER_STRUCTURES.tower[8] = 6;
     const r = fakeRoom(level);
+    Memory.homes = { [r.name]: { load: 1 } };
     run(r);
     assert.equal(spawnsPlaced(r).length, level >= 7 ? 1 : 0, `level ${level}`);
     if (level >= 7) assert.equal(r.created.find((c) => c.type !== 'container').type, 'spawn');
@@ -457,13 +458,29 @@ test('a second spawn is placed at levels 7 and 8 before anything else, and none 
 test('a second spawn that stands or has its site is not placed again, and a lost one is not added below level 7', () => {
   const second = { structureType: 'spawn', pos: { x: 27, y: 25 } };
   for (const r of [fakeRoom(7, [second]), fakeRoom(7, [], [second]), fakeRoom(6, [])]) {
+    Memory.homes = { [r.name]: { load: 1 } };
     run(r);
     assert.equal(spawnsPlaced(r).length, 0);
   }
 });
 
+test('a second spawn is placed only while the first is short of time, and one that stands is kept', () => {
+  for (const [load, placed] of [[undefined, 0], [0.85, 0], [0.9, 1]]) {
+    const r = fakeRoom(7);
+    Memory.homes = { [r.name]: { load } };
+    run(r);
+    assert.equal(spawnsPlaced(r).length, placed, `load ${load}`);
+  }
+  const second = { structureType: 'spawn', pos: { x: 27, y: 25 }, destroy: () => assert.fail('destroyed') };
+  const r = fakeRoom(7, [second]);
+  Memory.homes = { [r.name]: { load: 0.1 } };
+  run(r);
+  assert.equal(spawnsPlaced(r).length, 0);
+});
+
 test('the second spawn and the extensions placed after it keep every path, to the new spawn too', () => {
   const r = fakeRoom(7);
+  Memory.homes = { [r.name]: { load: 1 } };
   run(r);
   const [spawn] = spawnsPlaced(r);
   assert.equal(range(spawn, { x: 25, y: 25 }), 2);

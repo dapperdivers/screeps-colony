@@ -2060,6 +2060,16 @@ test('a spawn that is off does not count as free', () => {
   assert.equal(remote.help(helping({ spawns }).young).home, 'HOME');
 });
 
+test('a spawn that the busy rule holds back does not count as free', () => {
+  const on = (spawning) => ({ spawning, pos: { x: 1, y: 1 }, isActive: () => true });
+  const rooms = helping({ spawns: [{ ...on({}), id: 'a' }, { ...on(null), id: 'b' }] });
+  rooms.grown.controller.level = 7;
+  Memory.homes = { HOME: { load: 0.5 } };
+  assert.equal(remote.help(rooms.young).home, 'HOME');
+  Memory.homes.HOME.load = 0.9; // now the second one orders, so the home has a free spawn
+  assert.equal(remote.help(rooms.young), null);
+});
+
 test('nobody is helped by a grown, unfilled or small home, at a bucket that is not full, or while it has a free spawn', () => {
   for (const over of [
     { level: 4 },
@@ -2071,7 +2081,9 @@ test('nobody is helped by a grown, unfilled or small home, at a bucket that is n
     { spawns: [] },
     { miner: false },
   ]) {
-    assert.equal(remote.help(helping(over).young), null, JSON.stringify(over));
+    const rooms = helping(over);
+    Memory.homes = { HOME: { load: 1 } }; // short of time, so a second spawn that stands may order
+    assert.equal(remote.help(rooms.young), null, JSON.stringify(over));
   }
 });
 

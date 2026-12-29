@@ -838,8 +838,8 @@ function help(room) {
   const spare = spread();
   for (const home of Object.keys(Memory.remote)) {
     if (home === room.name || !owned(home)) continue;
-    // A spawn that is off never works, so it doesn't count as free.
-    const spawns = economy.workingSpawns(Game.rooms[home]);
+    // A spawn that is off, or that the busy rule holds back, orders nothing, so it doesn't count as free.
+    const spawns = economy.orderingSpawns(Game.rooms[home]);
     if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;

@@ -178,3 +178,17 @@ test('with more spawns than the level allows, only those that are on are used, a
   const unasked = [{ id: 'a', pos: { x: 1, y: 1 } }, { id: 'b', pos: { x: 2, y: 1 } }];
   assert.equal(economy.workingSpawns(withSpawns(unasked)).length, 2);
 });
+
+test('the other spawns order only while time is short, and the load is kept from level 7, with one spawn too', () => {
+  const [a, b] = [{ ...spawnAt('a', 1), spawning: {} }, spawnAt('b', 2)];
+  const room = withSpawns([a, b], { at: a.pos });
+  assert.deepEqual(economy.orderingSpawns(room), [a]);
+  Memory.homes.R.load = 0.9;
+  assert.deepEqual(economy.orderingSpawns(room), [a, b]);
+  const alone = withSpawns([a], { at: a.pos });
+  economy.trackLoad(alone);
+  assert.equal(Memory.homes.R.load, 0.001);
+  const young = withSpawns([a], { at: a.pos, level: 6 });
+  economy.trackLoad(young);
+  assert.equal(Memory.homes.R.load, undefined);
+});
