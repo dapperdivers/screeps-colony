@@ -25,7 +25,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request | GitHub Actions |
-| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3 and on poor map 1 with `--contest 6700`, then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (one of them also `"contest":6700`): leave all of these out of an average | GitHub Actions |
+| Benchmark workflow | `npm run bench`, after every merge, the long runs first: the GCL run, 20,000 ticks of `main` on seeds 1, 2, 3 and today's date and on the poor maps 1, 2 and 3 and on poor map 1 with `--contest 6700` and on map 20261228 (six neighbor sources, `"rich":true`), then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, then 5,000 ticks from level 4 on the wide maps 1, 2 and 3 and from levels 4 to 8 on map 1, then the raid (2,000 ticks) on each seed. Raid lines have `"scenario":"raid"`, level lines `"level":<n>`, wide lines `"wide":true`, the GCL run `"gcl":2`, poor lines `"poor":true` (one of them also `"contest":6700`), the rich line `"rich":true`: leave all of these out of an average | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
 | Duel workflow | Our colony and one rival in the same world, able to fight: every two hours when `main` has changed, and a longer one every night | GitHub Actions |
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
@@ -179,6 +179,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
+- More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks, #148; not in `src/`): a second row of four, fed by
+  `transfer` from the first and ordered at 1,800 waiting, gave +2.2% (means of starts 0, 3 and 7: 612,380 against 599,405). At 1,000
+  waiting its one start gave +4.1%, but close relatives -1.6% to +3%: one start says little here. Also one start each: 8 `WORK` with 12
+  extensions +0.5%, with a second row -1.1% to -2.3%, a second drop spot -1.4% (-0.8% with 1,000 waiting). Early in level 4 more `WORK`
+  pays (8 `WORK`: +8% in 5,000 ticks from level 4, +4.7% in 12,000). In `inspect` 5,000 then lay at the neighbor sources while the
+  container ran empty at times, so the haulers look like the next limit.
 - A second room (#94) gives +28% in 20,000 ticks from level 4 on the wide maps. A crew per source (miner, hauler, builder)
   has its spawn up at tick 1,300 to 1,650; builders alone (+18 to +23%) leave the energy at the sources. A room with one
   source gave +17%, and helping until level 3 lost.

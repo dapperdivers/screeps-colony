@@ -3,7 +3,8 @@
 // so there is always a map nobody has tuned for. The runs as long as asked for come first, the longest first, so that no
 // core stands idle at the end: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, then the maps
 // from level 1, then the poor maps of the fixed seeds, and one more
-// on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). Then LEVEL_SEED poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow: the wide maps of the fixed seeds from level
+// on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`), and RICH_SEED, the same map every day, whose neighbors offer more than the
+// colony can use (`"rich"`). Then LEVEL_SEED poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow: the wide maps of the fixed seeds from level
 // WIDE_LEVEL and runs that start at each of LEVELS on one map, LEVEL_TICKS long, then the raid scenario on each map (fixed
 // at RAID_TICKS, whatever ticks are asked for). Prints one RESULT line per run. Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have finished, if any of them fails.
@@ -21,23 +22,26 @@ const GCL = 2;
 const TWO_POOR_TICKS = 8000; // a second room on a poor map, where a creep once walked out of it (#139)
 const CONTEST_FROM = 6700; // the tick from which the rival of the contest line comes for the free neighbor
 const FIXED_SEEDS = ['1', '2', '3'];
+const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
 const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0, 10).replaceAll('-', '')];
 
 // Each run gets its own process, so a crash on one cannot stop the others. Its output is
 // printed in one piece when it ends, so runs living side by side don't mix.
 function runMap(job, start = spawn) {
-  const { seed, ticks, raid, level, wide, poor, contest, gcl } = job;
+  const { seed, ticks, raid, level, wide, poor, contest, rich, gcl } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
   return new Promise((resolve) => {
     const sim = start(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
-    let output = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${contest ? ` contest ${contest}` : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
+    let output = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${contest ? ` contest ${contest}` : ''}${rich ? ' rich' : ''}${gcl ? ` gcl ${gcl}` : ''}\n`;
     sim.stdout.on('data', (chunk) => (output += chunk));
     sim.on('error', (err) => console.error(err.message));
     sim.on('close', (code) => {
+      // To the simulator it is a map like any other: only the bench knows that it doesn't count for an average.
+      if (rich) output = output.replace(/^RESULT \{/m, 'RESULT {"rich":true,');
       const line = output.split('\n').slice(0, -1).find((l) => l.startsWith('RESULT '));
       if (!line) {
-        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(contest && { contest }), ...(level && { level }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
+        const crashed = { seed, ...(wide && { wide }), ...(poor && { poor }), ...(contest && { contest }), ...(rich && { rich }), ...(level && { level }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, crashed: true };
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(crashed)}\n`;
       }
       process.stdout.write(output);
@@ -53,6 +57,7 @@ async function main(ticks, maps = seeds(), start = spawn) {
     ...maps.map((seed) => ({ seed, ticks })),
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
     { seed: LEVEL_SEED, ticks, poor: true, contest: CONTEST_FROM },
+    { seed: RICH_SEED, ticks, rich: true },
     { seed: LEVEL_SEED, ticks: TWO_POOR_TICKS, level: WIDE_LEVEL, poor: true, gcl: GCL },
     ...FIXED_SEEDS.map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),

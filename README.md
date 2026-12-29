@@ -56,7 +56,9 @@ Last is the raid (2,000 ticks, whatever tick count is given) on each map, one mo
 `"scenario":"raid"`; the raid runs print a `map <seed> raid` heading.
 Among the long runs, after the poor maps, map 1 `--poor` runs once more with `--contest 6700`, with `"contest":6700` and
 `"rivalFrom"` in its `RESULT` line.
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl` or `poor`.
+After it comes map 20261228, a room with six neighbor sources like the live one, with `"rich":true` in its `RESULT` line and a
+`map 20261228 rich` heading. It plays every day, also when today's map is the same one.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `gcl`, `poor` or `rich`.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map
