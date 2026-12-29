@@ -4,7 +4,7 @@
 // From level 4 on, 3 where the neighbors offer little and 2 where they offer nothing, the rooms behind them are mined too. Such a record keeps `via`,
 // the neighbor on the way, and is shut while that one is closed: owned by another player or with armed hostiles, but not merely reserved.
 // A room we claimed is a home of its own (settle.js): nothing is mined there from here, but the way through it is open.
-// A room that two homes could mine belongs to the one with the shorter route.
+// A room that two homes could mine belongs to the one with the shorter route, where a young home gets a lead.
 // Once all of them are staffed, a reserver goes to the nearest room worth it: a reserved source holds twice the energy.
 const economy = require('economy');
 const defense = require('defense');
@@ -18,6 +18,8 @@ const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined to
 const POOR_FAR_LEVEL = 3; // and from here on where the neighbors have few sources to offer
 const NONE_FAR_LEVEL = 2; // and from here on where they have none: before level 3 there is nothing else to mine
 const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
+const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
+const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
@@ -148,22 +150,45 @@ function reach(record) {
   return record.reach;
 }
 
-// Whether another home of ours mines this room: one with a shorter route, or the lower name if both are as long. A home
-// that doesn't know its way yet, or can't mine abroad, takes nothing.
+// Which home of ours mines this room: the one with the shorter route, or the lower name if both are as long. A home that
+// doesn't know its way yet, or can't mine abroad, takes nothing. Where a grown home could mine it too, the routes of a
+// young one that grows count as `lead` tiles shorter: its spawn is idle, and the grown one's is busy.
+/**
+ * @param {string} home the one that asks, which counts even if it can't mine now
+ * @param {string} name
+ * @param {number} lead
+ * @returns {string | undefined}
+ */
+function minerOf(home, name, lead) {
+  const homes = Object.keys(Memory.remote).filter((other) => {
+    const record = Memory.remote[other][name];
+    if (!record || reach(record) === undefined) return false;
+    return other === home || (owned(other) && open(Game.rooms[other]) && Game.rooms[other].find(FIND_MY_SPAWNS).length > 0);
+  });
+  if (homes.length < 2) return homes[0];
+  const grown = (other) => Game.rooms[other].controller.level >= GROWN_LEVEL;
+  const led = lead > 0 && homes.some(grown);
+  const steps = (other) => reach(Memory.remote[other][name]) - (led && !grown(other) && growing(Game.rooms[other]) ? lead : 0);
+  return homes.reduce((a, b) => (steps(b) < steps(a) || (steps(b) === steps(a) && b < a) ? b : a));
+}
+
+// Whether another home of ours mines this room.
 /**
  * @param {string} home
  * @param {string} name
  */
-function ceded(home, name) {
-  const mine = reach(Memory.remote[home][name]);
-  return Object.keys(Memory.remote).some((other) => {
-    const record = Memory.remote[other][name];
-    if (other === home || !record || !owned(other)) return false;
-    const room = Game.rooms[other];
-    const theirs = reach(record);
-    if (theirs === undefined || !open(room) || room.find(FIND_MY_SPAWNS).length === 0) return false;
-    return mine === undefined || theirs < mine || (theirs === mine && other < home);
-  });
+const ceded = (home, name) => (minerOf(home, name, YOUNG_LEAD) ?? home) !== home;
+
+// Whether this home fights for a room and reserves it. That is the one that mines there, but a young one can afford
+// neither at first: until then the home with the shorter route still does it.
+/**
+ * @param {string} home
+ * @param {string} name
+ */
+function keeps(home, name) {
+  const miner = minerOf(home, name, YOUNG_LEAD) ?? home;
+  const able = Game.rooms[miner]?.energyCapacityAvailable >= RESERVE_CAPACITY;
+  return (able ? miner : minerOf(home, name, 0) ?? home) === home;
 }
 
 /** @param {any} record */
@@ -529,7 +554,7 @@ function survey(room) {
   const sources = [];
   /** @type {string[]} */
   const scout = [];
-  /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, starting: boolean, allowed: boolean }[]} */
+  /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, allowed: boolean }[]} */
   const reservations = [];
   /** @type {{ room: string, body: BodyPartConstant[] }[]} */
   const fights = [];
@@ -547,9 +572,10 @@ function survey(room) {
     }
     // The other home's room is only looked at again after hostiles, as the way to others may cross it.
     const theirs = ceded(room.name, name);
+    const kept = keeps(room.name, name);
     // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
     if (
-      !theirs &&
+      kept &&
       Game.time <= record.hostile + FIGHT_TICKS &&
       !record.taken &&
       Object.values(record.sources).some((s) => s.distance) &&
@@ -558,14 +584,14 @@ function survey(room) {
       const body = fighter.wanted(record, room.energyCapacityAvailable);
       if (body) fights.push({ room: name, body });
     }
-    if (!theirs && Object.values(record.sources || {}).some((s) => s.distance)) {
+    if (kept && Object.values(record.sources || {}).some((s) => s.distance)) {
       const body = attacker.wanted(rooms, name, creeps, room.energyCapacityAvailable);
       if (body) cores.push({ room: name, body });
       if (retakes(room, name, record, creeps)) retake.push(name);
     }
     const way = !record.via || Boolean(record.way?.via === record.via && record.way.path);
     if (way && needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
-    if (theirs || !mineable(record)) continue;
+    if ((theirs && !kept) || !mineable(record)) continue;
     // One that is about to end itself is as good as gone: its successor is ordered at once.
     const able = creeps.filter((c) => c.memory.room === name && !useless(c, record));
     const reservers = able.filter((c) => c.memory.role === 'reserver');
@@ -573,7 +599,7 @@ function survey(room) {
       room.energyCapacityAvailable >= RESERVE_CAPACITY &&
       record.reserved + (reservers.length > 0 ? RESERVE_GRACE : 0) > Game.time;
     const rate = active ? RESERVED_PER_TICK : ENERGY_PER_TICK;
-    for (const [id, { distance }] of Object.entries(record.sources)) {
+    for (const [id, { distance }] of theirs ? [] : Object.entries(record.sources)) {
       if (!distance) continue;
       const mine = able.filter((c) => c.memory.source === id);
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
@@ -594,7 +620,7 @@ function survey(room) {
       });
     }
     const { controller } = record;
-    if (!controller || !controller.distance) continue;
+    if (!kept || !controller || !controller.distance) continue;
     reservations.push({
       room: name,
       distance: controller.distance,
@@ -603,6 +629,7 @@ function survey(room) {
         Math.max(0, (record.reserved || 0) - Game.time) +
         reservers.reduce((n, c) => n + parts(c, CLAIM) * (c.ticksToLive || CREEP_CLAIM_LIFE_TIME), 0),
       active,
+      given: theirs,
       starting: reservers.length > 0 && !active,
       // Beside a core one CLAIM can't even hold the level.
       allowed: !record.core && reservable(record),
@@ -690,13 +717,14 @@ function nextCreep(remote, capacity) {
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   const retake = remote.retake.find((room) => wanted({ room }));
   if (retake) return { role: 'reserver', room: retake, body: reserver };
-  // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there.
+  // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there. A room
+  // given to a young home is held for it until it can do that itself.
   const renew = reservations.find(
     (r) =>
       r.active &&
       r.allowed &&
       r.lapsesIn <= 3 * reserver.length + r.distance + RESERVE_MARGIN &&
-      sources.some((s) => s.room === r.room && s.income > 0),
+      (r.given || sources.some((s) => s.room === r.room && s.income > 0)),
   );
   if (renew) return { role: 'reserver', room: renew.room, body: reserver };
   for (const { id, room, distance, rate, miners, carry } of sources) {
@@ -715,11 +743,12 @@ function nextCreep(remote, capacity) {
   if (capacity < RESERVE_CAPACITY || reservations.some((r) => r.starting)) return null;
   // The neighbor with the most sources first, then by distance. The rooms behind them come after: nobody races us there.
   const offers = (room) => (remote.far.has(room) ? 0 : sources.filter((s) => s.room === room).length);
+  const startable = reservations.filter((r) => !r.active && r.allowed);
   for (const { room } of [...sources].sort((a, b) => offers(b.room) - offers(a.room))) {
-    const start = reservations.find((r) => r.room === room && !r.active && r.allowed);
-    if (start) return { role: 'reserver', room, body: reserver };
+    if (startable.some((r) => r.room === room)) return { role: 'reserver', room, body: reserver };
   }
-  return null;
+  const given = startable.find((r) => r.given);
+  return given ? { role: 'reserver', room: given.room, body: reserver } : null;
 }
 
 // The miner's body with as many CARRY as the capacity still allows. Empty ones weigh nothing on the way.
