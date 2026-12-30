@@ -109,7 +109,8 @@ function unprotected(room) {
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
-  const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
+  // A source with a link needs no hauler while the filler brings the spawn what it needs.
+  const supplied = colony.sources.some((s) => s.energyPerTick > 0 && (s.carry > 0 || (s.linked && colony.served)));
   const restart = harvester.restart(colony, supplied);
   if (restart) return restart;
   const fill = filler.next(colony);

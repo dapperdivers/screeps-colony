@@ -133,6 +133,7 @@ function survey(room, spawn) {
     places: economy.dropRing(room).places.length,
     rear: upgrader.rearPlaces(room).length,
     pile: economy.controllerPile(room) + hub.waiting(room),
+    served: hub.served(room),
     filler: { wanted: filler.wanted(room, fills) },
     energy: room.energyAvailable,
     hasSites: sites.length > 0,

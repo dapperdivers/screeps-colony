@@ -25,7 +25,7 @@
 /** @type {Pick<Row, 'store' | 'hub' | 'filler' | 'links' | 'roads' | 'builderUnits'>} */
 const PLAIN = { store: '', hub: 'spawn', filler: false, links: [], roads: false, builderUnits: 3 };
 /** @type {typeof PLAIN} */
-const BASE = { store: 'storage', hub: 'spawn', filler: true, links: ['hub', 'spot', 'source'], roads: true, builderUnits: 4 };
+const BASE = { store: 'storage', hub: 'spawn', filler: true, links: ['source', 'spot', 'hub'], roads: true, builderUnits: 4 };
 // Nothing new is built from level 7 on, but what stands goes on working.
 /** @type {typeof PLAIN} */
 const KEEP = { ...PLAIN, filler: true };
