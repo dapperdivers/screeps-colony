@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-second] [--src dir] [--json file]
+// [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
@@ -24,7 +24,7 @@
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps, wipe-late the spawn and extensions of a
-// level 4 colony after the warm-up (sim/wipe.cjs). All also fail if the colony isn't upgrading again in time.
+// level 4 colony after the warm-up, wipe-creeps-late all creeps in all rooms of a level 6 one (sim/wipe.cjs). All also fail if the colony isn't upgrading again in time.
 // --scenario wipe-second, with --map, plays level 4, --gcl 2 and --wide, removes the spawn, extensions and creeps of the
 // second room after its first spawn stood, and fails unless a spawn stands there again in time.
 const fs = require('fs');
@@ -169,6 +169,7 @@ const SCENARIOS = {
   wipe: wipe('wipe'),
   'wipe-creeps': wipe('wipe-creeps'),
   'wipe-late': wipe('wipe-late'),
+  'wipe-creeps-late': wipe('wipe-creeps-late'),
   'wipe-second': wipe('wipe-second'),
 };
 if (args.includes('--scenario') && !Object.hasOwn(SCENARIOS, scenario || '')) {

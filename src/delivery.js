@@ -11,6 +11,13 @@ const TOWER_ROOM = 100;
 // upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
 const MAX_WAIT = 3;
 
+// After a colony lost what supplies its spawn (spawning.js orders a harvester), the home haulers fill the extensions of a
+// grown room for a long while before the controller gets anything. So until they were full once, or for one creep's life,
+// an almost empty controller container comes first once spawn and extensions hold this much.
+const SPAWN_FLOOR = 1500;
+const UPGRADERS_WAIT = 200; // energy in the controller's container under which it counts as almost empty
+const UNFED_TICKS = 1500;
+
 // Who gets energy: a tower under attack comes first. In peace a tower that is half full waits for the spawn.
 /**
  * @param {Creep} creep
@@ -156,6 +163,37 @@ function fill(creep, container) {
   } else creep.moveTo(container, { range: 1, reusePath: 10 });
 }
 
+/** @param {Room} room */
+function supplyLost(room) {
+  Memory.homes = Memory.homes || {};
+  const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
+  home.unfed = Game.time + UNFED_TICKS;
+}
+
+// Forgets the loss once spawn and extensions are full, or a creep's life has passed.
+/** @param {Room} room */
+function fed(room) {
+  const home = Memory.homes && Memory.homes[room.name];
+  if (!home || !home.unfed) return;
+  if (room.energyAvailable >= room.energyCapacityAvailable || Game.time >= home.unfed) delete home.unfed;
+}
+
+// Whether a home hauler goes to the controller although the spawn and extensions are hungry.
+/**
+ * @param {Room} room
+ * @param {StructureContainer} container
+ * @param {number} added energy on its way into them this tick
+ */
+function upgradersFirst(room, container, added) {
+  const home = Memory.homes && Memory.homes[room.name];
+  return (
+    Boolean(home && home.unfed) &&
+    container.store[RESOURCE_ENERGY] < UPGRADERS_WAIT &&
+    room.energyAvailable + added >= SPAWN_FLOOR &&
+    room.find(FIND_HOSTILE_CREEPS).length === 0
+  );
+}
+
 // Whether a remote hauler may skip the spawn and extensions: they hold at least half their capacity (exactly half counts),
 // and no hostile is in the home room, where the towers come first. Without a spawn there is nothing to skip.
 /**
@@ -171,13 +209,16 @@ function canSkipSpawn(room, added) {
 }
 
 // A remote hauler's trip to the spawn is long, so once the spawn and extensions are half full it goes to the container.
+// A home hauler only does while the upgraders wait after a loss.
 /**
  * @param {Creep} creep
  * @param {StructureContainer | undefined} container
  * @param {number} added
  */
 function skipsSpawn(creep, container, added) {
-  return Boolean(container) && creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room, added);
+  if (!container) return false;
+  if (creep.memory.role === 'hauler') return upgradersFirst(creep.room, container, added);
+  return creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room, added);
 }
 
-module.exports = { hungryTarget, deliver, unloaded, headToLoad, headToUnload, loadAt, awaitLoad, canSkipSpawn, skipsSpawn, stock };
+module.exports = { hungryTarget, deliver, unloaded, headToLoad, headToUnload, loadAt, awaitLoad, canSkipSpawn, skipsSpawn, stock, supplyLost, fed };

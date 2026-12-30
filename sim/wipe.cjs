@@ -13,6 +13,8 @@ const SCENARIOS = {
   'wipe-creeps': { loss: 1000, ticks: 4000, recovery: 1500 },
   // A grown colony, with remote mining, more extensions and older creeps.
   'wipe-late': { loss: 500, ticks: 2000, recovery: 1500, level: 4 },
+  // A colony with all of level 6 and its remote crews loses every creep, in all rooms, early on.
+  'wipe-creeps-late': { loss: 60, ticks: 1560, recovery: 1500, level: 6 },
   // The first spawn of the second room stands at about tick 1,460 on map 1.
   'wipe-second': { ticks: 3800, after: 200, recovery: 2000, level: 4, gcl: 2, wide: true },
 };
@@ -60,7 +62,9 @@ function createSecondWipe(world, room, scenario, rooms) {
 function createWipe(world, room, scenario, rooms) {
   if (SCENARIOS[scenario].after) return createSecondWipe(world, room, scenario, rooms);
   const { loss, recovery } = SCENARIOS[scenario];
-  const takesSpawn = scenario !== 'wipe-creeps';
+  const takesSpawn = !scenario.startsWith('wipe-creeps');
+  const everywhere = scenario === 'wipe-creeps-late';
+  let energyLeft = null; // in containers and on the ground at home at the loss, only for wipe-creeps-late
   let lost = null;
   let spawnAt = null;
   let built = 0; // energy in the site of the new spawn, of the 15,000 it takes
@@ -77,6 +81,15 @@ function createWipe(world, room, scenario, rooms) {
       ? (o) => o.type === 'spawn' || o.type === 'extension' || (o.type === 'creep' && o.spawning)
       : (o) => o.type === 'creep';
     lost = objects.filter((o) => o.user === colony && goes(o));
+    if (everywhere) {
+      for (const name of rooms.filter((r) => r !== room)) {
+        lost.push(...(await world.roomObjects(name)).filter((o) => o.user === colony && goes(o)));
+      }
+      energyLeft = objects.reduce((n, o) => {
+        if (o.type === 'container') return n + ((o.store && o.store.energy) || 0);
+        return o.type === 'energy' ? n + (o.energy || 0) : n;
+      }, 0);
+    }
     await remove(world, lost);
     if (takesSpawn) return;
     for (const { _id, type } of objects.filter((o) => o.type === 'spawn' || o.type === 'extension')) {
@@ -106,6 +119,7 @@ function createWipe(world, room, scenario, rooms) {
       lost: lost ? lost.length : 0,
       ...(takesSpawn && { built, spawnAt }),
       recoveredAt,
+      ...(everywhere && { energyLeft }),
       pass: creeps > 0 && recoveredAt !== null && recoveredAt - loss <= recovery,
     };
   }

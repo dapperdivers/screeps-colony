@@ -188,9 +188,32 @@ test('nothing for the second row comes before the first miner, hauler and upgrad
 });
 
 test('once a miner that empties the source alone fits, a missing part brings that one', () => {
-  const s = colony({ sources: [source({ miners: 2, missingWork: 1 })] });
+  const s = colony({ sources: [source({ miners: 2, missingWork: 1 })], energy: 550 });
   assert.equal(count(nextCreep(s, 500).body, WORK), 1);
   assert.equal(count(nextCreep(s, 550).body, WORK), 5);
+});
+
+// One small miner and a hauler at the first source, nothing at the second.
+const recovering = (over, near = {}) =>
+  colony({ sources: [source({ miners: 1, missingWork: 3, carry: 4, ...near }), source({ id: 'far', miners: 0, energyPerTick: 0, carry: 0 })], ...over });
+
+test('while less than 10 per tick is mined, a miner costs no more than what is there or what the spawn reaches by itself', () => {
+  for (const [energy, most] of [[0, 300], [200, 300], [300, 300], [500, 500], [5000, 800]]) {
+    const next = nextCreep(recovering({ energy }), 800);
+    assert.equal(next.role, 'miner');
+    assert.ok(cost(next.body) <= most, `${energy}: ${cost(next.body)}`);
+    // The source's first miner too.
+    const first = nextCreep(recovering({ energy }, { missingWork: 0 }), 800);
+    assert.equal(first.role, 'miner');
+    assert.ok(cost(first.body) <= most);
+  }
+});
+
+test('with 10 or more mined per tick, and at a source with one open tile, miners are sized for a full spawn', () => {
+  const mined = recovering({ energy: 0 }, { energyPerTick: 10, missingWork: 0, carry: 100 });
+  assert.equal(cost(nextCreep(mined, 800).body), 600);
+  const tile = colony({ sources: [source(), source({ id: 'far', miners: 0, maxMiners: 1, energyPerTick: 0 })], energy: 300 });
+  assert.equal(cost(nextCreep(tile, 800).body), 600);
 });
 
 test('sources are filled before builders are ordered', () => {
@@ -385,4 +408,23 @@ test('no order when the spawns that may order are busy, also with a free one bes
   t.mock.method(remote, 'orderingSpawns', () => [{ spawning: {}, spawnCreep }]);
   t.mock.method(remote, 'survey', () => assert.fail('surveyed'));
   run({ name: 'R', controller: { level: 7 }, find: () => [] });
+});
+
+test('ordering a harvester above level 1 marks the room as unfed, and nothing else does', (t) => {
+  t.mock.method(remote, 'orderingSpawns', () => [{ spawning: null, spawnCreep: () => 0 }]);
+  t.mock.method(remote, 'survey', () => ({ sources: [] }));
+  t.mock.method(remote, 'nextCreep', () => null);
+  t.mock.method(settle, 'nextCreep', () => null);
+  t.mock.method(economy, 'mainSpawn', () => null);
+  let found = dead();
+  t.mock.method(survey, 'survey', () => found);
+  const order = (level) => {
+    Memory.homes = {};
+    run({ name: 'R', controller: { level }, energyAvailable: 300, energyCapacityAvailable: 800, find: () => [] });
+    return Boolean(Memory.homes.R && Memory.homes.R.unfed);
+  };
+  assert.equal(order(2), true);
+  assert.equal(order(1), false);
+  found = colony({ upgraders: 0 });
+  assert.equal(order(6), false);
 });

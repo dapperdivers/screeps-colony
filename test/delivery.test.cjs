@@ -63,3 +63,41 @@ test('energy just delivered counts when a remote hauler decides whether to skip 
   assert.deepEqual(at(100), [['transfer', 'extension 15'], ['move', 12]]);
   assert.deepEqual(at(99), [['transfer', 'extension 15'], ['move', 20]]);
 });
+
+test('after a lost supply the home haulers leave a hungry spawn for an almost empty controller container', () => {
+  const { supplyLost, fed, skipsSpawn } = require('delivery');
+  const before = { Game: globalThis.Game, Memory: globalThis.Memory };
+  globalThis.Game = { time: 100 };
+  globalThis.Memory = {};
+  const room = (energy, capacity = 5300, hostiles = 0) => ({
+    name: 'W0N1',
+    energyAvailable: energy,
+    energyCapacityAvailable: capacity,
+    find: () => new Array(hostiles).fill({}),
+  });
+  const box = (energy) => ({ store: { energy } });
+  const skips = (r, stored = 0, container = box(stored)) => skipsSpawn({ memory: { role: 'hauler' }, room: r }, container, 0);
+
+  assert.equal(skips(room(2000)), false); // never lost its supply
+  supplyLost(room(200));
+  assert.equal(skips(room(1500)), true);
+  assert.equal(skips(room(1499)), false);
+  assert.equal(skips(room(1500), 200), false);
+  assert.equal(skips(room(1500, 5300, 1)), false);
+  assert.equal(skips(room(1500), 0, null), false); // no container: as ever
+  assert.equal(skips(room(800, 800)), false); // too small a room to ever reach the floor
+
+  // It goes once spawn and extensions are full, or after a creep's life.
+  fed(room(5299));
+  assert.equal(skips(room(2000)), true);
+  fed(room(5300));
+  assert.equal(skips(room(2000)), false);
+  supplyLost(room(200));
+  Game.time = 1599;
+  fed(room(2000));
+  assert.equal(skips(room(2000)), true);
+  Game.time = 1600;
+  fed(room(2000));
+  assert.equal(skips(room(2000)), false);
+  Object.assign(globalThis, before);
+});
