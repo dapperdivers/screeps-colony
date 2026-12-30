@@ -100,6 +100,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
 | A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
+| What each controller level builds and how big its creeps get: a variant changes a row | `strategy.js` |
 | Which of two spawns: the main one, those that are on, those that may order | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`; `remote.orderingSpawns` and `shortOfTime` |
 | The market: when a boost pays, the deals; lab and who fills it; mining the mineral | `market.js`; `boost.js`; `role.mineral.js` |
 | Postures; stats; running totals (every `suicide` and `recycleCreep` goes through it) | `situation.js`; `stats.js`; `totals.js` |
@@ -287,6 +288,14 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
+- Storage, filler, links, extensions, bigger bodies and roads together at levels 5 and 6 (#267, not in `src/`; the code is on
+  the branch `exp/base-267`, keep it) don't pay: deep poor maps, level 4, `gcl` 2, 40,000 ticks, start 0, against `main`'s
+  1,630,142: -10.2%, its last 20,000 ticks -18.8%, with all income piped from the hub to the upgraders. With every building
+  free (level 5, 2,000 ticks, `inspect`, energy at the controller plus what the storage gained) the best version is +0.3 per
+  tick on map 1 and -0.9 on map 2, and it costs about 85,000: it would need 2.2. Creeps cost as much as before, as most hauling
+  is on the remote routes. A link takes 3%, so piping 30 per tick costs 0.9: send only the far source's energy, straight to
+  the upgraders. One filler can't serve a spawn 27 steps from the storage (the hub at the controller: spawn busy 15%). An
+  upgrader beside a link with one `CARRY` passes too little on. The other variants are in the pull request of #267.
 - More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks; #148, #153, #159): a second row of up
   to four, fed by `transfer` from the first, ordered from 1,800 waiting, only while income covers its `WORK` and only when
   the second room and the neighbors want nothing; none where the neighbors offer little (`remote.poorNeighbors()`). Means
