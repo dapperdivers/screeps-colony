@@ -479,6 +479,17 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   the capacity rises, and takes the same value again after 20. With the fault, deep poor: -0.1% (maps 98.4% to 103% of
   `main`). Without the quick relearning it was -4.5% (map 1 93.5%). A first standstill of 50 or 100 ticks judged healthy
   rooms low (-1.5% to -2.1%). `destroy()` of the dead extension was no better than leaving it.
+- An extension filled only now and then isn't learned by #247, so an order for a full spawn waits for it (#254): a young
+  room's tenth extension filled in 60 of every 600 ticks cost 7.0% on the deep poor maps (ddc7713, level 5, `gcl` 2). So
+  `fit()` in `src/spawning.js` orders a remote miner, remote hauler or upgrader that is at most 100 short a little smaller.
+  One start, without and with the fault, against `main`: at once +0.1% and -3.0% (shipped), at most 50 -0.7% and -2.5%,
+  only after 10 ticks without a change of the energy -1.0% and -3.8%. Without the fault only: at most 200 +0.2%, home
+  haulers too +0.2%. Not shipped either: sizing every order for 50 less (-1.0%).
+  From starts 0, 3 and 7 (cutting also with one room): deep poor -0.2% without the fault and -1.7% with it (98.3% of
+  `main`; `main` with it was -7.0% from start 0), wide maps, level 4, -0.35%, lowest bucket 7,014.
+  With one room the rule is off: maps 1 to 3 from level 1, starts 0, 3 and 7, fell to 489,017 (floor 496,411).
+  `reachableCapacity()` stays: home miners, builders, reservers and fighters are never cut, so one extension nobody
+  reaches would hold their order for good.
 
 ## Rebuilding a spawn
 

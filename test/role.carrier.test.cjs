@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { position } = require('./fakes.cjs');
-Object.assign(globalThis, { CONTROLLER_MAX_UPGRADE_PER_TICK: 15 });
+Object.assign(globalThis, { CONTROLLER_MAX_UPGRADE_PER_TICK: 15, BODYPART_COST: { work: 100, carry: 50, move: 50 } });
 const economy = require('economy');
 const remote = require('remote');
 const settle = require('settle');
