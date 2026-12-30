@@ -219,7 +219,7 @@ async function main() {
     if (warmed) await levels.warmUp(server, ROOM, warmed);
     if (stock) await levels.fillStock(server, ROOM, stock, ticks, levels.isOwn(src));
     if (market) {
-      await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src) });
+      await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src), poor });
     }
     const compoundAtStart = market || stock ? await markets.compoundInRooms(server, rooms) : 0;
     const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts

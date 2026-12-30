@@ -404,7 +404,7 @@ async function main(args) {
     if (market) await markets.wantMarket(server, bot, ROOM, level);
     if (level) await warmUp(server, ROOM, level);
     if (stock) await fillStock(server, ROOM, stock, ticks, true);
-    if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true });
+    if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true, poor });
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
     if (contest && !poor) addRival(server, bot, neighborsOf(rooms), contest);

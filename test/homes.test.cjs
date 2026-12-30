@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { energyInto, roomsAround, rowLines, startMeter, watchHeld, watchHomes, watchRows } = require('../sim/meter.cjs');
 const { meanHeld, rowsNotice } = require('../sim/compare.cjs');
 const { rowsTable, parseRows } = require('../tools/lab.cjs');
+const { openMarket, parseMarket } = require('../sim/market.cjs');
 const { annotation, notice } = require('../tools/notice.cjs');
 
 const PLAIN = '0'.repeat(2500);
@@ -151,4 +152,18 @@ test('a RESULT line with two homes and their fields still fits into a notice', (
 
 test('a room that one of the starts did not follow counts as 0 there', () => {
   assert.deepEqual(meanHeld([{ A: [10, 2, 0] }, { B: [4, 0, 2] }, undefined]), { A: [3.333, 0.667, 0], B: [1.333, 0, 0.667] });
+});
+
+test('a market on a poor map writes the smaller income', async () => {
+  const written = [];
+  const insert = async () => {};
+  const env = { keys: { MEMORY: 'memory:' }, get: async () => '{}', set: async (key, value) => written.push(JSON.parse(value).market.H.income) };
+  const db = { 'rooms.terrain': { find: async () => [{ terrain: PLAIN }] }, 'rooms.objects': { insert }, 'market.orders': { insert } };
+  const server = { common: { storage: { db, env } }, world: { gameTime: 1, roomObjects: async () => [] } };
+  const open = (level, poor) => openMarket(server, { id: 'us' }, { home: 'H', neighbors: ['W0N0'], level, offers: parseMarket('GH=9.15', level), own: false, poor });
+  for (const level of [5, 6, 7, 8]) {
+    await open(level, false);
+    await open(level, true);
+  }
+  assert.deepEqual(written, [38.1, 26, 38.1, 26, 37.2, 23.8, 15, 14.9]);
 });
