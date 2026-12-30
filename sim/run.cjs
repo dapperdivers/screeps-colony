@@ -49,7 +49,7 @@ const { bucketOk, onCurve, rowLines, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
-const { MAX_LATE, ROOM, addRival, startColony, stopColony } = require('./world.cjs');
+const { MAX_LATE, ROOM, addRival, contestRooms, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
@@ -234,7 +234,7 @@ async function main() {
     if (gcl) await levels.setGcl(server, bot, gcl);
     const cores = coresFrom && (await addCores(server, seed, neighborsOf(rooms), Number(coresFrom)));
     // The rival of a poor map is there from the start (sim/world.cjs); this one, like the cores, comes after the warm-up.
-    const rival = contest !== null && !poor ? addRival(server, bot, neighborsOf(rooms), contest) : poorRival;
+    const rival = contest !== null && !poor ? addRival(server, bot, contestRooms(rooms, gcl), contest) : poorRival;
     const storageStart = levels.standing(await server.world.roomObjects(ROOM)).storage; // what the warm-up gave for free
     let decay = 0; // summed over the samples that have the home room
     let decaySamples = 0;

@@ -7,7 +7,8 @@ const { merge } = require('../sim/compare.cjs');
 const { report } = require('../sim/duel.cjs');
 const { topRaiders, watchFighters, watchHeld, watchOrders, watchRemote, whyNone } = require('../sim/meter.cjs');
 const { notice } = require('../tools/notice.cjs');
-const { addRival } = require('../sim/world.cjs');
+const { ROOM, addRival, contestRooms } = require('../sim/world.cjs');
+const { generateMap, neighborsOf } = require('../sim/map.cjs');
 
 // A server with a controller per room and creeps of ours. `tick(n)` runs n ticks.
 function world(rooms, { creeps = [], memory = {} } = {}) {
@@ -254,6 +255,13 @@ test('a room we win back while the rival still holds it stays ours, and is free 
   assert.deepEqual(w.controllers.A.reservation, ours);
   await w.tick();
   assert.equal(w.controllers.A.reservation.user, 'rival');
+});
+
+test('with --gcl the rival comes for every room but the first home, without it for the neighbors alone', () => {
+  const names = Object.keys(generateMap('1').rooms);
+  assert.deepEqual(contestRooms(names, null), neighborsOf(names));
+  assert.deepEqual(contestRooms(names, 2), names.filter((name) => name !== ROOM));
+  assert.ok(contestRooms(names, 2).length > neighborsOf(names).length);
 });
 
 const root = path.join(__dirname, '..');

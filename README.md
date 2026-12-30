@@ -85,11 +85,11 @@ with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); seeds 2 and 3 wit
 `--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
 and map 1 `--poor --deep --level 5 --gcl 2` with the same raiders and ticks (`map 1 level 5 poor deep raiders gcl 2`, #264), where
 a young second room can't pay for a fighter. Two lines have `"raiders":1000`: `"deep":true` tells them apart.
-Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks. Seed 1 `--poor` plays again with `--reserved`, with `"reserved":true`
-too and a `map 1 poor reserved` heading, and once more with `--contest 6700`, with `"contest":6700` and `"rivalFrom"` in its
-`RESULT` line: both 10,000 ticks, whatever tick count is given. Then, 5,000 ticks on map 1, one from level 6 with
-`--stock GH` (`"stock":"GH"`, `map 1 level 6 stock GH`) and one from level 4 with `--cores 500` (`"cores":true`,
-`map 1 level 4 cores`).
+Then map 20261228 `--level 4 --gcl 2 --contest 1000`, 12,000 ticks whatever tick count is given, where a rival comes for
+the neighbors of both homes (#266): `"contest":1000` with `"gcl":2`, `rivalFrom` in its `RESULT` line and a
+`map 20261228 level 4 contest 1000 gcl 2` heading (no `"rich"`).
+Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks, and 5,000 ticks on map 1 from level 4 with `--cores 500`
+(`"cores":true`, `map 1 level 4 cores`).
 Last the raid (2,000 ticks, whatever tick count is given), one more `RESULT` line per map with `"scenario":"raid"` and a
 `map <seed> raid` heading: on seeds 1, 2, 3 and today's, then on maps 8, 9 and 10, whose spawn was lost while the first
 tower came too late (#235). The raid's average stays maps 1 to 3.
@@ -97,13 +97,14 @@ tower came too late (#235). The raid's average stays maps 1 to 3.
 Since #207 the benchmark has no one-room line of map 20261228 (`"rich"` without `"gcl"`), no poor map 3, with or without
 `--reserved`, and no map 1 from level 4: none of them ever moved alone. Since #244 it has no poor map 2 from level 1, which
 only ever moved with poor map 1. An average of the poor maps from before includes maps 2 and 3, so don't compare it with one
-from after.
+from after. Since #266 it has no poor map 1 with `--reserved` or `--contest 6700`, which had stopped moving, and
+no `--stock GH` line, dropped for time.
 
 When all runs have ended, one line starting with `benchmark seconds` says how close it came to the limit: the seconds of
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
 the time taken, and the headings of the runs that never started and of those that were stopped.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `cores`, `raiders` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
@@ -139,6 +140,8 @@ that nobody owns or holds. The reservation grows by 4 ticks a tick, to 5,000. It
 out, and leaves that room alone for 1,000. At that tick, and every 1,500 ticks after it, one reserver of ours dies (with a
 tombstone, as of age), the neighbors whose reservation is ours taking turns. No random numbers, so a run repeats.
 `RESULT` has `contest`, `rivalFrom` and `reserversKilled`. It doesn't go with `--scenario`, `--reserved` or `--lapse`.
+With `--gcl` the rival takes every room but the first home, so also those around a second home; owned rooms stay. It
+still kills one reserver every 1,500 ticks, the rooms taking turns, so with more rooms each one's turn comes less often.
 
 Every run with neighbor rooms has `held` in `RESULT`: per neighbor `[ticks ours, ticks others', times lost]`, lost meaning
 that it went from us to somebody else, with or without a gap. It is read every tick with `--contest`, else every tenth.

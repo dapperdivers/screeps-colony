@@ -9,7 +9,7 @@ const { createRaiders } = require('./raiders.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { energyInto, rowLines, watchActions, watchRows } = require('./meter.cjs');
 const { fillStock, parseStock, wantStock, parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
-const { ROOM, addRival, startColony, stopColony } = require('./world.cjs');
+const { ROOM, addRival, contestRooms, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. Keep this one for the report.
 const console = globalThis.console;
@@ -415,7 +415,7 @@ async function main(args) {
     if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true, poor });
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
-    if (contest && !poor) addRival(server, bot, neighborsOf(rooms), contest);
+    if (contest && !poor) addRival(server, bot, contestRooms(rooms, gcl), contest);
     const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: raidersFrom });
     const { db, env } = server.common.storage;
     const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
