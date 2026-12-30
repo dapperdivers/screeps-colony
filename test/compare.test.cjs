@@ -469,6 +469,14 @@ test('the notice has the decay, and what the run added to the storage', async (t
   assert.deepEqual([variant.storageGain, variant.decayPerTick], [-2500, 4.2]);
 });
 
+test('the notice has the energy of the last 20,000 ticks of a longer run, and the buildings', async (t) => {
+  const long = (energy, ticks = 40000) => result(4, 100, { ticks, controllerEnergy: energy, energyAt: [1000, 3000, 6000, energy], buildings: { spawn: 1, link: 2 } });
+  const lines = await printed(t, ['HEAD', '--map', '1'], [long(10000), long(12000, 20000)]);
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([main.lastEnergy, main.buildings], [7000, { spawn: 1, link: 2 }]);
+  assert.equal(variant.lastEnergy, undefined);
+});
+
 test('the energy of a run with two rooms counts both, and one room gives the same total as level and progress', () => {
   // Two rooms: the home room's level and progress say less than all the energy.
   assert.equal(controllerEnergy(result(3, 0, { controllerEnergy: 90000, rooms: 2 })), 90000);
