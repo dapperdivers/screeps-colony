@@ -231,7 +231,8 @@ another version of the code, such as `main` in `compare`, just plays without the
 
 A price is no part of this. In the game, `src/market.js` measures the energy per tick that reaches the controller, and
 builds only when a boost would gain at least 4.4 per tick after paying for its compound from that income. It trades for
-buildings that stand while the gain is above 0.
+buildings that stand while the gain is above 0, but at level 7, while the home mines a room behind its neighbors and so
+its spawn is short of time (`remote.shortOfTime`), only from a gain of 4.4.
 
 ### Start with a market
 

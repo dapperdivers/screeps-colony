@@ -9,6 +9,7 @@
 // keeps only the orders a lot can use. The last read decides.
 
 const economy = require('economy');
+const remote = require('remote');
 
 const CHECK_TICKS = 1000; // getAllOrders is expensive
 const FROM_LEVEL = 5; // one level before a terminal can be built
@@ -27,7 +28,12 @@ const MINED = 800; // mineral that one creep (role.mineral.js) brings in its lif
 const MINER_COST = 800; // energy for that creep
 const ENERGY_CAP = 10000; // energy the terminal holds at most
 const LEAST_DEAL = 100; // units
+const TIGHT_LEVEL = 7; // from level 6 and at 8 nothing says a higher bar for trading pays (#231)
 const BATCH = 300; // units of the compound worth buying at once: more than one upgrader takes
+
+// Whether this home's energy is too dear to trade for a small gain: its spawn is short of time and it is at level 7.
+/** @param {Room} room */
+const tight = (room) => room.controller.level === TIGHT_LEVEL && remote.shortOfTime(room);
 
 const held = (o) => o.amount ?? o.remainingAmount ?? 0;
 /** @param {string} room */
@@ -196,7 +202,9 @@ function settle(room, known, found) {
   const builds = Boolean(found) && found.gained >= MIN_GAIN;
   known.yes = builds ? (known.yes || 0) + 1 : 0;
   known.build = builds ? Boolean(known.build) || known.yes >= CHECKS : Boolean(known.build) && (site || standing);
-  const best = known.build || standing ? found : null;
+  // Trading has its own bar where energy is dear; what builds does not change.
+  const enough = builds || !tight(room);
+  const best = enough && (known.build || standing) ? found : null;
   known.compound = best ? best.compound : null;
   known.mine = best ? best.mine : false;
   known.need = best ? best.need : 0;
