@@ -116,7 +116,7 @@ test('only GitHub Actions gets a second process', async (t) => {
 });
 
 test('the annotation names the run in the order of its options', () => {
-  const line = failure(['500', '--late', '3', '--map', '1', '--poor', '--split', '--contest', '6700', '--gcl', '2', '--level', '4'], 'why');
-  assert.ok(line.includes('::map 1, level 4, --poor, --contest 6700, --split, --gcl 2, --late 3, 500 ticks: why\n'), 'the name differs');
+  const line = failure(['500', '--late', '3', '--map', '1', '--poor', '--split', '--contest', '6700', '--raiders', '1000', '--gcl', '2', '--level', '4'], 'why');
+  assert.ok(line.includes('::map 1, level 4, --poor, --contest 6700, --split, --raiders 1000, --gcl 2, --late 3, 500 ticks: why\n'), 'the name differs');
   assert.ok(failure(['--late', '0'], 'why').includes('::map default, 1500 ticks: why\n'), 'the defaults differ');
 });
