@@ -190,3 +190,7 @@ test('a level 8 home still reaches the 15 WORK its controller takes, also with s
   const over = { level: 8, mined: 20 };
   assert.deepEqual([another(14, 2, over), another(15, 2, over)], [true, false]);
 });
+
+test('a home without upgraders orders its first one, however many rooms there are', () => {
+  assert.equal(upgrader.first(/** @type {any} */ ({ upgraders: 0, way: 10 }), 800).role, 'upgrader');
+});

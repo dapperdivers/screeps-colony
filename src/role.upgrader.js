@@ -149,10 +149,10 @@ function more(colony, capacity, mined, plenty) {
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
     const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork) };
     if (colony.upgraders < colony.places) return order;
-    // One for the second row only when the income feeds all of it. Marked, because it waits for the other rooms
-    // (spawning.js).
+    // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
+    // (#241). Marked, because it waits for the other rooms (spawning.js).
     const work = order.body.filter((part) => part === WORK).length;
-    return colony.upgraderWork + work <= income ? { ...order, rear: true } : null;
+    return colony.upgraderWork + work <= Math.min(takes, brought) ? { ...order, rear: true } : null;
   }
   return null;
 }
