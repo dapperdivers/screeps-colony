@@ -9,6 +9,10 @@ Object.assign(globalThis, {
 });
 const economy = require('economy');
 const market = require('market');
+const remote = require('remote');
+// Whether the home's spawn is short of time: not unless a test says so.
+let short = false;
+remote.shortOfTime = () => short;
 // Asked at level 8 only: nothing waits at the controller unless a test says so.
 Object.assign(economy, { dropSpot: () => null, pilesBeside: () => [], controllerPile: () => 0 });
 
@@ -106,6 +110,39 @@ test('the buildings need a gain of 4.4 per tick, trading for those that stand an
   assert.deepEqual([at(9.4).known().yes, at(9.5).known().yes], [1, 0]);
   // Each unit of energy sold costs the transfer too.
   assert.equal(at(8, { fee: 0.3 }).known().yes, 0);
+});
+
+test('at level 7, short of time, only a gain of 4.4 is worth trading for, and what is built stays the same', (t) => {
+  t.after(() => (short = false));
+  const standing = { terminal: { energy: 0 }, lab: {} };
+  const decide = (price, level, isShort) => {
+    short = isShort;
+    const { compound, yes, build } = at(price, { level, ...standing }).known();
+    return { compound, yes, build };
+  };
+  assert.deepEqual(decide(10, 7, true), { compound: null, yes: 0, build: false });
+  assert.deepEqual(decide(10, 7, false), { compound: 'GH', yes: 0, build: false });
+  assert.equal(decide(10, 6, true).compound, 'GH');
+  assert.equal(decide(10, 8, true).compound, 'GH');
+  assert.deepEqual(decide(8, 7, true), decide(8, 7, false));
+  assert.equal(decide(8, 7, true).compound, 'GH');
+});
+
+test('what is in the terminal and the lab is still used up once trading stops at level 7', (t) => {
+  t.after(() => (short = false));
+  short = true;
+  const w = at(10, { level: 7, credits: 1e6, terminal: { energy: 5000, GH: 500 }, lab: { GH: 300 } });
+  assert.equal(w.known().compound, null);
+  assert.equal(w.deals.length, 0);
+  assert.equal(market.energyWanted(w.room, w.terminal), 0);
+  const creep = { name: 'h', memory: {}, room: w.room, store: { energy: 0 }, pos: { getRangeTo: () => 1 }, moveTo: () => {} };
+  const taken = [];
+  creep.withdraw = (from, type) => (taken.push(type), 0);
+  Game.getObjectById = () => null;
+  creep.pos.findClosestByPath = () => null;
+  w.room.find = ((find) => (what) => (what === FIND_MY_CREEPS ? [creep] : find(what)))(w.room.find);
+  assert.equal(require('boost').carry(creep), true);
+  assert.deepEqual(taken, ['GH']);
 });
 
 test('at level 8 a lot lasts longer, and what the controller leaves pays for it first', (t) => {

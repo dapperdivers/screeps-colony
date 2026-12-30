@@ -376,7 +376,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   terminal got about 0.3 per tick on map 1, and home haulers alone brought 2 of the 9 a crew's `GH` costs at 10 energy each.
 - A boost gains `(E - c) * f - E`, not its worth: `E` is the energy per tick that reaches the controller, `c` the compound's
   cost per tick, `f` the factor. A limit of two thirds of the worth bought at prices that lost up to 13.5% (#181).
-  `src/market.js` builds from a gain of 4.4 per tick and trades for standing buildings from any gain.
+  `src/market.js` builds from a gain of 4.4 per tick and trades for standing buildings from any gain,
+  but from 4.4 at level 7 where `remote.shortOfTime` is true (#231).
 - `--stock` skips the market. The simulator's engine has one: put a terminal without a user into a neighbor and orders into
   `db['market.orders']` (prices times 1,000), and `deal()` works. It knows nothing of terminal connections, so
   `hasTerminalConnection` stays untested. `--market` does all this (#188, `sim/market.cjs`). At level 6, 5,000 ticks on
