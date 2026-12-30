@@ -17,6 +17,9 @@ const SIDES = {
   left: { room: 'W1N1', outer: 'W2N1', far: 'W3N1', last: 'W4N1', opposite: 'right', tile: (i, depth) => [depth, i] },
 };
 
+// The room at a corner of home's row, between the rooms behind two sides. Only a keeper room of a poor map lies there.
+const CORNERS = { 'top left': 'W1N2', 'top right': 'E0N2', 'bottom left': 'W1N0', 'bottom right': 'E0N0' };
+
 const between = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
 const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const inside = (x, y) => x >= 0 && y >= 0 && x < SIZE && y < SIZE;
@@ -147,13 +150,13 @@ function buildRoom(rng, exits, wanted, spawn = false) {
 
 // An exit on the side of a room that faces away from home, and the empty room behind it. `from` is a tile of the
 // entrance on the side towards home. Returns the exit too. The game's invaders only come
-// through an exit to a room that nobody owns or reserves. Only tiles on the edge open, where a creep from home can reach
+// through an exit to a room that nobody owns or reserves. With `entrance` home lies on that side, and the exit may be on any other. Only tiles on the edge open, where a creep from home can reach
 // the tile inside, so nothing else in the room changes.
-function addOuterExit(rng, room, { side, from }) {
+function addOuterExit(rng, room, { side, from, entrance = SIDES[side].opposite }) {
   const tiles = [...room.terrain].map(Number);
   const at = ([x, y]) => y * SIZE + x;
   const blocked = new Set(room.objects.map(({ x, y }) => at([x, y])));
-  const reached = flood(tiles, blocked, SIDES[SIDES[side].opposite].tile(from, 0));
+  const reached = flood(tiles, blocked, SIDES[entrance].tile(from, 0));
   const size = between(rng, 4, 11);
   const fits = (start) => Array.from({ length: size }, (_, i) => start + i).every((i) => reached.has(at(SIDES[side].tile(i, 1))));
   const starts = Array.from({ length: SIZE - 1 - size }, (_, i) => i + 1).filter(fits);
@@ -171,13 +174,57 @@ function addOuterExit(rng, room, { side, from }) {
   return { exit: { side, from: start, to: start + size - 1 }, behind: { terrain: behind.join(''), objects: [] } };
 }
 
+// A room of source keepers: three sources, a mineral, a lair near each of them and no controller. The lairs are in rock,
+// as in the game, and a keeper takes the first source or mineral within 5 tiles of its lair.
+function keeperRoom(rng, exit) {
+  const entrance = [{ ...exit, side: SIDES[exit.side].opposite }];
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const room = buildRoom(rng, entrance, ['source', 'source', 'source', 'mineral']);
+    const reached = flood([...room.terrain].map(Number), new Set(), SIDES[entrance[0].side].tile(exit.from, 0));
+    const lairs = room.objects.map((own) => {
+      const spots = [];
+      for (let y = own.y - 5; y <= own.y + 5; y++) {
+        for (let x = own.x - 5; x <= own.x + 5; x++) {
+          const at = { type: 'keeperLair', x, y };
+          if (x < 2 || y < 2 || x > SIZE - 3 || y > SIZE - 3 || distance(at, own) < 3) continue;
+          if (room.terrain[y * SIZE + x] !== String(WALL) || !around(x, y).some(([ax, ay]) => reached.has(ay * SIZE + ax))) continue;
+          if (room.objects.every((o) => o === own || distance(o, at) > 5)) spots.push(at);
+        }
+      }
+      return spots.length ? spots[between(rng, 0, spots.length - 1)] : null;
+    });
+    if (lairs.every(Boolean)) return { terrain: room.terrain, objects: [...room.objects, ...lairs] };
+  }
+  throw new Error('could not generate a keeper room');
+}
+
+// Puts a keeper room behind the free neighbor `near`, entered from home through `side`, on one of its closed sides. Only
+// that exit changes.
+function addKeepers(rng, rooms, near, { side, from }) {
+  const closed = side === 'top' || side === 'bottom' ? ['left', 'right'] : ['top', 'bottom'];
+  if (between(rng, 0, 1)) closed.reverse();
+  for (const turn of closed) {
+    let exit;
+    try {
+      ({ exit } = addOuterExit(rng, near, { side: turn, from, entrance: SIDES[side].opposite }));
+    } catch {
+      continue; // rock or an object is in the way everywhere: the other side
+    }
+    const name = CORNERS[`${side} ${turn}`] || CORNERS[`${turn} ${side}`];
+    rooms[name] = keeperRoom(rng, exit);
+    return name;
+  }
+  throw new Error('no place for a keeper room');
+}
+
 // Returns { spawn: {x, y}, rooms: { name: { terrain, objects } } }. terrain has one character per tile,
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
 // With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
 // behind it. The home room and the neighbors are the same either way.
+// With `keepers`, beside `poor` and `deep`, a keeper room lies behind the free neighbor too, and `keepers` in the result names it.
 // With `deep`, beside `wide` or `poor`, `far` has a controller, sources and a mineral too, and `last` behind it as well.
-function generateMap(seed, { wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false } = {}) {
-  if (poor) return generatePoor(seed, { deep, reserved, lapse, contest, split });
+function generateMap(seed, { wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false } = {}) {
+  if (poor) return generatePoor(seed, { deep, reserved, lapse, contest, split, keepers });
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -223,7 +270,7 @@ function generateMap(seed, { wide = false, deep = false, poor = false, reserved 
 // room to mine, as on a wide map. With `reserved` the rival reserves the free neighbor too, and the terrain is the same.
 // With `lapse` the rival owns that far room, and `lapse` in the result names the free neighbor, which it reserves for a
 // while during the run (sim/world.cjs). With `split` walls cut the free neighbor in two (splitRoom).
-function generatePoor(seed, { deep = false, reserved = false, lapse = false, contest = null, split = false } = {}) {
+function generatePoor(seed, { deep = false, reserved = false, lapse = false, contest = null, split = false, keepers = false } = {}) {
   const rng = random(`${seed}/poor`);
   const mineralRng = random(`${seed}/poor/minerals`);
   const sides = Object.keys(SIDES);
@@ -263,9 +310,10 @@ function generatePoor(seed, { deep = false, reserved = false, lapse = false, con
     rooms[SIDES[free.side].far] = beyond;
     rooms[SIDES[free.side].last] = mineable(addOuterExit(rng, beyond, third.exit).exit, between(rng, 1, 2));
   }
+  const guarded = keepers ? addKeepers(random(`${seed}/keepers`), rooms, near, free) : null;
   // Last, and without random numbers: everything else is as without it.
   if (split) splitRoom(rooms[HOME], near, free);
-  return { spawn: { x: spawn.x, y: spawn.y }, rooms, ...(lapse && { lapse: SIDES[free.side].room }), ...(contest && { contest: SIDES[free.side].room }) };
+  return { spawn: { x: spawn.x, y: spawn.y }, rooms, ...(lapse && { lapse: SIDES[free.side].room }), ...(contest && { contest: SIDES[free.side].room }), ...(guarded && { keepers: guarded }) };
 }
 
 // Cuts a neighbor in two, as on the live map (#120): the entrance from home, `side` with the tiles `from` to `to`, now

@@ -180,13 +180,15 @@ async function buildMap(world, map) {
     await world.addRoom(room);
     await world.setTerrain(room, TerrainMatrix.unserialize(terrain));
     for (const { type, x, y, taken, reserved } of objects) {
-      // A source in a room nobody owns holds half as much.
-      const energy = homes.includes(room) ? 3000 : 1500;
+      // A source in a room nobody owns holds half as much, and one in a room of source keepers more.
+      const energy = homes.includes(room) ? 3000 : room === map.keepers ? 4000 : 1500;
       const attributes = {
         source: { energy, energyCapacity: energy, ticksToRegeneration: 300 },
         controller: taken
           ? { level: 4, user: RIVAL, progress: 0, downgradeTime: 1e9 }
           : { level: 0, ...(reserved && { reservation: { user: RIVAL, endTime: 1e9 } }) },
+        // The first keeper comes as soon as somebody is in the room: before that the engine leaves it alone.
+        keeperLair: { nextSpawnTime: 1 },
         mineral: { mineralType: 'H', density: 3, mineralAmount: 70000 },
       }[type];
       await world.addRoomObject(room, type, x, y, attributes);
@@ -242,13 +244,13 @@ async function addLeftovers(world, map) {
 // With `wide` there is something to mine behind the neighbor rooms too, and with `deep` further still (sim/map.cjs). With `leftovers` another player's
 // buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, late = 0, leftovers = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split });
+    const map = seed === null ? null : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
@@ -267,7 +269,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, dee
     const rival = map && map.contest ? addContest(server, map.contest, contest) : null;
     const bucket = await addBucket(server, bot);
     await server.start();
-    return { server, bot, errors, bucket, rival, leftovers: left, rooms: map ? Object.keys(map.rooms) : [ROOM] };
+    return { server, bot, errors, bucket, rival, leftovers: left, keepers: map && map.keepers, rooms: map ? Object.keys(map.rooms) : [ROOM] };
   } catch (err) {
     stopColony(server);
     throw err;
