@@ -9,15 +9,20 @@ const INVADER = 'Invader'; // the game's own creeps. A player's creep is only fo
 const PAIR = 130; // energy for one ATTACK and the MOVE that carries it
 const PAIRS = 6; // of these in a fighter: what the ten extensions of level 3 can pay for. More only when that would lose.
 // Against one that shoots. It is slow, but the enemy comes to it, and TOUGH is the cheapest way to outlast 30 damage per
-// tick. Four RANGED_ATTACK with four MOVE cost the same and lose.
+// tick. Four RANGED_ATTACK with four MOVE cost the same and have fewer hits, so they lose to the stronger ones.
 /** @type {BodyPartConstant[]} */
 const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_ATTACK, RANGED_ATTACK, RANGED_ATTACK, MOVE];
 const SHOOTER_COST = 800;
-const SMALL_PAIRS = 3; // RANGED_ATTACK in a small shooter: a fourth with its MOVE would cost as much as SHOOTER
+// RANGED_ATTACK at most in a small shooter. It walks a tile per tick, so it stays with a shooter that steps back, which
+// SHOOTER, at half that pace, follows until it dies. Four with their MOVE cost as much as SHOOTER (#262).
+const SMALL_PAIRS = 4;
 const MARGIN = 1.5; // how many times longer than its enemies a fighter must last
 // The same for PAIRS pairs or more against a melee enemy, where nothing has MARGIN: wins() counts the enemy's damage to
 // the end, but its parts break too. Not below PAIRS: five pairs get 0.81 against a raider of 1000/170/12, and lose.
 const PAIRS_MARGIN = 0.8;
+// The same for SHOOTER against a player's creep that only shoots: its RANGED_ATTACK is in front and breaks first, so one
+// SHOOTER beats 1000/30/24, whose margin is 0.36 (#262). Not against an invader.
+const SHOOTER_MARGIN = 0.35;
 const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy before the room is left to the scouts
 const MAX_ENEMIES = 2; // armed creeps in a room it goes to
 const SHOOTING_RANGE = 3;
@@ -43,6 +48,13 @@ function mending(creep, record) {
  * @param {any} record the room's
  */
 const threatens = (creep, record) => armed(creep) || mending(creep, record);
+
+// Whether a creep may be attacked: the game's own, or one of a player that has hurt one of ours. We never hit first.
+/**
+ * @param {Creep} creep
+ * @param {any} record the room's
+ */
+const foe = (creep, record) => creep.owner.username === INVADER || record.hurtBy?.[creep.id] > Game.time;
 
 // What one creep does to another per tick in melee range, with the parts that still work.
 /** @param {Creep} creep */
@@ -120,7 +132,14 @@ function assess(room, hostiles, record) {
     id: first.id,
     hurt,
     ...(melee[0] && { melee: { hits: Math.ceil(toughness(melee[0])), damage: all, heal } }),
-    ...(shooter && { shooter: { hits: Math.ceil(toughness(shooter)), damage: damage(shooter), heal } }),
+    ...(shooter && {
+      shooter: {
+        hits: Math.ceil(toughness(shooter)),
+        damage: damage(shooter),
+        heal,
+        ...(shooter.owner.username !== INVADER && { player: true }),
+      },
+    }),
   };
 }
 
@@ -173,7 +192,7 @@ function meleeBody(enemy, capacity) {
 
 // The same against one that only shoots.
 /**
- * @param {{ hits: number, damage: number, heal: number }} enemy
+ * @param {{ hits: number, damage: number, heal: number, player?: boolean }} enemy
  * @param {number} capacity
  * @returns {BodyPartConstant[] | null}
  */
@@ -186,7 +205,8 @@ function shooterBody(enemy, capacity) {
     }
   }
   const power = SHOOTER.filter((part) => part === RANGED_ATTACK).length * RANGED_ATTACK_POWER;
-  return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length) ? SHOOTER : null;
+  const margin = enemy.player ? SHOOTER_MARGIN : MARGIN;
+  return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length, margin) ? SHOOTER : null;
 }
 
 // The body to order next for a closed room, or null. Half a victory opens no room, so it must win against all of them.
@@ -212,6 +232,18 @@ const weaponAgainst = (threat) => (threat.melee ? ATTACK : RANGED_ATTACK);
  */
 const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst(threat) && p.hits > 0);
 
+// Whether a fighter on its way or alive makes another one with `body` needless. A player's shooter steps back, and a
+// SHOOTER left from another fight is too slow to stay with it, so it doesn't stand in for the small one (#262).
+/**
+ * @param {Creep} creep
+ * @param {any} record the room's
+ * @param {BodyPartConstant[]} body the one wanted() gives
+ */
+function standsIn(creep, { threat }, body) {
+  const fast = threat.shooter?.player && !threat.melee && !body.includes(TOUGH);
+  return suits(creep, threat) && !(fast && creep.body.some((p) => p.type === TOUGH));
+}
+
 // Goes to its room and attacks the enemy there that it is made for. With none left it stays as a guard, until another
 // room needs it. From an enemy it must not fight it goes home.
 /**
@@ -235,10 +267,11 @@ function act(creep, rooms) {
   // It also finishes one that has just lost its last weapon.
   const [last] = creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy });
   const melee = (c) => c.getActiveBodyparts(ATTACK) > 0;
+  // An open room may hold a player's creep that has hurt nobody: the guard leaves it alone.
   const enemy =
     last ||
-    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: melee }) ||
-    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => threatens(c, record) });
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => foe(c, record) && melee(c) }) ||
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => foe(c, record) && threatens(c, record) });
   if (!enemy) return void creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 20, maxRooms: 1 });
   memory.enemy = enemy.id;
   if (creep.getActiveBodyparts(RANGED_ATTACK) > 0) {
@@ -253,4 +286,4 @@ function act(creep, rooms) {
   creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
 }
 
-module.exports = { act, assess, suits, threatens, wanted };
+module.exports = { act, assess, foe, standsIn, suits, threatens, wanted };

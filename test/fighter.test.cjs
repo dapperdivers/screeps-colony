@@ -14,6 +14,7 @@ Object.assign(globalThis, {
   },
 });
 const fighter = require('fighter');
+globalThis.Game = { time: 1000 };
 
 // A creep of another player, or of the game, with these parts, all working.
 const enemy = (id, username, ...parts) => ({
@@ -25,7 +26,7 @@ const enemy = (id, username, ...parts) => ({
 const raider = (...parts) => enemy('raider', 'other', ...(parts.length ? parts : ['ranged_attack', 'heal', 'move', 'move']));
 
 // The record of a room that a player's shooter holds, as remote.js keeps it.
-const held = (id = 'raider') => ({ hostile: 1000, threat: { id, hurt: true, shooter: { hits: 400, damage: 10, heal: 12 } } });
+const held = (id = 'raider') => ({ hostile: 1000, hurtBy: { [id]: 2500 }, threat: { id, hurt: true, shooter: { hits: 400, damage: 10, heal: 12 } } });
 
 // Runs a fighter with RANGED_ATTACK once, `range` tiles from whatever is in its room. Returns what it did.
 function act({ hostiles = [], rooms = { EAST: held() }, memory = {}, range = 3 } = {}) {
@@ -115,4 +116,25 @@ test('a melee fighter stays within the capacity and the most parts a creep has, 
       assert.equal(body[body.length - 1], 'move');
     }
   }
+});
+
+const four = [...new Array(3).fill('move'), ...new Array(4).fill('ranged_attack'), 'move'];
+const tough = (body) => body.filter((part) => part === 'tough').length;
+
+test('the small shooter of a pair takes four RANGED_ATTACK that walk a tile per tick, and an invader of 1000/30 keeps the tough one', () => {
+  assert.deepEqual(against({ shooter: { ...shooter, player: true } }, 800), four);
+  assert.deepEqual(against({ shooter }, 800), four);
+  assert.equal(tough(against({ shooter: { hits: 1000, damage: 30, heal: 0 } }, 800)), 10);
+});
+
+test("one SHOOTER goes against a player's shooter of 1000/30/24, not against an invader or a clearly stronger one", () => {
+  const strong = { hits: 1000, damage: 30, heal: 24 };
+  assert.equal(tough(against({ shooter: { ...strong, player: true } }, 800)), 10);
+  assert.equal(against({ shooter: strong }, 800), null);
+  for (const damage of [32, 60]) assert.equal(against({ shooter: { ...strong, damage, player: true } }, 800), null);
+});
+
+test('six pairs are not ordered at about 0.7 of the margin', () => {
+  // 12 parts last 6.3 ticks against 190 damage, and need 9.0 to kill 1,400 hits that heal 24.
+  assert.equal(against({ melee: melee(1400, 190, 24) }, 800), null);
 });

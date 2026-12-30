@@ -401,6 +401,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A melee raider also takes six pairs from a margin of 0.8 where nothing has 1.5 (#258): its `ATTACK` breaks too. Its
   1200/200/12 and 1000/170/12 are two creeps, the second a shooter of 600/20/12. A `TOUGH` body and a fight played out
   part by part removed "no body wins" no better than that in the lab.
+- Since #262 a player's creeps that have hurt nobody leave a neighbor open, four `RANGED_ATTACK` take on the 600/20/12
+  left of a pair, and one `SHOOTER` beats 1000/30/24 (its guns break first), which the two notes above miss. With
+  `--raiders 1000` (level 4, 10,000 ticks) that was +10.8% and closed ticks 18,169 to 3,541; the guns alone gave nothing.
 - Tried for #255, none in `src/`, against the 341,008 of those seven runs (map 1 had 296,648 to 465,367 for the same code):
   a shooter with `HEAL` and 20 or 30 extensions after 300 ticks of a raider that only they beat -2.1% (one run); a crew of
   up to three reservers that takes a neighbor back with `attackController`, only where they can finish it +8.3% (one run),

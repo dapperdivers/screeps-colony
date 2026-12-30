@@ -64,6 +64,9 @@ const foreign = (...active) => ({
   getActiveBodyparts: (type) => active.filter((p) => p === type).length,
 });
 
+// The game's own, which closes a neighbor without having hurt anybody.
+const npc = (...active) => ({ ...foreign(...active), owner: { username: 'Invader' } });
+
 test('home creeps come first, and a remote one is ordered only when home wants nothing', () => {
   world();
   const orders = [];
@@ -180,7 +183,7 @@ test('rooms owned or reserved by others are left alone, one we reserved is not',
 
 test('a room with an armed creep is left alone, then scouted before anyone mines there again', () => {
   world();
-  visible({ hostiles: [foreign('attack')] });
+  visible({ hostiles: [npc(...new Array(20).fill('attack'))] }); // too strong for a fighter
   remote.run(home());
   assert.equal(next(), null);
   Game.rooms = {};
@@ -202,7 +205,7 @@ test('unarmed foreign creeps neither close a room nor keep it closed', () => {
   assert.equal(next().role, 'remoteMiner');
   for (const part of ['attack', 'ranged_attack']) {
     world();
-    visible({ hostiles: [...unarmed, foreign(part)] });
+    visible({ hostiles: [...unarmed, npc(...new Array(20).fill(part))] });
     remote.run(home());
     assert.equal(next(), null);
     visible({ hostiles: unarmed });
@@ -749,7 +752,7 @@ test("a player's creep is fought only after it has hurt one of ours", () => {
   const wanted = (over) => {
     world();
     meet([player], over);
-    return Boolean(next(800));
+    return next(800)?.role === 'fighter';
   };
   const ours = { id: 'ours', memory: { role: 'remoteMiner' } };
   assert.equal(wanted({}), false);
@@ -761,7 +764,7 @@ test("a player's creep is fought only after it has hurt one of ours", () => {
   meet([player]); // remembered while it is the same creep
   assert.equal(next(800).role, 'fighter');
   meet([{ ...player, id: 'new' }]);
-  assert.equal(next(800), null);
+  assert.notEqual(next(800)?.role, 'fighter');
 });
 
 test('after two fighters that did not clear the room only scouts go there', () => {
@@ -1827,7 +1830,8 @@ test('a raider that shoots and heals itself gets a small shooter that 650 capaci
 test('a raider that has hurt nobody is not fought', () => {
   world();
   meet([raider()]);
-  assert.equal(next(800), null);
+  // The room stays open and is mined.
+  assert.equal(next(800).role, 'remoteMiner');
 });
 
 test('an invader that shoots still gets the 800-energy body or nothing', () => {
@@ -1943,7 +1947,7 @@ test('no attacker for a core of level 1 or more, one with a tower, a player\'s r
     'a tower': { structures: [{ structureType: 'tower', pos: { x: 1, y: 1 } }] },
     'a player reserves it': { controller: held(500) },
     'a player owns it': { controller: { owner: { username: 'other' } } },
-    'an armed creep': { over: { hostiles: [foreign('attack')] } },
+    'an armed creep': { over: { hostiles: [npc('attack')] } },
     'no core': { core: null },
   };
   for (const [name, options] of Object.entries(cases)) {
@@ -2566,4 +2570,76 @@ test('in fortify a young room orders abroad only beside a grown one whose tower 
   defense = 'ready';
   delete Game.rooms.HOME;
   assert.equal(remote.growing(room), false); // a lone room
+});
+
+test("a player's creep that has hurt nobody leaves a neighbor open, and its first hit closes it and brings the fighter", () => {
+  world();
+  meet([raiderAs('a')]);
+  assert.equal(rooms.EAST.hostile, undefined);
+  assert.equal(next(800).role, 'remoteMiner');
+  meet([raiderAs('a')], hitBy('a'));
+  assert.equal(rooms.EAST.hostile, Game.time);
+  assert.equal(next(800).role, 'fighter');
+});
+
+test('what an open room kept of a quiet raider goes when it has left', () => {
+  world();
+  meet([raiderAs('a')]);
+  meet([]);
+  assert.equal(rooms.EAST.threat, undefined);
+  assert.equal(rooms.EAST.hostile, undefined);
+});
+
+test('an invader beside a quiet player keeps the neighbor closed, and so does a crowd', () => {
+  const quiet = [raiderAs('a'), raiderAs('b'), raiderAs('c')];
+  for (const hostiles of [[raiderAs('a'), npc('attack', 'move')], quiet]) {
+    world();
+    meet(hostiles);
+    assert.equal(rooms.EAST.hostile, Game.time);
+  }
+});
+
+test('a pair of which only one has hurt us keeps the neighbor closed', () => {
+  world();
+  meet([raiderAs('a'), { ...foreign('move', 'ranged_attack'), id: 'b' }], hitBy('a'));
+  assert.equal(rooms.EAST.threat.hurt, false);
+  assert.equal(rooms.EAST.hostile, Game.time);
+});
+
+test('a quiet raider closes a room of ours and one behind a neighbor, as before', () => {
+  world();
+  meet([raiderAs('a')], { controller: { my: true, owner: { username: 'me' } } });
+  assert.equal(rooms.EAST.hostile, Game.time);
+  world({ seen: 990, scouts: 0, taken: false, via: 'NORTH', sources: { s: plan() } });
+  meet([raiderAs('a')], { controller: {} }); // without one it is a highway, where nothing is looked at
+  assert.equal(rooms.EAST.hostile, Game.time);
+});
+
+test('a fighter that stands in an open room leaves a quiet raider alone', () => {
+  world();
+  const hostiles = [raiderAs('a')];
+  meet(hostiles);
+  assert.deepEqual(fight('EAST', { hostiles }), ['to EAST']);
+  meet(hostiles, hitBy('a'));
+  assert.deepEqual(fight('EAST', { hostiles }), ['attack a', 'to a']);
+});
+
+test("a slow SHOOTER left from another fight does not stand in for the fast one against a player's shooter", () => {
+  world();
+  const small = { ...foreign('move', 'ranged_attack', 'ranged_attack', 'heal'), id: 'a' };
+  small.body = [...new Array(2).fill({ type: 'move', hits: 100 }), ...small.body];
+  meet([small], hitBy('a'));
+  const slow = add('fighter', { body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]) });
+  const order = next(800);
+  assert.equal(order.role, 'fighter');
+  assert.ok(!order.body.includes('tough'));
+  slow.body = order.body.map((type) => ({ type, hits: 100 }));
+  assert.notEqual(next(800)?.role, 'fighter');
+});
+
+test('a slow SHOOTER does stand in against an invader, which stands still', () => {
+  world();
+  meet([npc('move', 'move', 'ranged_attack')]);
+  add('fighter', { body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]) });
+  assert.notEqual(next(800)?.role, 'fighter');
 });
