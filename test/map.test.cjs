@@ -440,7 +440,7 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.equal(sims.length, 3);
   assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
   const results = resultsOf(out);
-  // 24 runs and the line read off the long one.
+  // 25 runs and the line read off the long one.
   assert.equal(results.length, 26);
   assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
