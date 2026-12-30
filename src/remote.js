@@ -295,8 +295,8 @@ function farLevel(rooms, near) {
 }
 
 // The level from which a home mines them now. A young home beside a grown one of ours starts sooner, as that one pays for
-// it, but not while the grown one is short of time: then the CPU is short too (#236). Nor in a crowded colony, where the
-// bucket fell far with it (#222).
+// it, but not while the grown one is short of time: then the CPU is short too (#236). Nor in a crowded colony where the
+// CPU has no room for it.
 /**
  * @param {Room} room the home
  * @param {Record<string, any>} rooms Memory.remote of the home
@@ -304,7 +304,7 @@ function farLevel(rooms, near) {
  */
 function farStart(room, rooms, near) {
   const from = farLevel(rooms, near);
-  if (room.controller.level >= GROWN_LEVEL || from <= YOUNG_FAR_LEVEL || crowded()) return from;
+  if (room.controller.level >= GROWN_LEVEL || from <= YOUNG_FAR_LEVEL || !roomy(room)) return from;
   const helped = Object.values(Game.rooms).some(
     (r) => r.controller?.my && r.controller.level >= GROWN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0 && !shortOfTime(r),
   );
@@ -722,9 +722,9 @@ function survey(room) {
     rival: Object.values(rooms).some((r) => r.rival),
     open: ordering,
     grown: room.controller.level >= GROWN_LEVEL,
-    // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die. In a
-    // crowded colony a grown home leaves them out: its haulers walk furthest there, and CPU is the limit (#222).
-    further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET && !(crowded() && room.controller.level >= GROWN_LEVEL),
+    // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die. A grown
+    // home leaves them out where the CPU has no room for them: its haulers walk furthest there.
+    further: ordering && far.size > 0 && situation.read(room).bucket >= FAR_BUCKET && (room.controller.level < GROWN_LEVEL || roomy(room)),
     scout,
     fights,
     cores,
@@ -861,9 +861,30 @@ function nextCreep(remote, capacity) {
 // room, leaving a small leftover unserved lost energy on the poor maps.
 const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 
-// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js), and grown homes
-// mine only their neighbors.
+// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js), and homes
+// that aren't roomy() mine only their neighbors.
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
+
+// Whether the CPU has room for a home's creeps behind its neighbors. In a crowded colony only where the neighbors offer
+// little: with more of them the bucket fell to 2,910 (#222), and here it stayed full (#238). The bucket is still full when
+// the third room is claimed, so it can't tell. The answer is kept while the colony is crowded: it would change with a
+// neighbor's reservation, and crews ordered for a room that closes again are lost.
+/** @param {Room} room */
+function roomy(room) {
+  const kept = Memory.homes?.[room.name];
+  if (!crowded()) {
+    if (kept) delete kept.roomy;
+    return true;
+  }
+  if (kept?.roomy !== undefined) return kept.roomy;
+  const rooms = roomsOf(room.name);
+  // Until all neighbors have been seen, nobody knows.
+  if (!Object.values(Game.map.describeExits(room.name) || {}).every((name) => rooms[name]?.seen)) return false;
+  Memory.homes = Memory.homes || {};
+  const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
+  home.roomy = poorNeighbors(room.name);
+  return home.roomy;
+}
 
 // The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so in a
 // colony of several rooms a small leftover stays unserved beside a hauler that is there.
