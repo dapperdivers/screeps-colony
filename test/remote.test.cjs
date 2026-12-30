@@ -2627,7 +2627,7 @@ test('a fighter that stands in an open room leaves a quiet raider alone', () => 
 test("a slow SHOOTER left from another fight does not stand in for the fast one against a player's shooter", () => {
   world();
   const small = { ...foreign('move', 'ranged_attack', 'ranged_attack', 'heal'), id: 'a' };
-  small.body = [...new Array(6).fill({ type: 'move', hits: 100 }), ...small.body];
+  small.body = [...new Array(2).fill({ type: 'move', hits: 100 }), ...small.body];
   meet([small], hitBy('a'));
   const slow = add('fighter', { body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]) });
   const order = next(800);
