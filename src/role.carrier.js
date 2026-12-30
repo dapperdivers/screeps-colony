@@ -102,7 +102,7 @@ function next(room) {
   if (room.controller.level < FULL_LEVEL || !remote.growing(room) || economy.controllerPile(room) < SURPLUS) return null;
   const lacking = targets(room.name).find(({ missing }) => missing > 0);
   if (!lacking) return null;
-  return { role: 'carrier', room: lacking.name, body: economy.haulerBody(room.energyCapacityAvailable, Math.min(MOST_CARRY, lacking.missing)) };
+  return { role: 'carrier', room: lacking.name, body: economy.haulerBody(economy.reachableCapacity(room), Math.min(MOST_CARRY, lacking.missing)) };
 }
 
 // Energy per tick that carriers bring this room. Its spawn counts it, or it would order too few upgraders.

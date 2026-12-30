@@ -185,7 +185,7 @@ function minerOf(home, name, lead) {
   });
   if (homes.length < 2) return homes[0];
   // A room we hold stays with a home that can go on reserving it.
-  const able = homes.filter((other) => Game.rooms[other]?.energyCapacityAvailable >= RESERVE_CAPACITY);
+  const able = homes.filter(reserves);
   if (able.length > 0 && able.length < homes.length && homes.some((other) => Memory.remote[other][name].reserved > Game.time)) {
     homes.splice(0, homes.length, ...able);
     if (homes.length < 2) return homes[0];
@@ -219,6 +219,10 @@ function minesBehind(home, name) {
   );
 }
 
+// Whether a home's spawn can pay for a reserver.
+/** @param {string} name */
+const reserves = (name) => Boolean(Game.rooms[name]) && economy.reachableCapacity(Game.rooms[name]) >= RESERVE_CAPACITY;
+
 // Whether time is short for a home's spawn: it mines a room behind its neighbors, as beside wide maps, where one spawn is
 // busy nearly all the time (#195). Only then is a second spawn built (planner.js) and does another than the first order.
 // Without such rooms it would cost 15,000 and creeps that bring less than they cost.
@@ -247,8 +251,7 @@ const ceded = (home, name) => (minerOf(home, name, YOUNG_LEAD) ?? home) !== home
  */
 function keeps(home, name) {
   const miner = minerOf(home, name, YOUNG_LEAD) ?? home;
-  const able = Game.rooms[miner]?.energyCapacityAvailable >= RESERVE_CAPACITY;
-  return (able ? miner : minerOf(home, name, 0) ?? home) === home;
+  return (reserves(miner) ? miner : minerOf(home, name, 0) ?? home) === home;
 }
 
 /** @param {any} record */
@@ -359,7 +362,7 @@ function racing(room) {
 /** @param {Room} room */
 function race(room) {
   const { controller } = room;
-  if (!controller || controller.level < 2 || room.energyCapacityAvailable >= RESERVE_CAPACITY) return false;
+  if (!controller || controller.level < 2 || economy.reachableCapacity(room) >= RESERVE_CAPACITY) return false;
   if (!(controller.safeMode > RACE_SAFE)) return false;
   if (controller.level === 2) {
     const near = Object.values(roomsOf(room.name)).filter((record) => !record.via && mineable(record));
@@ -422,7 +425,7 @@ function run(room) {
       lastSearch = Game.time;
       return search(room, name, source, economy.dropSpot(room), via);
     }
-    const spawn = room.energyCapacityAvailable >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
+    const spawn = economy.reachableCapacity(room) >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
     if (spawn) {
       lastSearch = Game.time;
       return search(room, name, controller, spawn.pos, via);
@@ -673,11 +676,11 @@ function survey(room) {
       Object.values(record.sources).some((s) => s.distance) &&
       !creeps.some((c) => c.memory.role === 'fighter' && record.threat && fighter.suits(c, record.threat))
     ) {
-      const body = fighter.wanted(record, room.energyCapacityAvailable);
+      const body = fighter.wanted(record, economy.reachableCapacity(room));
       if (body) fights.push({ room: name, body });
     }
     if (kept && Object.values(record.sources || {}).some((s) => s.distance)) {
-      const body = attacker.wanted(rooms, name, creeps, room.energyCapacityAvailable);
+      const body = attacker.wanted(rooms, name, creeps, economy.reachableCapacity(room));
       if (body) cores.push({ room: name, body });
       if (retakes(room, name, record, creeps)) retake.push(name);
     }
@@ -688,7 +691,7 @@ function survey(room) {
     const able = creeps.filter((c) => c.memory.room === name && !useless(c, record));
     const reservers = able.filter((c) => c.memory.role === 'reserver');
     const active =
-      room.energyCapacityAvailable >= RESERVE_CAPACITY &&
+      economy.reachableCapacity(room) >= RESERVE_CAPACITY &&
       record.reserved + (reservers.length > 0 ? RESERVE_GRACE : 0) > Game.time;
     const rate = active ? RESERVED_PER_TICK : ENERGY_PER_TICK;
     for (const [id, { distance }] of theirs ? [] : Object.entries(record.sources)) {
@@ -763,7 +766,7 @@ const reservable = (record) =>
  * @param {Creep[]} creeps those of the home
  */
 function retakes(room, name, record, creeps) {
-  if (!invaded(record) || record.hostile || room.energyCapacityAvailable < RESERVE_CAPACITY || !record.controller?.distance) return false;
+  if (!invaded(record) || record.hostile || economy.reachableCapacity(room) < RESERVE_CAPACITY || !record.controller?.distance) return false;
   if (creeps.some((c) => c.memory.role === 'reserver' && c.memory.room === name) || !reservable(record)) return false;
   return attacker.ticksLeft(name, record, creeps) <= 3 * RESERVER_BODY.length + record.controller.distance;
 }
@@ -930,7 +933,7 @@ function haulerFor(capacity, distance, rate, carry, spare) {
  * @returns {{ role: string, body: BodyPartConstant[], room: string, source: Id<Source>, home: string } | null}
  */
 function help(room) {
-  const capacity = room.energyCapacityAvailable;
+  const capacity = economy.reachableCapacity(room);
   if (room.controller.level >= GROWN_LEVEL || capacity < HELP_CAPACITY || room.energyAvailable < capacity) return null;
   if (situation.read(room).bucket < HELP_BUCKET || !open(room) || !growing(room)) return null;
   const spare = spread();
