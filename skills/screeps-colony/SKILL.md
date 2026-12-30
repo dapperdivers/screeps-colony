@@ -472,6 +472,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   One start, without and with the fault, against `main`: at once +0.1% and -3.0% (shipped), at most 50 -0.7% and -2.5%,
   only after 10 ticks without a change of the energy -1.0% and -3.8%. Without the fault only: at most 200 +0.2%, home
   haulers too +0.2%. Not shipped either: sizing every order for 50 less (-1.0%).
+  With one room the rule is off: maps 1 to 3 from level 1, starts 0, 3 and 7, fell to 489,017 (floor 496,411).
   `reachableCapacity()` stays: home miners, builders, reservers and fighters are never cut, so one extension nobody
   reaches would hold their order for good.
 

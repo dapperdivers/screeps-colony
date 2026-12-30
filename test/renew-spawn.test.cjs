@@ -7,7 +7,7 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
-  WORK: 'work', CLAIM: 'claim', TOUGH: 'tough', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', MOVE: 'move', CARRY: 'carry', FIND_MY_SPAWNS: 'spawns', OK: 0, BODYPART_COST: { carry: 50, move: 50, work: 100, claim: 600 } });
+  WORK: 'work', CLAIM: 'claim', TOUGH: 'tough', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', MOVE: 'move', CARRY: 'carry', FIND_MY_SPAWNS: 'spawns', OK: 0 });
 const remote = require('remote');
 const renew = require('renew');
 const settle = require('settle');

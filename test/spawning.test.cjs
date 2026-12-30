@@ -524,7 +524,7 @@ test('the first miner, hauler and harvester are never cut, and neither is a rese
   }
 });
 
-test('run() orders the smaller creep at once, and it is what the totals count', (t) => {
+test('run() orders the smaller creep at once with several rooms of ours, and waits with one', (t) => {
   const bodies = [];
   const spawn = { spawning: null, spawnCreep: (body) => (bodies.push(body), OK) };
   t.mock.method(remote, 'orderingSpawns', () => [spawn]);
@@ -534,6 +534,13 @@ test('run() orders the smaller creep at once, and it is what the totals count', 
   t.mock.method(settle, 'nextCreep', () => null);
   t.mock.method(survey, 'survey', () => colony({ pile: 0 }));
   t.mock.method(economy, 'mainSpawn', () => spawn);
-  run({ name: 'R', controller: { level: 4, safeMode: 100 }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] });
-  assert.deepEqual(bodies.map(cost), [800]);
+  const room = { name: 'R', controller: { level: 4, safeMode: 100, my: true }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] };
+  const rooms = Game.rooms;
+  t.after(() => (Game.rooms = rooms));
+  Game.rooms = { R: room };
+  run(room);
+  assert.deepEqual(bodies.map(cost), [850]); // the order as it is, which the spawn refuses in the game
+  Game.rooms = { R: room, S: { name: 'S', controller: { my: true } } };
+  run(room);
+  assert.deepEqual(bodies.map(cost), [850, 800]);
 });

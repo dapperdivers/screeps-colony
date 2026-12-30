@@ -45,7 +45,9 @@ function run(room) {
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
-  const next = fit(own || helping, room.energyAvailable);
+  // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
+  const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
+  const next = several ? fit(own || helping, room.energyAvailable) : own || helping;
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
   if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
