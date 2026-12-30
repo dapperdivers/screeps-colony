@@ -310,6 +310,26 @@ function report(summary, terrain, errors = []) {
   return lines.join('\n');
 }
 
+/**
+ * The growth of Memory.stats.totals over the run beside what was measured here. `before` is missing when the run started
+ * without a warm-up.
+ */
+function totalsLines(before, after, measured) {
+  if (!after) return ['Memory.stats.totals: none'];
+  const rooms = (t) => Object.values((t && t.rooms) || {});
+  const grown = (read) => read(after) - (before ? read(before) : 0);
+  const counted = {
+    harvested: grown((t) => t.harvested.home + t.harvested.remote),
+    spawnEnergy: grown((t) => t.spawnEnergy),
+    spawnBusy: rooms(after).reduce((n, r) => n + r.spawnBusy, 0) - rooms(before).reduce((n, r) => n + r.spawnBusy, 0),
+  };
+  return [
+    'Memory.stats.totals over the run: counted by the colony / measured here',
+    ...Object.entries(counted).map(([key, value]) => `  ${key}: ${value} / ${measured[key]}`),
+    `  lost: ${grown((t) => t.lost)}, errors: ${grown((t) => t.errors)}`,
+  ];
+}
+
 async function main(args) {
   let ticks = 1500;
   let seed = null;
@@ -393,6 +413,11 @@ async function main(args) {
     const { config } = require('@screeps/driver');
     const charged = watchActions();
     const readRoles = async (list) => charged.creeps(list.filter((o) => o.type === 'creep' && o.user === bot.id), JSON.parse((await bot.memory) || '{}'));
+    // The colony's running totals, to hold beside what this measures itself.
+    const readTotals = async () => (JSON.parse((await bot.memory) || '{}').stats || {}).totals;
+    const totalsBefore = await readTotals();
+    const own = { spawnEnergy: 0, spawnBusy: 0 };
+    let seen = new Set(objects.map((o) => o._id));
     await readRoles(objects);
     config.on('runnerLoopStage', (stage, result) => {
       if (stage === 'saveResultStart') charged.count(result && result.intentsList);
@@ -406,6 +431,12 @@ async function main(args) {
       objects = await read();
       const logs = busy.length ? await env.hmget(env.keys.ROOM_EVENT_LOG, busy) : [];
       tracker.tick(objects, logs.flatMap((log) => JSON.parse(log || '[]')));
+      for (const o of objects) {
+        if (o.user !== bot.id) continue;
+        if (o.type === 'spawn' && o.spawning) own.spawnBusy++;
+        if (o.type === 'creep' && !seen.has(o._id)) own.spawnEnergy += bodyCost(o.body.map((p) => p.type));
+      }
+      seen = new Set(objects.map((o) => o._id));
       if (i % 10 === 0) await readRoles(objects);
       if (every && (i % every === 0 || i === ticks)) {
         const now = tracker.snapshot();
@@ -417,13 +448,14 @@ async function main(args) {
     console.log(report(tracker.summary(), terrain, errors));
     // After the report, which is held to 80 lines.
     console.log(charged.lines(ticks).join('\n'));
+    console.log(totalsLines(totalsBefore, await readTotals(), { harvested: tracker.summary().harvested, ...own }).join('\n'));
     return 0;
   } finally {
     stopColony(server);
   }
 }
 
-module.exports = { BODY_COST, EVENT, createTracker, between, windowLine, WINDOW_HEADER, corpseEnergy, drawRoom, report };
+module.exports = { BODY_COST, EVENT, createTracker, between, windowLine, WINDOW_HEADER, totalsLines, corpseEnergy, drawRoom, report };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (err) => { console.error(err); process.exit(1); });

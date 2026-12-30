@@ -171,3 +171,11 @@ test('a drop that is not energy counts nowhere', () => {
   const { used } = tracker.summary();
   assert.deepEqual([used.decayed, used.stored], [2, 304]);
 });
+
+test('the growth of Memory.stats.totals stands beside what was measured', () => {
+  const at = (n) => ({ harvested: { home: n, remote: 2 * n }, spawnEnergy: n, lost: 0, errors: 0, rooms: { W1N1: { spawnBusy: n } } });
+  const { totalsLines } = require('../sim/inspect.cjs');
+  const lines = totalsLines(at(10), at(15), { harvested: 16, spawnEnergy: 5, spawnBusy: 5 });
+  assert.deepEqual(lines.slice(1), ['  harvested: 15 / 16', '  spawnEnergy: 5 / 5', '  spawnBusy: 5 / 5', '  lost: 0, errors: 0']);
+  assert.deepEqual(totalsLines(undefined, undefined, {}), ['Memory.stats.totals: none']);
+});

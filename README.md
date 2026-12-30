@@ -393,6 +393,9 @@ It needs a Screeps auth token in the `SCREEPS_TOKEN` Actions secret, and does no
 
 To roll back, run Deploy by hand with an older commit and "skip checks".
 
+`Memory.stats.totals` holds running totals (creeps lost, energy harvested and spent on spawning, hostile and busy spawn ticks, peak CPU,
+errors), so that two readings show what happened between them; `src/stats.js` describes the fields. Live doesn't show them yet.
+
 The Live workflow reads the colony's `Memory.stats` from the server every hour and writes it to issue #48: level,
 energy, creeps, hostiles, CPU and bucket per room, with the last four days below. It uses the same secret. It fails when
 the colony has no room left or the code has stopped writing its numbers.
