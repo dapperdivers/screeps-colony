@@ -75,26 +75,26 @@ Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level
 and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then map 1 `--wide` from
 level 4, with `"wide":true`, as many ticks as the others (20,000; until #201 it was 5,000 ticks and scored 167,438 on
 76d8e5e, so don't compare across that). Then poor map 2 `--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236).
-Then come the maps from level 1, and seeds 1 and 2 with `--poor` from level 1,
-with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. Seed 1 plays again with `--reserved`, with
-`"reserved":true` too and a `map 1 poor reserved` heading. Map 1 `--poor` runs once more with `--contest 6700`, with
-`"contest":6700` and `"rivalFrom"` in its `RESULT` line. The last long one is map 1 `--poor --level 4 --gcl 2`, 8,000 ticks.
-Then come the short runs, those that hardly ever move last, so that they are the ones lost when the time runs out.
-First seeds 2 and 3 with `--wide` from level 4, 5,000 ticks each, with a `map <seed> level 4 wide` heading, and map 1
-`--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195).
-Then, 5,000 ticks on map 1 each: one from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
-`map 1 level 6 market` heading; runs that start at controller levels 5 and 7, with `"level"` in their `RESULT` lines
-(level 7 with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`);
-one from level 6 with `--stock GH`, with `"stock":"GH"` and a `map 1 level 6 stock GH` heading; and one from level 4 with
-`--cores 500`, with `"cores":true` and a `map 1 level 4 cores` heading.
-Then the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
-`"scenario":"raid"`; the raid runs print a `map <seed> raid` heading. Then map 1 from level 8 with
-a market (`--market GH=9.15,XGH2O=18.57`), 5,000 ticks, and last the raid on maps 8, 9 and 10, whose spawn was lost
-while the first tower came too late (#235). The raid's average stays maps 1 to 3.
+Then come the maps from level 1, and seed 1 with `--poor` from level 1, with `"poor":true` in its `RESULT` line and a
+`map 1 poor` heading.
+Then come the short runs, by what they show, those that hardly ever move last, so that they are the ones lost when the
+time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
+`map 1 level 6 market` heading; map 1 from controller levels 5, 7 and 8, with `"level"` in their `RESULT` lines (7 and 8
+with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); seeds 2 and 3 with `--wide` from level 4, with a
+`map <seed> level 4 wide` heading; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195).
+Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks. Seed 1 `--poor` plays again with `--reserved`, with `"reserved":true`
+too and a `map 1 poor reserved` heading, and once more with `--contest 6700`, with `"contest":6700` and `"rivalFrom"` in its
+`RESULT` line: both 10,000 ticks, whatever tick count is given. Then, 5,000 ticks on map 1, one from level 6 with
+`--stock GH` (`"stock":"GH"`, `map 1 level 6 stock GH`) and one from level 4 with `--cores 500` (`"cores":true`,
+`map 1 level 4 cores`).
+Last the raid (2,000 ticks, whatever tick count is given), one more `RESULT` line per map with `"scenario":"raid"` and a
+`map <seed> raid` heading: on seeds 1, 2, 3 and today's, then on maps 8, 9 and 10, whose spawn was lost while the first
+tower came too late (#235). The raid's average stays maps 1 to 3.
 
 Since #207 the benchmark has no one-room line of map 20261228 (`"rich"` without `"gcl"`), no poor map 3, with or without
-`--reserved`, and no map 1 from level 4: none of them ever moved alone. An average of the poor maps from before includes
-map 3, so don't compare it with one from after.
+`--reserved`, and no map 1 from level 4: none of them ever moved alone. Since #244 it has no poor map 2 from level 1, which
+only ever moved with poor map 1. An average of the poor maps from before includes maps 2 and 3, so don't compare it with one
+from after.
 
 When all runs have ended, one line starting with `benchmark seconds` says how close it came to the limit: the seconds of
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,

@@ -99,6 +99,33 @@ function connectStorage(storage, methods) {
   storage._connected = true;
 }
 
+/**
+ * The engine applies the players' intents in the order they were saved, so which of two creeps gets a tile depends on it.
+ * The driver runs two players at once, and first those who used the most CPU time last tick: with two players the order
+ * came from the clock, and the raid on map 8 had two scores (#244). So each player's intents are held until all have run,
+ * and saved in the order the players were added. The players' code still runs side by side.
+ * @param {{saveUserIntents: Function}} driver
+ * @param {{whenAllDone: Function}} usersQueue the queue whose end is the end of the players' code in a tick
+ * @param {() => PromiseLike<{_id: string}[]>} users all of them, in the order they were added
+ */
+function saveInOrder(driver, usersQueue, users) {
+  const save = driver.saveUserIntents;
+  const held = new Map();
+  driver.saveUserIntents = (userId, intents) => {
+    held.set(String(userId), intents);
+    return q.when();
+  };
+  const allDone = usersQueue.whenAllDone;
+  usersQueue.whenAllDone = async (...args) => {
+    await allDone.apply(usersQueue, args);
+    for (const { _id } of await users()) {
+      const id = String(_id);
+      if (held.has(id)) await save.call(driver, id, held.get(id));
+    }
+    held.clear();
+  };
+}
+
 class InProcessServer extends ScreepsServer {
   // Runs after every tick if it is set. sim/invaders.cjs sets it.
   afterTick = null;
@@ -132,6 +159,7 @@ class InProcessServer extends ScreepsServer {
     await driver.connect('main');
     this.usersQueue = await driver.queue.create('users');
     this.roomsQueue = await driver.queue.create('rooms');
+    saveInOrder(driver, this.usersQueue, () => common.storage.db.users.find({}));
     this.connected = true;
     return this;
   }
@@ -154,4 +182,4 @@ class InProcessServer extends ScreepsServer {
   }
 }
 
-module.exports = { InProcessServer, connectStorage, copy, rememberPaths };
+module.exports = { InProcessServer, connectStorage, copy, rememberPaths, saveInOrder };

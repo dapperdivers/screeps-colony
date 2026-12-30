@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { connectStorage, copy, rememberPaths } = require('../sim/server.cjs');
+const { connectStorage, copy, rememberPaths, saveInOrder } = require('../sim/server.cjs');
 const Module = require('module');
 const { MIN_TICKS } = require('../sim/raid.cjs');
 
@@ -19,6 +19,22 @@ function simulate(t, main, ticks) {
     return { code: err ? err.code : 0, stdout, result: line && JSON.parse(line.slice('RESULT '.length)) };
   });
 }
+
+test('intents are saved in the order the players were added, whoever finished first', async () => {
+  const saved = [];
+  const driver = { saveUserIntents: async (id, intents) => saved.push([id, intents]) };
+  const queue = { whenAllDone: async () => {} };
+  saveInOrder(driver, queue, async () => [{ _id: 'colony' }, { _id: 'npc' }, { _id: 'raider' }]);
+  for (const [first, second] of [['raider', 'colony'], ['colony', 'raider']]) {
+    await driver.saveUserIntents(first, `${first}'s`);
+    await driver.saveUserIntents(second, `${second}'s`);
+    assert.deepEqual(saved, []);
+    await queue.whenAllDone();
+    assert.deepEqual(saved.splice(0), [['colony', "colony's"], ['raider', "raider's"]]);
+  }
+  await queue.whenAllDone();
+  assert.deepEqual(saved, [], 'nothing is saved twice');
+});
 
 test('copy gives what JSON over a socket would', () => {
   const original = { a: 1, gone: undefined, list: [1, undefined, NaN], nested: { b: 'x' } };
