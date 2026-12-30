@@ -105,3 +105,14 @@ test('where the full margin has a body, it is the one ordered', () => {
   assert.deepEqual(against({ melee: melee(1200, 200, 12) }, 1040), pairs(8));
   assert.deepEqual(against({ melee: melee(1200, 200, 12) }, 910), pairs(6));
 });
+
+test('a melee fighter stays within the capacity and the most parts a creep has, with a MOVE at the back', () => {
+  for (const raider of [melee(1200, 200, 12), melee(1400, 150, 24), melee(2000, 330, 24), melee(5000, 300, 24)]) {
+    for (const capacity of [300, 550, 800, 1300, 2300, 12900]) {
+      const body = against({ melee: raider }, capacity);
+      if (!body) continue;
+      assert.ok(body.length <= 50 && body.reduce((n, part) => n + (part === 'attack' ? 80 : 50), 0) <= capacity);
+      assert.equal(body[body.length - 1], 'move');
+    }
+  }
+});
