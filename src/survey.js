@@ -56,6 +56,17 @@ function sourceDistance(room, spawn, source, upgrading) {
   return sourceDistance(room, spawn, source, upgrading);
 }
 
+// Energy per tick that keeps a home's living creeps replaced: each body's cost over its lifetime.
+/** @param {string} home */
+function upkeep(home) {
+  return Object.values(Game.creeps)
+    .filter((c) => (c.memory.home || c.room.name) === home)
+    .reduce((n, c) => {
+      const lifetime = c.body.some((p) => p.type === CLAIM) ? CREEP_CLAIM_LIFE_TIME : CREEP_LIFE_TIME;
+      return n + c.body.reduce((cost, p) => cost + BODYPART_COST[p.type], 0) / lifetime;
+    }, 0);
+}
+
 // What the spawn decides on: every source with the miner and haulers it has now, nearest first.
 /**
  * @param {Room} room
@@ -104,6 +115,7 @@ function survey(room, spawn) {
     upgraders: staying.length,
     upgraderWork: work(staying),
     way,
+    upkeep: upgrader.shares() ? upkeep(room.name) : undefined,
     level: room.controller.level,
     places: economy.dropRing(room).places.length,
     rear: upgrader.rearPlaces(room).length,

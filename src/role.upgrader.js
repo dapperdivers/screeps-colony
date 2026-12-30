@@ -5,6 +5,8 @@ const { choose, claim, take } = require('energy');
 const remote = require('remote');
 
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
+// The same where the creeps' cost comes off the income (shares(), #241).
+const SHARED_SPARE_PILE = 500;
 // And one more behind them, once the first row is full: the container (2,000) is too. With 200 to 1,000 the second row
 // came before the energy did and stood idle (#148).
 const REAR_PILE = 1800;
@@ -118,8 +120,16 @@ function first(colony, capacity) {
   return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way) } : null;
 }
 
+// Whether the homes order upgraders only for what their creeps leave. Only with several rooms of ours, of which one has
+// poor neighbors: with one room it did not pay, and on wide maps it drained the CPU bucket further (#241).
+function shares() {
+  const ours = Object.keys(Game.rooms).filter(remote.owned);
+  return ours.length > 1 && ours.some(remote.poorNeighbors);
+}
+
 /**
- * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number, level?: number }} colony
+ * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number, carried?: number, level?: number }} colony
+ *   carried: the part of remoteIncome that carriers bring, paid for already. upkeep: set where shares() is true
  * @param {number} capacity
  * @param {number} mined energy per tick at home
  * @param {boolean} plenty more than the colony spends waits at the controller
@@ -132,15 +142,19 @@ function more(colony, capacity, mined, plenty) {
   const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : room;
   const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, room);
   const takes = colony.level >= CAPPED_LEVEL ? CONTROLLER_MAX_UPGRADE_PER_TICK : Infinity;
-  const income = Math.min(takes, mined + (colony.remoteIncome || 0));
-  const waits = colony.pile >= (colony.upgraders < colony.places ? SPARE_PILE : REAR_PILE);
+  const brought = mined + (colony.remoteIncome || 0);
+  // The cap comes last: it is what the controller takes, not what was mined.
+  const spent = Math.min(brought - (colony.carried || 0), colony.upkeep || 0);
+  const income = Math.min(takes, brought - spent);
+  const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
+  const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
     const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork) };
     if (colony.upgraders < colony.places) return order;
-    // One for the second row only when the income feeds all of it. Marked, because it waits for the other rooms
-    // (spawning.js).
+    // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
+    // (#241). Marked, because it waits for the other rooms (spawning.js).
     const work = order.body.filter((part) => part === WORK).length;
-    return colony.upgraderWork + work <= income ? { ...order, rear: true } : null;
+    return colony.upgraderWork + work <= brought ? { ...order, rear: true } : null;
   }
   return null;
 }
@@ -159,4 +173,4 @@ function upgraderBody(energy, way = 0, missing = MOST_WORK) {
   return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, moves(work))) : [];
 }
 
-module.exports = { run: upgradeAtPile, first, more, rearPlaces, upgraderBody };
+module.exports = { run: upgradeAtPile, first, more, shares, rearPlaces, upgraderBody };

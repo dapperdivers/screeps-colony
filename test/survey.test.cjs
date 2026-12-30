@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
-  Game: { map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { rooms: {}, map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, TERRAIN_MASK_SWAMP: 2, MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
@@ -30,6 +30,7 @@ const { dropSpot } = require('economy');
 const { survey, replaceAhead } = require('survey');
 const { nextCreep } = require('spawning');
 const remote = require('remote');
+const upgraderRole = require('role.upgrader');
 
 const room = (name) => ({
   name,
@@ -169,4 +170,24 @@ test('one replacement is ordered for the last upgrader, and none early for upgra
   const staying = [upgrader(1000), upgrader(1000), upgrader(1000)];
   assert.equal(order(staying), null);
   assert.equal(order([...staying.slice(1), upgrader(100)]).role, 'upgrader');
+});
+
+test('where the creeps\' cost comes off, the survey adds up what keeps the home\'s living creeps replaced', (t) => {
+  for (const key in tiles) delete tiles[key];
+  Object.assign(globalThis, { CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, BODYPART_COST: { work: 100, move: 50, claim: 600 } });
+  const before = Game.creeps;
+  const body = (...types) => types.map((type) => ({ type }));
+  Game.creeps = {
+    here: { memory: {}, room: { name: 'upkeep' }, body: body('work', 'work', 'work', 'move', 'move', 'move') }, // 450 / 1500
+    remote: { memory: { home: 'upkeep' }, room: { name: 'far' }, body: body('claim', 'move') }, // 650 / 600
+    other: { memory: { home: 'far' }, room: { name: 'upkeep' }, body: body('work') },
+  };
+  const r = room('upkeep');
+  const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps: [], mySites: [], sources: [] };
+  r.find = (what) => found[what];
+  const shares = t.mock.method(upgraderRole, 'shares', () => true);
+  assert.equal(survey(r, found.spawns[0]).upkeep, 450 / 1500 + 650 / 600);
+  shares.mock.mockImplementation(() => false);
+  assert.equal(survey(r, found.spawns[0]).upkeep, undefined);
+  Game.creeps = before;
 });
