@@ -2623,3 +2623,23 @@ test('a fighter that stands in an open room leaves a quiet raider alone', () => 
   meet(hostiles, hitBy('a'));
   assert.deepEqual(fight('EAST', { hostiles }), ['attack a', 'to a']);
 });
+
+test("a slow SHOOTER left from another fight does not stand in for the fast one against a player's shooter", () => {
+  world();
+  const small = { ...foreign('move', 'ranged_attack', 'ranged_attack', 'heal'), id: 'a' };
+  small.body = [...new Array(6).fill({ type: 'move', hits: 100 }), ...small.body];
+  meet([small], hitBy('a'));
+  const slow = add('fighter', { body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]) });
+  const order = next(800);
+  assert.equal(order.role, 'fighter');
+  assert.ok(!order.body.includes('tough'));
+  slow.body = order.body.map((type) => ({ type, hits: 100 }));
+  assert.notEqual(next(800)?.role, 'fighter');
+});
+
+test('a slow SHOOTER does stand in against an invader, which stands still', () => {
+  world();
+  meet([npc('move', 'move', 'ranged_attack')]);
+  add('fighter', { body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]) });
+  assert.notEqual(next(800)?.role, 'fighter');
+});

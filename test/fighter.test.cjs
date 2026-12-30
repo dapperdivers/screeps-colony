@@ -117,3 +117,19 @@ test('a melee fighter stays within the capacity and the most parts a creep has, 
     }
   }
 });
+
+const four = [...new Array(3).fill('move'), ...new Array(4).fill('ranged_attack'), 'move'];
+const tough = (body) => body.filter((part) => part === 'tough').length;
+
+test('the small shooter of a pair takes four RANGED_ATTACK that walk a tile per tick, and an invader of 1000/30 keeps the tough one', () => {
+  assert.deepEqual(against({ shooter: { ...shooter, player: true } }, 800), four);
+  assert.deepEqual(against({ shooter }, 800), four);
+  assert.equal(tough(against({ shooter: { hits: 1000, damage: 30, heal: 0 } }, 800)), 10);
+});
+
+test("one SHOOTER goes against a player's shooter of 1000/30/24, not against an invader or a clearly stronger one", () => {
+  const strong = { hits: 1000, damage: 30, heal: 24 };
+  assert.equal(tough(against({ shooter: { ...strong, player: true } }, 800)), 10);
+  assert.equal(against({ shooter: strong }, 800), null);
+  for (const damage of [32, 60]) assert.equal(against({ shooter: { ...strong, damage, player: true } }, 800), null);
+});
