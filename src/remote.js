@@ -14,6 +14,7 @@ const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
 const situation = require('situation');
+const totals = require('totals');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
@@ -924,7 +925,7 @@ function act(creep) {
   if (!record) return true;
   if (role === 'scout') {
     // The room is on record from the first tick in it.
-    if (creep.room.name === room) creep.suicide();
+    if (creep.room.name === room) totals.suicide(creep);
     // To a room behind a neighbor along a route of its own. The game's path may cross a room with towers, and where a
     // neighbor is split by walls it leads back through home, from where the scout would be sent the same way again.
     else if (record.via) scout(creep, rooms);
@@ -959,7 +960,7 @@ function act(creep) {
     return true;
   }
   if (useless(creep, record)) {
-    creep.suicide();
+    totals.suicide(creep);
     return true;
   }
   if (role === 'reserver') {
@@ -969,7 +970,7 @@ function act(creep) {
   if (role === 'remoteMiner') {
     const target = Game.getObjectById(/** @type {Id<Source>} */ (source));
     if (target && creep.pos.isNearTo(target)) {
-      if (replaced(creep, target, record)) creep.suicide();
+      if (replaced(creep, target, record)) totals.suicide(creep);
       else {
         creep.harvest(target);
         if (creep.store[RESOURCE_ENERGY] > 0) {
@@ -1014,7 +1015,7 @@ function scout(creep, rooms) {
   const record = rooms[room];
   // run() searches it on the next tick.
   if (record.way?.via !== record.via) return;
-  if (!record.way.path) return creep.suicide();
+  if (!record.way.path) return totals.suicide(creep);
   const route = routeOf(home, `${room} scout`, record.way);
   if (memory.made !== record.way.made) {
     Object.assign(memory, { made: record.way.made, best: -1, since: Game.time });
@@ -1024,13 +1025,13 @@ function scout(creep, rooms) {
   if (i > memory.best) Object.assign(memory, { best: i, since: Game.time });
   else if (Game.time > memory.since + SCOUT_STUCK) {
     const from = Game.rooms[home];
-    if (memory.searched || !from || from.find(FIND_MY_SPAWNS).length === 0) return creep.suicide();
+    if (memory.searched || !from || from.find(FIND_MY_SPAWNS).length === 0) return totals.suicide(creep);
     if (lastSearch === Game.time) return;
     lastSearch = Game.time;
     memory.searched = true;
     findWay(from, rooms, room);
     // No way at all, even if the next search tries another neighbor: this one is lost.
-    if (!record.way.path) creep.suicide();
+    if (!record.way.path) totals.suicide(creep);
     return;
   }
   follow(creep, route, 1);
@@ -1123,7 +1124,7 @@ function replaced(creep, source, record) {
 function collect(creep, route, plan, atHome) {
   // Too old for another trip. Without it the next one is ordered. One that was only pushed over the exit goes back.
   if (!atHome && !onExit(creep.pos)) delete creep.memory.pushed;
-  if (atHome && !creep.memory.pushed && creep.ticksToLive < 2 * plan.distance && creep.store[RESOURCE_ENERGY] === 0) return creep.suicide();
+  if (atHome && !creep.memory.pushed && creep.ticksToLive < 2 * plan.distance && creep.store[RESOURCE_ENERGY] === 0) return totals.suicide(creep);
   if (atHome) return follow(creep, route, 1);
   if (creep.store[RESOURCE_ENERGY] > 0 && creep.ticksToLive < plan.distance + 20) {
     creep.memory.working = true;

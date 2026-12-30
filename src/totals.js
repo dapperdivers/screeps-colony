@@ -1,0 +1,162 @@
+// Running totals in Memory.stats.totals, for a reader that looks only now and then: it subtracts two readings.
+// src/stats.js describes the fields. main.js calls begin() first thing in the tick, before it deletes the memory of
+// dead creeps, and end() after everything else. Requires no other module: many modules require this one.
+
+const CPU_WINDOW = 1000;
+
+// name -> the tick at which that creep dies of old age, as seen at the end of the last tick. Not in Memory, so a death
+// in the tick of a global reset isn't counted.
+let expiry = new Map();
+// Creeps we removed ourselves in this tick. They are no loss.
+const removed = new Set();
+
+const numbers = (object, ...keys) => Boolean(object) && keys.every((key) => Number.isFinite(object[key]));
+const numberOrNull = (value) => value === null || Number.isFinite(value);
+
+/** @param {any} t */
+const sound = (t) => numbers(t, 'since', 'lost', 'spawnEnergy', 'errors')
+  && numbers(t.harvested, 'home', 'remote')
+  && numbers(t.cpu, 'from', 'max') && numberOrNull(t.cpu.last)
+  && Boolean(t.rooms) && typeof t.rooms === 'object';
+
+const soundRow = (row) => numbers(row, 'since', 'hostileTicks', 'spawnBusy') && numberOrNull(row.hostileAt);
+
+const windowStart = () => Game.time - (Game.time % CPU_WINDOW);
+
+/** @param {Room} room */
+const isOurs = (room) => Boolean(room.controller && room.controller.my);
+
+// The totals of the last tick, or new ones when they are missing or damaged.
+function load() {
+  if (!Memory.stats || typeof Memory.stats !== 'object') Memory.stats = {};
+  if (!sound(Memory.stats.totals)) {
+    Memory.stats.totals = {
+      since: Game.time,
+      lost: 0,
+      spawnEnergy: 0,
+      errors: 0,
+      harvested: { home: 0, remote: 0 },
+      cpu: { from: windowStart(), max: 0, last: null },
+      rooms: {},
+    };
+  }
+  return Memory.stats.totals;
+}
+
+// The totals while they can be added to, else nothing.
+const current = () => {
+  const totals = Memory.stats && Memory.stats.totals;
+  return sound(totals) ? totals : null;
+};
+
+// Creeps that are gone before their time ran out.
+function countLost(totals) {
+  for (const name in Memory.creeps) {
+    if (!Game.creeps[name] && expiry.get(name) > Game.time) totals.lost++;
+  }
+  expiry = new Map();
+}
+
+// Only rooms we own now have a row, so the size stays bounded. A room claimed again starts again, with a new `since`.
+function countRooms(totals) {
+  const rows = {};
+  for (const name in Game.rooms) {
+    const room = Game.rooms[name];
+    if (!isOurs(room)) continue;
+    const old = totals.rooms[name];
+    const row = soundRow(old) ? old : { since: Game.time, hostileTicks: 0, hostileAt: null, spawnBusy: 0 };
+    if (room.find(FIND_HOSTILE_CREEPS).length > 0) {
+      row.hostileTicks++;
+      row.hostileAt = Game.time;
+    }
+    row.spawnBusy += room.find(FIND_MY_SPAWNS).filter((spawn) => spawn.spawning).length;
+    rows[name] = row;
+  }
+  totals.rooms = rows;
+}
+
+// What our creeps took out of sources in the last tick, from the event log of every room we can see.
+function countHarvest(totals) {
+  for (const name in Game.rooms) {
+    const room = Game.rooms[name];
+    const where = isOurs(room) ? 'home' : 'remote';
+    for (const { event, objectId, data } of room.getEventLog()) {
+      if (event !== EVENT_HARVEST) continue;
+      const source = /** @type {any} */ (Game.getObjectById(/** @type {any} */ (data).targetId));
+      // Only a source has an energyCapacity among what can be harvested.
+      if (!source || source.energyCapacity === undefined) continue;
+      const creep = /** @type {any} */ (Game.getObjectById(/** @type {any} */ (objectId)));
+      if (creep && creep.my) totals.harvested[where] += /** @type {any} */ (data).amount;
+    }
+  }
+}
+
+function begin() {
+  removed.clear();
+  const totals = load();
+  // First: main.js deletes the memory of the dead right after this.
+  countLost(totals);
+  countRooms(totals);
+  countHarvest(totals);
+}
+
+function end() {
+  const record = new Map();
+  for (const name in Game.creeps) {
+    const creep = Game.creeps[name];
+    // One without an id was ordered in this tick, and the order may still fail.
+    if (!creep.id || removed.has(name)) continue;
+    // While spawning there is no ticksToLive, and it can't die of age.
+    record.set(name, creep.ticksToLive === undefined ? Infinity : Game.time + creep.ticksToLive);
+  }
+  expiry = record;
+  removed.clear();
+
+  const totals = current();
+  if (!totals) return;
+  const { cpu } = totals;
+  const from = windowStart();
+  if (cpu.from !== from) {
+    cpu.last = cpu.from === from - CPU_WINDOW ? cpu.max : null;
+    cpu.from = from;
+    cpu.max = 0;
+  }
+  cpu.max = Math.max(cpu.max, Game.cpu.getUsed());
+}
+
+// Called by guard() for what it caught, so it must not throw.
+function error() {
+  try {
+    const totals = current();
+    if (totals) totals.errors++;
+  } catch (err) {
+    console.log(`ERROR totals: ${err}`);
+  }
+}
+
+// The cost of a creep just ordered. Renewing one is not counted.
+/** @param {BodyPartConstant[]} body */
+function spawned(body) {
+  const totals = current();
+  if (totals) totals.spawnEnergy += body.reduce((sum, part) => sum + BODYPART_COST[part], 0);
+}
+
+// Every suicide() and recycleCreep() of ours goes through these two, so that it isn't counted as lost.
+/** @param {Creep} creep */
+function suicide(creep) {
+  const result = creep.suicide();
+  if (result === OK) removed.add(creep.name);
+  return result;
+}
+
+/**
+ * @param {StructureSpawn} spawn
+ * @param {Creep} creep
+ */
+function recycle(spawn, creep) {
+  const result = spawn.recycleCreep(creep);
+  if (result === OK) removed.add(creep.name);
+  return result;
+}
+
+module.exports = { begin, end, error, spawned, suicide, recycle };

@@ -3,6 +3,7 @@
 // `as` in its memory is the role it takes on arrival, `settles` the room, so home can count it.
 const economy = require('economy');
 const remote = require('remote');
+const totals = require('totals');
 
 /** @type {BodyPartConstant[]} */
 const MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE]; // empties a source
@@ -18,7 +19,7 @@ function run(creep) {
   // On an exit tile the game would move it back to the room it came from.
   if (creep.room.name === (lost ? home : room) && !remote.nearExit(creep.pos)) {
     // At home there is a miner and a hauler for each source already.
-    if (lost && as !== 'builder') return void creep.suicide();
+    if (lost && as !== 'builder') return void totals.suicide(creep);
     creep.memory.role = as;
     for (const key of ['home', 'room', 'as', 'last', 'before', 'stuck', 'detour', 'at']) delete creep.memory[key];
     if (lost) delete creep.memory.settles;

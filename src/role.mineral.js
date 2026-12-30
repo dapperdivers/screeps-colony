@@ -1,6 +1,7 @@
 // Digs the room's mineral and carries it to the terminal itself: on the ground it would decay as fast as it is dug.
 const economy = require('economy');
 const market = require('market');
+const totals = require('totals');
 
 const MAX_UNITS = 4; // of WORK, CARRY and MOVE: 800 energy
 const ENOUGH = 5000; // mineral in the terminal that is still to be sold: no use in digging more
@@ -32,7 +33,7 @@ function run(creep) {
 /** @param {Creep} creep */
 function retire(creep) {
   const spawn = economy.workingSpawns(creep.room)[0]; // one that is off can't recycle
-  if (spawn && spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
+  if (spawn && totals.recycle(spawn, creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
 // One creep, while the market says that our mineral pays, and there is some.

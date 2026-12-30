@@ -4,6 +4,7 @@ const economy = require('economy');
 const upgrader = require('role.upgrader');
 const { UNIT } = require('role.harvester');
 const remote = require('remote');
+const totals = require('totals');
 
 // Ticks a builder stays without a site before it is recycled. More than the 50 between two planner runs.
 const MAX_IDLE = 100;
@@ -27,7 +28,7 @@ function idle(creep) {
   creep.memory.idle = (creep.memory.idle || 0) + 1;
   const spawn = economy.workingSpawns(creep.room)[0]; // one that is off can't recycle
   if (creep.memory.idle <= MAX_IDLE || !spawn) return upgrader.run(creep);
-  if (spawn.recycleCreep(creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
+  if (totals.recycle(spawn, creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn, { reusePath: 10 });
 }
 
 /** @param {Creep} creep */
