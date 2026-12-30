@@ -10,6 +10,7 @@ const upgrader = require('role.upgrader');
 const builder = require('role.builder');
 const mineral = require('role.mineral');
 const harvester = require('role.harvester');
+const carrier = require('role.carrier');
 
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
@@ -24,13 +25,13 @@ function run(room) {
   if (!spawn) return;
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
-  const income = abroad.sources.reduce((n, s) => n + s.income, 0);
+  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carrier.income(room);
   const home = nextCreep({ ...survey.survey(room, economy.mainSpawn(room)), remoteIncome: income }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;
   const settling = first ? null : settle.nextCreep(room);
-  const away = first ? null : settling || remote.nextCreep(abroad, capacity);
+  const away = first ? null : settling || carrier.next(room) || remote.nextCreep(abroad, capacity);
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
