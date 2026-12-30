@@ -265,7 +265,8 @@ function haulerParts({ spawnParts }) {
 // The mean of each room's [ours, others', lost] over several runs.
 function meanHeld(runs) {
   const rooms = [...new Set(runs.flatMap((held) => Object.keys(held || {})))];
-  return Object.fromEntries(rooms.map((room) => [room, [0, 1, 2].map((i) => Number((runs.reduce((sum, held) => sum + held[room][i], 0) / runs.length).toFixed(3)))]));
+  // A start that claimed another room has another list: what it didn't follow counts as 0.
+  return Object.fromEntries(rooms.sort().map((room) => [room, [0, 1, 2].map((i) => Number((runs.reduce((sum, held) => sum + ((held || {})[room]?.[i] || 0), 0) / runs.length).toFixed(3)))]));
 }
 
 // [ticks ours, ticks others', times lost] summed over the rooms, or nothing where a run didn't say.
@@ -441,12 +442,58 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
   return annotation(LAB_TITLE, JSON.stringify({ map, ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant }));
 }
 
+const LAB_ROWS_TITLE = 'Lab rows'; // tools/lab.cjs prints them with `rows <name>`
+const ROWS_BYTES = 4000; // as tools/notice.cjs: GitHub cuts a longer notice
+
+// The rows at every `step`th place, and always the last, with the controller energy since the row shown before. Where a
+// row in between has none (level 8), the sum has none either.
+function thinRows(rows, step) {
+  const kept = [];
+  let sums = {};
+  rows.forEach((row, i) => {
+    for (const [room, { controller }] of Object.entries(row.homes)) sums[room] = sums[room] === null || controller === undefined ? null : (sums[room] || 0) + controller;
+    if (i % step !== step - 1 && i !== rows.length - 1) return;
+    const homes = Object.fromEntries(Object.entries(row.homes).map(([room, { controller: _, ...home }]) => [room, { ...home, ...(sums[room] !== null && { controller: sums[room] }) }]));
+    kept.push({ ...row, homes });
+    sums = {};
+  });
+  return kept;
+}
+
+// One side's rows as a notice of its own, short enough not to be cut: { map, side, left, roles, homes, rows }, a row being
+// [tick, creeps, [number per role], [[level, energy, capacity, controller] or null per home]]. `left` rows are left out.
+function rowsNotice(map, side, rows) {
+  const roles = [...new Set(rows.flatMap((r) => Object.keys(r.roles)))].sort();
+  const homes = [...new Set(rows.flatMap((r) => Object.keys(r.homes)))].sort();
+  for (let step = 1; ; step++) {
+    const kept = thinRows(rows, step);
+    const short = kept.map((r) => [r.tick, r.creeps, roles.map((role) => r.roles[role] || 0), homes.map((room) => {
+      const h = r.homes[room];
+      return h ? [h.level, h.energy, h.capacity, h.controller ?? null] : null;
+    })]);
+    const text = annotation(LAB_ROWS_TITLE, JSON.stringify({ map, side, left: rows.length - kept.length, roles, homes, rows: short }));
+    if (Buffer.byteLength(text) <= ROWS_BYTES || kept.length === 1) return text;
+  }
+}
+
+// The first start of a side.
+const firstRun = (s, side) => (s.runs ? s.runs[side][0] : s[side]);
+
+// A notice for each side that has rows, apart from the lab's numbers, which must never be cut.
+function printRows(s, sides) {
+  for (const [side, name] of sides) {
+    const rows = firstRun(s, side)?.rows;
+    if (rows?.length) console.log(rowsNotice(s.map, name, rows));
+  }
+}
+
 // One side only: no verdict against a base, and the run passes or not on its own.
 function reportAlone(s, { ref, ticks, jsonOut }) {
   const head = s.head || UNFINISHED;
   const energy = controllerEnergy(head);
   console.log(`\nthe working tree alone ran for ${ticks} ticks on ${mapLabel(s.map)}: total controller energy ${energy.toLocaleString('en-US')}, level ${head.rcl}, simulator pass ${head.pass}`);
   console.log(labNotice({ ...s, base: null, head }));
+  printRows(s, [['head', 'variant']]);
   console.log(head.pass ? '\nOK: the simulator passes' : '\nFAIL: the new code fails the simulator');
   if (jsonOut) {
     // The Lab workflow divides by baseEnergy, so it is 0 and never missing.
@@ -600,9 +647,20 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       if (base[key] === undefined && head[key] === undefined) continue;
       console.log(row(label, n(base[key]), n(head[key]), count(head[key], base[key])));
     }
+    // Of the first start: a mean over several has no homes.
+    const [homes, headHomes] = ['base', 'head'].map((side) => firstRun(s, side)?.homes || {});
+    for (const room of Object.keys({ ...homes, ...headHomes }).sort()) {
+      for (const key of ['level', 'capacity', 'energy', 'spawnBusy', 'at650', 'at800', 'full', 'less50']) {
+        const [a, b] = [homes[room]?.[key], headHomes[room]?.[key]];
+        console.log(row(`${room} ${key}`, raw(a), raw(b), less(b, a, ['spawnBusy', 'full', 'less50'].includes(key) ? 3 : undefined)));
+      }
+    }
     console.log(row('simulator pass', base.pass, head.pass, ''));
   }
-  if (!multi) console.log(labNotice(sides[0]));
+  if (!multi) {
+    console.log(labNotice(sides[0]));
+    printRows(sides[0], [['base', 'main'], ['head', 'variant']]);
+  }
   console.log('');
   const failed = sides.filter((s) => !s.v.ok);
   if (!multi) {
@@ -662,4 +720,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { DEFAULT_MAPS, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, parseArgs, parseLab, runPool, verdict, main };
+module.exports = { DEFAULT_MAPS, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, meanHeld, parseArgs, parseLab, rowsNotice, runPool, verdict, main };

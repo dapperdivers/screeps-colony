@@ -6,7 +6,7 @@ const path = require('path');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
-const { watchActions } = require('./meter.cjs');
+const { energyInto, rowLines, watchActions, watchRows } = require('./meter.cjs');
 const { fillStock, parseStock, wantStock, parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
 const { ROOM, addRival, startColony, stopColony } = require('./world.cjs');
 
@@ -404,7 +404,7 @@ async function main(args) {
     if (market) await markets.wantMarket(server, bot, ROOM, level);
     if (level) await warmUp(server, ROOM, level);
     if (stock) await fillStock(server, ROOM, stock, ticks, true);
-    if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true });
+    if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true, poor });
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
     if (contest && !poor) addRival(server, bot, neighborsOf(rooms), contest);
@@ -425,6 +425,8 @@ async function main(args) {
     config.on('runnerLoopStage', (stage, result) => {
       if (stage === 'saveResultStart') charged.count(result && result.intentsList);
     });
+    // As run.cjs: rows only with --gcl.
+    const hourly = gcl ? watchRows(Object.fromEntries(objects.filter((o) => o.type === 'controller' && o.user === bot.id).map((o) => [o.room, energyInto(o.level, o.progress)]))) : null;
     let last = null; // the snapshot the next window starts at
     if (every) console.log(WINDOW_HEADER);
     for (let i = 1; i <= ticks; i++) {
@@ -441,6 +443,7 @@ async function main(args) {
       }
       seen = new Set(objects.map((o) => o._id));
       if (i % 10 === 0) await readRoles(objects);
+      if (hourly?.due(i)) hourly.read(i, JSON.parse((await bot.memory) || '{}'), objects.filter((o) => o.type === 'creep' && o.user === bot.id));
       if (every && (i % every === 0 || i === ticks)) {
         const now = tracker.snapshot();
         console.log(windowLine(between(last, now)));
@@ -451,6 +454,7 @@ async function main(args) {
     console.log(report(tracker.summary(), terrain, errors));
     // After the report, which is held to 80 lines.
     console.log(charged.lines(ticks).join('\n'));
+    if (hourly) console.log(rowLines(hourly.rows).join('\n'));
     console.log(totalsLines(totalsBefore, await readTotals(), { harvested: tracker.summary().harvested, ...own }).join('\n'));
     return 0;
   } finally {

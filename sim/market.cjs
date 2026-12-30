@@ -9,8 +9,11 @@ const MARKET_LEVEL = 5; // src/market.js reads the market from this level on
 // Energy per tick that reaches the controller of a colony that has grown into its level, without a boost, which
 // src/market.js reads from Memory. Measured on map 1 at 0dce32f: the mean of the ticks 3,001 to 5,000 of a warm-up at that
 // level. The run's own warm-up is too short to measure it: at tick 1,500 the colony still grows (13.7 in its last 500
-// ticks at level 6). A poorer map has less than this.
+// ticks at level 6).
 const INCOME = { 5: 38.1, 6: 38.1, 7: 37.2, 8: 15 };
+// A poor map (--poor) has less (#249): the mean of poor maps 1, 2 and 3 at 2445727, measured the same way.
+// Per map, levels 5 to 8 on maps 1 / 2 / 3: 28.63 / 24.07 / 25.29, the same, 25.91 / 21.25 / 24.19, 15.00 / 14.92 / 14.89.
+const INCOME_POOR = { 5: 26, 6: 26, 7: 23.8, 8: 14.9 };
 const ENERGY_PRICE = 1; // credits that the good order pays for one energy
 const ENDLESS = 1e8; // the amount of a good order: it never runs out
 const PRICE_UNIT = 1000; // the engine's database holds prices times this
@@ -118,7 +121,7 @@ function wallSpot(terrain, objects) {
  * market in the first tick of the run. Without a terminal and a lab from level 6 it throws for our own code, and leaves
  * another version of the colony as it is.
  */
-async function openMarket(server, bot, { home, neighbors, level, offers, book = 0, own }) {
+async function openMarket(server, bot, { home, neighbors, level, offers, book = 0, own, poor = false }) {
   if (level >= STOCK_LEVEL && own) {
     const objects = await server.world.roomObjects(home);
     for (const type of ['terminal', 'lab']) {
@@ -141,7 +144,7 @@ async function openMarket(server, bot, { home, neighbors, level, offers, book = 
   }
   const next = await server.world.gameTime;
   await editMemory(server, bot, (market) => {
-    market[home] = { ...market[home], income: INCOME[level], next, yes: 0 };
+    market[home] = { ...market[home], income: (poor ? INCOME_POOR : INCOME)[level], next, yes: 0 };
     delete market[home].from;
   });
 }
@@ -190,4 +193,4 @@ async function compoundInRooms(server, rooms) {
   return total;
 }
 
-module.exports = { INCOME, MARKET_LEVEL, bookOrders, bookRooms, compoundIn, compoundInRooms, deals, openMarket, parseBook, parseMarket, prices, traded, wantMarket };
+module.exports = { INCOME, INCOME_POOR, MARKET_LEVEL, bookOrders, bookRooms, compoundIn, compoundInRooms, deals, openMarket, parseBook, parseMarket, prices, traded, wantMarket };

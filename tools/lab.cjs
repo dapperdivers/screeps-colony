@@ -3,6 +3,7 @@
 //   npm run lab -- <issue> push <name>   push the current commit as the variant lab/<issue>/<name>
 //   npm run lab -- <issue>               one table of every variant of that issue
 //   npm run lab -- <issue> --wait        the same, once all of them have finished
+//   npm run lab -- <issue> rows <name>   the rows of a variant and of main, map by map (runs with `gcl`)
 //   npm run lab -- <issue> stop <name>   cancel the run of a variant that nobody needs any more
 //   npm run lab -- <issue> clean         stop what still runs and delete the issue's lab branches
 // The Lab workflow plays each variant against the commit of main it started from. Results are read from its notice,
@@ -14,7 +15,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { LAB_TITLE, parseLab } = require('../sim/compare.cjs');
+const { LAB_ROWS_TITLE, LAB_TITLE, parseLab } = require('../sim/compare.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
 // Long enough for three starts: a job of the Lab workflow may take 45 minutes. It counts from when the first map job
@@ -33,7 +34,7 @@ const ALONE_FROM_STARTS = 2;
 const SIM_PATHS = ['sim', 'tools', 'package.json', 'package-lock.json', '.nvmrc'];
 const STOPPED = { ticks: 0, stopped: true }; // the Plan step refuses ticks below 100
 
-const USAGE = 'usage: npm run lab -- <issue> [push <name> | stop <name> | clean | --wait]';
+const USAGE = 'usage: npm run lab -- <issue> [push <name> | rows <name> | stop <name> | clean | --wait]';
 
 function parseArgs(argv) {
   const [issue, command, name, ...rest] = argv;
@@ -43,7 +44,7 @@ function parseArgs(argv) {
     return { issue, command: 'show', wait: command === '--wait' };
   }
   if (command === 'clean' && name === undefined) return { issue, command };
-  if ((command === 'push' || command === 'stop') && rest.length === 0) {
+  if ((command === 'push' || command === 'stop' || command === 'rows') && rest.length === 0) {
     if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name || '')) {
       throw new Error('a variant name is lower-case letters, digits and dashes, like "four-builders"');
     }
@@ -265,11 +266,13 @@ function variants(prefix) {
   return refs.map((r) => ({ name: r.ref.replace(`refs/heads/lab/${prefix}/`, ''), ref: r.ref, sha: r.object.sha }));
 }
 
-// The text of a check run's annotation with that title.
-function message(id, title) {
+// The texts of a check run's annotations with that title.
+function messages(id, title) {
   const notes = JSON.parse(gh(`repos/${REPO}/check-runs/${id}/annotations`));
-  return (notes.find((a) => a.title === title) || {}).message;
+  return notes.filter((a) => a.title === title).map((a) => a.message);
 }
+
+const message = (id, title) => messages(id, title)[0];
 
 // The lab.json of a commit, {} without one. A commit never changes, so it is read once.
 const labFiles = new Map();
@@ -339,6 +342,45 @@ function readAll(issue) {
 function show({ rows, mains }) {
   const numbered = new Map([...mains].map(([branch, row]) => [branch, withNumbers(row)]));
   return table(rows.map((row) => (row.alone && row.lab ? { ...withNumbers(row), ...join(withNumbers(row), numbered.get(row.main)) } : withNumbers(row))));
+}
+
+// The notices with the rows of a run's map jobs, parsed. A notice that can't be read is left out.
+function parseRows(messages) {
+  return messages.flatMap((text) => {
+    try {
+      const found = JSON.parse(text);
+      return found && Array.isArray(found.rows) ? [found] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// One table per map and side: the creeps in all and by role, and per home level, energy/capacity and controller energy.
+function rowsTable(found) {
+  const out = [];
+  for (const { map, side, left, roles, homes, rows } of [...found].sort((a, b) => a.map - b.map || a.side.localeCompare(b.side))) {
+    const head = ['tick', 'creeps', ...roles, ...homes];
+    const body = rows.map(([tick, creeps, counts, at]) => [String(tick), String(creeps), ...counts.map(String), ...at.map((h) => (h ? `L${h[0]} ${h[1]}/${h[2]} +${h[3] ?? '-'}` : '-'))]);
+    const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
+    const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
+    out.push(`map ${map}, ${side}${left ? ` (${left} rows left out; controller energy is since the row above)` : ''}`, line(head), ...body.map(line), '');
+  }
+  return out.join('\n').trimEnd();
+}
+
+// What `rows <name>` prints: the variant's rows, and those of main's own branch where the variant was played alone.
+function showRows(issue, name) {
+  const variant = variants(issue).find((v) => v.name === name);
+  if (!variant) throw new Error(`there is no lab/${issue}/${name}`);
+  const read1 = (row) => parseRows((row.jobs || []).flatMap((job) => (job ? messages(job.id, LAB_ROWS_TITLE) : [])));
+  const row = read(variant);
+  const found = read1(row);
+  if (row.alone) {
+    const main = variants('main').find((v) => `lab/main/${v.name}` === row.main);
+    if (main) found.push(...read1(read(main)).map((entry) => ({ ...entry, side: 'main' })));
+  }
+  return found.length ? rowsTable(found) : `no rows for lab/${issue}/${name} (${row.state}): only runs with "gcl" have them`;
 }
 
 // What `--wait` does next: 'finished' when there is nothing left to wait for, 'wait', or why it gives up. A finished
@@ -509,6 +551,10 @@ async function main(argv) {
     push(opts);
     return 0;
   }
+  if (opts.command === 'rows') {
+    console.log(showRows(opts.issue, opts.name));
+    return 0;
+  }
   if (opts.command === 'stop') {
     const variant = variants(opts.issue).find((v) => v.name === opts.name);
     if (!variant) throw new Error(`there is no lab/${opts.issue}/${opts.name}`);
@@ -560,4 +606,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, playsAlone, settings, status, table, waitState };
+module.exports = { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRows, playsAlone, rowsTable, settings, status, table, waitState };

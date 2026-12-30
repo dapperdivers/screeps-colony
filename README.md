@@ -142,6 +142,26 @@ that it went from us to somebody else, with or without a gap. It is read every t
 `compare` and the lab table sum it over the neighbors. The duel report has it for every room but the two homes, and splits
 the closed ticks by whether a fighter was in the room, was elsewhere, or did not exist.
 
+### Every home, and rows like the live report
+
+With one home, `held` is about its neighbors. Once a run has a second home (#249), `held` also has the rooms with an exit
+to that home, and those one exit behind each home, each from the tick the home it belongs to became ours. Rooms without a
+controller and rooms that were ours at any time are left out, and `reservedAt` has the first tick we reserved each room.
+So `ticks ours`, `ticks others` and `rooms lost` of a `"gcl"` run sum over more rooms from #249 on: don't compare them
+with older tables.
+
+Such a run also has `homes`, per home: `level`, `capacity`, `energy` (all that went into its controller during the run),
+`spawnBusy` (since it was ours), `at650` and `at800` (the tick its capacity reached that), and `full` and `less50`: of the
+samples (every tenth tick) with a capacity of 650 or more, the share in which spawn and extensions were full, and exactly
+50 below. A controller at level 8 shows no progress: with one such home it gets what the others didn't, with several they
+have no `energy`. With `--starts`, `compare` prints the homes of the first start.
+
+A run with `--gcl` prints a `row` line every 860 ticks (about an hour on the official server) and puts `rows` into its
+`--json` file, not into `RESULT`; `inspect` prints them too. To hold a row of the live report
+([#48](https://github.com/dapperdivers/screeps-colony/issues/48)) against them: the closest map is `--poor --deep --level
+5 --gcl 2`; compare creeps by role and each home's energy/capacity; and judge by the range of a healthy run, not by one
+row: on deep poor map 1 the creeps went from 62 down to 26 and up again within 3,500 ticks.
+
 ### Invader cores
 
 ```
@@ -251,8 +271,8 @@ node sim/run.cjs 5000 --level 6 --map 1 --market GH=9.15 --book 1000
 `--stock`; `"market": "GH=9.15"` in `lab.json`) shows whether a boost pays. After the warm-up a wall tile of a neighbor
 room gets an NPC terminal that sells each compound at its price and buys energy at 1 credit. From level 6 the colony
 starts with its own terminal and lab, as with `--stock`, but with no compound, so it has to trade. `Memory.market` gets
-the income of a grown colony at that level (38.1 energy per tick at 5 and 6, 37.2 at 7, 15 at 8, measured on map 1; a
-poorer map has less), because the warm-up is too short to measure it. `--book <n>` (`"book"` in `lab.json`) adds `n` worse
+the income of a grown colony at that level (38.1 energy per tick at 5 and 6, 37.2 at 7, 15 at 8, measured on map 1; with
+`--poor` 26 at 5 and 6, 23.8 at 7 and 14.9 at 8, the mean of poor maps 1 to 3), because the warm-up is too short to measure it. `--book <n>` (`"book"` in `lab.json`) adds `n` worse
 orders for energy, the home's mineral, `GH`, `GH2O` and `XGH2O`, always the same ones, spread over the rooms around home.
 The engine knows nothing of terminal connections, so `hasTerminalConnection` is not tested.
 
@@ -342,6 +362,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 ```
 npm run lab -- 37 push four-builders   # the current commit becomes the variant lab/37/four-builders
 npm run lab -- 37 --wait               # one table of every variant of issue 37, once they have finished
+npm run lab -- 37 rows four-builders   # its rows and main's, map by map (with "gcl"; rows may be left out to fit)
 npm run lab -- 37 stop four-builders   # cancel the run of a variant nobody needs any more
 npm run lab -- 37 clean                # stop what still runs, and delete them
 ```
