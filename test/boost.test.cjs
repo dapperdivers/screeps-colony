@@ -130,7 +130,7 @@ test('the spawn comes before the lab, and one hauler at a time is enough', () =>
   assert.deepEqual(hauler(home({ lab: low, hungry: true }), 20, {}, { fetch: 'GH' }).did, [['move', 12]]);
 });
 
-test('at level 8 a nearly empty lab goes before the extensions, while the spawn can pay for a miner and a hauler', () => {
+test('from level 7 a nearly empty lab goes before the extensions, while the spawn can pay for a miner and a hauler', () => {
   const at = (level, energyAvailable, lab, store, x = 13) => {
     const room = Object.assign(home({ lab, hungry: true }), { energyAvailable });
     room.controller.level = level;
@@ -138,10 +138,10 @@ test('at level 8 a nearly empty lab goes before the extensions, while the spawn 
   };
   const fetches = (level, energy, GH = 299) => at(level, energy, { GH, energy: 600 });
   assert.deepEqual(fetches(8, 3500), ['withdraw', 'terminal', 'GH']);
-  assert.deepEqual([fetches(8, 3499), fetches(8, 3500, 300), fetches(7, 5600)], [undefined, undefined, undefined]);
+  assert.deepEqual([fetches(7, 3500)?.[0], fetches(8, 3499), fetches(8, 3500, 300), fetches(6, 5600)], ['withdraw', undefined, undefined, undefined]);
   const feeds = (level, energy, left = 199) => at(level, energy, { GH: 500, energy: left }, { energy: 400 }, 11);
   assert.deepEqual(feeds(8, 3500), ['transfer', 'lab', 'energy', 400]);
-  for (const did of [feeds(8, 3499), feeds(8, 3500, 200), feeds(7, 5600)]) assert.deepEqual(did, ['move', 6]);
+  for (const did of [feeds(8, 3499), feeds(8, 3500, 200), feeds(6, 5600)]) assert.deepEqual(did, ['move', 6]);
 });
 
 test('a hauler that is at its source loads there, unless the lab is nearly empty', () => {
