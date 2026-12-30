@@ -1,5 +1,7 @@
 // What the spawn decides on, read from the room.
 const economy = require('economy');
+const filler = require('role.filler');
+const hub = require('hub');
 const strategy = require('strategy');
 const upgrader = require('role.upgrader');
 
@@ -49,11 +51,13 @@ function replaceAhead(distance, work) {
  * @param {boolean} upgrading
  */
 function sourceDistance(room, spawn, source, upgrading) {
-  const known = distances[source.id];
+  const end = hub.income(room);
+  const key = `${source.id}:${end.x},${end.y}`;
+  const known = distances[key];
   if (known) return upgrading ? known.farther : known.spawn;
   const steps = (pos) => source.pos.findPathTo(pos, { ignoreCreeps: true }).length;
   const toSpawn = Math.max(1, steps(spawn.pos));
-  distances[source.id] = { spawn: toSpawn, farther: Math.max(toSpawn, steps(economy.dropSpot(room))) };
+  distances[key] = { spawn: toSpawn, farther: Math.max(toSpawn, steps(end)) };
   return sourceDistance(room, spawn, source, upgrading);
 }
 
@@ -86,7 +90,8 @@ function survey(room, spawn) {
   const way = upgraderWay(room, spawn);
   const due = (c) => c.ticksToLive <= Math.min(MOST_AHEAD, 3 * c.body.length + way * Math.ceil(parts(c, WORK) / parts(c, MOVE)));
   const staying = upgraders.filter((c) => !due(c));
-  const { minerWork, upgraderWork: mostWork } = strategy.of(room);
+  const { plan } = hub.state(room);
+  const { filler: fills, builderUnits, minerWork, upgraderWork: mostWork, upgraderCarry } = strategy.of(room);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -98,6 +103,8 @@ function survey(room, spawn) {
       miners: lasting.length,
       maxMiners: Math.min(MAX_MINERS, economy.openAround(room, source.pos).length),
       minerWork,
+      linked: Boolean(hub.linkOf(source)),
+      paved: Boolean(plan.paved && plan.trunk.source === source.id),
       missingWork: Math.max(0, economy.MINER_WORK - work(lasting)),
       // Capped, because a miner and its replacement overlap for a while.
       energyPerTick: HARVEST_PER_WORK * Math.min(economy.MINER_WORK, work(mine)),
@@ -118,12 +125,15 @@ function survey(room, spawn) {
     upgraders: staying.length,
     upgraderWork: work(staying),
     mostWork,
+    upgraderCarry,
+    builderUnits,
     way,
     upkeep: upgrader.shares() ? upkeep(room.name) : undefined,
     level: room.controller.level,
     places: economy.dropRing(room).places.length,
     rear: upgrader.rearPlaces(room).length,
-    pile: economy.controllerPile(room),
+    pile: economy.controllerPile(room) + hub.waiting(room),
+    filler: { wanted: filler.wanted(room, fills) },
     energy: room.energyAvailable,
     hasSites: sites.length > 0,
     towerSite: sites.some((s) => s.structureType === STRUCTURE_TOWER),

@@ -10,6 +10,7 @@
 // The rooms behind the neighbors are reserved last, once every source is staffed. With three rooms at 20 CPU a grown home
 // sends nobody there any more, unless the neighbors of all of them are poor and each still has a free source (roomy()).
 const economy = require('economy');
+const hub = require('hub');
 const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
@@ -473,6 +474,7 @@ function race(room) {
 function run(room) {
   if (!open(room)) return;
   const rooms = roomsOf(room.name);
+  moved(room, rooms);
   const near = Object.values(Game.map.describeExits(room.name) || {});
   for (const name of near) rooms[name] = rooms[name] || { scouts: 0 };
   const listFrom = farStart(room, rooms, near);
@@ -512,7 +514,7 @@ function run(room) {
     const source = Object.values(sources).find(old);
     if (source) {
       lastSearch = Game.time;
-      return search(room, name, source, economy.dropSpot(room), via);
+      return search(room, name, source, hub.income(room), via);
     }
     const spawn = economy.reachableCapacity(room) >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
     if (spawn) {
@@ -520,6 +522,17 @@ function run(room) {
       return search(room, name, controller, spawn.pos, via);
     }
   }
+}
+
+// Once links take the income on from the store, the ways of all haulers end there: they are searched again, one per tick.
+/** @param {Room} room @param {Record<string, any>} rooms */
+function moved(room, rooms) {
+  const { plan } = hub.state(room);
+  if (!plan.store) return;
+  const { x, y } = hub.income(room);
+  if (plan.income === `${x},${y}`) return;
+  if (plan.income || hub.piped(room)) for (const record of Object.values(rooms)) for (const source of Object.values(record.sources || {})) delete source.made;
+  plan.income = `${x},${y}`;
 }
 
 // A room of ours that lost its spawn, and no way to its controller is known here: it was the home that claimed this one,
@@ -706,7 +719,10 @@ function costs(home, name) {
   for (const { pos, structureType } of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
     if (obstacles.includes(structureType) || structureType === STRUCTURE_CONTAINER) matrix.set(pos.x, pos.y, 255);
   }
-  if (room === home) for (const { x, y } of economy.dropRing(room).places) matrix.set(x, y, 255);
+  if (room === home) {
+    const { stand } = hub.state(room).plan;
+    for (const { x, y } of [...economy.dropRing(room).places, ...(stand ? [stand] : [])]) matrix.set(x, y, 255);
+  }
   return matrix;
 }
 

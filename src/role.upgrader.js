@@ -1,6 +1,7 @@
 // The upgrader parks beside the energy at the controller. When to order one, and how big.
 const economy = require('economy');
 const boost = require('boost');
+const hub = require('hub');
 const { choose, claim, take } = require('energy');
 const remote = require('remote');
 const strategy = require('strategy');
@@ -17,6 +18,7 @@ const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand befo
 // refills. While it repairs, it keeps one more.
 const KEPT_UPGRADES = 2;
 const ASK_UPGRADES = 3; // upgrades one behind has left when it asks: the one in front may have nothing to spare for a tick
+const PASS_ON_BELOW = 500; // energy in the container at the controller up to which it is filled from the link
 const REPAIR_MISSING = 2000; // hits the container at the controller lacks before the upgraders repair it
 // Way from the spawn in plain tiles (swamp counts 5) above which a second MOVE pays: a body with 800 capacity does
 // 7 x (1,500 - 7 x way) of work in its life with one MOVE and 6 x (1,500 - 3 x way) with two.
@@ -36,11 +38,27 @@ function upgradeAtPile(creep) {
   if (creep.store[RESOURCE_ENERGY] > 0) creep.upgradeController(creep.room.controller);
   const work = creep.getActiveBodyparts(WORK);
   // A repairing tick uses twice the energy, so the refill comes that much sooner.
-  if (creep.store[RESOURCE_ENERGY] <= (mend(creep, work) ? 2 * work : work)) {
+  const mended = mend(creep, work);
+  if (passOn(creep, work)) return;
+  if (creep.store[RESOURCE_ENERGY] <= (mended ? 2 * work : work)) {
     const [pile] = economy.pilesBeside(creep.pos);
     const from = choose(pile, economy.controllerContainer(creep.room));
     if (from) take(creep, from);
   }
+}
+
+// One beside the link (or the store) takes its energy from there, and hands on what the others need by filling the
+// container. True when that was its move for this tick.
+/** @param {Creep} creep @param {number} work */
+function passOn(creep, work) {
+  const from = hub.feeder(creep.room);
+  if (!from || !creep.pos.isNearTo(from) || !(from.store[RESOURCE_ENERGY] > 0)) return false;
+  const container = economy.controllerContainer(creep.room);
+  const held = creep.store[RESOURCE_ENERGY];
+  const short = container && container.store[RESOURCE_ENERGY] < PASS_ON_BELOW;
+  if (short && held > 3 * work) return creep.transfer(container, RESOURCE_ENERGY, held - 2 * work) === OK;
+  if (held > 2 * work && !short) return false;
+  return take(creep, from) === OK;
 }
 
 // The second row's tiles. None where the neighbors offer little: it gains nothing there (#159).
@@ -117,7 +135,7 @@ function waitForPlace(creep) {
  * @param {number} capacity
  */
 function first(colony, capacity) {
-  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way, undefined, colony.mostWork) } : null;
+  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way, undefined, colony.mostWork, colony.upgraderCarry) } : null;
 }
 
 // Whether the homes order upgraders only for what their creeps leave. Only with several rooms of ours, of which one has
@@ -149,7 +167,7 @@ function more(colony, capacity, mined, plenty) {
   const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
   const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
-    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork, colony.mostWork) };
+    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork, colony.mostWork, colony.upgraderCarry) };
     if (colony.upgraders < colony.places) return order;
     // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
     // (#241). Marked, because it waits for the other rooms (spawning.js).
@@ -166,12 +184,13 @@ function more(colony, capacity, mined, plenty) {
  * @param {number} [way] plain tiles from the spawn to the drop spot, swamp 5
  * @param {number} [missing] WORK that the controller still takes
  * @param {number} [most] WORK in one at most (strategy.js)
+ * @param {number} [carry]
  */
-function upgraderBody(energy, way = 0, missing = Infinity, most = strategy.at().upgraderWork) {
+function upgraderBody(energy, way = 0, missing = Infinity, most = strategy.at().upgraderWork, carry = 1) {
   const moves = (work) => (way > LONG_WAY ? Math.ceil(work / 4) : 1);
   let work = 0;
-  while (work < Math.min(most, missing) && (work + 1) * 100 + 50 + 50 * moves(work + 1) <= energy) work++;
-  return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, moves(work))) : [];
+  while (work < Math.min(most, missing) && (work + 1) * 100 + 50 * carry + 50 * moves(work + 1) <= energy) work++;
+  return work > 0 ? economy.repeat(WORK, work).concat(economy.repeat(CARRY, carry), economy.repeat(MOVE, moves(work))) : [];
 }
 
 module.exports = { run: upgradeAtPile, first, more, shares, rearPlaces, upgraderBody };

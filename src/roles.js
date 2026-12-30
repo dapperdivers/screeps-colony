@@ -2,6 +2,7 @@
 // Each role's behavior is in its own role.<name>.js.
 const remote = require('remote');
 const renew = require('renew');
+const filler = require('role.filler');
 const miner = require('role.miner');
 const hauler = require('role.hauler');
 const upgrader = require('role.upgrader');
@@ -20,6 +21,7 @@ function run(creep) {
   if (creep.memory.role === 'claimer') return claimer.run(creep);
   if (creep.memory.role === 'settler') return settler.run(creep);
   if (creep.memory.role === 'carrier') return carrier.run(creep);
+  if (creep.memory.role === 'filler') return filler.run(creep);
   if (creep.memory.role === 'mineral') return mineral.run(creep);
   // Before `working`, which counts energy only.
   if (creep.memory.role === 'hauler' && boost.carry(creep)) return;

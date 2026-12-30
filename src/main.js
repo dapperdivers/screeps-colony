@@ -2,6 +2,7 @@
 const spawning = require('spawning');
 const roles = require('roles');
 const defense = require('defense');
+const hub = require('hub');
 const planner = require('planner');
 const recovery = require('recovery');
 const remote = require('remote');
@@ -29,6 +30,7 @@ module.exports.loop = function () {
     guard('defense', () => defense.run(room));
     guard('recovery', () => recovery.run(room));
     guard('remote', () => remote.run(room));
+    guard('links', () => hub.run(room));
     guard('settle', () => settle.run(room));
     guard('market', () => market.run(room));
     guard('spawning', () => spawning.run(room));

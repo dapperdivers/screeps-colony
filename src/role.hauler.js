@@ -61,11 +61,12 @@ function haul(creep) {
  * @param {number} capacity
  */
 function next(s, budget, split, capacity) {
-  const biggest = Math.min(25, Math.floor(capacity / 100)); // CARRY in the biggest hauler
+  const biggest = Math.min(25, s.paved ? 2 * Math.floor(capacity / 150) : Math.floor(capacity / 100)); // CARRY in the biggest hauler
+  if (s.linked) return null;
   const need = economy.carryNeeded(s.distance, s.energyPerTick);
   if (need <= s.carry) return null;
   const size = split ? Math.ceil(need / Math.ceil(need / biggest)) : need - s.carry;
-  return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
+  return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size, s.paved) };
 }
 
 module.exports = { collect, haul, next };

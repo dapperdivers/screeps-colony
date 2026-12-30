@@ -1,6 +1,7 @@
 // Places spawn, tower, rampart, extension and container sites near the spawn whenever the controller level allows more, and at
 // level 6 what boosted upgraders need, if the market says that it pays.
 const economy = require('economy');
+const hub = require('hub');
 const market = require('market');
 const remote = require('remote');
 const strategy = require('strategy');
@@ -78,13 +79,13 @@ function closedTiles(isWall, tiles) {
   return closed;
 }
 
-// Picks up to `count` tiles, nearest to the spawn first. They form a checkerboard, so creeps can pass between
+// Picks up to `count` tiles, nearest to the spawn first, or to `near`. They form a checkerboard, so creeps can pass between
 // them. `blocked` holds the tiles creeps can't walk on, `occupied` every other tile that can't take a site, and
 // `parked` the containers miners stand on: nobody can pass there, but haulers have to get to them. `keep` lists what
 // else must keep a path: the other spawns, and what creeps load. A creep must get to every picked tile, and later ones
 // must not lock it in: a builder works from 3 tiles away, but an extension in a pocket never fills (#247).
 /** @param {any} options */
-function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = [], keep = [], count }) {
+function plan({ spawn, near = spawn, sources, controller, isWall, blocked, occupied, parked = [], keep = [], count }) {
   const candidates = [];
   // The two outermost rows are left free, so exits stay usable.
   for (let x = 2; x <= 47; x++) {
@@ -97,7 +98,7 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = 
       candidates.push(pos);
     }
   }
-  candidates.sort((a, b) => range(a, spawn) - range(b, spawn));
+  candidates.sort((a, b) => range(a, near) - range(b, near));
 
   const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
   let open = reachable(spawn, closed);
@@ -174,6 +175,7 @@ function shield(room, structures) {
   if (bare) room.createConstructionSite(bare.pos.x, bare.pos.y, STRUCTURE_RAMPART);
 }
 
+const BEFORE_STORE = 4; // the row for a room of a higher level whose store is still missing
 /** @param {string} type @param {Room} room */
 function limit(type, room) {
   const { level } = room.controller;
@@ -182,7 +184,9 @@ function limit(type, room) {
   if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
-  const { extensions, poorExtensions } = strategy.of(room);
+  // More of them only once a filler can serve them from a store (base()).
+  const row = strategy.of(room);
+  const { extensions, poorExtensions } = row.store && !hub.state(room).store ? strategy.at(Math.min(level, BEFORE_STORE)) : row;
   return Math.min(CONTROLLER_STRUCTURES[type][level], remote.poorNeighbors(room.name) ? poorExtensions : extensions);
 }
 
@@ -274,6 +278,136 @@ function industry(room, structures) {
   if (at) room.createConstructionSite(at.x, at.y, type);
 }
 
+const HUB_RANGE = 3; // tiles from the spawn to the store at most
+const LINK_RANGE = 2; // from the drop spot to the link there: beside the places, not on one
+
+const ringOf = (pos, n) => {
+  const tiles = [];
+  for (let x = pos.x - n; x <= pos.x + n; x++) for (let y = pos.y - n; y <= pos.y + n; y++) if (range({ x, y }, pos) === n) tiles.push({ x, y });
+  return tiles;
+};
+
+// The places of the store, the tile the filler works from, the links and two free tiles for a terminal and a lab, which
+// touch the store and the filler's tile too. Null where there is no room. `standing` is a store that stands already;
+// `containers` are those of the sources, and `far` the source whose link is wanted.
+/** @param {any} options */
+function planHub({ spawn, spot, places, haulers, sources, controller, containers, far, isWall, blocked, occupied, keep, beside, standing }) {
+  const closed = closedTiles(isWall, new Set([...blocked, ...containers.map((c) => key(c.x, c.y))]));
+  const open = reachable(spawn, closed);
+  const targets = [controller, ...sources, ...containers, ...keep].filter((t) => nextTo(open, t));
+  const used = new Set([...haulers, ...places, spot].map((t) => key(t.x, t.y)));
+  const free = ({ x, y }) =>
+    x >= 2 && x <= 47 && y >= 2 && y <= 47 && !isWall(x, y) && !blocked.has(key(x, y)) && !occupied.has(key(x, y)) && !used.has(key(x, y));
+  const away = (tile) => range(tile, spawn) > 1 && [controller, ...sources].every((t) => range(t, tile) > 1);
+  /** @type {{ x: number, y: number }[]} */
+  const taken = [];
+  // Whether everything still has its path with these tiles closed too, and the filler gets to where it works.
+  const fits = (tiles, stand) => {
+    const all = [...taken, ...tiles];
+    for (const t of all) closed[key(t.x, t.y)] = 1;
+    const after = reachable(spawn, closed);
+    for (const t of all) closed[key(t.x, t.y)] = 0;
+    return targets.every((t) => nextTo(after, t)) && (!stand || Boolean(after[key(stand.x, stand.y)]));
+  };
+  const touches = (tile) => places.filter((p) => range(p, tile) === 1).length;
+  const [feed] = ringOf(spot, LINK_RANGE)
+    .filter((t) => free(t) && away(t) && !haulers.some((h) => range(h, t) < 1) && touches(t) > 0)
+    .sort((a, b) => touches(b) - touches(a) || haulers.filter((h) => range(h, a) === 1).length - haulers.filter((h) => range(h, b) === 1).length)
+    .filter((t, i) => i < MAX_SEARCHES && fits([t]));
+  if (feed) taken.push(feed);
+  const atSpot = beside === 'spot';
+  if (atSpot && !feed && !standing) return null;
+  const stores = standing ? [standing] : atSpot ? [feed] : [...ringOf(spawn, 2), ...ringOf(spawn, HUB_RANGE)].filter((t) => free(t) && away(t));
+  let searches = 0;
+  for (const store of stores.sort((a, b) => range(a, spot) - range(b, spot))) {
+    const around = ringOf(store, 1).filter(free);
+    // Beside the spawn as well, the filler fills it without a step.
+    for (const stand of around.sort((a, b) => range(a, spawn) - range(b, spawn))) {
+      const reach = around.filter((t) => range(t, stand) === 1 && away(t));
+      const other = ringOf(stand, 1).filter((t) => free(t) && away(t) && range(t, store) > 0 && !reach.includes(t));
+      const link = other[0] || reach[2];
+      if (!link || reach.length < 2 || ++searches > MAX_SEARCHES) continue;
+      const two = reach.filter((t) => t !== link).slice(0, 2);
+      if (!fits([store, link, ...two], stand)) continue;
+      taken.push(store, link, ...two);
+      const container = far && containers.find((c) => range(c, far) <= 1);
+      const source = container && ringOf(container, 1).find((t) => free(t) && range(t, spawn) > 1 && !taken.some((o) => range(o, t) === 0) && fits([t]));
+      return { store, stand, link, free: two, ...(feed && { spot: feed }), ...(source && { source: { ...source, id: far.id } }) };
+    }
+  }
+  return null;
+}
+
+// The store, then the links, then, once the extensions stand, the road: one after the other, because builders work on
+// what is furthest along. True while something of it is still to come before the extensions.
+/** @param {Room} room @param {Structure[]} structures @param {ConstructionSite[]} sites @param {boolean} grown */
+function base(room, structures, sites, grown) {
+  const row = strategy.of(room);
+  const home = Memory.homes && Memory.homes[room.name];
+  if (!row.store || !home) return false;
+  if (!home.hub) home.hub = placeHub(room, structures, sites, row) || {};
+  const { hub: places } = home;
+  if (!places.store) return false;
+  const all = [...structures, ...sites];
+  const missing = (tile, type) => !all.some((s) => s.structureType === type && range(s.pos, tile) === 0);
+  const put = ({ x, y }, type) => room.createConstructionSite(x, y, type) === OK;
+  const store = row.store === 'storage' ? STRUCTURE_STORAGE : STRUCTURE_CONTAINER;
+  const stands = structures.some((s) => [STRUCTURE_STORAGE, STRUCTURE_CONTAINER].includes(/** @type {any} */ (s.structureType)) && range(s.pos, places.store) === 0);
+  // What this level had before the store comes first: it may have been lost.
+  if (!stands) return grown && missing(places.store, store) ? put(places.store, store) : false;
+  const tiles = { hub: places.link, spot: row.hub === 'spot' ? undefined : places.spot, source: places.source };
+  const links = row.links.map((name) => tiles[name]).filter((t) => t).slice(0, CONTROLLER_STRUCTURES[STRUCTURE_LINK][room.controller.level]);
+  const next = links.filter((t) => missing(t, STRUCTURE_LINK));
+  if (next.length > 0) return next.map((t) => put(t, STRUCTURE_LINK)).some((ok) => ok);
+  if (sites.some((s) => s.structureType === STRUCTURE_LINK)) return true;
+  if (row.roads && grown) pave(room, structures, sites, places);
+  return false;
+}
+
+/** @param {Room} room @param {Structure[]} structures @param {ConstructionSite[]} sites @param {typeof strategy.LEVELS[number]} row */
+function placeHub(room, structures, sites, row) {
+  const spawn = economy.mainSpawn(room).pos;
+  const spot = economy.dropSpot(room);
+  const sources = room.find(FIND_SOURCES);
+  const steps = (s) => spawn.findPathTo(s.pos, { ignoreCreeps: true, maxRooms: 1 }).length;
+  const [far] = sources.length > 1 ? [...sources].sort((a, b) => steps(b) - steps(a)) : [];
+  const all = [...structures, ...sites];
+  const containers = all.filter((c) => c.structureType === STRUCTURE_CONTAINER && range(c.pos, spot) > 0 && sources.some((s) => range(c.pos, s.pos) <= 1));
+  const standing = structures.find((s) => s.structureType === STRUCTURE_STORAGE);
+  const plain = ({ x, y }) => ({ x, y });
+  return planHub({
+    spawn: plain(spawn), spot: plain(spot), ...tilesOf(room, all),
+    places: economy.dropRing(room).places.map(plain),
+    haulers: economy.dropRing(room).haulers.map(plain),
+    sources: sources.map((s) => plain(s.pos)),
+    controller: plain(room.controller.pos),
+    containers: containers.map((c) => plain(c.pos)),
+    far: far && { ...plain(far.pos), id: far.id },
+    keep: [plain(spot), ...all.filter((s) => LOADED.includes(/** @type {any} */ (s.structureType))).map((s) => plain(s.pos))],
+    beside: row.hub,
+    standing: standing && plain(standing.pos),
+  });
+}
+
+// The road from the store to the nearest source that has no link. Its haulers get fewer MOVE once all of it stands.
+/** @param {Room} room @param {Structure[]} structures @param {ConstructionSite[]} sites @param {any} places */
+function pave(room, structures, sites, places) {
+  if (!places.trunk) {
+    const from = new RoomPosition(places.store.x, places.store.y, room.name);
+    const ways = room
+      .find(FIND_SOURCES)
+      .filter((s) => !(places.source && places.source.id === s.id && hub.linkOf(s)))
+      .map((s) => ({ source: s.id, tiles: from.findPathTo((economy.sourceContainer(s) || s).pos, { ignoreCreeps: true, maxRooms: 1, range: 1 }).map(({ x, y }) => ({ x, y })) }))
+      .sort((a, b) => a.tiles.length - b.tiles.length);
+    if (!ways.length) return;
+    places.trunk = ways[0];
+  }
+  const road = (list, tile) => list.some((s) => s.structureType === STRUCTURE_ROAD && range(s.pos, tile) === 0);
+  const bare = places.trunk.tiles.filter((t) => !road(structures, t));
+  places.paved = bare.length === 0;
+  for (const t of bare) if (!road(sites, t)) room.createConstructionSite(t.x, t.y, STRUCTURE_ROAD);
+}
+
 // `blocked` holds the tiles creeps can't walk on, `occupied` every other tile that can't take a site.
 /**
  * @param {Room} room
@@ -286,7 +420,8 @@ function tilesOf(room, objects) {
   for (const o of objects) (obstacles.includes(o.structureType) ? blocked : occupied).add(key(o.pos.x, o.pos.y));
   const { haulers } = economy.dropRing(room);
   // Haulers drop energy here and come and go beside it, so these tiles have to stay walkable.
-  for (const tile of [economy.dropSpot(room), ...haulers]) occupied.add(key(tile.x, tile.y));
+  const { store, stand, link, spot, source, free = [] } = hub.state(room).plan;
+  for (const tile of [economy.dropSpot(room), ...haulers, store, stand, link, spot, source, ...free].filter((t) => t)) occupied.add(key(tile.x, tile.y));
   const terrain = room.getTerrain();
   const isWall = (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL;
   return { blocked, occupied, isWall };
@@ -311,6 +446,8 @@ function run(room) {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
     return { type, count: limit(type, room) - placed };
   }).filter(({ count }) => count > 0);
+  const ready = !building && !spotEmpty && bare.length === 0 && missing.every(({ type }) => type === STRUCTURE_EXTENSION);
+  if (ready && base(room, structures, sites, missing.length === 0)) return;
   if (missing.length === 0 && sites.length === 0) industry(room, structures);
   if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 
@@ -358,6 +495,7 @@ function run(room) {
     if (type === STRUCTURE_EXTENSION && held) continue;
     const positions = plan({
       spawn: spawn.pos,
+      near: type === STRUCTURE_EXTENSION ? hub.state(room).plan.stand : undefined,
       sources,
       controller: room.controller.pos,
       isWall,
@@ -375,4 +513,4 @@ function run(room) {
   }
 }
 
-module.exports = { run, plan, planLab, planSourceContainer };
+module.exports = { run, plan, planHub, planLab, planSourceContainer };

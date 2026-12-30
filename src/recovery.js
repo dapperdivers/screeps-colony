@@ -30,7 +30,7 @@ function run(room) {
   const spawn = economy.mainSpawn(room);
   if (spawn) {
     const { x, y } = spawn.pos;
-    if (home.site || !home.at || range(home.at, spawn.pos) > 0) Memory.homes[room.name] = { at: { x, y } };
+    if (home.site || !home.at || range(home.at, spawn.pos) > 0) Memory.homes[room.name] = { at: { x, y }, ...(home.at && range(home.at, spawn.pos) === 0 && home.hub && { hub: home.hub }) };
     return;
   }
   const site = room.find(FIND_MY_CONSTRUCTION_SITES).find((s) => s.structureType === STRUCTURE_SPAWN);
@@ -369,7 +369,7 @@ function collect(creep, yard) {
 // What creeps have taken from each stock in this tick, so the next one looks for another.
 const claims = { tick: -1, taken: /** @type {Record<string, number>} */ ({}) };
 
-/** @param {Resource | StructureContainer | StructureTower} from */
+/** @param {Resource | StructureContainer | StructureStorage | StructureTower} from */
 function unclaimed(from) {
   return energyIn(from) - ((claims.tick === Game.time && claims.taken[from.id]) || 0);
 }
@@ -379,20 +379,20 @@ function unclaimed(from) {
  * @param {Room} room
  * @param {RoomPosition} yard
  * @param {number} least
- * @returns {(Resource | StructureContainer | StructureTower)[]}
+ * @returns {(Resource | StructureContainer | StructureStorage | StructureTower)[]}
  */
 function stocks(room, yard, least) {
   const useful = (o) => unclaimed(o) >= least && range(o.pos, yard) > 1;
   // Without a spawn the colony ends, so the tower gives up its energy too, unless there is something to shoot at.
-  const types = room.find(FIND_HOSTILE_CREEPS).length > 0 ? [STRUCTURE_CONTAINER] : [STRUCTURE_CONTAINER, STRUCTURE_TOWER];
-  /** @type {(StructureContainer | StructureTower)[]} */
+  const types = room.find(FIND_HOSTILE_CREEPS).length > 0 ? [STRUCTURE_CONTAINER, STRUCTURE_STORAGE] : [STRUCTURE_CONTAINER, STRUCTURE_STORAGE, STRUCTURE_TOWER];
+  /** @type {(StructureContainer | StructureStorage | StructureTower)[]} */
   const containers = room.find(FIND_STRUCTURES, { filter: (s) => types.some((type) => type === s.structureType) && useful(s) });
   return [...room.find(FIND_DROPPED_RESOURCES, { filter: (r) => r.resourceType === RESOURCE_ENERGY && useful(r) }), ...containers];
 }
 
 /**
  * @param {Creep} creep
- * @param {Resource | StructureContainer | StructureTower} from
+ * @param {Resource | StructureContainer | StructureStorage | StructureTower} from
  */
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);

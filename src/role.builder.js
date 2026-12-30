@@ -86,16 +86,17 @@ function firstTower(colony, capacity, supplied) {
  */
 function more(colony, capacity, plenty) {
   if (!(colony.hasSites && colony.builders < (plenty ? PLENTY_BUILDERS : MAX_BUILDERS))) return null;
-  return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
+  return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT, colony.builderUnits) };
 }
 
 /**
  * @param {number} energy
  * @param {BodyPartConstant[]} unit
+ * @param {number} [most]
  */
-function bodyFor(energy, unit) {
+function bodyFor(energy, unit, most = MAX_UNITS) {
   const cost = unit.reduce((n, part) => n + (part === WORK ? 100 : 50), 0);
-  const units = Math.min(Math.floor(energy / cost), MAX_UNITS);
+  const units = Math.min(Math.floor(energy / cost), most);
   let body = [];
   for (let i = 0; i < units; i++) body = body.concat(unit);
   return body;

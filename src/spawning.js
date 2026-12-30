@@ -4,6 +4,7 @@ const remote = require('remote');
 const renew = require('renew');
 const settle = require('settle');
 const survey = require('survey');
+const filler = require('role.filler');
 const miner = require('role.miner');
 const hauler = require('role.hauler');
 const upgrader = require('role.upgrader');
@@ -111,6 +112,8 @@ function nextCreep(colony, capacity) {
   const supplied = colony.sources.some((s) => s.energyPerTick > 0 && s.carry > 0);
   const restart = harvester.restart(colony, supplied);
   if (restart) return restart;
+  const fill = filler.next(colony);
+  if (fill) return fill;
 
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // Until there is a real income, waiting for a full spawn costs more than small haulers do.

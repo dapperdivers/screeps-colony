@@ -19,7 +19,7 @@ const ALONE_STANDSTILL = 300; // without one: a room whose haulers are all gone 
 // A room judged too low orders at exactly that and never holds more, so it forgets. Learning again costs STANDSTILL.
 const FORGET = 1500;
 const LEAST = 300; // the spawn fills to that by itself
-const DELIVERS = ['hauler', 'remoteHauler', 'harvester'];
+const DELIVERS = ['hauler', 'remoteHauler', 'harvester', 'filler'];
 /** @type {Record<string, { tick: number, energy: number, since: number, capacity: number, most?: number, learned?: number, last?: number }>} */
 const fills = {};
 
@@ -101,12 +101,17 @@ function workingSpawns(room) {
   return [...on].sort((a, b) => Number(b === main) - Number(a === main));
 }
 
-// One MOVE per CARRY keeps a full hauler at one tile per tick without roads.
+// One MOVE per CARRY keeps a full hauler at one tile per tick without roads, and one per two on a road all the way.
 /**
  * @param {number} energy
  * @param {number} carryParts
+ * @param {boolean} [paved]
  */
-function haulerBody(energy, carryParts) {
+function haulerBody(energy, carryParts, paved = false) {
+  if (paved) {
+    const units = Math.min(Math.ceil(carryParts / 2), Math.floor(energy / 150), 16);
+    return repeat(CARRY, 2 * units).concat(repeat(MOVE, units));
+  }
   const pairs = Math.min(carryParts, Math.floor(energy / 100), 25);
   return repeat(CARRY, pairs).concat(repeat(MOVE, pairs));
 }

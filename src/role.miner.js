@@ -1,5 +1,6 @@
 // The miner parks at its source. When to order one, and how big.
 const economy = require('economy');
+const hub = require('hub');
 const remote = require('remote');
 const { harvest } = require('role.harvester');
 
@@ -20,6 +21,7 @@ function mine(creep) {
   const middle = container || site;
   if (!middle) return harvest(creep);
   if (creep.pos.isEqualTo(middle.pos)) {
+    if (container) sendOn(creep, source, container);
     if (!site || !buildUnderneath(creep, site)) harvest(creep);
     return;
   }
@@ -30,6 +32,16 @@ function mine(creep) {
   else if (creep.store[RESOURCE_ENERGY] > 0 && !(container && holdsMore(creep, source))) {
     creep.transfer(container || holder, RESOURCE_ENERGY);
   }
+}
+
+// Puts what it holds into the source's link, if there is one, and what fell into the container once the source is empty.
+/** @param {Creep} creep @param {Source} source @param {StructureContainer} container */
+function sendOn(creep, source, container) {
+  const link = hub.linkOf(source);
+  if (!link) return;
+  const next = HARVEST_POWER * creep.getActiveBodyparts(WORK);
+  if (creep.store[RESOURCE_ENERGY] > 0 && (source.energy === 0 || creep.store.getFreeCapacity(RESOURCE_ENERGY) < next)) creep.transfer(link, RESOURCE_ENERGY);
+  else if (source.energy === 0 && container.store[RESOURCE_ENERGY] > 0) creep.withdraw(container, RESOURCE_ENERGY);
 }
 
 // Whether it keeps its energy. Handing over costs CPU however little it is, so it waits until its store can't take two

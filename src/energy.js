@@ -1,4 +1,5 @@
 // Picking up energy, shared by the roles, and the book of what was moved this tick.
+const hub = require('hub');
 
 // What haulers put into or took from something this tick. Its store doesn't show that before the next one.
 /** @type {{ tick: number, amounts: Record<string, number> }} */
@@ -30,7 +31,7 @@ function choose(pile, container) {
 
 /**
  * @param {Creep} creep
- * @param {Resource | StructureContainer} from
+ * @param {Resource | StructureContainer | StructureStorage | StructureLink} from
  */
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
@@ -40,7 +41,7 @@ function take(creep, from) {
 
 /** @param {Creep} creep */
 function pickUpNearest(creep) {
-  /** @type {(Resource | StructureContainer)[]} */
+  /** @type {Resource[]} */
   const piles = creep.room.find(FIND_DROPPED_RESOURCES, {
     filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= WORTH_A_TRIP,
   });
@@ -48,7 +49,9 @@ function pickUpNearest(creep) {
   const containers = creep.room.find(FIND_STRUCTURES, {
     filter: (s) => s.structureType === STRUCTURE_CONTAINER && s.store[RESOURCE_ENERGY] >= WORTH_A_TRIP,
   });
-  const nearest = creep.pos.findClosestByPath([...piles, ...containers]);
+  const { store } = hub.state(creep.room);
+  const stored = store && hub.spare(creep.room) > 0 ? [store] : [];
+  const nearest = creep.pos.findClosestByPath([...piles, ...containers.filter((c) => c !== store), ...stored]);
   if (nearest) take(creep, nearest);
 }
 

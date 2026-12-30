@@ -1,5 +1,6 @@
 // Where a loaded creep takes its energy, and where it goes next: haulers, remote haulers and the harvester.
 const economy = require('economy');
+const hub = require('hub');
 const remote = require('remote');
 const { claim, choose } = require('energy');
 
@@ -101,6 +102,9 @@ function headToUnload(creep, full, added = 0) {
   if (target) {
     if (creep.memory.role === 'remoteHauler') creep.memory.target = target.id;
     if (!creep.pos.isNearTo(target)) creep.moveTo(target, { reusePath: 10 });
+  } else if (hub.sink(creep)) {
+    const store = hub.sink(creep);
+    if (!creep.pos.isNearTo(store)) creep.moveTo(store, { reusePath: 10 });
   } else if (container) {
     if (!creep.pos.isNearTo(container.pos)) creep.moveTo(container, { range: 1, reusePath: 10 });
   } else {
@@ -134,6 +138,15 @@ function awaitLoad(creep, source) {
 // no container stands.
 /** @param {Creep} creep */
 function stock(creep) {
+  const store = hub.sink(creep);
+  if (store) {
+    if (creep.transfer(store, RESOURCE_ENERGY) !== OK) creep.moveTo(store, { reusePath: 10 });
+    else {
+      delete creep.memory.load;
+      headToLoad(creep);
+    }
+    return;
+  }
   const container = economy.controllerContainer(creep.room);
   if (container) return fill(creep, container);
   const spot = economy.dropSpot(creep.room);
@@ -210,7 +223,7 @@ function canSkipSpawn(room, added) {
   );
 }
 
-// A remote hauler's trip to the spawn is long, so once the spawn and extensions are half full it goes to the container.
+// Nobody goes there while a filler does it. A remote hauler's trip to the spawn is long, so once the spawn and extensions are half full it goes to the container.
 // A home hauler only does while the upgraders wait after a loss.
 /**
  * @param {Creep} creep
@@ -218,6 +231,7 @@ function canSkipSpawn(room, added) {
  * @param {number} added
  */
 function skipsSpawn(creep, container, added) {
+  if (['hauler', 'remoteHauler'].includes(creep.memory.role) && hub.served(creep.room)) return true;
   if (!container) return false;
   if (creep.memory.role === 'hauler') return upgradersFirst(creep.room, container, added);
   return creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room, added);
