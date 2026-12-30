@@ -710,11 +710,11 @@ function survey(room) {
       (ours ? room.controller.level >= GROWN_LEVEL : kept && !record.taken) &&
       Game.time <= record.hostile + FIGHT_TICKS &&
       Object.values(record.sources).some((s) => s.distance) &&
-      !creeps.some((c) => c.memory.role === 'fighter' && record.threat && fighter.suits(c, record.threat)) &&
       (!ours || unguarded(name, record))
     ) {
       const body = fighter.wanted(record, economy.reachableCapacity(room));
-      if (body) fights.push({ room: name, body, ...(ours && { ours }) });
+      const sent = body && creeps.some((c) => c.memory.role === 'fighter' && fighter.standsIn(c, record, body));
+      if (body && !sent) fights.push({ room: name, body, ...(ours && { ours }) });
     }
     if (kept && Object.values(record.sources || {}).some((s) => s.distance)) {
       const body = attacker.wanted(rooms, name, creeps, economy.reachableCapacity(room));
