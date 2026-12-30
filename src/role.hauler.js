@@ -46,6 +46,7 @@ function topUp(creep, source, from, held) {
 // The spawn and extensions first. The rest goes to the upgraders.
 /** @param {Creep} creep */
 function haul(creep) {
+  if (boost.feedFirst(creep)) return;
   const container = economy.controllerContainer(creep.room);
   if (!skipsSpawn(creep, container, 0) && deliver(creep)) return;
   if (boost.feed(creep)) return;

@@ -8,6 +8,8 @@
 // getAllOrders copies every order, so a check reads one resource per tick, one read in a tick for the whole colony, and
 // keeps only the orders a lot can use. The last read decides.
 
+const economy = require('economy');
+
 const CHECK_TICKS = 1000; // getAllOrders is expensive
 const FROM_LEVEL = 5; // one level before a terminal can be built
 const LOW_BUCKET = 5000; // no check begins below this: its reads cost CPU
@@ -20,6 +22,7 @@ const MIN_GAIN = 4.4;
 const WINDOWS = 3; // measurements of the income that count: one poor stretch doesn't decide
 const LOT = 1300; // what one crew of upgraders needs in LOT_TICKS, and the reserve we keep
 const LOT_TICKS = 1500;
+const CAPPED_LEVEL = 8; // from here on the controller takes CONTROLLER_MAX_UPGRADE_PER_TICK energy and no more
 const MINED = 800; // mineral that one creep (role.mineral.js) brings in its life
 const MINER_COST = 800; // energy for that creep
 const ENERGY_CAP = 10000; // energy the terminal holds at most
@@ -119,8 +122,8 @@ function rank(current, type, resource, orders) {
     const gain = (o) => o.price / (1 + far(o));
     orders.sort((a, b) => gain(b) - gain(a));
     current.rate = orders.length ? gain(orders[0]) : 0; // credits for one energy, to weigh a transfer against a price
-    // A lot that takes more than the whole income can't gain. The room's cost is rounded up: count a little less.
-    current.energy = keep(orders, current.income * LOT_TICKS, (o) => held(o) * (1 + Math.max(0, far(o) - 0.001)));
+    // A lot that takes more than the whole income and the spare energy can't gain. The room's cost is rounded up: count a little less.
+    current.energy = keep(orders, (current.income + current.spare) * current.ticks, (o) => held(o) * (1 + Math.max(0, far(o) - 0.001)));
   } else if (type === ORDER_BUY) {
     const worth = (o) => o.price - rate * far(o);
     current.mineral = keep(orders.filter((o) => o.price > rate * far(o)).sort((a, b) => worth(b) - worth(a)), current.amount, held);
@@ -130,15 +133,28 @@ function rank(current, type, resource, orders) {
   }
 }
 
+// Ticks a lot lasts. At level 8 the upgraders have no more WORK than the controller takes energy, so they use less.
+/** @param {Room} room */
+const lasts = (room) =>
+  room.controller.level < CAPPED_LEVEL ? LOT_TICKS : (LOT * CREEP_LIFE_TIME) / (CONTROLLER_MAX_UPGRADE_PER_TICK * LAB_BOOST_MINERAL);
+
+// Energy per tick that the controller can't take: what rots beside it, and what waits there, spread over a lot's time.
+/** @param {Room} room */
+function spareOf(room) {
+  if (room.controller.level < CAPPED_LEVEL) return 0;
+  const rots = economy.pilesBeside(economy.dropSpot(room)).reduce((n, pile) => n + Math.ceil(pile.amount / ENERGY_DECAY), 0);
+  return rots + economy.controllerPile(room) / lasts(room);
+}
+
 // Returns the compound that gains the most energy per tick for the controller, or null if none gains any. `income` is the
-// energy that reaches it now. The compound is paid from that income, and boosted upgraders get no more energy than before,
-// so a lot that costs `c` per tick leaves (income - c) * factor.
-function choose({ home, income, rate, amount, energy, mineral, offers }) {
+// energy that reaches it now. The compound is paid from what is to spare, then from that income, and boosted upgraders get
+// no more energy than before, so a lot that costs `c` per tick more than the spare energy leaves (income - c) * factor.
+function choose({ home, income, spare, ticks, rate, amount, energy, mineral, offers }) {
   let best = null;
   for (const [compound, factor] of Object.entries(FACTOR)) {
     const lot = price(offers[compound], { mineral, energy, rate, amount, home });
     if (!lot) continue;
-    const gained = (income - lot.energy / LOT_TICKS) * factor - income;
+    const gained = (income - Math.max(0, lot.energy / ticks - spare)) * factor - income;
     if (gained > 0 && (!best || gained > best.gained)) best = { compound, gained, ...lot };
   }
   return best;
@@ -149,7 +165,7 @@ function begin(room, known) {
   const [deposit] = room.find(FIND_MINERALS);
   const reads = [[ORDER_BUY, RESOURCE_ENERGY], ...(deposit ? [[ORDER_BUY, deposit.mineralType]] : []), ...Object.keys(FACTOR).map((compound) => [ORDER_SELL, compound])];
   check = {
-    home: room.name, time: Game.time - 1, reads, income: known.income, far: new Map(), rate: 0,
+    home: room.name, time: Game.time - 1, reads, income: known.income, spare: spareOf(room), ticks: lasts(room), far: new Map(), rate: 0,
     amount: deposit ? Math.min(MINED, deposit.mineralAmount) : 0, energy: [], mineral: [], offers: {},
   };
 }
@@ -329,7 +345,7 @@ const mayBring = (room) => !(Game.time < record(room.name).rest);
 /** @param {Room} room @param {number} amount */
 function brought(room, amount) {
   const known = record(room.name);
-  known.rest = Game.time + Math.ceil((amount * LOT_TICKS) / known.energy);
+  known.rest = Game.time + Math.ceil((amount * lasts(room)) / known.energy);
 }
 
 /** @param {string} room */
