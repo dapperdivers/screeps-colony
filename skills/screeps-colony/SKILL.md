@@ -198,6 +198,14 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
+- Which crew holds a keeper room (#269; not in `src/`). Creeps put at the entrance of the room of `--keepers`, played by a throwaway bot for
+  900 to 1,100 ticks on maps 1, 2 and 3: 1 of 7 `RANGED_ATTACK`, 9 `HEAL`, 16 `MOVE` (4,100 energy) holds all three sources at full
+  hits; 1 of 3, 9, 12 (3,300) about one; 2 of 3, 5, 8 (2,100 each) about two; 3 of 2, 4, 6 (1,600 each) between one and two, none lost. 3 of 3, 3, 6
+  (1,500), 2 of 2, 5, 7 (1,900) and 5 of 2, 2, 4 (1,000) were wiped out on one map each, and 4 of 1, 3, 4 (800) freed at most a quarter. Walking
+  loose, every crew died within 190 ticks: the first has to step only while all are beside it and rested, and the others `heal` it before it
+  is hit, as 9 `HEAL` in reach undo the 100 damage of a tick.
+- A shared pool of remote haulers (#269, on `rt/269-hauler-pool`, not in `src/`): sent to the most energy per tick of the trip, they all waited at the
+  nearest source (43% of their time idle against 22%, 2,000 ticks). See the pull request for its lab result.
 - Roads on remote routes where the spawn is the limit (#218, not in `src/`; the code is on the branch `exp/roads-218`) don't pay:
   wide maps, level 5, 40,000 ticks, start 0, against `main`'s 1,496,411. All that pay back within 45,000 ticks with spawn time
   counted -1.7% (start 3: +0.3%), only while 1,000 waits at the controller -0.6%, every reserved route -1.3%, two roads
