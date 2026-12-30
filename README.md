@@ -77,7 +77,8 @@ Then come the short runs, those that hardly ever move last, so that they are the
 First seeds 2 and 3 with `--wide` from level 4, 5,000 ticks each, with a `map <seed> level 4 wide` heading, and map 1
 `--wide --level 7` (5,000 ticks, `map 1 level 7 wide`), where one spawn is the limit (#195).
 Then, 5,000 ticks on map 1 each: one from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
-`map 1 level 6 market` heading; runs that start at controller levels 5 and 7, with `"level"` in their `RESULT` lines;
+`map 1 level 6 market` heading; runs that start at controller levels 5 and 7, with `"level"` in their `RESULT` lines
+(level 7 with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`);
 one from level 6 with `--stock GH`, with `"stock":"GH"` and a `map 1 level 6 stock GH` heading; and one from level 4 with
 `--cores 500`, with `"cores":true` and a `map 1 level 4 cores` heading.
 Then the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
