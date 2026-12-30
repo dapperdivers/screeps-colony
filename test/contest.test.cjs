@@ -180,6 +180,15 @@ test('a crowd is told apart from raiders that no body beats, and those are count
   assert.deepEqual(topRaiders([['a', 1], ['b', 2]], [['a', 4], ['c', 3], ['d', 1]]), [['a', 5], ['c', 3], ['b', 2]]);
 });
 
+test('of two raiders the one that a fighter loses to alone is named, the second one too', () => {
+  const open = { sources: { s: { distance: 9 } }, hostile: 1000 };
+  const wanted = ({ threat }) => (threat.shooter ? null : ['attack']);
+  const orders = watchOrders({ game: {}, fighter: { wanted } });
+  const threat = { id: 'e', hurt: true, melee: { hits: 700, damage: 60, heal: 0 }, shooter: { hits: 500, damage: 30, heal: 0 } };
+  orders.read({ remote: { H: { A: { ...open, threat } } } }, [], () => 800, 1100);
+  assert.deepEqual(orders.raiders(), [['shooter 500/30/0', 1]]);
+});
+
 test('a room of ours counts as taken only while it is not defending itself', () => {
   const record = { sources: { s: { distance: 9 } }, hostile: 1000, taken: true, claimed: true, threat: { id: 'e', hurt: true } };
   const why = (name, posture) => {

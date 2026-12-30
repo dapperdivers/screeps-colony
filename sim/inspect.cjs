@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
+const { createRaiders } = require('./raiders.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { energyInto, rowLines, watchActions, watchRows } = require('./meter.cjs');
 const { fillStock, parseStock, wantStock, parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
@@ -342,6 +343,7 @@ async function main(args) {
   let contest = null;
   let split = false;
   let cores = null;
+  let raidersFrom = null;
   let gcl = null;
   let stock = null;
   let market = null;
@@ -366,6 +368,10 @@ async function main(args) {
         if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--cores needs a tick, a whole number from 1 up');
         cores = Number(args[i]);
       }
+      else if (args[i] === '--raiders') {
+        if (!/^[1-9]\d*$/.test(args[++i])) throw new Error('--raiders needs a tick, a whole number from 1 up');
+        raidersFrom = Number(args[i]);
+      }
       else if (args[i] === '--gcl') gcl = parseGcl(args[++i]);
       else if (args[i] === '--stock') stock = args[++i] || '';
       else if (args[i] === '--market') market = args[++i] || '';
@@ -386,6 +392,8 @@ async function main(args) {
     if (wide && seed === null) throw new Error('--wide needs --map: the default room has no neighbors');
     if (poor && seed === null) throw new Error('--poor needs --map: the default room has no neighbors');
     if (cores && seed === null) throw new Error('--cores needs --map: the default room has no neighbors');
+    if (raidersFrom && seed === null) throw new Error('--raiders needs --map: the default room has no neighbors');
+    if (raidersFrom && cores) throw new Error('--raiders cannot be combined with --cores');
     if (poor && wide) throw new Error('--poor cannot be combined with --wide');
     if (deep && !wide && !poor) throw new Error('--deep needs --wide or --poor');
     if (reserved && !poor) throw new Error('--reserved needs --poor');
@@ -395,7 +403,7 @@ async function main(args) {
     if (contest && seed === null) throw new Error('--contest needs --map: the default room has no neighbors');
     if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--every n]`);
     return 2;
   }
   const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, deep, poor, reserved, lapse, contest, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
@@ -408,6 +416,7 @@ async function main(args) {
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
     if (contest && !poor) addRival(server, bot, neighborsOf(rooms), contest);
+    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: raidersFrom });
     const { db, env } = server.common.storage;
     const read = () => db['rooms.objects'].find({ room: { $in: rooms } });
     let objects = await read();
@@ -431,6 +440,10 @@ async function main(args) {
     if (every) console.log(WINDOW_HEADER);
     for (let i = 1; i <= ticks; i++) {
       await server.tick();
+      if (raiders) {
+        await raiders.tick(i);
+        raiders.read(JSON.parse((await bot.memory) || '{}'));
+      }
       // A room keeps its last log while nothing happens in it, so only rooms with creeps are read.
       const busy = [...new Set(objects.filter((o) => o.type === 'creep').map((o) => o.room))];
       objects = await read();
@@ -455,6 +468,7 @@ async function main(args) {
     // After the report, which is held to 80 lines.
     console.log(charged.lines(ticks).join('\n'));
     if (hourly) console.log(rowLines(hourly.rows).join('\n'));
+    if (raiders) console.log(raiders.lines(ticks).join('\n') || 'raider came: none, no neighbor room was mined');
     console.log(totalsLines(totalsBefore, await readTotals(), { harvested: tracker.summary().harvested, ...own }).join('\n'));
     return 0;
   } finally {
