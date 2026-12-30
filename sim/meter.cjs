@@ -254,7 +254,7 @@ const NEAR_KEEPER = 4; // tiles: a keeper reaches 3, and its prey may have taken
 
 /**
  * Who dies in a room of source keepers. Call `read` with the creeps in it, those of ours in every room and the game time
- * after every tick. A keeper that is gone without its lair putting the next one in its place was killed. Ours are lost
+ * after every tick. A keeper that is gone before its time was killed: the engine lets it live 1,500 ticks. Ours are lost
  * when they are gone before their time, last seen near a keeper.
  */
 function watchKeepers(ours) {
@@ -266,7 +266,7 @@ function watchKeepers(ours) {
       const names = new Set(creeps.filter((c) => c.user === KEEPERS).map((c) => c.name));
       const alive = new Set(own.map((c) => c._id));
       const guards = before.filter((c) => c.user === KEEPERS);
-      seen.keepersKilled += guards.filter((c) => !names.has(c.name)).length;
+      seen.keepersKilled += guards.filter((c) => !names.has(c.name) && c.ageTime > time + 1).length;
       const near = (c) => guards.some((g) => Math.max(Math.abs(g.x - c.x), Math.abs(g.y - c.y)) <= NEAR_KEEPER);
       seen.keeperLosses += before.filter((c) => c.user === ours && !alive.has(c._id) && c.ageTime > time + 1 && near(c)).length;
       before = creeps;

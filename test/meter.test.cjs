@@ -370,9 +370,10 @@ test('the CARRY parts count of every role that hauls', () => {
 
 test('a keeper that is gone was killed, one its lair replaced was not, and ours are lost only beside one', () => {
   const watch = watchKeepers('me');
-  const keeper = (_id, name) => ({ _id, name, user: '3', x: 10, y: 10 });
+  const keeper = (_id, name, ageTime = 1500) => ({ _id, name, user: '3', x: 10, y: 10, ageTime });
   const mine = (_id, x, ageTime = 1500) => ({ _id, name: _id, user: 'me', x, y: 10, ageTime });
-  watch.read([keeper('1', 'KeeperA'), keeper('2', 'KeeperB'), mine('a', 12), mine('b', 30), mine('c', 12, 101)], [mine('a'), mine('b'), mine('c')], 100);
+  watch.read([keeper('1', 'KeeperA'), keeper('2', 'KeeperB'), keeper('4', 'KeeperC', 101), mine('a', 12), mine('b', 30), mine('c', 12, 101)], [mine('a'), mine('b'), mine('c')], 100);
   watch.read([keeper('3', 'KeeperA')], [], 101);
+  // KeeperC died of old age.
   assert.deepEqual(watch.seen, { keepersKilled: 1, keeperLosses: 1 });
 });
