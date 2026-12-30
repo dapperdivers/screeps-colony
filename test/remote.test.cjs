@@ -2379,7 +2379,7 @@ test('with three rooms at 20 CPU a young home waits for level 4, with more CPU i
 
 // Three rooms of ours at 20 CPU. HOME can mine EAST, NORTH as `over` describes it, and FAR behind EAST. Beside the other
 // two lies one room each, with the sources given.
-function crowd(over, far = farRecord(), others = {}) {
+function crowd(over, far = farRecord(), others = { a: two.a }) {
   rings(far);
   Game.cpu.limit = 20;
   const exits = Game.map.describeExits;
@@ -2409,12 +2409,26 @@ test('in a crowded colony one grown home with more neighbor sources keeps the ro
   assert.equal(nextAt().room, 'FAR');
 });
 
+test('in a crowded colony a grown home without a free neighbor source keeps the rooms behind closed for all', () => {
+  crowd({ sources: {} }, farRecord(), {});
+  assert.equal(remote.poorNeighbors('SECOND'), true);
+  assert.equal(nextAt(), null);
+  // A source in a room that somebody else holds is not free.
+  crowd({ sources: {} });
+  Memory.remote.SECOND.BESIDE.taken = true;
+  assert.equal(nextAt(), null);
+  // With two rooms it doesn't matter.
+  crowd({ sources: {} }, farRecord(), {});
+  delete Game.rooms.THIRD;
+  assert.equal(nextAt().room, 'FAR');
+});
+
 test('a crowded colony decides only when every record says which rooms are ours', () => {
   // THIRD has just been claimed, and SECOND still has it as free with two sources.
   crowd({ sources: {} });
   const exits = Game.map.describeExits;
-  Game.map.describeExits = (name) => (name === 'SECOND' ? { 1: 'THIRD' } : exits(name));
-  Memory.remote.SECOND = { THIRD: north({ sources: two }) };
+  Game.map.describeExits = (name) => (name === 'SECOND' ? { 1: 'THIRD', 3: 'BESIDE' } : exits(name));
+  Memory.remote.SECOND = { THIRD: north({ sources: two }), BESIDE: north({ sources: { a: two.a } }) };
   assert.equal(nextAt(), null);
   assert.equal(Memory.homes?.HOME, undefined);
   Memory.remote.SECOND.THIRD.taken = true;
