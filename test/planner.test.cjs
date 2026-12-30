@@ -538,3 +538,38 @@ test('the planner puts no spawn where no creep can get to', (t) => {
   assert.equal(spawnsPlaced(r).length, 1);
   assert.ok(!spawnsPlaced(r).some((c) => range(c, pocket) === 0));
 });
+
+// Walls on every tile beside `at` but `gap`.
+const pocket = (at, gap) => (x, y) => range({ x, y }, at) === 1 && !(x === gap.x && y === gap.y);
+
+test('no extension goes on a tile that no creep gets to', () => {
+  const isWall = (x, y) => range({ x, y }, { x: 23, y: 23 }) === 1;
+  assert.ok(!plan(room({ isWall, count: 20 })).some((p) => p.x === 23 && p.y === 23));
+});
+
+test('no extension locks in one picked in the same call', () => {
+  const picked = plan(room({ isWall: pocket({ x: 23, y: 23 }, { x: 22, y: 22 }), count: 20 }));
+  assert.ok(picked.some((p) => p.x === 23 && p.y === 23));
+  assert.ok(!picked.some((p) => p.x === 22 && p.y === 22));
+});
+
+test('nothing locks in a standing extension or a site', () => {
+  for (const site of [false, true]) {
+    const extension = { structureType: 'extension', pos: new RoomPosition(21, 21) };
+    const r = site ? fakeRoom(3, [], [extension]) : fakeRoom(3, [extension]);
+    const isWall = pocket(extension.pos, { x: 22, y: 22 });
+    r.getTerrain = () => ({ get: (x, y) => (isWall(x, y) ? 1 : 0) });
+    run(r);
+    assert.ok(r.created.length >= 10);
+    assert.ok(!r.created.some((c) => c.x === 22 && c.y === 22));
+  }
+});
+
+test('a source container does not take the last tile beside an extension', () => {
+  const extension = { x: 12, y: 23 };
+  const isWall = pocket(extension, { x: 11, y: 24 });
+  const blocked = new Set([key({ x: 25, y: 25 }), key({ x: 10, y: 25 }), key(extension)]);
+  assert.deepEqual(beside({ isWall, blocked }), { x: 11, y: 24 });
+  const kept = beside({ isWall, blocked, keep: [extension] });
+  assert.ok(kept && !(kept.x === 11 && kept.y === 24));
+});

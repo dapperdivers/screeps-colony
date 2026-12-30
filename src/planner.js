@@ -80,9 +80,10 @@ function closedTiles(isWall, tiles) {
 // Picks up to `count` tiles, nearest to the spawn first. They form a checkerboard, so creeps can pass between
 // them. `blocked` holds the tiles creeps can't walk on, `occupied` every other tile that can't take a site, and
 // `parked` the containers miners stand on: nobody can pass there, but haulers have to get to them. `keep` lists what
-// else must keep a path: the other spawns. `reached` asks that of the picked tiles too: a spawn must not be walled in.
+// else must keep a path: the other spawns, and what creeps load. A creep must get to every picked tile, and later ones
+// must not lock it in: a builder works from 3 tiles away, but an extension in a pocket never fills (#247).
 /** @param {any} options */
-function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = [], keep = [], reached = false, count }) {
+function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = [], keep = [], count }) {
   const candidates = [];
   // The two outermost rows are left free, so exits stay usable.
   for (let x = 2; x <= 47; x++) {
@@ -107,8 +108,9 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = 
     closed[key(pos.x, pos.y)] = 1;
     const after = canGoAround(open, pos) ? open.slice() : reachable(spawn, closed);
     after[key(pos.x, pos.y)] = 0;
-    if (targets.every((target) => nextTo(after, target)) && (!reached || nextTo(after, pos))) {
+    if (targets.every((target) => nextTo(after, target)) && nextTo(after, pos)) {
       picked.push(pos);
+      targets.push(pos);
       open = after;
     } else closed[key(pos.x, pos.y)] = 0;
   }
@@ -117,8 +119,8 @@ function plan({ spawn, sources, controller, isWall, blocked, occupied, parked = 
 
 // The tile for the next source container: beside the source that is the fewest steps from the spawn, on its nearest
 // tile where a parked miner cuts nothing off. Null if no source has one. `occupied` includes the ring around the drop
-// spot, which upgraders and haulers need.
-function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked }) {
+// spot, which upgraders and haulers need. `keep` lists what must keep a tile beside it.
+function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked, keep = [] }) {
   const closed = closedTiles(isWall, new Set([...blocked, ...parked.map((p) => key(p.x, p.y))]));
   const steps = reachable(spawn, closed);
   const size = (tiles) => tiles.reduce((n, step) => n + (step ? 1 : 0), 0);
@@ -133,9 +135,12 @@ function planSourceContainer({ spawn, sources, isWall, blocked, occupied, parked
   }
   candidates.sort((a, b) => a.steps - b.steps);
   const before = size(steps);
+  const targets = keep.filter((target) => nextTo(steps, target));
   for (const { x, y } of candidates) {
     closed[key(x, y)] = 1;
-    if (size(reachable(spawn, closed)) === before - 1) return { x, y };
+    const after = reachable(spawn, closed);
+    after[key(x, y)] = 0;
+    if (size(after) === before - 1 && targets.every((target) => nextTo(after, target))) return { x, y };
     closed[key(x, y)] = 0;
   }
   return null;
@@ -146,6 +151,8 @@ const STRUCTURES = [STRUCTURE_SPAWN, STRUCTURE_TOWER, STRUCTURE_EXTENSION];
 // A second one from level 7, once time is short (remote.shortOfTime): the home mines rooms behind its neighbors. It stays
 // when that ends. Level 8 allows a third, which did not pay.
 const MOST_SPAWNS = 2;
+// What creeps put energy into, also while it is only a site. What stands has a store.
+const LOADED = [STRUCTURE_SPAWN, STRUCTURE_TOWER, STRUCTURE_EXTENSION, STRUCTURE_TERMINAL, STRUCTURE_LAB];
 // What boosted upgraders need, in this order: the terminal is what the lab is filled from.
 const INDUSTRY = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB];
 const MAX_SEARCHES = 20; // times planLab numbers the room again at most
@@ -316,6 +323,13 @@ function run(room) {
   /** @type {{ x: number, y: number }[]} */
   const parked = containers.filter((c) => !onSpot(c) && sources.some((s) => range(c.pos, s) <= 1)).map((c) => c.pos);
 
+  // What creeps load, standing or being built: nothing new may lock it in. Also the other spawns, and what is picked now.
+  /** @type {{ x: number, y: number }[]} */
+  const loaded = [...structures, ...sites]
+    .filter((s) => 'store' in s || LOADED.includes(/** @type {any} */ (s.structureType)))
+    .filter((s) => range(s.pos, spawn.pos) > 0)
+    .map((s) => s.pos);
+
   // Containers come before the extensions: they stop decay, and extensions don't. The sources' own come first, because
   // the miners build them where the energy already is. The one on the drop spot follows.
   let waiting = building;
@@ -328,6 +342,7 @@ function run(room) {
       blocked,
       occupied: new Set([...occupied, ...places.map((p) => key(p.x, p.y))]),
       parked,
+      keep: loaded,
     });
     // A container that can't be placed must not hold up the extensions.
     if (!next || room.createConstructionSite(next.x, next.y, STRUCTURE_CONTAINER) !== OK) break;
@@ -343,11 +358,6 @@ function run(room) {
 
   // At level 2 beside good neighbors, and while there is a neighbor to race for, extensions don't wait for the containers (remote.racing).
   const held = waiting && !remote.racing(room) && economy.controllerPile(room) < EXTENSIONS_BESIDE;
-  // The other spawns, standing, being built or just picked: later extensions must not lock them in.
-  /** @type {{ x: number, y: number }[]} */
-  const others = [...structures, ...sites]
-    .filter((s) => s.structureType === STRUCTURE_SPAWN && range(s.pos, spawn.pos) > 0)
-    .map((s) => s.pos);
   for (const { type, count } of missing) {
     if (type === STRUCTURE_EXTENSION && held) continue;
     const positions = plan({
@@ -358,14 +368,13 @@ function run(room) {
       blocked,
       occupied,
       parked,
-      keep: others,
-      reached: type === STRUCTURE_SPAWN,
+      keep: loaded,
       count,
     });
     for (const { x, y } of positions) {
       room.createConstructionSite(x, y, type);
       blocked.add(key(x, y));
-      if (type === STRUCTURE_SPAWN) others.push({ x, y });
+      loaded.push({ x, y });
     }
   }
 }

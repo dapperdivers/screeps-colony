@@ -27,7 +27,7 @@ function run(room) {
   // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
   const spawn = remote.orderingSpawns(room).find((s) => !s.spawning);
   if (!spawn) return;
-  const capacity = room.energyCapacityAvailable;
+  const capacity = economy.reachableCapacity(room);
   const abroad = remote.survey(room);
   const carried = carrier.income(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;

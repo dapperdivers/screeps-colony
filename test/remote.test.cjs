@@ -2464,3 +2464,24 @@ test('a crowded colony without room for it leaves its bucket alone: a low one cl
   Game.cpu.bucket = 4999;
   assert.equal(nextAt(), null);
 });
+
+test('a home that stands at 600 of 650 orders no reserver, and leaves its room to one that can', () => {
+  const record = () => ({ seen: 199990, scouts: 0, taken: false, reserved: 200500, controller: { distance: 40, made: 990 }, sources: { s: plan() } });
+  world(record(), { time: 200000 }); // past every tick the room was asked at before
+  const stuck = { ...home(650, 3), name: 'HOME', energyAvailable: 600, controller: { level: 3, my: true } };
+  const other = { ...home(800, 3), name: 'OTHER', energyAvailable: 800, controller: { level: 3, my: true } };
+  other.find = stuck.find = (what) => (what === 'spawns' ? [{ spawning: null }] : []);
+  Object.assign(Game.rooms, { HOME: stuck, OTHER: other });
+  Memory.remote.OTHER = { EAST: { ...record(), sources: { s: { ...plan(), distance: 80 } } } };
+  add('remoteHauler');
+  const reserved = (room) => remote.survey(room).reservations.map((r) => r.room);
+  economy.reachableCapacity(stuck);
+  assert.deepEqual([reserved(stuck), reserved(other)], [['EAST'], []]);
+  Game.time += 150;
+  assert.deepEqual([reserved(stuck), reserved(other)], [[], ['EAST']]);
+  delete Memory.remote.OTHER;
+  delete Game.rooms.OTHER;
+  const abroad = remote.survey(stuck);
+  assert.equal(abroad.sources[0].rate, 5); // no reservation of ours counts for it
+  assert.notEqual(remote.nextCreep(abroad, economy.reachableCapacity(stuck))?.role, 'reserver');
+});

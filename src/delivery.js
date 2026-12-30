@@ -173,9 +173,11 @@ function supplyLost(room) {
 // Forgets the loss once spawn and extensions are full, or a creep's life has passed.
 /** @param {Room} room */
 function fed(room) {
+  // Asked every tick, so that a standstill of the energy is seen (economy.js).
+  const capacity = economy.reachableCapacity(room);
   const home = Memory.homes && Memory.homes[room.name];
   if (!home || !home.unfed) return;
-  if (room.energyAvailable >= room.energyCapacityAvailable || Game.time >= home.unfed) delete home.unfed;
+  if (room.energyAvailable >= capacity || Game.time >= home.unfed) delete home.unfed;
 }
 
 // Whether a home hauler goes to the controller although the spawn and extensions are hungry.

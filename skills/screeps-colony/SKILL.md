@@ -450,6 +450,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   1 to 12: 9 pass before, all 12 after, maps 1 to 3 7,081 to 7,581; siege -2.1%. One early builder lost map 8, three gave
   less than two. The same for every later tower (not shipped) scored the same on the raid and the siege.
 
+- A structure nobody reaches never fills, and an order for a full spawn then waits for good (#247): one dead extension in
+  the second room cost 30.2% on the deep poor maps. `economy.reachableCapacity()` sizes orders by what the energy stands
+  still at (-0.1% with the fault, so size orders with it, not `energyCapacityAvailable`). A standstill of 50 or 100 ticks
+  judged healthy rooms low (-1.5% to -2.1%), 150 is exactly `main`. `destroy()` of the dead extension was no better than leaving it.
+
 ## Rebuilding a spawn
 
 - After losing every creep (#227, `--scenario wipe-creeps-late`), miners for a full spawn left energy lying in the spawn:

@@ -119,7 +119,7 @@ function fits(creep, abroad) {
   const source = abroad.sources.find((s) => s.id === creep.memory.source);
   if (!source) return false;
   const carry = source.carry - creep.body.filter((p) => p.type === CARRY).length;
-  const body = remote.haulerFor(creep.room.energyCapacityAvailable, source.distance, source.rate, carry, remote.spread());
+  const body = remote.haulerFor(economy.reachableCapacity(creep.room), source.distance, source.rate, carry, remote.spread());
   return Boolean(body) && body.length <= creep.body.length;
 }
 

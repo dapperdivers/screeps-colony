@@ -1,6 +1,7 @@
 // Takes one more room when the game allows it: home sends a claimer, then settlers until a spawn stands there. From then
 // on the new room is a home like any other. What is known about a room is its record in Memory.remote[home], as in
 // remote.js. Of a claimed room it also keeps `settling`, so a home that lost its spawn isn't taken for a new one.
+const economy = require('economy');
 const remote = require('remote');
 const situation = require('situation');
 const claimer = require('role.claimer');
@@ -39,7 +40,7 @@ function choose(room) {
   if (room.controller.level < MIN_LEVEL || room.find(FIND_MY_SPAWNS).length === 0) return null;
   if (situation.assess(room).name !== 'grow' || situation.read(room).bucket < MIN_BUCKET) return null;
   const creeps = Object.values(Game.creeps);
-  const capacity = room.energyCapacityAvailable;
+  const capacity = economy.reachableCapacity(room);
   // Without a way to its controller the settlers would stand still (remote.js searches it).
   const settling = Object.keys(rooms).find(
     (name) => rooms[name].settling && remote.owned(name) && rooms[name].controller?.distance && !resting(rooms[name]),

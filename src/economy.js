@@ -10,6 +10,59 @@ const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and t
 /** @type {Record<string, RoomPosition>} */
 const spots = {};
 
+// When the energy of spawn and extensions stands still short of full, some of them can't be reached, and an order for a
+// full spawn would wait for good: one dead extension stopped a room's orders for the rooms around it (#247).
+// Ticks, while a creep that delivers there is alive. At 50 and 100 healthy rooms were judged low, up to 2% of the score.
+const STANDSTILL = 150;
+const ALONE_STANDSTILL = 300; // without one: a room whose haulers are all gone may only be poor
+// A room judged too low orders at exactly that and never holds more, so it forgets. Learning again costs STANDSTILL.
+const FORGET = 1500;
+const LEAST = 300; // the spawn fills to that by itself
+const DELIVERS = ['hauler', 'remoteHauler', 'harvester'];
+/** @type {Record<string, { tick: number, energy: number, since: number, most?: number, learned?: number }>} */
+const fills = {};
+
+// The energy to size orders by: the room's capacity, or what its spawn and extensions reach in the end. Worked out once
+// per room and tick, so that every home gets the same answer about another one.
+/** @param {Room} room */
+function reachableCapacity(room) {
+  const { name, energyAvailable: energy, energyCapacityAvailable: capacity } = room;
+  let seen = fills[name];
+  // A clock that went back is another world: only tests have that.
+  if (!seen || Game.time < seen.tick) seen = fills[name] = { tick: -1, energy, since: Game.time };
+  if (seen.tick !== Game.time) {
+    seen.tick = Game.time;
+    if (energy !== seen.energy) {
+      seen.energy = energy;
+      seen.since = Game.time;
+    }
+    if (seen.most !== undefined && (energy > seen.most || Game.time >= seen.learned + FORGET)) {
+      delete seen.most;
+      seen.since = Game.time;
+    }
+    if (energy >= LEAST && energy < capacity) learn(room, seen);
+  }
+  return Math.min(capacity, seen.most ?? capacity);
+}
+
+/**
+ * @param {Room} room
+ * @param {typeof fills[string]} seen
+ */
+function learn(room, seen) {
+  // While every spawn is busy no order waits.
+  if (room.find(FIND_MY_SPAWNS).every((s) => s.spawning)) {
+    seen.since = Game.time;
+    return;
+  }
+  const still = Game.time - seen.since;
+  if (seen.most !== undefined || still < STANDSTILL) return;
+  const delivers = (c) => DELIVERS.includes(c.memory.role) && (c.memory.home || c.room.name) === room.name;
+  if (still < ALONE_STANDSTILL && !Object.values(Game.creeps || {}).some(delivers)) return;
+  seen.most = seen.energy;
+  seen.learned = Game.time;
+}
+
 function repeat(part, n) {
   return new Array(Math.max(0, n)).fill(part);
 }
@@ -224,5 +277,5 @@ function controllerPile(room) {
 
 module.exports = {
   MINER_WORK, repeat, haulerBody, carryNeeded, dropSpot, dropRing, rearPlaces, controllerContainer, sourceContainer, sourceSite,
-  openAround, pilesBeside, controllerPile, mainSpawn, workingSpawns,
+  openAround, pilesBeside, controllerPile, mainSpawn, workingSpawns, reachableCapacity,
 };
