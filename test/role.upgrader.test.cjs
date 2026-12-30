@@ -162,3 +162,31 @@ test('there is no second row where the neighbors offer little', (t) => {
   poor.mock.mockImplementation(() => false);
   assert.equal(upgrader.rearPlaces({ name: 'HOME' }).length, 2);
 });
+
+// Whether a home with that much upgrader WORK orders another, with `rooms` rooms of ours (#241).
+function another(upgraderWork, rooms, { mined = 20, ...over } = {}) {
+  const before = Game.rooms;
+  Game.rooms = Object.fromEntries(Array.from({ length: rooms }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
+  const colony = { places: 6, upgraders: 1, upgraderWork, pile: 500, level: 5, way: 10, ...over };
+  const order = upgrader.more(/** @type {any} */ (colony), 800, mined, false);
+  Game.rooms = before;
+  return order !== null;
+}
+
+test('one room orders up to all that is mined, several only up to what the creeps leave', () => {
+  assert.deepEqual([another(19, 1), another(20, 1)], [true, false]);
+  assert.deepEqual([another(14, 2), another(15, 2), another(14, 3)], [true, false, true]);
+  assert.equal(another(15, 3), false);
+});
+
+test('what carriers bring is paid for, so it counts in full', () => {
+  const over = { remoteIncome: 30, carried: 20 }; // 20 at home and 10 abroad are mined, 20 are brought
+  assert.deepEqual([another(42, 2, over), another(43, 2, over)], [true, false]);
+  assert.deepEqual([another(49, 1, over), another(50, 1, over)], [true, false]);
+});
+
+test('a level 8 home still reaches the 15 WORK its controller takes, also with several rooms', () => {
+  Object.assign(globalThis, { CONTROLLER_MAX_UPGRADE_PER_TICK: 15 });
+  const over = { level: 8, mined: 20 };
+  assert.deepEqual([another(14, 2, over), another(15, 2, over)], [true, false]);
+});
