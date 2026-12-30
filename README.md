@@ -82,7 +82,9 @@ time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.1
 `map 1 level 6 market` heading; map 1 from controller levels 5, 7 and 8, with `"level"` in their `RESULT` lines (7 and 8
 with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); seeds 2 and 3 with `--wide` from level 4, with a
 `map <seed> level 4 wide` heading; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
-`--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders").
+`--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
+and map 1 `--poor --deep --level 5 --gcl 2` with the same raiders and ticks (`map 1 level 5 poor deep raiders gcl 2`, #264), where
+a young second room can't pay for a fighter. Two lines have `"raiders":1000`: `"deep":true` tells them apart.
 Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks. Seed 1 `--poor` plays again with `--reserved`, with `"reserved":true`
 too and a `map 1 poor reserved` heading, and once more with `--contest 6700`, with `"contest":6700` and `"rivalFrom"` in its
 `RESULT` line: both 10,000 ticks, whatever tick count is given. Then, 5,000 ticks on map 1, one from level 6 with

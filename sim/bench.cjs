@@ -190,6 +190,7 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
     { seed: LEVEL_SEED, ticks: RAIDER_TICKS, level: WIDE_LEVEL, raiders: RAIDERS_FROM },
+    { seed: LEVEL_SEED, ticks: RAIDER_TICKS, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL, raiders: RAIDERS_FROM },
     // What hardly ever moves.
     { seed: LEVEL_SEED, ticks: TWO_POOR_TICKS, level: WIDE_LEVEL, poor: true, gcl: GCL },
     ...RESERVED_SEEDS.map((seed) => ({ seed, ticks: RIVAL_TICKS, poor: true, reserved: true })),
