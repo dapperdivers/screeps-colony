@@ -464,11 +464,16 @@ test('a room given to a young home comes back once, at level 4', () => {
 test('a young home that stops growing or loses its spawn gives the room back, and does not flap', () => {
   const at = (time, over) => {
     Game.time = time;
-    owned('HOME');
+    owned('HOME', home);
     owned('NEXT', { level: 3, capacity: 550, ...over });
     return staffing();
   };
   const bare = { found: { structures: [] } }; // no tower: it fortifies
+  let home = {};
+  // Beside a grown home whose tower shoots, a fortifying one goes on growing (#252).
+  assert.deepEqual(staffedBy(50, 60), ['NEXT']);
+  assert.deepEqual(at(1001, bare), ['NEXT']);
+  home = bare;
   assert.deepEqual(staffedBy(50, 60), ['NEXT']);
   assert.deepEqual(at(1001, bare), ['HOME']);
   // A tower that is ready only now and then keeps the posture.
