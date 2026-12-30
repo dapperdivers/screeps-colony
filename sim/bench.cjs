@@ -9,17 +9,17 @@
 // Then the runs as long as asked for: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, one of
 // RICH_SEED the same way, where the spawn is what limits (#169; `"rich"`: the same map every day, whose neighbors offer
 // more than the colony can use), one wide run of LEVEL_SEED from WIDE_LEVEL, the deep poor map of DEEP_SEED from
-// DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1, the poor maps of
-// POOR_SEEDS, those of RESERVED_SEEDS again with the free neighbor reserved by the other player (`"reserved"`), and one
-// more on the first of them with a rival who reserves the free neighbor from CONTEST_FROM (`"contest"`). Then LEVEL_SEED
-// poor from WIDE_LEVEL with GCL, TWO_POOR_TICKS long. The short runs follow, those that hardly ever move last, as they are
-// the ones lost when the time runs out (#207): LEVEL_TICKS long, the other wide maps of the fixed seeds, the wide map of
-// LEVEL_SEED from SPAWNS_LEVEL, one from STOCK_LEVEL that has to buy STOCK at MARKET with a book of BOOK (`"market"`,
-// sim/market.cjs), runs that start at each of LEVELS on one map, one from STOCK_LEVEL with a terminal full of STOCK
-// (`"stock"`), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map
-// (fixed at RAID_TICKS, whatever ticks are asked for), then the run from LAST_LEVEL at LAST_MARKET (#199), and last the
-// raid on RAID_ONLY_SEEDS (#235), which no average counts: the raid's average stays maps 1 to 3. The one of
-// LEVELS from MARKET_LEVEL has that market too (#225). Prints one RESULT line per run.
+// DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1 and the poor maps of POOR_SEEDS. The short runs follow,
+// by what they show, as the last ones are lost when the time runs out (#207, #244). First those that move, LEVEL_TICKS
+// long: one from STOCK_LEVEL that has to buy STOCK at MARKET with a book of BOOK (`"market"`, sim/market.cjs), runs that
+// start at each of LEVELS on one map, from MARKET_LEVEL on with a market too, at LEVEL_MARKET (#199, #225), the other wide
+// maps of the fixed seeds and the wide map of LEVEL_SEED from SPAWNS_LEVEL. Then those that hardly ever move: LEVEL_SEED
+// poor from WIDE_LEVEL with GCL (TWO_POOR_TICKS), the poor maps of RESERVED_SEEDS with the free neighbor reserved by the
+// other player (`"reserved"`) and one more on LEVEL_SEED with a rival who reserves the free neighbor from CONTEST_FROM
+// (`"contest"`), both RIVAL_TICKS long whatever ticks are asked for, one from STOCK_LEVEL with a terminal full of STOCK
+// (`"stock"`) and one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`). Last the raid scenario (fixed at
+// RAID_TICKS too) on each map, then on RAID_ONLY_SEEDS (#235), which no average counts: the raid's average stays maps 1
+// to 3. Prints one RESULT line per run.
 // main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
 // Usage: node sim/bench.cjs [ticks]
@@ -36,10 +36,11 @@ const LIMIT_MS = 50 * 60 * 1000;
 const GRACE_MS = 10000; // from SIGTERM to SIGKILL; longer than sim/parent.cjs gives its child
 const LONG = 3; // the long line plays this many times the ticks
 const RAID_TICKS = 2000;
-const LEVELS = [5, 7]; // level 6 without stock or market scored what level 5 does (#201), level 4 never moved alone (#207)
-const MARKET_LEVEL = 7; // of LEVELS, from here on with LAST_MARKET: a nearly empty lab goes first from level 7 (#225)
-const LAST_LEVEL = 8; // without a market it never moved in 29 benchmarks, so the first to be lost (#207)
-const LAST_MARKET = 'GH=9.15,XGH2O=18.57'; // without a market its controller takes 15 per tick whatever the code does
+const LEVELS = [5, 7, 8]; // level 6 without stock or market scored what level 5 does (#201), level 4 never moved alone (#207)
+// Of LEVELS, from here on with LEVEL_MARKET: a nearly empty lab goes first from level 7 (#225), and at level 8 without a
+// market the controller takes 15 per tick whatever the code does (#199).
+const MARKET_LEVEL = 7;
+const LEVEL_MARKET = 'GH=9.15,XGH2O=18.57';
 const LEVEL_TICKS = 5000;
 const LEVEL_SEED = '1';
 const WIDE_LEVEL = 4;
@@ -49,16 +50,17 @@ const DEEP_SEED = '2'; // poor, with rooms two further out, for a second room be
 const DEEP_LEVEL = 5;
 const TWO_POOR_TICKS = 8000; // a second room on a poor map, where a creep once walked out of it (#139)
 const CONTEST_FROM = 6700; // the tick from which the rival of the contest line comes for the free neighbor
+const RIVAL_TICKS = 10000; // the reserved and the contest line; 20,000 cost twice as much and they never moved (#244)
 const CORES_FROM = 500; // the tick from which invader cores take the neighbors, on LEVEL_SEED from WIDE_LEVEL (#51)
 const STOCK_LEVEL = 6;
 const STOCK = 'GH'; // the cheapest compound that boosts upgraders (#181)
 const MARKET = 'GH=9.15'; // the price the market line sells the compound at (#188)
 const BOOK = 1000; // worse orders per resource there: more slow the simulator down
 const FIXED_SEEDS = ['1', '2', '3'];
-const POOR_SEEDS = ['1', '2']; // poor map 3 never moved alone (#207)
+const POOR_SEEDS = ['1']; // poor map 3 never moved alone (#207), poor map 2 only ever with map 1 (#244)
 const RESERVED_SEEDS = ['1']; // the reserved poor maps only ever moved together (#201, #207)
 // Maps whose raid took the spawn while the first tower came too late (#235). Played last, and in no average: that stays
-// maps 1 to 3.
+// maps 1 to 3, which Deploy plays as well.
 const RAID_ONLY_SEEDS = ['8', '9', '10'];
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
@@ -179,17 +181,18 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     { seed: DEEP_SEED, ticks, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL },
     ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks })),
     ...POOR_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
-    ...RESERVED_SEEDS.map((seed) => ({ seed, ticks, poor: true, reserved: true })),
-    { seed: LEVEL_SEED, ticks, poor: true, contest: CONTEST_FROM },
-    { seed: LEVEL_SEED, ticks: TWO_POOR_TICKS, level: WIDE_LEVEL, poor: true, gcl: GCL },
+    // What moves, from here on short runs.
+    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, market: MARKET, book: BOOK },
+    ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level, ...(level >= MARKET_LEVEL && { market: LEVEL_MARKET }) })),
     ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
-    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, market: MARKET, book: BOOK },
-    ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level, ...(level >= MARKET_LEVEL && { market: LAST_MARKET }) })),
+    // What hardly ever moves.
+    { seed: LEVEL_SEED, ticks: TWO_POOR_TICKS, level: WIDE_LEVEL, poor: true, gcl: GCL },
+    ...RESERVED_SEEDS.map((seed) => ({ seed, ticks: RIVAL_TICKS, poor: true, reserved: true })),
+    { seed: LEVEL_SEED, ticks: RIVAL_TICKS, poor: true, contest: CONTEST_FROM },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, stock: STOCK },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
-    { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: LAST_LEVEL, market: LAST_MARKET },
     ...RAID_ONLY_SEEDS.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
   ];
   const clock = deadline(limit, grace);
