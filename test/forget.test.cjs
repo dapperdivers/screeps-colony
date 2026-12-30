@@ -91,7 +91,7 @@ test('main.loop() drops the Memory.creeps entry of a dead creep and keeps a livi
   const stubs = { spawning: {}, roles: { run() {} }, defense: {}, planner: {}, recovery: { act: () => false }, remote: {}, settle: {}, stats: { run() {} }, situation: {} };
   for (const [id, exports] of Object.entries(stubs)) require.cache[require.resolve(id)] = /** @type {any} */ ({ exports });
   const { loop } = require('main');
-  globalThis.Game = { time: 1, rooms: {}, creeps: { alive: { memory: {} } } };
+  globalThis.Game = { time: 1, rooms: {}, creeps: { alive: { memory: {} } }, cpu: { getUsed: () => 0 } };
   globalThis.Memory = { creeps: { alive: { role: 'miner' }, dead: { role: 'miner' } } };
   const log = console.log;
   const lines = [];
