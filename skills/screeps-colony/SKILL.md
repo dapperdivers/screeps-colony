@@ -389,6 +389,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   +4.3%, `compoundUsed` 2,190 to 3,270 on map 1; `XGH2O` 18.57: map 1 186,828, maps 2 and 3 -2%); unboosting a dying
   upgrader from 5 tiles (no effect) and from 10 (`GH` +1.3%, `XGH2O` +0.8% against +2.8% without it). Why upgraders
   went unboosted (2,000 ticks, `GH`): first nothing was bought yet, then the next batch came after the lab ran dry.
+- A nearly empty lab goes before the extensions from level 7 since #225 (20,000 ticks, one start, against 8 before: wide
+  maps +6.7%, normal +1.5%, wide `gcl` 2 +2.3%); `main` hardly used what it bought. Tried there, not in `src/`, against
+  that: `FIRST_ENERGY` 2,000 (normal -0.8%, wide +1.4%, `gcl` 2 -1.7%); no rest for the terminal's energy under 480
+  compound (wide -5.3%, `gcl` 2 -3.2%, normal -1.8%); counting every upgrade compound in stock before buying (normal same,
+  wide -1.5%, `gcl` 2 +0.2%). Not trading at all at level 7 lost 4.9% on normal maps.
 - A warm-up of 1,500 ticks ends before the colony has grown: in its last 500 ticks at level 6, 13.7 energy per tick reach
   the controller, and 38 from about tick 3,000. Don't measure an income there.
 
