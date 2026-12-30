@@ -13,6 +13,7 @@ const harvester = require('role.harvester');
 const delivery = require('delivery');
 const carrier = require('role.carrier');
 const totals = require('totals');
+const situation = require('situation');
 
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
@@ -29,7 +30,8 @@ function run(room) {
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carrier.income(room);
-  const home = nextCreep({ ...survey.survey(room, economy.mainSpawn(room)), remoteIncome: income }, capacity);
+  const seen = survey.survey(room, economy.mainSpawn(room));
+  const home = nextCreep({ ...seen, remoteIncome: income, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;
@@ -56,10 +58,22 @@ function run(room) {
   if (result === OK) totals.spawned(next.body);
 }
 
+// No safe mode and no tower yet. If the facts can't be read, the orders are the usual ones.
+/** @param {Room} room */
+function unprotected(room) {
+  if (room.controller.safeMode) return false;
+  try {
+    return situation.danger(room).defense === 'building';
+  } catch (error) {
+    console.log(`spawning: ${error.stack || error}`);
+    return false;
+  }
+}
+
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number }} colony
+ * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, unprotected?: boolean }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -78,6 +92,7 @@ function nextCreep(colony, capacity) {
     const size = s.maxMiners > 1 ? able : capacity;
     const next =
       miner.first(s, supplied, size, budget) ||
+      builder.firstTower(colony, capacity, supplied) ||
       hauler.next(s, budget, split, capacity) ||
       miner.more(s, size) ||
       builder.forTower(colony, capacity);

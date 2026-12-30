@@ -11,6 +11,7 @@ const MAX_IDLE = 100;
 const MAX_BUILDERS = 4;
 const PLENTY_BUILDERS = 8; // while PLENTY waits at the controller: 4 can't spend what remote mining brings
 const TOWER_BUILDERS = 3; // while a tower is unbuilt
+const EARLY_BUILDERS = 2; // of those, ordered ahead of more haulers while nothing protects the room
 // 300 energy. Builders spend their time walking, so they carry two loads for each WORK.
 const CARRYING_UNIT = [WORK, CARRY, CARRY, MOVE, MOVE];
 const MAX_UNITS = 3;
@@ -66,6 +67,18 @@ function forTower(colony, capacity) {
   return { role: 'builder', body: bodyFor(capacity, UNIT) };
 }
 
+// Without safe mode the first tower can't wait for all of a source's miners and haulers: a raid comes before it is up
+// (#235). Only once one miner and hauler work, or nothing feeds the colony. A later tower can wait.
+/**
+ * @param {ReturnType<typeof import('survey').survey> & { unprotected?: boolean }} colony
+ * @param {number} capacity
+ * @param {boolean} supplied
+ */
+function firstTower(colony, capacity, supplied) {
+  if (!(supplied && colony.unprotected && colony.builders < EARLY_BUILDERS)) return null;
+  return forTower(colony, capacity);
+}
+
 /**
  * @param {ReturnType<typeof import('survey').survey>} colony
  * @param {number} capacity
@@ -88,4 +101,4 @@ function bodyFor(energy, unit) {
   return body;
 }
 
-module.exports = { run, forTower, more, bodyFor };
+module.exports = { run, forTower, firstTower, more, bodyFor };
