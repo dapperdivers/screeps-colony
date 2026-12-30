@@ -659,6 +659,7 @@ test('--raiders and "raiders" in lab.json take a tick, need a map, and go withou
   const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
   assert.deepEqual([main.raidersCame, main.raidersKilled, variant.raidersKilled], [7, 0, 3]);
   assert.ok(lines.some((l) => /^neighbor raiders killed\s+0\s+3/.test(l)));
+  // On a lab branch they are a notice too.
   const arrival = 'raider came: head on map 1: tick 500, room W0N1';
   assert.match(notice('Scores', arrival), /raider came: head on map 1/);
 });

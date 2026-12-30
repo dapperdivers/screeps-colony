@@ -355,7 +355,7 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
 
 // `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
 // signal of a run that crashed after it wrote its result, which is worth playing again.
-async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, cores, raiders, gcl, scenario, start, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, cores, raiders, gcl, scenario, start, notices, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
     [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : [])],
@@ -371,10 +371,12 @@ async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book
   }
   console.log(`${label} ${resultLine}`);
   // The arrivals of --raiders have no place in the RESULT line. tools/notice.cjs keeps these.
-  for (const line of sim.stdout.split('\n')) {
-    if (line.startsWith('raider came: ')) console.log(line.replace('raider came: ', () => `raider came: ${label}: `));
-  }
-  return { result: JSON.parse(fs.readFileSync(jsonFile, 'utf8')) };
+  const arrivals = sim.stdout.split('\n').filter((l) => l.startsWith('raider came: ')).map((l) => l.replace('raider came: ', () => `raider came: ${label}: `));
+  arrivals.forEach((line) => console.log(line));
+  const result = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
+  // The Lab workflow publishes only notices that are written here, and a knight can't read its log.
+  if (raiders && notices) console.log(annotation('Raiders', [`${label}: ${result.seconds} seconds`, ...arrivals].join('\n')));
+  return { result };
 }
 
 // Runs the jobs with at most min(MAX_PARALLEL, cores) at once. Returns the results in job order; a null is a run that
@@ -575,7 +577,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
           label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
           srcDir,
           jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
-          map: m, side, start, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, cores, raiders, gcl, scenario, ...duelled,
+          map: m, side, start, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, cores, raiders, gcl, scenario, notices: lab, ...duelled,
         })),
       ),
     );
