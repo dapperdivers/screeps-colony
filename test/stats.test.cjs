@@ -316,3 +316,18 @@ test('only totals.js removes creeps itself, so that none of ours counts as lost'
   const direct = fs.readdirSync(src).filter((f) => f !== 'totals.js' && /(?<!totals)\.(suicide|recycleCreep)\(/.test(fs.readFileSync(path.join(src, f), 'utf8')));
   assert.deepEqual(direct, []);
 });
+
+test('the market prices of our rooms are added, and the key is left out while there are none', () => {
+  const rooms = { W1N1: room('W1N1', { my: true }), W2N1: room('W2N1', { my: true }) };
+  const prices = { at: 5, mineral: 'O' };
+  const run = (market) => {
+    tick({ rooms });
+    Memory.market = market;
+    stats.run();
+    return Memory.stats;
+  };
+  assert.equal('market' in run(undefined), false);
+  assert.equal('market' in run({ W1N1: { next: 1 } }), false);
+  // A room we lost is not listed, also before forget.js has dropped it.
+  assert.deepEqual(run({ W1N1: { prices }, W2N1: { next: 1 }, W9N9: { prices } }).market, { W1N1: prices });
+});
