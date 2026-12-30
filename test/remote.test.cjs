@@ -2485,3 +2485,85 @@ test('a home that stands at 600 of 650 orders no reserver, and leaves its room t
   assert.equal(abroad.sources[0].rate, 5); // no reservation of ours counts for it
   assert.notEqual(remote.nextCreep(abroad, economy.reachableCapacity(stuck))?.role, 'reserver');
 });
+
+// Our young room EAST beside the grown HOME: a spawn, 550 capacity, and no tower unless `over` gives one.
+function young(over = {}, hostiles = [invader()]) {
+  world({ seen: 990, scouts: 0, taken: false, sources: { s: plan() } });
+  meet(hostiles, { controller: { my: true, owner: { username: 'me' }, level: 2 } });
+  const spawn = { spawning: null, pos: new Pos(40, 40, 'EAST') };
+  const found = { hostiles, spawns: [spawn], sources: [], creeps: [], structures: [], sites: [], ...over };
+  const room = {
+    name: 'EAST', energyAvailable: 550, energyCapacityAvailable: 550,
+    controller: { my: true, level: 2, pos: new Pos(9, 20, 'EAST'), owner: { username: 'me' } },
+    find: (what) => found[what] || [], getEventLog: () => [],
+  };
+  const grownSpawn = { spawning: null, pos: new Pos(25, 25, 'HOME') };
+  const grown = {
+    ...home(800, 4), energyAvailable: 800, controller: { my: true, level: 4, safeMode: 5000 },
+    find: (what) => (what === 'spawns' ? [grownSpawn] : []),
+  };
+  Game.rooms = { HOME: grown, EAST: room };
+  remote.run(grown);
+  return { grown, room };
+}
+const tower = (energy) => ({ structureType: 'tower', store: { energy } });
+const fights = (from) => remote.survey(from).fights.map((f) => f.room);
+
+test('a fighter is ordered for our room with an armed invader and no ready tower, one at a time', () => {
+  for (const structures of [[], [tower(0)]]) {
+    const { grown } = young({ structures });
+    assert.equal(rooms.EAST.taken, true);
+    assert.deepEqual(fights(grown), ['EAST']);
+    add('fighter');
+    assert.deepEqual(fights(grown), []);
+  }
+});
+
+test('no fighter for our room with a ready tower, for one another player owns, or against creeps that hurt nobody', () => {
+  assert.deepEqual(fights(young({ structures: [tower(10)] }).grown), []);
+  assert.deepEqual(fights(young({}, [foreign('attack', 'move')]).grown), []);
+  const { grown } = young();
+  delete Game.rooms.EAST.controller.my;
+  assert.deepEqual(fights(grown), []);
+});
+
+test('two grown homes send one fighter for our room between them', () => {
+  const { grown } = young();
+  Memory.remote.WEST = { EAST: structuredClone(rooms.EAST) };
+  const second = Game.rooms.WEST = { ...grown, name: 'WEST' };
+  assert.deepEqual([fights(grown), fights(second)], [['EAST'], ['EAST']]);
+  add('fighter', { memory: { role: 'fighter', home: 'WEST', room: 'EAST' } });
+  assert.deepEqual([fights(grown), fights(second)], [[], []]);
+});
+
+test('a room of ours behind a neighbor gets its fighter while nothing else is ordered that far', () => {
+  const { grown } = young();
+  const abroad = remote.survey(grown);
+  abroad.far.add('EAST');
+  abroad.further = false;
+  assert.equal(remote.nextCreep(abroad, 800).role, 'fighter');
+  abroad.fights = [{ room: 'EAST', body: abroad.fights[0].body }]; // not ours
+  assert.equal(remote.nextCreep(abroad, 800), null);
+});
+
+test('survey() goes on without the fighter when the danger to our room cannot be told', (t) => {
+  const { grown } = young();
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(require('situation'), 'danger', () => { throw new Error('boom'); });
+  assert.deepEqual(fights(grown), []);
+});
+
+test('in fortify a young room orders abroad only beside a grown one whose tower shoots', (t) => {
+  const situation = require('situation');
+  const { grown, room } = young();
+  t.mock.method(situation, 'assess', () => ({ name: 'fortify' }));
+  let defense = 'ready';
+  t.mock.method(situation, 'danger', () => ({ defense }));
+  assert.equal(remote.growing(room), true);
+  assert.equal(remote.growing(grown), false); // level 4 stays as it was
+  defense = 'empty';
+  assert.equal(remote.growing(room), false);
+  defense = 'ready';
+  delete Game.rooms.HOME;
+  assert.equal(remote.growing(room), false); // a lone room
+});
