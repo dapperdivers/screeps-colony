@@ -174,7 +174,7 @@ test('one replacement is ordered for the last upgrader, and none early for upgra
 
 test('where the creeps\' cost comes off, the survey adds up what keeps the home\'s living creeps replaced', (t) => {
   for (const key in tiles) delete tiles[key];
-  Object.assign(globalThis, { CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, BODYPART_COST: { work: 100, move: 50, claim: 600 } });
+  Object.assign(globalThis, { CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, CARRY_CAPACITY: 50, BODYPART_COST: { work: 100, move: 50, claim: 600 } });
   const before = Game.creeps;
   const body = (...types) => types.map((type) => ({ type }));
   Game.creeps = {

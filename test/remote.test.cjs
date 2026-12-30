@@ -20,7 +20,7 @@ Object.assign(globalThis, {
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
-  FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
+  FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, CARRY_CAPACITY: 50,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
 });
@@ -278,7 +278,7 @@ function act(role, at, { energy = 0, working = energy > 0, ticksToLive = 1000, p
   const { pilesBeside } = economy;
   economy.pilesBeside = () => piles;
   const creep = {
-    getActiveBodyparts: fit, memory: { role, home: 'HOME', room: 'EAST', source: 's', working }, pos: new Pos(x, y, room), room: { name: room }, fatigue: 0, ticksToLive,
+    getActiveBodyparts: fit, body: body(['carry', 2], ['move', 2]), memory: { role, home: 'HOME', room: 'EAST', source: 's', working }, pos: new Pos(x, y, room), room: { name: room }, fatigue: 0, ticksToLive,
     store: { energy, getFreeCapacity: () => 100 - energy },
     move: (to) => did.push(`step ${to}`),
     moveTo: (to) => did.push(`walk ${to.x},${to.y}`),
@@ -310,7 +310,7 @@ test('a remote hauler that unloaded sets out in the same tick, unless it is too 
   const setOut = (ticksToLive) => {
     const did = [];
     remote.setOut({
-      getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's' },
+      body: body(['carry', 2], ['move', 2]), getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's' },
       pos: new Pos(47, 10, 'HOME'),
       fatigue: 0,
       ticksToLive,
