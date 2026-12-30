@@ -31,7 +31,7 @@ function run(room) {
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;
   const settling = first ? null : settle.nextCreep(room);
-  const away = first ? null : settling || carrier.next(room) || remote.nextCreep(abroad, capacity);
+  const away = first ? null : settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);

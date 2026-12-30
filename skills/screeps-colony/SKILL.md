@@ -187,6 +187,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   5,000 ticks) 202,509 to 262,849. Rejected: always using it (not wide -5.4%, two rooms `bucketMin` 4,316), and a rule on
   how busy the first spawn was (85%: not wide -2.3%; 92%: wide +16%, two rooms -1.6%, the bench line -15%, as the 15,000
   came late). A third spawn at level 8 gave nothing over two.
+- A level 8 controller takes 15 energy per tick (#199; from level 8, 20,000 ticks, one start; `main` 564,734 on the wide maps with
+  `"gcl": 3`, 299,985 on the normal ones). 15 `WORK` of upgraders alone +1.2%; carrying the rest to another room 10, 20 or 30 per tick +31.4%, +32.1%
+  and +31.9%, 20 after the missing remote crews +34.8%; buying `XGH2O` with it (`"market": "GH=9.15,XGH2O=18.57"`) +90% on the normal maps. No crews for the
+  far rooms while 3,000 wait: +0.6%, less than the cap alone. Carriers leave 1,500 at home for the terminal: with 500 wide map 3 scored 10% less.
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.

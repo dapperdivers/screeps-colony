@@ -32,12 +32,12 @@ test('no renewing while a miner, a reserver or a home creep is due', () => {
   upgrader.more = () => null;
   require('role.mineral').next = () => null;
   miner.first = () => null;
-  globalThis.Game = { time: 1 };
+  globalThis.Game = { time: 1, creeps: {} };
   const spawn = { spawnCreep: () => -6 };
   globalThis.Memory = {};
   let spawns = [spawn];
   remote.orderingSpawns = () => spawns;
-  const run = () => spawning.run({ find: () => spawns, energyCapacityAvailable: 1300 });
+  const run = () => spawning.run({ controller: { level: 6 }, find: () => spawns, energyCapacityAvailable: 1300 });
   const due = (role) => ({ role, room: 'EAST', body: ['move'] });
   for (const role of ['remoteMiner', 'reserver']) {
     away = due(role);

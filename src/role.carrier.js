@@ -6,10 +6,12 @@ const { choose, take } = require('energy');
 const { stock } = require('delivery');
 
 const FULL_LEVEL = 8;
-const SURPLUS = 2000; // energy waiting at home's controller from which one more is ordered
+const SURPLUS = 3000; // energy waiting at home's controller from which one more is ordered
 const RATE = 20; // energy per tick at most to one room
 const MOST_CARRY = 25; // in one
-const LEAVE = 500; // energy a carrier leaves to home's upgraders
+// Energy a carrier leaves at home: with less than 1,000 there the terminal doesn't get all it wants (boost.js), and a
+// boost adds more per energy than carrying. As much as this fits into the container, where nothing rots.
+const LEAVE = 1500;
 const LAST_TRIP = 20; // ticks to live a carrier needs beyond the way, or it doesn't set out
 
 const recordsOf = (home) => (Memory.remote && Memory.remote[home]) || {};
@@ -93,7 +95,7 @@ function retire(creep) {
   else creep.moveTo(new RoomPosition(25, 25, back), { range: 20, reusePath: 20 });
 }
 
-// Ordered when home itself wants nothing: spawning.js asks for the rest first.
+// Ordered when home itself and the rooms it mines want nothing: spawning.js asks for those first.
 /** @param {Room} room */
 function next(room) {
   if (room.controller.level < FULL_LEVEL || !remote.growing(room) || economy.controllerPile(room) < SURPLUS) return null;

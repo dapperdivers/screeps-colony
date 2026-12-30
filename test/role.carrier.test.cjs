@@ -65,7 +65,7 @@ test('a level 8 home with energy to spare orders carriers, as many as 20 energy 
 });
 
 test('no carrier without a surplus, below level 8, or without another room of ours that can take it', (t) => {
-  assert.equal(carrier.next(world(t, { pile: 1999 })), null);
+  assert.equal(carrier.next(world(t, { pile: 2999 })), null);
   assert.equal(carrier.next(world(t, { level: 7 })), null);
   assert.equal(carrier.next(world(t, { east: null })), null);
   assert.equal(carrier.next(world(t, { east: { level: 8 } })), null);
@@ -95,7 +95,7 @@ test('a carrier loads at the drop spot only when a whole load is there beside wh
   world(t);
   assert.deepEqual(does(creep()), [['moveTo', 10]]);
   assert.deepEqual(does(creep({ x: 11 })), [['withdraw', 'box HOME']]);
-  world(t, { pile: 1700 });
+  world(t, { pile: 2700 });
   assert.deepEqual(does(creep()), []);
 });
 
@@ -148,13 +148,14 @@ test('while hostiles are in the other room it waits at home', (t) => {
   assert.deepEqual(does(creep()), []);
 });
 
-test('the spawn orders one only once home lacks no miner, hauler or upgrader, and before a missing remote crew', (t) => {
+test('the spawn orders one only once home lacks no miner, hauler or upgrader, and no missing remote crew', (t) => {
   const home = world(t);
   const orders = [];
   const spawn = { spawnCreep: (parts, name, { memory }) => (orders.push(memory), 0) };
   t.mock.method(remote, 'orderingSpawns', () => [spawn]);
   t.mock.method(remote, 'survey', () => ({ sources: [], open: false }));
-  t.mock.method(remote, 'nextCreep', () => ({ role: 'remoteMiner', room: 'NORTH', source: 'n', body: ['work'] }));
+  let crew = null;
+  t.mock.method(remote, 'nextCreep', () => crew);
   t.mock.method(settle, 'nextCreep', () => null);
   t.mock.method(remote, 'ordered', () => {});
   const source = { id: 's', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 10, carry: 9 };
@@ -168,7 +169,7 @@ test('the spawn orders one only once home lacks no miner, hauler or upgrader, an
   assert.equal(ordered({ sources: [source, { ...source, miners: 0 }] }).role, 'miner');
   assert.equal(ordered({ sources: [source, { ...source, carry: 0 }] }).role, 'hauler');
   assert.equal(ordered({ upgraders: 0, upgraderWork: 0 }).role, 'upgrader');
-  Game.rooms.EAST.controller.level = 8;
+  crew = { role: 'remoteMiner', room: 'NORTH', source: 'n', body: ['work'] };
   assert.equal(ordered({}).role, 'remoteMiner');
 });
 
