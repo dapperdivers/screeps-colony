@@ -296,11 +296,17 @@ function unguarded(name, record) {
 }
 
 // Remote creeps are ordered only while the colony grows: they would take the energy that rebuilding, defending or the
-// first tower needs. If the situation can't be told, none are ordered, but home creeps still are.
+// first tower needs. But a young room beside a grown one with a tower that shoots keeps ordering while its first tower
+// is built: that one protects the crews, and they bring the energy for it (#252). So it keeps its given rooms (minerOf)
+// and helps (help) then too. If the situation can't be told, none are ordered, but home creeps still are.
 /** @param {Room} room */
 function growing(room) {
   try {
-    return situation.assess(room).name === 'grow';
+    const { name } = situation.assess(room);
+    if (name !== 'fortify' || room.controller.level >= GROWN_LEVEL) return name === 'grow';
+    return Object.values(Game.rooms).some(
+      (r) => r !== room && r.controller?.my && r.controller.level >= GROWN_LEVEL && defenseOf(r) === 'ready',
+    );
   } catch {
     return false; // main.js has logged it
   }
