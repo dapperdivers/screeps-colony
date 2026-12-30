@@ -55,13 +55,15 @@ function run(room) {
   const memory = Object.assign(
     { role: next.role, working: false },
     next.source && { source: next.source },
-    away && { home: room.name, room: away.room },
+    away && { home: away.home || room.name, room: away.room },
+    // A fighter lent to a young home: it walks our way there first (remote.act).
+    away && away.home && { from: room.name },
     helping && { home: helping.home, room: helping.room },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
   if (result === OK && !away && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
-  if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);
+  if (away && result === OK) (settling ? settle : remote).ordered(away.home || room.name, away);
   if (result === OK) totals.spawned(next.body);
 }
 

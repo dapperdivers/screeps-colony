@@ -2643,3 +2643,103 @@ test('a slow SHOOTER does stand in against an invader, which stands still', () =
   add('fighter', { body: body(['tough', 10], ['move', 5], ['ranged_attack', 3]) });
   assert.notEqual(next(800)?.role, 'fighter');
 });
+
+// A grown home west of a young one, which mines a neighbor with a raider that six pairs beat and four don't (#264).
+const sixPairs = () => ({ id: 'foe', hurt: true, melee: { hits: 1400, damage: 150, heal: 24 } });
+const settlersWay = () => ({ x: 20, y: 20, distance: 50, made: 990, path: [['HOME', '46104710'], ['YOUNG', '001021102010']] });
+function lending({ capacity = 550, level = 2, record = {}, way: settlers = settlersWay() } = {}) {
+  creeps = {};
+  const found = { spawns: [{}] };
+  const room = (name, lvl, cap) => ({ name, energyCapacityAvailable: cap, controller: { my: true, level: lvl, safeMode: 100 }, find: (what) => found[what] || [] });
+  const far = { seen: 990, scouts: 0, taken: false, sources: { s: plan() }, hostile: 990, threat: sixPairs(), ...record };
+  globalThis.Memory = { remote: { HOME: { YOUNG: { seen: 990, scouts: 0, taken: true, claimed: true, sources: {}, controller: settlers } }, YOUNG: { FAR: far } } };
+  const exits = { HOME: { 3: 'YOUNG' }, YOUNG: { 3: 'FAR', 7: 'HOME' } };
+  globalThis.Game = { time: 1000, creeps, rooms: {}, spawns: { a: { owner: { username: 'me' } } }, map: { describeExits: (name) => exits[name] || {} }, getObjectById: () => null, cpu: { bucket: 10000, limit: 20 } };
+  Game.rooms.HOME = room('HOME', 4, 800);
+  Game.rooms.YOUNG = room('YOUNG', level, capacity);
+  return far;
+}
+const order = () => remote.nextCreep(remote.survey(Game.rooms.HOME), 800);
+const lent = () => add('fighter', { memory: { role: 'fighter', home: 'YOUNG', room: 'FAR' } });
+
+test('a grown home orders the fighter that a young home cannot pay for', () => {
+  lending();
+  const next = order();
+  assert.deepEqual([next.role, next.room, next.home], ['fighter', 'FAR', 'YOUNG']);
+  assert.equal(next.body.filter((p) => p === 'attack').length, 6);
+});
+
+test('no lent fighter when the young home can pay, one is on its way, two were lost, or nobody was hurt', () => {
+  lending({ capacity: 800 });
+  assert.equal(order(), null);
+  lending();
+  lent();
+  assert.equal(order(), null);
+  for (const record of [{ fighters: 2 }, { threat: { ...sixPairs(), hurt: false } }, { hostile: 700 }, { taken: true }]) {
+    lending({ record });
+    assert.equal(order(), null, JSON.stringify(record));
+  }
+  lending({ level: 4 });
+  assert.equal(order(), null);
+});
+
+test('no lent fighter without a way to the young home, or while it is closed', () => {
+  lending({ way: { x: 20, y: 20, made: 990 } });
+  assert.equal(order(), null);
+  lending();
+  Memory.remote.HOME.YOUNG.hostile = 990;
+  assert.equal(order(), null);
+});
+
+test('the lent fighter is counted in the young home, and two grown homes send one', () => {
+  const far = lending();
+  const orders = [];
+  const spawn = { spawnCreep: (parts, name, { memory }) => (orders.push(memory), add('fighter', { memory, body: body(['attack', 6]) }), 0) };
+  const grown = (name) => ({ ...Game.rooms.HOME, name, energyAvailable: 800, find: (what) => (what === 'spawns' ? [spawn] : []) });
+  Memory.remote.OTHER = { YOUNG: { ...Memory.remote.HOME.YOUNG } };
+  Game.rooms.OTHER = grown('OTHER');
+  const original = survey.survey;
+  try {
+    survey.survey = () => ({ sources: [], harvesters: 1, builders: 9, upgraders: 9, energy: 800, pile: 0 });
+    spawning.run(grown('HOME'));
+    spawning.run(Game.rooms.OTHER);
+  } finally {
+    survey.survey = original;
+  }
+  const fighters = orders.filter((m) => m.role === 'fighter');
+  assert.equal(fighters.length, 1);
+  assert.deepEqual(fighters[0], { role: 'fighter', working: false, home: 'YOUNG', room: 'FAR', from: 'HOME' });
+  assert.equal(far.fighters, 1);
+  assert.equal(Memory.remote.HOME.YOUNG.fighters, undefined);
+});
+
+test("a lent fighter walks the grown home's way to the young one, and then to the raider", () => {
+  lending();
+  const did = [];
+  const creep = {
+    memory: { role: 'fighter', home: 'YOUNG', room: 'FAR', from: 'HOME' }, room: { name: 'HOME', find: () => [] }, fatigue: 0,
+    pos: new Pos(46, 10, 'HOME'), body: body(['attack', 1]), getActiveBodyparts: () => 0,
+    move: (to) => did.push(`move ${to}`), moveTo: (to) => did.push(`to ${to.roomName}`),
+  };
+  remote.act(creep);
+  assert.deepEqual(did.splice(0), ['move 47,10']);
+  Object.assign(creep, { room: { name: 'YOUNG', find: () => [] }, pos: new Pos(20, 10, 'YOUNG') });
+  remote.act(creep);
+  assert.deepEqual(creep.memory, { role: 'fighter', home: 'YOUNG', room: 'FAR' });
+  assert.deepEqual(did, ['to FAR']);
+});
+
+test("what is wrong with the young home's record leaves the grown home's own order", () => {
+  lending();
+  Memory.remote.HOME.SOUTH = { seen: 990, scouts: 0, taken: false, sources: { s: plan() }, hostile: 990, threat: sixPairs() };
+  Object.defineProperty(Memory.remote.YOUNG.FAR, 'threat', { get: () => { throw new Error('broken'); } });
+  const { log } = console;
+  const logged = [];
+  console.log = (line) => logged.push(line);
+  try {
+    assert.deepEqual([order().room, order().home], ['SOUTH', undefined]);
+  } finally {
+    console.log = log;
+  }
+  assert.match(logged[0], /broken/);
+});
