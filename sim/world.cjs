@@ -235,16 +235,16 @@ async function addLeftovers(world, map) {
 // Starts a server with the colony from `src` in the default room, or in the world generated from `seed`.
 // Console lines that start with ERROR are collected in `errors`. The caller stops the server.
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
-// With `wide` there is something to mine behind the neighbor rooms too (sim/map.cjs). With `leftovers` another player's
+// With `wide` there is something to mine behind the neighbor rooms too, and with `deep` further still (sim/map.cjs). With `leftovers` another player's
 // buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, poor = false, reserved = false, lapse = false, contest = null, split = false, late = 0, leftovers = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, late = 0, leftovers = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed, { wide, poor, reserved, lapse, contest, split });
+    const map = seed === null ? null : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;

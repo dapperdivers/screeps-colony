@@ -98,7 +98,7 @@ When all runs have ended, one line starting with `benchmark seconds` says how cl
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
 the time taken, and the headings of the runs that never started and of those that were stopped.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich`, `cores` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `cores` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
