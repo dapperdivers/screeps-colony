@@ -568,17 +568,22 @@ function look(room, record) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   const claims = (c) => c.owner.username !== INVADER && c.getActiveBodyparts(CLAIM);
   if ((foreign && !controller.owner && foreign.username !== INVADER) || hostiles.some(claims)) record.rival = Game.time;
-  if (hostiles.some((c) => fighter.threatens(c, record))) {
-    record.hostile = Game.time;
+  const threats = hostiles.filter((c) => fighter.threatens(c, record));
+  if (threats.length > 0) {
     const before = record.threat;
     record.threat = fighter.assess(room, hostiles, record);
+    // A player's creeps that have hurt nobody don't close a neighbor: our creeps work on, and the first hit brings a
+    // fighter (#262). Not a room of ours, nor one behind a neighbor, a crowd, or an invader beside them.
+    const quiet = !record.via && !controller?.my && record.threat && !threats.some((c) => fighter.foe(c, record));
+    if (quiet) delete record.hostile;
+    else record.hostile = Game.time;
     // The first of a pair is dead. The other one takes another kind of fighter.
     if (before && before.melee && record.threat && !record.threat.melee) delete record.fighters;
-  } else if (record.hostile) {
+  } else if (record.hostile || record.threat !== undefined) {
     delete record.threat;
     delete record.fighters;
     // With a fighter there the room is safe at once.
-    const guarded = room.find(FIND_MY_CREEPS).some((c) => c.memory.role === 'fighter');
+    const guarded = record.hostile && room.find(FIND_MY_CREEPS).some((c) => c.memory.role === 'fighter');
     if (guarded || Game.time > record.hostile + AVOID_TICKS) delete record.hostile;
   }
   // The last tick of our reservation. Nobody may be there to see it end.

@@ -44,6 +44,13 @@ function mending(creep, record) {
  */
 const threatens = (creep, record) => armed(creep) || mending(creep, record);
 
+// Whether a creep may be attacked: the game's own, or one of a player that has hurt one of ours. We never hit first.
+/**
+ * @param {Creep} creep
+ * @param {any} record the room's
+ */
+const foe = (creep, record) => creep.owner.username === INVADER || record.hurtBy?.[creep.id] > Game.time;
+
 // What one creep does to another per tick in melee range, with the parts that still work.
 /** @param {Creep} creep */
 function damage(creep) {
@@ -235,10 +242,11 @@ function act(creep, rooms) {
   // It also finishes one that has just lost its last weapon.
   const [last] = creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy });
   const melee = (c) => c.getActiveBodyparts(ATTACK) > 0;
+  // An open room may hold a player's creep that has hurt nobody: the guard leaves it alone.
   const enemy =
     last ||
-    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: melee }) ||
-    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => threatens(c, record) });
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => foe(c, record) && melee(c) }) ||
+    creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => foe(c, record) && threatens(c, record) });
   if (!enemy) return void creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 20, maxRooms: 1 });
   memory.enemy = enemy.id;
   if (creep.getActiveBodyparts(RANGED_ATTACK) > 0) {
@@ -253,4 +261,4 @@ function act(creep, rooms) {
   creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
 }
 
-module.exports = { act, assess, suits, threatens, wanted };
+module.exports = { act, assess, foe, suits, threatens, wanted };

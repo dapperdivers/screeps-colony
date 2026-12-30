@@ -14,6 +14,7 @@ Object.assign(globalThis, {
   },
 });
 const fighter = require('fighter');
+globalThis.Game = { time: 1000 };
 
 // A creep of another player, or of the game, with these parts, all working.
 const enemy = (id, username, ...parts) => ({
@@ -25,7 +26,7 @@ const enemy = (id, username, ...parts) => ({
 const raider = (...parts) => enemy('raider', 'other', ...(parts.length ? parts : ['ranged_attack', 'heal', 'move', 'move']));
 
 // The record of a room that a player's shooter holds, as remote.js keeps it.
-const held = (id = 'raider') => ({ hostile: 1000, threat: { id, hurt: true, shooter: { hits: 400, damage: 10, heal: 12 } } });
+const held = (id = 'raider') => ({ hostile: 1000, hurtBy: { [id]: 2500 }, threat: { id, hurt: true, shooter: { hits: 400, damage: 10, heal: 12 } } });
 
 // Runs a fighter with RANGED_ATTACK once, `range` tiles from whatever is in its room. Returns what it did.
 function act({ hostiles = [], rooms = { EAST: held() }, memory = {}, range = 3 } = {}) {
