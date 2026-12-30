@@ -284,7 +284,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
   2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
 - A third room (#222) is claimed once every room of ours is at level 4 with a spawn, and no fourth at 20 CPU
-  (`remote.crowded()`). From then on homes at level 4 or more order nothing behind their neighbors. Wide maps, level 5,
+  (`remote.crowded()`). From then on homes at level 4 or more order nothing behind their neighbors, unless
+  those of every such home are poor (#238, below). Wide maps, level 5,
   `"gcl": 3`, 40,000 ticks, start 0, energy and lowest bucket on maps 1 / 2 / 3, against two rooms:
 
   | Rule from the third room on | Average | Lowest bucket |
@@ -299,6 +300,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   The numbers of #219 were measured with both claims open at once, over 20,000 ticks: three rooms 959,103 with a lowest bucket
   of **0** / 2,219 / 9,998, two rooms 896,897. Holding back crews and claims by the bucket's trend or above 50 to 65 creeps
   never saved map 1 then (739 to 2,117). The bucket is full when the third room is claimed, so it can't show what is coming.
+- With three rooms at 20 CPU, homes still mine behind their neighbors where every home from level 4 on has
+  `poorNeighbors()` (#238, `roomy()`; decided once per home and kept). It acts only where the second room keeps a free room
+  beyond the third, as on `--deep --poor` maps 3, 6, 10, 12 and 16. Level 5, `"gcl": 3`, 30,000 ticks, starts 0, 3 and 7:
+  map 3 +3.5%, map 6 +2.3%, bucket 10,000; at 50,000 ticks map 3 +1.7%. Asking only the home itself did the same there, but opened
+  rooms on wide map 2 (-1.4%) and deep wide map 2. A creep limit can't tell the maps apart: 33 to 59 creeps with three rooms on
+  the deep poor maps, 42 to 65 on the wide ones. Not shipped: a third room only with two sources (map 3 at 30,000 ticks +6.9%,
+  but at 50,000 with the far rooms open 2,049,995 against 2,053,743), and the same rule for the young home (exactly `main`).
 - A young home below 650 can't pay for a reserver, so a room it takes from the grown one loses its reservation (#233,
   seen live). Wide maps 3 to 6 and 20261228, `gcl` 2, starts 0, 3 and 7: a room that is reserved **now** stays with a
   home that has 650 (the narrow rule, in `minerOf()`) +1.1% (error 0.40%, clear), lowest bucket 7,058 as `main`. That

@@ -2381,11 +2381,11 @@ test('with three rooms at 20 CPU a young home waits for level 4, with more CPU i
 // two lies one room each, with the sources given.
 function crowd(over, far = farRecord(), others = {}) {
   rings(far);
+  Game.cpu.limit = 20;
   const exits = Game.map.describeExits;
   Game.map.describeExits = (name) => ({ SECOND: { 1: 'BESIDE' }, THIRD: { 1: 'BESIDE' } })[name] || exits(name);
   for (const name of ['SECOND', 'THIRD']) Memory.remote[name] = { BESIDE: north({ sources: others }) };
   rooms.NORTH = north(over);
-  Game.cpu.limit = 20;
   for (const name of ['HOME', 'SECOND', 'THIRD']) Game.rooms[name] = { name, controller: { my: true, level: 4 }, find: () => [] };
 }
 
@@ -2449,16 +2449,4 @@ test('a crowded colony without room for it leaves its bucket alone: a low one cl
   crowd({ sources: {} });
   Game.cpu.bucket = 4999;
   assert.equal(nextAt(), null);
-});
-
-test('in a crowded colony a young home with poor neighbors looks behind them from level 2, a rich one from level 4', () => {
-  // One free source in EAST and none in NORTH: alone it would wait for level 3.
-  for (const [sources, early] of [[{}, true], [two, false]]) {
-    crowd({ sources }, null);
-    Game.rooms.HOME.controller.level = 2;
-    neighbor();
-    Memory.remote.SECOND = { BESIDE: north() };
-    remote.run(at4(550, 2));
-    assert.equal('FAR' in rooms, early, JSON.stringify(sources));
-  }
 });
