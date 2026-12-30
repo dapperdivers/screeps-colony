@@ -217,6 +217,13 @@ out: the empty room at the end of a row gets a controller, sources and a mineral
 room then has rooms behind its own neighbors to mine (#236). On a poor map only the free neighbor's row grows. Without it
 every map is the same, tile for tile.
 
+`--keepers`, with `--poor --deep` (`run`, `compare` and `inspect`; `"keepers": true` in `lab.json`), adds a room of source
+keepers behind the free neighbor, on a side that is closed without it: three sources of 4,000, a mineral, four lairs and no
+controller. Only that one exit changes. The engine plays the lairs and keepers, once a creep of ours is in the room.
+`RESULT` then has `keeperEnergy` (mined there), `keepersKilled` and `keeperLosses` (ours that died near one).
+Every `RESULT` has `minedPerTick`, `carryPerMined` (`CARRY` parts of all living haulers per energy mined in a tick) and
+`reservedShare`, the share of the run in which we reserved each room.
+
 ### Another start of the same code
 
 One run is one sample: moving the start of the bot by a few ticks changes its score. Over 20,000 ticks the average of
@@ -378,7 +385,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 

@@ -227,6 +227,61 @@ function watchHeld(rooms, ours) {
   };
 }
 
+/**
+ * The energy mined, as what the sources lose from one tick to the next. Call `read` with every source after every tick.
+ * What is mined in the tick a source fills up again is missed: one of 300. `mined` is by room.
+ */
+function watchMined() {
+  const last = new Map(); // source id -> { energy, capacity }
+  /** @type {Record<string, number>} */
+  const mined = {};
+  return {
+    mined,
+    total: () => Object.values(mined).reduce((a, b) => a + b, 0),
+    read(sources) {
+      for (const { _id, room, energy, energyCapacity: capacity } of sources) {
+        const before = last.get(_id);
+        last.set(_id, { energy, capacity });
+        // A reservation that ended takes energy away too.
+        if (before && before.energy > energy && before.capacity <= capacity) mined[room] = (mined[room] || 0) + before.energy - energy;
+      }
+    },
+  };
+}
+
+const KEEPERS = '3'; // the user id of the source keepers in the engine
+const NEAR_KEEPER = 4; // tiles: a keeper reaches 3, and its prey may have taken a step
+
+/**
+ * Who dies in a room of source keepers. Call `read` with the creeps in it, those of ours in every room and the game time
+ * after every tick. A keeper that is gone without its lair putting the next one in its place was killed. Ours are lost
+ * when they are gone before their time, last seen near a keeper.
+ */
+function watchKeepers(ours) {
+  let before = [];
+  const seen = { keepersKilled: 0, keeperLosses: 0 };
+  return {
+    seen,
+    read(creeps, own, time) {
+      const names = new Set(creeps.filter((c) => c.user === KEEPERS).map((c) => c.name));
+      const alive = new Set(own.map((c) => c._id));
+      const guards = before.filter((c) => c.user === KEEPERS);
+      seen.keepersKilled += guards.filter((c) => !names.has(c.name)).length;
+      const near = (c) => guards.some((g) => Math.max(Math.abs(g.x - c.x), Math.abs(g.y - c.y)) <= NEAR_KEEPER);
+      seen.keeperLosses += before.filter((c) => c.user === ours && !alive.has(c._id) && c.ageTime > time + 1 && near(c)).length;
+      before = creeps;
+    },
+  };
+}
+
+const HAULS = ['hauler', 'remoteHauler', 'carrier'];
+
+/** The CARRY parts of all creeps that haul. @param {{ name: string, body: { type: string }[] }[]} creeps */
+function carryOf(creeps, { creeps: memory = {} } = {}) {
+  const hauls = creeps.filter(({ name }) => HAULS.includes(memory[name]?.role));
+  return hauls.reduce((n, { body }) => n + body.filter((p) => p.type === 'carry').length, 0);
+}
+
 const ROOM_SIZE = 50;
 
 /** The place of a room in the world, east and south counting up. */
@@ -525,6 +580,12 @@ function reserved({ reservedAt }, homes) {
   return rooms.length ? { reservedAt: Object.fromEntries(rooms) } : {};
 }
 
+/** `reservedShare`: the share of the run in which we reserved each room that never was ours, left out when empty. */
+function shareOf(seen, homes, ticks) {
+  const rooms = Object.entries(seen).filter(([room, [ours]]) => ours > 0 && !homes.has(room)).sort();
+  return rooms.length ? { reservedShare: Object.fromEntries(rooms.map(([room, [ours]]) => [room, Number((ours / ticks).toFixed(2))])) } : {};
+}
+
 const CURVE_EVERY = 10000;
 const CURVE_OVER = 20000; // a run no longer than this has no curve
 
@@ -632,9 +693,9 @@ function watchSpawn(home, known) {
  * `neighbors` are its neighbor rooms, whose controllers are read every `every` ticks for `held`. The colony's own
  * controllers are read every 10th tick, in all rooms, for `levelAt` and `roomsAt`. With `byRole` the result also has
  * `actionsByRole`. With more than one home the result has `homes`, `reservedAt`, and `held` also for the rooms behind
- * `home` and those around the other homes. With `rows`, `rows()` has a row every 860 ticks.
+ * `home` and those around the other homes. `keepers` is the room of source keepers, if there is one. With `rows`, `rows()` has a row every 860 ticks.
  */
-async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false, orders = null } = {}) {
+async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false, orders = null, keepers = null } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
@@ -673,6 +734,14 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
     }
   };
   follow(first);
+  const energy = watchMined();
+  const allSources = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'source' }] });
+  energy.read(await allSources());
+  // Every room with a controller that isn't ours, from the first tick on: `held` gets some only with a second home.
+  const shares = watchHeld([...claimable], bot.id);
+  let carry = 0;
+  let carrySamples = 0;
+  const guards = keepers ? watchKeepers(bot.id) : null;
   const cpu = [];
   let actions = 0;
   let moves = 0;
@@ -690,6 +759,11 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   return {
     async tick(memory, sample) {
       ticks++;
+      energy.read(await allSources());
+      if (guards) {
+        const there = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { room: keepers }] });
+        guards.read(there, await ownCreeps(), await server.world.gameTime);
+      }
       remote.read(memory);
       if (why) {
         // The energy capacity of our rooms: what their spawns and extensions hold.
@@ -707,11 +781,14 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
         follow(controllers);
       }
       if (neighbors.length && ticks % every === 0) held.read(controllers, await server.world.gameTime, every, ticks);
+      if (ticks % 10 === 0) shares.read(controllers, await server.world.gameTime, 10);
       // A row's tick is a 10th one too.
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
         const creeps = await ownCreeps();
         charged.creeps(creeps, memory);
+        carry += carryOf(creeps, memory);
+        carrySamples++;
         const spawns = {};
         for (const { room } of await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'spawn' }, { user: bot.id }] })) spawns[room] = (spawns[room] || 0) + 1;
         spawn.read(memory, creeps, spawns[home] || 0);
@@ -742,10 +819,15 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
         ...reserved(held, homes.homes),
       }),
       lateMinerTicks,
+      minedPerTick: Number((energy.total() / ticks).toFixed(2)),
+      // The CARRY parts of all haulers that live, the mean, per energy mined in a tick.
+      ...(energy.total() > 0 && carrySamples && { carryPerMined: Number((carry / carrySamples / (energy.total() / ticks)).toFixed(2)) }),
+      ...(guards && { keeperEnergy: energy.mined[keepers] || 0, ...guards.seen }),
+      ...shareOf(shares.seen, homes.homes, ticks),
       ...spawn.result(ticks),
       ...growth.result(),
     }),
   };
 }
 
-module.exports = { CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
+module.exports = { carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };

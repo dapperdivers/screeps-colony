@@ -850,3 +850,16 @@ test('a duel that dies from a signal fails, with its result written or not, and 
     assert.ok(error.mock.calls.some((c) => c.arguments[0].includes(`the duel did not finish (died from SIGSEGV ${when})`)), when);
   }
 });
+
+test('keepers in lab.json needs a deep poor map, and reaches the runs', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  assert.throws(() => parseArgs(['--map', '1'], '{"keepers":true,"poor":true}'), /--keepers needs --poor and --deep/);
+  assert.throws(() => parseArgs([], '{"keepers":1}'), /keepers in lab.json must be true or false/);
+  assert.equal(parseArgs(['--map', '1', '--poor', '--deep', '--keepers']).keepers, true);
+  const seen = [];
+  await main(['HEAD', '--map', '1', '--poor', '--deep', '--keepers'], (cmd, args) => {
+    seen.push(args.includes('--keepers'));
+    return fakeSim([result(2, 100)], [])(cmd, args);
+  });
+  assert.deepEqual(seen, [true, true]);
+});
