@@ -97,6 +97,7 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
     memory: { role, working: true, waited: 0 },
     pos: { ...position(x, 10), findClosestByPath: (list) => list[0] || null },
     room: {
+      controller: { level: 2 },
       energyAvailable: energy,
       energyCapacityAvailable: capacity,
       find: (what, { filter = () => true } = {}) =>

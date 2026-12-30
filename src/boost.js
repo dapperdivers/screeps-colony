@@ -10,6 +10,8 @@ const REFILL = 1500; // compound in the lab, half of what it holds, below which 
 const URGENT = 300; // and below which the way there doesn't matter
 const LAB_ENERGY = 600; // energy the lab is filled to: 20 for each WORK
 const LAB_LOW = 200; // and below which it is filled again
+const FIRST_LEVEL = 8; // from here on a nearly empty lab goes before the extensions: they are hardly ever all full
+const FIRST_ENERGY = 3500; // energy for the spawn that must be there then: a miner and the biggest hauler, and some more
 
 /** @param {Room} room */
 function labOf(room) {
@@ -63,6 +65,10 @@ function visit(creep, taken) {
   return true;
 }
 
+// Whether the lab may go before a hungry extension.
+/** @param {Room} room */
+const mayGoFirst = (room) => room.controller.level >= FIRST_LEVEL && room.energyAvailable >= FIRST_ENERGY && room.find(FIND_HOSTILE_CREEPS).length === 0;
+
 // What the lab should be filled with: more of the same while the terminal has it, else what it has instead.
 function compoundFor(room, lab, terminal) {
   const inside = cargoOf(lab.store);
@@ -92,7 +98,7 @@ function carry(creep) {
   // One that is about to load at its source loads there, unless the lab is nearly empty.
   if (!going && amount >= URGENT && source && creep.pos.getRangeTo(source) < creep.pos.getRangeTo(terminal)) return false;
   if (creep.room.find(FIND_MY_CREEPS).some((c) => c.name !== creep.name && c.memory.fetch)) return false;
-  if (!going && hungryTarget(creep)) return false;
+  if (!going && !(amount < URGENT && mayGoFirst(creep.room)) && hungryTarget(creep)) return false;
   creep.memory.fetch = compound;
   // Something else is still in the lab: that comes out first.
   const [from, type] = inside && inside !== compound ? [lab, inside] : [terminal, compound];
@@ -118,6 +124,22 @@ function unload(creep, cargo, lab, terminal) {
   return true;
 }
 
+/**
+ * @param {Room} room
+ * @param {StructureLab} lab
+ * @param {StructureTerminal | undefined} terminal
+ */
+const needsEnergy = (room, lab, terminal) =>
+  lab.store[RESOURCE_ENERGY] < LAB_LOW && Boolean(cargoOf(lab.store) || (terminal && compoundFor(room, lab, terminal)));
+
+// A loaded home hauler that brings the lab energy though an extension is hungry. True when that is all for this tick.
+/** @param {Creep} creep */
+function feedFirst(creep) {
+  if (creep.memory.role !== 'hauler' || !mayGoFirst(creep.room)) return false;
+  const lab = labOf(creep.room);
+  return Boolean(lab) && needsEnergy(creep.room, lab, market.terminalOf(creep.room)) && bring(creep, lab, LAB_ENERGY) > 0;
+}
+
 // A loaded hauler that no spawn, extension or tower needs: a home hauler brings the lab energy, and any of them the
 // terminal what it needs for a deal. True when that is all for this tick.
 /** @param {Creep} creep */
@@ -125,9 +147,7 @@ function feed(creep) {
   const terminal = market.terminalOf(creep.room);
   if (creep.memory.role === 'hauler') {
     const lab = labOf(creep.room);
-    if (lab && lab.store[RESOURCE_ENERGY] < LAB_LOW && (cargoOf(lab.store) || (terminal && compoundFor(creep.room, lab, terminal)))) {
-      return bring(creep, lab, LAB_ENERGY) > 0;
-    }
+    if (lab && needsEnergy(creep.room, lab, terminal)) return bring(creep, lab, LAB_ENERGY) > 0;
   } else if (!terminal || creep.pos.getRangeTo(terminal) > creep.pos.getRangeTo(economy.dropSpot(creep.room))) return false;
   return Boolean(terminal) && supply(creep, terminal);
 }
@@ -170,4 +190,4 @@ function bring(creep, to, level) {
   return creep.transfer(to, RESOURCE_ENERGY, amount) === OK ? amount : 0;
 }
 
-module.exports = { visit, carry, feed, partsToBoost, labOf };
+module.exports = { visit, carry, feed, feedFirst, partsToBoost, labOf };

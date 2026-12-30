@@ -104,6 +104,7 @@ function survey(room, spawn) {
     upgraders: staying.length,
     upgraderWork: work(staying),
     way,
+    level: room.controller.level,
     places: economy.dropRing(room).places.length,
     rear: upgrader.rearPlaces(room).length,
     pile: economy.controllerPile(room),

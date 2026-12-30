@@ -7,6 +7,10 @@ const { claim, choose } = require('energy');
 // every loaded hauler would head for it and none for the upgraders.
 const TOWER_ROOM = 100;
 
+// Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
+// upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
+const MAX_WAIT = 3;
+
 // Who gets energy: a tower under attack comes first. In peace a tower that is half full waits for the spawn.
 /**
  * @param {Creep} creep
@@ -119,6 +123,39 @@ function awaitLoad(creep, source) {
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 
+// Brings the upgraders of the creep's room its load: into the container on the drop spot, or onto the ground there while
+// no container stands.
+/** @param {Creep} creep */
+function stock(creep) {
+  const container = economy.controllerContainer(creep.room);
+  if (container) return fill(creep, container);
+  const spot = economy.dropSpot(creep.room);
+  const onSpot = creep.pos.isEqualTo(spot);
+  const blocked = !onSpot && creep.pos.isNearTo(spot) && spot.lookFor(LOOK_CREEPS).length > 0;
+  creep.memory.waited = blocked ? (creep.memory.waited || 0) + 1 : 0;
+  if (onSpot || creep.memory.waited > MAX_WAIT) {
+    if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
+  } else creep.moveTo(spot, { reusePath: 10 });
+}
+
+// Unloads from beside the container. When it stays too full for the load, the rest is dropped, so haulers don't jam.
+/**
+ * @param {Creep} creep
+ * @param {StructureContainer} container
+ */
+function fill(creep, container) {
+  const near = creep.pos.isNearTo(container.pos);
+  const full = near && container.store.getFreeCapacity(RESOURCE_ENERGY) < creep.store[RESOURCE_ENERGY];
+  creep.memory.waited = full ? (creep.memory.waited || 0) + 1 : 0;
+  if (creep.memory.waited > MAX_WAIT) {
+    if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
+  } else if (near) {
+    if (creep.transfer(container, RESOURCE_ENERGY) !== OK) return;
+    const before = claim(container.id, creep.store[RESOURCE_ENERGY]);
+    if (creep.store[RESOURCE_ENERGY] + before <= container.store.getFreeCapacity(RESOURCE_ENERGY)) headToLoad(creep);
+  } else creep.moveTo(container, { range: 1, reusePath: 10 });
+}
+
 // Whether a remote hauler may skip the spawn and extensions: they hold at least half their capacity (exactly half counts),
 // and no hostile is in the home room, where the towers come first. Without a spawn there is nothing to skip.
 /**
@@ -143,4 +180,4 @@ function skipsSpawn(creep, container, added) {
   return Boolean(container) && creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room, added);
 }
 
-module.exports = { hungryTarget, deliver, unloaded, headToLoad, headToUnload, loadAt, awaitLoad, canSkipSpawn, skipsSpawn };
+module.exports = { hungryTarget, deliver, unloaded, headToLoad, headToUnload, loadAt, awaitLoad, canSkipSpawn, skipsSpawn, stock };

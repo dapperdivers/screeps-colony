@@ -304,7 +304,7 @@ function spawned(t, seen, { away = null, settling = null, affordable = true } = 
   t.mock.method(settle, 'ordered', () => {});
   const asked = t.mock.method(remote, 'nextCreep', () => away);
   t.mock.method(settle, 'nextCreep', () => settling);
-  run({ name: 'HOME', energyCapacityAvailable: 800, find: () => [spawn] });
+  run({ name: 'HOME', controller: { level: 4 }, energyCapacityAvailable: 800, find: () => [spawn] });
   assert.ok(asked.mock.callCount() <= 1, 'the neighbors are asked at most once');
   return calls;
 }

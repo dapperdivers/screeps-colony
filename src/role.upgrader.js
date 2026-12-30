@@ -18,6 +18,9 @@ const REPAIR_MISSING = 2000; // hits the container at the controller lacks befor
 // Way from the spawn in plain tiles (swamp counts 5) above which a second MOVE pays: a body with 800 capacity does
 // 7 x (1,500 - 7 x way) of work in its life with one MOVE and 6 x (1,500 - 3 x way) with two.
 const LONG_WAY = 48;
+const MOST_WORK = 8; // in one upgrader
+// From this level on the controller takes CONTROLLER_MAX_UPGRADE_PER_TICK energy and no more, whoever brings it.
+const CAPPED_LEVEL = 8;
 
 // Stands on one of the upgraders' places and refills in the same tick as it upgrades.
 /** @param {Creep} creep */
@@ -116,7 +119,7 @@ function first(colony, capacity) {
 }
 
 /**
- * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number }} colony
+ * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number, level?: number }} colony
  * @param {number} capacity
  * @param {number} mined energy per tick at home
  * @param {boolean} plenty more than the colony spends waits at the controller
@@ -128,10 +131,11 @@ function more(colony, capacity, mined, plenty) {
   const room = colony.places + (colony.rear || 0);
   const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : room;
   const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, room);
-  const income = mined + (colony.remoteIncome || 0);
+  const takes = colony.level >= CAPPED_LEVEL ? CONTROLLER_MAX_UPGRADE_PER_TICK : Infinity;
+  const income = Math.min(takes, mined + (colony.remoteIncome || 0));
   const waits = colony.pile >= (colony.upgraders < colony.places ? SPARE_PILE : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
-    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way) };
+    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork) };
     if (colony.upgraders < colony.places) return order;
     // One for the second row only when the income feeds all of it. Marked, because it waits for the other rooms
     // (spawning.js).
@@ -146,11 +150,12 @@ function more(colony, capacity, mined, plenty) {
 /**
  * @param {number} energy
  * @param {number} [way] plain tiles from the spawn to the drop spot, swamp 5
+ * @param {number} [missing] WORK at most
  */
-function upgraderBody(energy, way = 0) {
+function upgraderBody(energy, way = 0, missing = MOST_WORK) {
   const moves = (work) => (way > LONG_WAY ? Math.ceil(work / 4) : 1);
   let work = 0;
-  while (work < 8 && (work + 1) * 100 + 50 + 50 * moves(work + 1) <= energy) work++;
+  while (work < Math.min(MOST_WORK, missing) && (work + 1) * 100 + 50 + 50 * moves(work + 1) <= energy) work++;
   return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, moves(work))) : [];
 }
 

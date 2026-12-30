@@ -2,11 +2,7 @@
 const economy = require('economy');
 const boost = require('boost');
 const { claim, take, pickUpNearest } = require('energy');
-const { deliver, headToLoad, headToUnload, loadAt, awaitLoad, skipsSpawn } = require('delivery');
-
-// Ticks a hauler waits for the drop spot before it drops beside it. Every extra pile decays and is out of some
-// upgraders' reach, so it must not happen each time two haulers meet. Never doing it jams them for good.
-const MAX_WAIT = 3;
+const { deliver, headToLoad, headToUnload, loadAt, awaitLoad, skipsSpawn, stock } = require('delivery');
 
 // Fill up from what the miner left at this hauler's source.
 /** @param {Creep} creep */
@@ -47,39 +43,14 @@ function topUp(creep, source, from, held) {
   return amount > 0 && creep.withdraw(container, RESOURCE_ENERGY, amount) === OK ? amount : 0;
 }
 
-// The spawn and extensions first. The rest goes to the upgraders: into the container on
-// the drop spot, or on the ground there while no container stands.
+// The spawn and extensions first. The rest goes to the upgraders.
 /** @param {Creep} creep */
 function haul(creep) {
+  if (boost.feedFirst(creep)) return;
   const container = economy.controllerContainer(creep.room);
   if (!skipsSpawn(creep, container, 0) && deliver(creep)) return;
   if (boost.feed(creep)) return;
-  if (container) return fill(creep, container);
-  const spot = economy.dropSpot(creep.room);
-  const onSpot = creep.pos.isEqualTo(spot);
-  const blocked = !onSpot && creep.pos.isNearTo(spot) && spot.lookFor(LOOK_CREEPS).length > 0;
-  creep.memory.waited = blocked ? (creep.memory.waited || 0) + 1 : 0;
-  if (onSpot || creep.memory.waited > MAX_WAIT) {
-    if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
-  } else creep.moveTo(spot, { reusePath: 10 });
-}
-
-// Unloads from beside the container. When it stays too full for the load, the rest is dropped, so haulers don't jam.
-/**
- * @param {Creep} creep
- * @param {StructureContainer} container
- */
-function fill(creep, container) {
-  const near = creep.pos.isNearTo(container.pos);
-  const full = near && container.store.getFreeCapacity(RESOURCE_ENERGY) < creep.store[RESOURCE_ENERGY];
-  creep.memory.waited = full ? (creep.memory.waited || 0) + 1 : 0;
-  if (creep.memory.waited > MAX_WAIT) {
-    if (creep.drop(RESOURCE_ENERGY) === OK) headToLoad(creep);
-  } else if (near) {
-    if (creep.transfer(container, RESOURCE_ENERGY) !== OK) return;
-    const before = claim(container.id, creep.store[RESOURCE_ENERGY]);
-    if (creep.store[RESOURCE_ENERGY] + before <= container.store.getFreeCapacity(RESOURCE_ENERGY)) headToLoad(creep);
-  } else creep.moveTo(container, { range: 1, reusePath: 10 });
+  stock(creep);
 }
 
 /**
