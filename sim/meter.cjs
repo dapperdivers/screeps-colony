@@ -416,13 +416,14 @@ function loadFighter(srcDir) {
 
 /**
  * Why a closed room has no fighter: the first of these that holds. `homes` are our rooms, `capacity` the energy capacity
- * of the record's home. In a duel there is one home, so "the other home keeps the room" doesn't come up.
+ * of the record's home. A room of ours counts as taken only while it isn't in the posture `defend` in `stats`, the rows
+ * of Memory.stats.rooms: without a tower that shoots, a fighter is ordered for it (#252). In a duel there is one home, so "the other home keeps the room" doesn't come up.
  * @returns {'unhurt' | 'taken' | 'noWay' | 'noBody' | 'usedUp' | 'notSeen' | 'notOrdered'}
  */
-function whyNone(rooms, record, { fighter, game }, capacity, time, homes = []) {
+function whyNone(rooms, record, { fighter, game }, capacity, time, homes = [], name = '', stats = {}) {
   const { threat, via } = record;
   if (threat && !threat.hurt) return 'unhurt';
-  if (record.taken) return 'taken';
+  if (record.taken && !(homes.includes(name) && stats[name]?.posture === 'defend')) return 'taken';
   const near = via && rooms[via];
   const shut = near && (near.hostile || !near.seen || (near.taken && near.claimed !== false && !homes.includes(via)));
   if (shut || !Object.values(record.sources || {}).some((s) => s.distance)) return 'noWay';
@@ -446,7 +447,7 @@ function watchOrders(src) {
   return {
     why,
     orders,
-    read({ remote = {}, creeps: memory = {} } = {}, creeps = [], capacity = () => 0, time = 0) {
+    read({ remote = {}, creeps: memory = {}, stats } = {}, creeps = [], capacity = () => 0, time = 0) {
       for (const [name, { role, home, room, pair, second }] of Object.entries(memory)) {
         if (role !== 'fighter' || known.has(name)) continue;
         known.add(name);
@@ -456,8 +457,8 @@ function watchOrders(src) {
       }
       for (const [home, rooms] of Object.entries(remote)) {
         if (creeps.some((c) => memory[c.name]?.role === 'fighter' && memory[c.name].home === home)) continue;
-        for (const record of Object.values(rooms || {})) {
-          if (record?.hostile) why[whyNone(rooms, record, src, capacity(home), time, Object.keys(remote))]++;
+        for (const [name, record] of Object.entries(rooms || {})) {
+          if (record?.hostile) why[whyNone(rooms, record, src, capacity(home), time, Object.keys(remote), name, stats?.rooms)]++;
         }
       }
     },

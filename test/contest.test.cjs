@@ -158,6 +158,18 @@ test('each closed tick without a fighter has one reason, and they add up to the 
   assert.equal(orders.why.notSeen, 2);
 });
 
+test('a room of ours counts as taken only while it is not defending itself', () => {
+  const record = { sources: { s: { distance: 9 } }, hostile: 1000, taken: true, claimed: true, threat: { id: 'e', hurt: true } };
+  const why = (name, posture) => {
+    const orders = watchOrders({ game: {}, fighter: { wanted: () => ['attack'] } });
+    orders.read({ remote: { H: { [name]: record }, O: {} }, stats: { rooms: { O: { posture }, X: { posture } } } }, [], () => 800, 1100);
+    return Object.keys(orders.why).find((key) => orders.why[key]);
+  };
+  assert.equal(why('O', 'defend'), 'notOrdered');
+  assert.equal(why('O', 'grow'), 'taken');
+  assert.equal(why('X', 'defend'), 'taken'); // not one of our homes
+});
+
 test('a home with a living fighter has no reasons, so they add up to the ticks without a fighter', () => {
   const room = { sources: { s: { distance: 9 } }, hostile: 1000, threat: { id: 'e', hurt: true } };
   const memory = { remote: { H: { A: room, B: room } }, creeps: { f: { role: 'fighter', home: 'H' }, m: { role: 'remoteMiner', home: 'H' } } };

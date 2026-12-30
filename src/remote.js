@@ -271,12 +271,42 @@ function needsScout(record) {
 /** @param {Room} room */
 const open = (room) => room.controller.level >= MIN_LEVEL && room.energyCapacityAvailable >= MIN_CAPACITY;
 
+// The defense of a room of ours, or nothing when it can't be told: then survey() must go on.
+/** @param {Room} room */
+function defenseOf(room) {
+  try {
+    return situation.danger(room).defense;
+  } catch (error) {
+    console.log(`remote: ${error.stack || error}`);
+    return undefined;
+  }
+}
+
+// Whether a room of ours wants a fighter from outside: no tower that shoots, and no fighter of any home is for it yet.
+// The record's `taken` and keeps() don't count here: the room is ours, and two grown homes send one between them.
+/**
+ * @param {string} name
+ * @param {any} record the room's, in Memory.remote of a home
+ */
+function unguarded(name, record) {
+  const sent = (c) => c.memory.role === 'fighter' && c.memory.room === name && record.threat && fighter.suits(c, record.threat);
+  if (Object.values(Game.creeps).some(sent)) return false;
+  const defense = defenseOf(Game.rooms[name]);
+  return defense !== undefined && defense !== 'ready';
+}
+
 // Remote creeps are ordered only while the colony grows: they would take the energy that rebuilding, defending or the
-// first tower needs. If the situation can't be told, none are ordered, but home creeps still are.
+// first tower needs. But a young room beside a grown one with a tower that shoots keeps ordering while its first tower
+// is built: that one protects the crews, and they bring the energy for it (#252). So it keeps its given rooms (minerOf)
+// and helps (help) then too. If the situation can't be told, none are ordered, but home creeps still are.
 /** @param {Room} room */
 function growing(room) {
   try {
-    return situation.assess(room).name === 'grow';
+    const { name } = situation.assess(room);
+    if (name !== 'fortify' || room.controller.level >= GROWN_LEVEL) return name === 'grow';
+    return Object.values(Game.rooms).some(
+      (r) => r !== room && r.controller?.my && r.controller.level >= GROWN_LEVEL && defenseOf(r) === 'ready',
+    );
   } catch {
     return false; // main.js has logged it
   }
@@ -651,7 +681,7 @@ function survey(room) {
   const scout = [];
   /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, waiting: number, allowed: boolean }[]} */
   const reservations = [];
-  /** @type {{ room: string, body: BodyPartConstant[] }[]} */
+  /** @type {{ room: string, body: BodyPartConstant[], ours?: boolean }[]} */
   const fights = [];
   /** @type {{ room: string, body: BodyPartConstant[] }[]} */
   const cores = [];
@@ -668,16 +698,18 @@ function survey(room) {
     // The other home's room is only looked at again after hostiles, as the way to others may cross it.
     const theirs = ceded(room.name, name);
     const kept = keeps(room.name, name);
-    // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms.
+    // Only what was seen a short while ago, in a room we have a way to, and one fighter at a time in all rooms. A grown
+    // home also sends one into a room of ours without a tower that shoots (#252).
+    const ours = owned(name);
     if (
-      kept &&
+      (ours ? room.controller.level >= GROWN_LEVEL : kept && !record.taken) &&
       Game.time <= record.hostile + FIGHT_TICKS &&
-      !record.taken &&
       Object.values(record.sources).some((s) => s.distance) &&
-      !creeps.some((c) => c.memory.role === 'fighter' && record.threat && fighter.suits(c, record.threat))
+      !creeps.some((c) => c.memory.role === 'fighter' && record.threat && fighter.suits(c, record.threat)) &&
+      (!ours || unguarded(name, record))
     ) {
       const body = fighter.wanted(record, economy.reachableCapacity(room));
-      if (body) fights.push({ room: name, body });
+      if (body) fights.push({ room: name, body, ...(ours && { ours }) });
     }
     if (kept && Object.values(record.sources || {}).some((s) => s.distance)) {
       const body = attacker.wanted(rooms, name, creeps, economy.reachableCapacity(room));
@@ -809,7 +841,8 @@ function nextCreep(remote, capacity) {
   if (!remote.open) return null;
   const wanted = ({ room }) => remote.further || !remote.far.has(room);
   const scout = remote.scout.filter((room) => wanted({ room }));
-  const fights = remote.fights.filter(wanted);
+  // A room of ours is fought for also behind a neighbor while nothing else is ordered that far.
+  const fights = remote.fights.filter((f) => f.ours || wanted(f));
   const sources = remote.sources.filter(wanted);
   const reservations = remote.reservations.filter(wanted);
   if (scout.length > 0) return { role: 'scout', room: scout[0], body: [MOVE] };

@@ -369,6 +369,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   ticks. A room nobody clears stays closed for about 1,500 ticks (#70).
   The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` runs from what is closer than 3 tiles,
   so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
+- One small invader wipes out a young room without a tower (#252): deep poor map 1, the whole colony fell from 62 creeps to
+  26, as `needsSafeMode()` only looks near the spawn. A grown home sends a fighter there. Safe mode is not the answer: the
+  room's charge would leave the main home without for 20,000 ticks, and the simulator can't show that. A fighter from the
+  young room's own spawn scored exactly the same as without it, so it is not in `src/`.
 - Against a player's shooter a fighter walks on until it is beside it (invaders and `ATTACK`: 3 tiles), and stays while the
   enemy it hit is in sight, disarmed or not (#182): Hivemind duel +4.4% (three runs against seven of `main`'s), ticks closed
   by a player who hurt us about halved. A small shooter's parts in turns (-6.5%) and leaving a lost fight for the tower
