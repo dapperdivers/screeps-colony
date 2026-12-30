@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
-  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
+  SPAWN_ENERGY_CAPACITY: 300, EXTENSION_ENERGY_CAPACITY: [50, 50, 50, 50, 50, 50, 50, 100, 200], FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
@@ -2566,4 +2566,58 @@ test('in fortify a young room orders abroad only beside a grown one whose tower 
   defense = 'ready';
   delete Game.rooms.HOME;
   assert.equal(remote.growing(room), false); // a lone room
+});
+
+// EAST, closed by a raider that hurt us and that no fighter of 800 beats, while one of 1,000 would.
+const raided = (shots = 2, heals = 2) => {
+  world();
+  Object.assign(rooms.EAST, {
+    hostile: Game.time, hurtBy: { e: Game.time + 9999 },
+    threat: { id: 'e', hurt: true, shooter: { hits: 200 * (shots + heals), damage: 10 * shots, heal: 12 * heals } },
+  });
+};
+const armed = (ticks, level = 4, capacity = 800) => {
+  for (let i = 0; i < ticks; i++) {
+    remote.arm(home(capacity, level));
+    Game.time++;
+    if (rooms.EAST.hostile) rooms.EAST.hostile++;
+  }
+  return remote.extensionsFor('HOME');
+};
+
+test('a raider that only a bigger fighter beats brings more extensions after 300 ticks, for good', () => {
+  delete Memory.homes;
+  raided();
+  assert.equal(armed(299), 0);
+  assert.equal(armed(1), 20);
+  delete rooms.EAST.hostile;
+  delete rooms.EAST.threat;
+  assert.equal(armed(1), 20);
+  // Thirty from level 5, after another 300 ticks of one that needs 1,800.
+  raided(4, 3);
+  Memory.homes = { HOME: { extensions: 20 } };
+  assert.equal(armed(300, 4, 1300), 20);
+  assert.equal(armed(299, 5, 1300), 20);
+  assert.equal(armed(1, 5, 1300), 30);
+  delete Memory.homes;
+});
+
+test('no more extensions for a taken room, a raider that hurt nobody, one that a fighter of today beats, or one too strong', () => {
+  const none = (what, over = {}, enemy = [2, 2]) => {
+    delete Memory.homes;
+    raided(...enemy);
+    Object.assign(rooms.EAST, over);
+    armed(1);
+    assert.equal(Memory.homes, undefined, what);
+  };
+  none('taken', { taken: true });
+  none('hurt nobody', { hurtBy: undefined });
+  none('long gone', { hostile: Game.time - 500 });
+  none('beaten today', {}, [1, 1]);
+  none('too strong', {}, [4, 4]);
+  delete Memory.homes;
+  raided();
+  armed(1);
+  assert.equal(Memory.homes.HOME.outgunned, 1);
+  delete Memory.homes;
 });

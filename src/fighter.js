@@ -186,7 +186,7 @@ function shooterBody(enemy, capacity, grows) {
   return grows ? grownShooter(enemy, capacity) : null;
 }
 
-// The cheapest shooter that heals itself and wins, with a MOVE for every other part, or null.
+// The cheapest shooter that heals itself and wins, with a MOVE for every other part, or null. Of two, the one with more HEAL.
 /**
  * @param {{ hits: number, damage: number, heal: number }} enemy
  * @param {number} capacity
@@ -200,7 +200,7 @@ function grownShooter(enemy, capacity) {
     const left = { ...enemy, damage: Math.max(0, enemy.damage - heals * HEAL_POWER) };
     for (let shots = 1; cost(shots, heals) <= capacity && 2 * (shots + heals) <= MAX_CREEP_SIZE; shots++) {
       if (!wins(left, shots * RANGED_ATTACK_POWER, 2 * (shots + heals))) continue;
-      if (!best || cost(shots, heals) < cost(best.shots, best.heals)) best = { shots, heals };
+      if (!best || cost(shots, heals) <= cost(best.shots, best.heals)) best = { shots, heals };
       break;
     }
   }

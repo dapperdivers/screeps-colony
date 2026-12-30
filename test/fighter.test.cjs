@@ -69,3 +69,38 @@ test('the body against a player\'s shooter at 550, 600 and 800 capacity', () => 
   assert.equal(fighter.wanted(strong, 550), null);
   assert.equal(fighter.wanted(strong, 800).filter((p) => p === 'tough').length, 10);
 });
+
+test('against a player\'s raider that hurt us the shooter grows with the capacity, and only where the small ones lose', () => {
+  const record = (shots, heals, over = {}) => ({
+    threat: { id: 'e', hurt: true, shooter: { hits: 200 * (shots + heals), damage: 10 * shots, heal: 12 * heals } }, hurtBy: { e: 9999 }, ...over,
+  });
+  const count = (parts, type) => parts.filter((p) => p === type).length;
+  const cheapest = (shots, heals) => {
+    for (let capacity = 800; capacity <= 2300; capacity += 50) if (fighter.wanted(record(shots, heals), capacity)) return capacity;
+    return null;
+  };
+  assert.deepEqual([cheapest(2, 2), cheapest(2, 3), cheapest(3, 3), cheapest(4, 3)], [1000, 1300, 1500, 1800]);
+  const parts = fighter.wanted(record(4, 3), 2300);
+  assert.deepEqual([count(parts, 'ranged_attack'), count(parts, 'heal'), count(parts, 'move'), parts[0], parts.at(-1)], [6, 2, 8, 'move', 'move']);
+  // The small ones stay where they win, and others never get the bigger one.
+  assert.deepEqual(fighter.wanted(record(1, 1), 2300), fighter.wanted(record(1, 1), 800));
+  assert.equal(fighter.wanted(record(4, 3, { hurtBy: undefined }), 2300), null);
+  assert.equal(fighter.wanted(record(4, 3, { hurtBy: { other: 9999 } }), 2300), null);
+});
+
+test('a hurt fighter heals itself while it shoots, and on the way', () => {
+  const run = (over) => {
+    const did = [];
+    const creep = {
+      memory: { home: 'HOME', room: 'EAST' }, hits: 100, hitsMax: 400, body: [{ type: 'ranged_attack', hits: 100 }, { type: 'heal', hits: 100 }],
+      getActiveBodyparts: () => 1, room: { name: 'EAST', find: () => [] },
+      pos: { findClosestByRange: (_, { filter }) => [raider()].filter(filter)[0] || null, inRangeTo: () => true },
+      heal: () => did.push('heal'), rangedAttack: () => did.push('shoot'), moveTo: () => did.push('move'), ...over,
+    };
+    fighter.act(creep, { EAST: held() });
+    return did;
+  };
+  assert.deepEqual(run(), ['heal', 'shoot']);
+  assert.deepEqual(run({ room: { name: 'HOME', find: () => [] } }), ['heal', 'move']);
+  assert.deepEqual(run({ hits: 400 }), ['shoot']);
+});

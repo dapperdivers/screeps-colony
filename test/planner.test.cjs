@@ -195,6 +195,15 @@ test('beside neighbors with enough to mine, ten as before', () => {
   nextTo({ a: {}, b: {} }, () => assert.deepEqual([3, 4, 6].map(placedAt), [10, 10, 10]));
 });
 
+test('a home that needs a bigger fighter gets the extensions for it, as far as its level allows, also beside poor neighbors', () => {
+  for (const sources of [{ a: {} }, { a: {}, b: {} }]) {
+    nextTo(sources, () => {
+      globalThis.Memory.homes = { W35N35: { extensions: 30 } };
+      assert.deepEqual([3, 4, 5, 6].map(placedAt), [10, 20, 30, 30]);
+    });
+  }
+});
+
 test('a second tower is not placed, and a lost one is replaced', () => {
   const full = fakeRoom(3, extensions(10), [{ structureType: 'tower', pos: { x: 23, y: 23 } }]);
   run(full);
