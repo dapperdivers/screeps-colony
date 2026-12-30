@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, rooms: {}, map: { describeExits: () => ({}) } }, Memory: {}, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
+const carrier = require('role.carrier');
 const economy = require('../src/economy.js');
 const remote = require('../src/remote.js');
 const settle = require('../src/settle.js');
@@ -465,4 +466,20 @@ test('run() keeps the usual order when the situation cannot be read', (t) => {
   });
   const seen = colony({ sources: [source({ carry: 2 }), source()], hasSites: true, towerSite: true });
   assert.deepEqual(spawned(t, seen, { safeMode: 0 }).map((m) => m.role), ['hauler']);
+});
+
+// Whether run() orders an upgrader for a home that mines 8, has 50 from the neighbors and 20 from carriers (#241).
+function ordersUpgrader(t, upgraderWork, upkeep) {
+  t.mock.method(carrier, 'income', () => 20);
+  const seen = colony({ places: 6, upgraders: 1, upgraderWork, pile: 500, upkeep, level: 5 });
+  const roles = spawned(t, seen).map((m) => m.role);
+  t.mock.restoreAll();
+  return roles.includes('upgrader');
+}
+
+test('run() counts what carriers bring as income, and as paid for', (t) => {
+  // 78 come in, the creeps cost 30.
+  assert.deepEqual([ordersUpgrader(t, 47, 30), ordersUpgrader(t, 48, 30)], [true, false]);
+  // Creeps that cost more than is mined still leave the 20 that are brought.
+  assert.deepEqual([ordersUpgrader(t, 19, 1000), ordersUpgrader(t, 20, 1000)], [true, false]);
 });

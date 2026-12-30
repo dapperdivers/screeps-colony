@@ -163,34 +163,53 @@ test('there is no second row where the neighbors offer little', (t) => {
   assert.equal(upgrader.rearPlaces({ name: 'HOME' }).length, 2);
 });
 
-// Whether a home with that much upgrader WORK orders another, with `rooms` rooms of ours (#241).
-function another(upgraderWork, rooms, { mined = 20, ...over } = {}) {
-  const before = Game.rooms;
-  Game.rooms = Object.fromEntries(Array.from({ length: rooms }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
-  const colony = { places: 6, upgraders: 1, upgraderWork, pile: 500, level: 5, way: 10, ...over };
-  const order = upgrader.more(/** @type {any} */ (colony), 800, mined, false);
-  Game.rooms = before;
-  return order !== null;
+// Whether a home with that much upgrader WORK orders another. `upkeep` is set where the creeps' cost comes off (#241).
+function another(upgraderWork, { mined = 20, pile = 500, ...over } = {}) {
+  const colony = { places: 6, upgraders: 1, upgraderWork, pile, level: 5, way: 10, ...over };
+  return upgrader.more(/** @type {any} */ (colony), 800, mined, false);
 }
+const orders = (...args) => another(...args) !== null;
 
-test('one room orders up to all that is mined, several only up to what the creeps leave', () => {
-  assert.deepEqual([another(19, 1), another(20, 1)], [true, false]);
-  assert.deepEqual([another(14, 2), another(15, 2), another(14, 3)], [true, false, true]);
-  assert.equal(another(15, 3), false);
+test('the cost of the creeps comes off only with several rooms of ours and poor neighbors', (t) => {
+  const before = Game.rooms;
+  const poor = t.mock.method(remote, 'poorNeighbors', () => true);
+  const rooms = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
+  Game.rooms = rooms(1);
+  assert.equal(upgrader.shares('W0N0'), false);
+  Game.rooms = rooms(2);
+  assert.equal(upgrader.shares('W0N0'), true);
+  poor.mock.mockImplementation(() => false);
+  assert.equal(upgrader.shares('W0N0'), false);
+  Game.rooms = before;
+});
+
+test('without the creeps\' cost a home orders up to all that is mined, with it only up to what they leave', () => {
+  assert.deepEqual([orders(19), orders(20)], [true, false]);
+  assert.deepEqual([orders(11, { upkeep: 8 }), orders(12, { upkeep: 8 })], [true, false]);
+});
+
+test('where the creeps\' cost comes off, one more upgrader also waits for more energy', () => {
+  assert.deepEqual([orders(5, { pile: 200 }), orders(5, { pile: 199 })], [true, false]);
+  assert.deepEqual([orders(5, { upkeep: 0, pile: 500 }), orders(5, { upkeep: 0, pile: 499 })], [true, false]);
 });
 
 test('what carriers bring is paid for, so it counts in full', () => {
-  const over = { remoteIncome: 30, carried: 20 }; // 20 at home and 10 abroad are mined, 20 are brought
-  assert.deepEqual([another(42, 2, over), another(43, 2, over)], [true, false]);
-  assert.deepEqual([another(49, 1, over), another(50, 1, over)], [true, false]);
+  const over = { remoteIncome: 30, carried: 20, upkeep: 100 }; // 20 at home and 10 abroad are mined, 20 are brought
+  assert.deepEqual([orders(19, over), orders(20, over)], [true, false]);
 });
 
-test('a level 8 home still reaches the 15 WORK its controller takes, also with several rooms', () => {
+test('the second row is fed by all that is mined, also where the creeps\' cost comes off', () => {
+  const order = another(10, { upkeep: 8, places: 1, rear: 2, pile: 2000 });
+  assert.equal(order.rear, true);
+  assert.equal(another(14, { upkeep: 0, places: 1, rear: 2, pile: 2000 }), null);
+});
+
+test('a level 8 home still reaches the 15 WORK its controller takes, also with the creeps\' cost off', () => {
   Object.assign(globalThis, { CONTROLLER_MAX_UPGRADE_PER_TICK: 15 });
-  const over = { level: 8, mined: 20 };
-  assert.deepEqual([another(14, 2, over), another(15, 2, over)], [true, false]);
+  const over = { level: 8, remoteIncome: 10, upkeep: 12 };
+  assert.deepEqual([orders(14, over), orders(15, over)], [true, false]);
 });
 
-test('a home without upgraders orders its first one, however many rooms there are', () => {
-  assert.equal(upgrader.first(/** @type {any} */ ({ upgraders: 0, way: 10 }), 800).role, 'upgrader');
+test('a home without upgraders orders its first one, also where the creeps cost all it mines', () => {
+  assert.equal(upgrader.first(/** @type {any} */ ({ upgraders: 0, upkeep: 100, way: 10 }), 800).role, 'upgrader');
 });

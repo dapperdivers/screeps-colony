@@ -5,13 +5,13 @@ const { choose, claim, take } = require('energy');
 const remote = require('remote');
 
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
+// The same where the creeps' cost comes off the income (shares(), #241).
+const SHARED_SPARE_PILE = 500;
 // And one more behind them, once the first row is full: the container (2,000) is too. With 200 to 1,000 the second row
 // came before the energy did and stood idle (#148).
 const REAR_PILE = 1800;
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
-// With several rooms, the share of the energy mined that upgraders are ordered for: creeps cost the rest (#241).
-const LEFT_SHARE = 0.75;
 // Upgrades an upgrader in front keeps energy for when it hands some back: this tick's and the next one's, in which it
 // refills. While it repairs, it keeps one more.
 const KEPT_UPGRADES = 2;
@@ -120,16 +120,16 @@ function first(colony, capacity) {
   return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way) } : null;
 }
 
-// What of the energy mined is not left for the upgraders. Nothing with one room of ours: it did not pay there (#241).
-/** @param {number} mined */
-function spent(mined) {
-  const several = Object.keys(Game.rooms).filter(remote.owned).length > 1;
-  return several ? (1 - LEFT_SHARE) * mined : 0;
+// Whether a home orders upgraders only for what its creeps leave. Only with several rooms of ours and poor neighbors:
+// with one room it did not pay, and on wide maps it drained the CPU bucket further (#241).
+/** @param {string} home */
+function shares(home) {
+  return Object.keys(Game.rooms).filter(remote.owned).length > 1 && remote.poorNeighbors(home);
 }
 
 /**
  * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number, carried?: number, level?: number }} colony
- *   carried: the part of remoteIncome that carriers bring, paid for already
+ *   carried: the part of remoteIncome that carriers bring, paid for already. upkeep: set where shares() is true
  * @param {number} capacity
  * @param {number} mined energy per tick at home
  * @param {boolean} plenty more than the colony spends waits at the controller
@@ -144,15 +144,17 @@ function more(colony, capacity, mined, plenty) {
   const takes = colony.level >= CAPPED_LEVEL ? CONTROLLER_MAX_UPGRADE_PER_TICK : Infinity;
   const brought = mined + (colony.remoteIncome || 0);
   // The cap comes last: it is what the controller takes, not what was mined.
-  const income = Math.min(takes, brought - spent(brought - (colony.carried || 0)));
-  const waits = colony.pile >= (colony.upgraders < colony.places ? SPARE_PILE : REAR_PILE);
+  const spent = Math.min(brought - (colony.carried || 0), colony.upkeep || 0);
+  const income = Math.min(takes, brought - spent);
+  const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
+  const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
     const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork) };
     if (colony.upgraders < colony.places) return order;
     // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
     // (#241). Marked, because it waits for the other rooms (spawning.js).
     const work = order.body.filter((part) => part === WORK).length;
-    return colony.upgraderWork + work <= Math.min(takes, brought) ? { ...order, rear: true } : null;
+    return colony.upgraderWork + work <= brought ? { ...order, rear: true } : null;
   }
   return null;
 }
@@ -171,4 +173,4 @@ function upgraderBody(energy, way = 0, missing = MOST_WORK) {
   return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, moves(work))) : [];
 }
 
-module.exports = { run: upgradeAtPile, first, more, rearPlaces, upgraderBody };
+module.exports = { run: upgradeAtPile, first, more, shares, rearPlaces, upgraderBody };
