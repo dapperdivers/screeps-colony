@@ -124,7 +124,8 @@ function first(colony, capacity) {
 // with one room it did not pay, and on wide maps it drained the CPU bucket further (#241).
 /** @param {string} home */
 function shares(home) {
-  return Object.keys(Game.rooms).filter(remote.owned).length > 1 && remote.poorNeighbors(home);
+  const ours = Object.keys(Game.rooms).filter(remote.owned);
+  return ours.length > 1 && ours.some(remote.poorNeighbors);
 }
 
 /**
