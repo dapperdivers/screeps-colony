@@ -29,6 +29,7 @@ module.exports.loop = function () {
     guard('defense', () => defense.run(room));
     guard('recovery', () => recovery.run(room));
     guard('remote', () => remote.run(room));
+    guard('arm', () => remote.arm(room));
     guard('settle', () => settle.run(room));
     guard('market', () => market.run(room));
     guard('spawning', () => spawning.run(room));

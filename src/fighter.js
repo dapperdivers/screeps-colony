@@ -14,6 +14,8 @@ const PAIRS = 6; // of these in a fighter: what the ten extensions of level 3 ca
 const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_ATTACK, RANGED_ATTACK, RANGED_ATTACK, MOVE];
 const SHOOTER_COST = 800;
 const SMALL_PAIRS = 3; // RANGED_ATTACK in a small shooter: a fourth with its MOVE would cost as much as SHOOTER
+const SHOT = 200; // energy for one RANGED_ATTACK and its MOVE in a bigger one
+const MEND = 300; // and for one HEAL and its MOVE
 const MARGIN = 1.5; // how many times longer than its enemies a fighter must last
 const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy before the room is left to the scouts
 const MAX_ENEMIES = 2; // armed creeps in a room it goes to
@@ -168,9 +170,10 @@ function meleeBody(enemy, capacity) {
 /**
  * @param {{ hits: number, damage: number, heal: number }} enemy
  * @param {number} capacity
+ * @param {boolean} grows whether it may be bigger than SHOOTER
  * @returns {BodyPartConstant[] | null}
  */
-function shooterBody(enemy, capacity) {
+function shooterBody(enemy, capacity, grows) {
   for (let pairs = 1; pairs <= SMALL_PAIRS; pairs++) {
     // One MOVE less when only that fits: it walks a plain tile in 2 ticks instead of 1.
     const moves = pairs * 200 <= capacity ? pairs : pairs - 1;
@@ -179,19 +182,44 @@ function shooterBody(enemy, capacity) {
     }
   }
   const power = SHOOTER.filter((part) => part === RANGED_ATTACK).length * RANGED_ATTACK_POWER;
-  return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length) ? SHOOTER : null;
+  if (capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length)) return SHOOTER;
+  return grows ? grownShooter(enemy, capacity) : null;
+}
+
+// The cheapest shooter that heals itself and wins, with a MOVE for every other part, or null.
+/**
+ * @param {{ hits: number, damage: number, heal: number }} enemy
+ * @param {number} capacity
+ * @returns {BodyPartConstant[] | null}
+ */
+function grownShooter(enemy, capacity) {
+  const cost = (shots, heals) => shots * SHOT + heals * MEND;
+  let best = null;
+  for (let heals = 0; cost(1, heals) <= capacity; heals++) {
+    // What it heals per tick never reaches it.
+    const left = { ...enemy, damage: Math.max(0, enemy.damage - heals * HEAL_POWER) };
+    for (let shots = 1; cost(shots, heals) <= capacity && 2 * (shots + heals) <= MAX_CREEP_SIZE; shots++) {
+      if (!wins(left, shots * RANGED_ATTACK_POWER, 2 * (shots + heals))) continue;
+      if (!best || cost(shots, heals) < cost(best.shots, best.heals)) best = { shots, heals };
+      break;
+    }
+  }
+  if (!best) return null;
+  const { shots, heals } = best;
+  return [...new Array(shots + heals - 1).fill(MOVE), ...new Array(shots).fill(RANGED_ATTACK), ...new Array(heals).fill(HEAL), MOVE];
 }
 
 // The body to order next for a closed room, or null. Half a victory opens no room, so it must win against all of them.
+// Only a player's raider that has hurt us is worth more than SHOOTER: invaders leave by themselves, by age.
 /**
  * @param {any} record
  * @param {number} capacity
  */
-function wanted({ threat, fighters = 0 }, capacity) {
+function wanted({ threat, fighters = 0, hurtBy }, capacity) {
   if (!threat || !threat.hurt || fighters >= MAX_FIGHTERS) return null;
   const bodies = [];
   if (threat.melee) bodies.push(meleeBody(threat.melee, capacity));
-  if (threat.shooter) bodies.push(shooterBody(threat.shooter, capacity));
+  if (threat.shooter) bodies.push(shooterBody(threat.shooter, capacity, Boolean(hurtBy?.[threat.id])));
   return bodies.every(Boolean) ? bodies[0] : null;
 }
 
@@ -213,6 +241,8 @@ const suits = (creep, threat) => creep.body.some((p) => p.type === weaponAgainst
  */
 function act(creep, rooms) {
   const { memory } = creep;
+  // Works in the same tick as rangedAttack, and on the way.
+  if (creep.hits < creep.hitsMax && creep.getActiveBodyparts(HEAL) > 0) creep.heal(creep);
   // Not behind a neighbor with hostiles in it: that one comes first.
   const worth = ({ hostile, threat, via }) =>
     Boolean(hostile && threat && threat.hurt && suits(creep, threat) && !rooms[via]?.hostile);

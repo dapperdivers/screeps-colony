@@ -187,7 +187,9 @@ function limit(type, room) {
   if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION || level < 3 || level > 6) return CONTROLLER_STRUCTURES[type][level];
-  return remote.poorNeighbors(room.name) ? POOR_EXTENSIONS : CONTROLLER_STRUCTURES[type][3];
+  const usual = remote.poorNeighbors(room.name) ? POOR_EXTENSIONS : CONTROLLER_STRUCTURES[type][3];
+  // More where only a bigger fighter beats the raider in a neighbor (remote.arm).
+  return Math.max(usual, Math.min(remote.extensionsFor(room.name), CONTROLLER_STRUCTURES[type][level]));
 }
 
 // The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from

@@ -74,6 +74,11 @@ const ROUTE_AGE = 500; // new buildings can block a route, so it is searched aga
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
 
+// Extensions a home of level 4 to 6 builds beyond the usual ten once a raider asks for them, and from which level.
+const STEPS = [{ extensions: 20, level: 4 }, { extensions: 30, level: 5 }];
+const USUAL_EXTENSIONS = 10;
+const OUTGUNNED_TICKS = 300; // ticks such a raider must have kept a neighbor closed
+
 const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter', 'attacker'];
 const INVADER = 'Invader'; // the name of the game's own player, whose cores take reservations
 
@@ -783,6 +788,39 @@ function survey(room) {
   };
 }
 
+// Counts the ticks in which a player's raider that hurt us keeps a neighbor closed that no fighter of today beats and one
+// of the next step would. After OUTGUNNED_TICKS the home builds the extensions for that one, for good: the raider's
+// successors come with the same body. Ten more cost 30,000, so not for a raider that they wouldn't beat either.
+/** @param {Room} room */
+function arm(room) {
+  const rooms = Memory.remote?.[room.name];
+  if (!rooms || room.controller.level > 6) return;
+  const kept = Memory.homes?.[room.name] || {};
+  const now = kept.extensions || USUAL_EXTENSIONS;
+  const step = STEPS.find((s) => s.extensions > now);
+  if (!step || room.controller.level < step.level) return;
+  const capacityOf = (extensions) => SPAWN_ENERGY_CAPACITY + extensions * EXTENSION_ENERGY_CAPACITY[room.controller.level];
+  const today = Math.max(capacityOf(now), economy.reachableCapacity(room));
+  const outgunned = Object.entries(rooms).some(([name, record]) => {
+    const { hostile, threat, hurtBy, taken, sources } = record;
+    if (!hostile || taken || !threat || !hurtBy?.[threat.id] || Game.time > hostile + FIGHT_TICKS || shut(rooms, record)) return false;
+    if (!Object.values(sources || {}).some((s) => s.distance) || !keeps(room.name, name)) return false;
+    const fresh = { ...record, fighters: 0 };
+    return !fighter.wanted(fresh, today) && Boolean(fighter.wanted(fresh, capacityOf(step.extensions)));
+  });
+  if (!outgunned) return;
+  Memory.homes = Memory.homes || {};
+  const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
+  home.outgunned = (home.outgunned || 0) + 1;
+  if (home.outgunned < OUTGUNNED_TICKS) return;
+  home.extensions = step.extensions;
+  delete home.outgunned;
+}
+
+// The extensions a home needs for its fighters, 0 when the usual ones will do.
+/** @param {string} home @returns {number} */
+const extensionsFor = (home) => Memory.homes?.[home]?.extensions || 0;
+
 // Whether to send a reserver into a room at all: not after too many that never arrived, and not if it doesn't pay.
 /** @param {any} record */
 const reservable = (record) =>
@@ -1381,5 +1419,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, arm, extensionsFor, survey, nextCreep, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };
