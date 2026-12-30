@@ -8,6 +8,7 @@ require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   MOVE: 'move', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough', ATTACK_POWER: 30,
   RANGED_ATTACK_POWER: 10, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, FIND_HOSTILE_CREEPS: 'hostiles',
+  CREEP_LIFE_TIME: 1500, FIND_MY_CREEPS: 'creeps', FIND_TOMBSTONES: 'tombstones',
   RoomPosition: class {
     constructor(x, y, roomName) { Object.assign(this, { x, y, roomName }); }
   },
@@ -68,4 +69,50 @@ test('the body against a player\'s shooter at 550, 600 and 800 capacity', () => 
   const strong = { threat: { id: 'strong', hurt: true, shooter: { hits: 600, damage: 30, heal: 12 } } };
   assert.equal(fighter.wanted(strong, 550), null);
   assert.equal(fighter.wanted(strong, 800).filter((p) => p === 'tough').length, 10);
+});
+
+// The raiders of the duel's reports, as the colony writes them down. Two of them come as pairs.
+const melee = (hits, damage, heal) => ({ hits, damage, heal });
+const shooter = { hits: 600, damage: 20, heal: 12 };
+const against = (threat, capacity) => fighter.wanted({ threat: { hurt: true, ...threat } }, capacity);
+const pairs = (n) => [...new Array(n - 1).fill('move'), ...new Array(n).fill('attack'), 'move'];
+
+test('the raiders that come in pairs take a fighter from 800, as nothing beats their shooter below that', () => {
+  for (const raider of [melee(1200, 200, 12), melee(1000, 170, 12)]) {
+    assert.deepEqual(against({ melee: raider, shooter }, 800), pairs(6));
+    assert.equal(against({ melee: raider, shooter }, 650), null);
+  }
+});
+
+test('the brawlers take six pairs at 800, and nothing beats the biggest one', () => {
+  assert.deepEqual(against({ melee: melee(1400, 150, 24) }, 800), pairs(6));
+  assert.deepEqual(against({ melee: melee(1200, 120, 24) }, 800), pairs(6));
+  for (const capacity of [550, 800]) assert.equal(against({ melee: melee(2000, 330, 24), shooter: { hits: 1000, damage: 30, heal: 24 } }, capacity), null);
+});
+
+test('five pairs are not ordered against a raider they lose to by a little', () => {
+  assert.equal(against({ melee: melee(1000, 170, 12) }, 650), null);
+});
+
+test('an invader without a boost gets the body it got before the lower margin', () => {
+  const invader = melee(1000, 40, 0);
+  assert.equal(against({ melee: invader }, 300), null);
+  assert.deepEqual([550, 650, 800].map((c) => against({ melee: invader }, c)), [pairs(4), pairs(5), pairs(6)]);
+});
+
+test('where the full margin has a body, it is the one ordered', () => {
+  // Six pairs would do with the lower margin, but eight have the full one.
+  assert.deepEqual(against({ melee: melee(1200, 200, 12) }, 1040), pairs(8));
+  assert.deepEqual(against({ melee: melee(1200, 200, 12) }, 910), pairs(6));
+});
+
+test('a melee fighter stays within the capacity and the most parts a creep has, with a MOVE at the back', () => {
+  for (const raider of [melee(1200, 200, 12), melee(1400, 150, 24), melee(2000, 330, 24), melee(5000, 300, 24)]) {
+    for (const capacity of [300, 550, 800, 1300, 2300, 12900]) {
+      const body = against({ melee: raider }, capacity);
+      if (!body) continue;
+      assert.ok(body.length <= 50 && body.reduce((n, part) => n + (part === 'attack' ? 80 : 50), 0) <= capacity);
+      assert.equal(body[body.length - 1], 'move');
+    }
+  }
 });

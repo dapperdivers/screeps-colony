@@ -398,6 +398,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   1400/150/24 and 1000/170/12, which the melee body of today beats from 910 to 1,040 capacity, and 2000/330/24 (1,820).
   Over 40,000 ticks with `"safe": 20000` (map 1, two sides of `main`) no body won for 9,503 and 7,671 ticks: mostly
   1400/150/24, and a shooter 1000/30/24 that only one with `HEAL` beats, from 1,300.
+- A melee raider also takes six pairs from a margin of 0.8 where nothing has 1.5 (#258): its `ATTACK` breaks too. Its
+  1200/200/12 and 1000/170/12 are two creeps, the second a shooter of 600/20/12. A `TOUGH` body and a fight played out
+  part by part removed "no body wins" no better than that in the lab.
 - Tried for #255, none in `src/`, against the 341,008 of those seven runs (map 1 had 296,648 to 465,367 for the same code):
   a shooter with `HEAL` and 20 or 30 extensions after 300 ticks of a raider that only they beat -2.1% (one run); a crew of
   up to three reservers that takes a neighbor back with `attackController`, only where they can finish it +8.3% (one run),

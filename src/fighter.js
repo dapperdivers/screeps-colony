@@ -15,6 +15,9 @@ const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_AT
 const SHOOTER_COST = 800;
 const SMALL_PAIRS = 3; // RANGED_ATTACK in a small shooter: a fourth with its MOVE would cost as much as SHOOTER
 const MARGIN = 1.5; // how many times longer than its enemies a fighter must last
+// The same for PAIRS pairs or more against a melee enemy, where nothing has MARGIN: wins() counts the enemy's damage to
+// the end, but its parts break too. Not below PAIRS: five pairs get 0.81 against a raider of 1000/170/12, and lose.
+const PAIRS_MARGIN = 0.8;
 const MAX_FIGHTERS = 2; // fighters in a row that did not get rid of an enemy before the room is left to the scouts
 const MAX_ENEMIES = 2; // armed creeps in a room it goes to
 const SHOOTING_RANGE = 3;
@@ -143,10 +146,11 @@ function hasHurt(room, enemy) {
  * @param {{ hits: number, damage: number, heal: number }} enemy
  * @param {number} power what the fighter does per tick
  * @param {number} size its body parts
+ * @param {number} [margin]
  */
-function wins(enemy, power, size) {
+function wins(enemy, power, size, margin = MARGIN) {
   const net = power - enemy.heal;
-  return net > 0 && (size * 100) / enemy.damage >= (MARGIN * enemy.hits) / net;
+  return net > 0 && (size * 100) / enemy.damage >= (margin * enemy.hits) / net;
 }
 
 // The body against a melee enemy, or null if none we can pay for clearly wins.
@@ -157,9 +161,12 @@ function wins(enemy, power, size) {
  */
 function meleeBody(enemy, capacity) {
   const most = Math.min(Math.floor(capacity / PAIR), MAX_CREEP_SIZE / 2);
-  for (let pairs = Math.min(most, PAIRS); pairs > 0 && pairs <= most; pairs++) {
-    // The parts in front break first. The last MOVE keeps it walking.
-    if (wins(enemy, pairs * ATTACK_POWER, 2 * pairs)) return [...new Array(pairs - 1).fill(MOVE), ...new Array(pairs).fill(ATTACK), MOVE];
+  for (const margin of [MARGIN, PAIRS_MARGIN]) {
+    for (let pairs = Math.min(most, PAIRS); pairs > 0 && pairs <= most; pairs++) {
+      if (margin < MARGIN && pairs < PAIRS) continue;
+      // The parts in front break first. The last MOVE keeps it walking.
+      if (wins(enemy, pairs * ATTACK_POWER, 2 * pairs, margin)) return [...new Array(pairs - 1).fill(MOVE), ...new Array(pairs).fill(ATTACK), MOVE];
+    }
   }
   return null;
 }
