@@ -9,6 +9,7 @@ Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, ma
 const economy = require('../src/economy.js');
 const remote = require('../src/remote.js');
 const settle = require('../src/settle.js');
+const situation = require('../src/situation.js');
 const survey = require('../src/survey.js');
 const { run, nextCreep } = require('../src/spawning.js');
 
@@ -123,6 +124,21 @@ test('builders for a tower come before the second source, but not before the fir
   assert.equal(nextCreep(s({ upgraders: 0 }), 300).role, 'builder');
   assert.equal(nextCreep(s({ sources: [source({ carry: 0 }), source()], harvesters: 1 }), 300).role, 'hauler');
   assert.equal(nextCreep(dead({ hasSites: true, towerSite: true }), 300).role, 'harvester');
+});
+
+test('while nothing protects the room, two tower builders come before more haulers', () => {
+  const s = (over) => colony({ sources: [source({ carry: 2 }), source()], hasSites: true, towerSite: true, unprotected: true, ...over });
+  assert.equal(nextCreep(s(), 300).role, 'builder');
+  assert.equal(nextCreep(s({ builders: 1 }), 300).role, 'builder');
+  assert.equal(nextCreep(s({ builders: 2 }), 300).role, 'hauler');
+  // With safe mode, or once a tower stands, the order is the usual one.
+  assert.equal(nextCreep(s({ unprotected: false }), 300).role, 'hauler');
+  assert.equal(nextCreep(s({ unprotected: undefined }), 300).role, 'hauler');
+  assert.equal(nextCreep(s({ towerSite: false }), 300).role, 'hauler');
+  // Without a miner and a hauler there is no income yet.
+  assert.equal(nextCreep(s({ sources: [source({ miners: 0 }), source({ carry: 0 })] }), 300).role, 'miner');
+  assert.equal(nextCreep(s({ sources: [source({ carry: 0 }), source({ miners: 0, energyPerTick: 0 })], harvesters: 1 }), 300).role, 'hauler');
+  assert.equal(nextCreep(dead({ hasSites: true, towerSite: true, unprotected: true }), 300).role, 'harvester');
 });
 
 test('a source is filled to five WORK by several miners, each sized to what is missing', () => {
@@ -314,7 +330,7 @@ test('plenty of waiting energy and remote income do not stop a restart from zero
 
 
 // run() with a spawn of 800 capacity, and what the second room and the neighbors want. `colony` is what survey() sees.
-function spawned(t, seen, { away = null, settling = null, affordable = true } = {}) {
+function spawned(t, seen, { away = null, settling = null, affordable = true, safeMode = 20000, find = null } = {}) {
   globalThis.Game = { time: 1, creeps: {} };
   const calls = [];
   const spawn = {
@@ -327,7 +343,7 @@ function spawned(t, seen, { away = null, settling = null, affordable = true } = 
   t.mock.method(settle, 'ordered', () => {});
   const asked = t.mock.method(remote, 'nextCreep', () => away);
   t.mock.method(settle, 'nextCreep', () => settling);
-  run({ name: 'HOME', controller: { level: 4 }, energyCapacityAvailable: 800, find: () => [spawn] });
+  run({ name: 'HOME', controller: { level: 4, safeMode }, energyCapacityAvailable: 800, find: find || (() => [spawn]) });
   assert.ok(asked.mock.callCount() <= 1, 'the neighbors are asked at most once');
   return calls;
 }
@@ -427,4 +443,26 @@ test('ordering a harvester above level 1 marks the room as unfed, and nothing el
   assert.equal(order(1), false);
   found = colony({ upgraders: 0 });
   assert.equal(order(6), false);
+});
+
+test('run() orders the early builders only without safe mode and while no tower stands', (t) => {
+  const seen = () => colony({ sources: [source({ carry: 2 }), source()], hasSites: true, towerSite: true });
+  const roles = (options) => {
+    t.mock.method(situation, 'danger', () => ({ defense: options.defense }));
+    const calls = spawned(t, seen(), options);
+    t.mock.restoreAll();
+    return calls.map((m) => m.role);
+  };
+  assert.deepEqual(roles({ safeMode: 0, defense: 'building' }), ['builder']);
+  assert.deepEqual(roles({ safeMode: 100, defense: 'building' }), ['hauler']);
+  for (const defense of ['ready', 'empty', 'none']) assert.deepEqual(roles({ safeMode: 0, defense }), ['hauler']);
+});
+
+test('run() keeps the usual order when the situation cannot be read', (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(situation, 'danger', () => {
+    throw new Error('no facts');
+  });
+  const seen = colony({ sources: [source({ carry: 2 }), source()], hasSites: true, towerSite: true });
+  assert.deepEqual(spawned(t, seen, { safeMode: 0 }).map((m) => m.role), ['hauler']);
 });

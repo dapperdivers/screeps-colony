@@ -7,6 +7,8 @@ const RAMPART_MIN = 10000; // hits a rampart gets before anything else is repair
 const RAMPART_HITS = 100000;
 // Above RAMPART_MIN they rise by one repair in this many ticks. Faster starves the upgraders after a raid.
 const RAMPART_EVERY = 25;
+// A hostile with CLAIM this close to the controller. Safe mode has to be on before it stands beside it (#235).
+const CLAIM_RANGE = 3;
 // Creeps repair the containers for a fraction of the energy, so a tower only does below this share of their hits.
 const CONTAINER_WORN = 0.5;
 
@@ -24,7 +26,7 @@ function run(room) {
   const towers = room.find(FIND_MY_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_TOWER });
   const target = pickTarget(room, towers, hostiles);
   for (const tower of towers) runTower(room, tower, hostiles, target);
-  if (needsSafeMode(room)) room.controller.activateSafeMode();
+  if (needsSafeMode(room, hostiles, towers, target)) room.controller.activateSafeMode();
 }
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -55,6 +57,19 @@ function healing(hostile, hostiles) {
   return total;
 }
 
+/** @param {StructureTower[]} towers */
+const loadedOnly = (towers) => towers.filter((t) => t.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST);
+
+// What one tick of these towers' shots takes from a hostile, after everything its healers can give back.
+/**
+ * @param {StructureTower[]} loaded
+ * @param {Creep} hostile
+ * @param {Creep[]} hostiles
+ */
+function netDamage(loaded, hostile, hostiles) {
+  return loaded.reduce((n, t) => n + towerDamage(range(t.pos, hostile.pos)), 0) - healing(hostile, hostiles);
+}
+
 // All towers shoot at one hostile: the one that is dead first, counting what its healers can give back. Healers don't
 // always manage that, so with none to kill they shoot at the best one anyway. Away from the spawn that may not take
 // the energy they need when it comes closer.
@@ -65,12 +80,9 @@ function healing(hostile, hostiles) {
  * @returns {Creep | null}
  */
 function pickTarget(room, towers, hostiles) {
-  const loaded = towers.filter((t) => t.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST);
+  const loaded = loadedOnly(towers);
   if (loaded.length === 0 || hostiles.length === 0) return null;
-  const rated = hostiles.map((hostile) => {
-    const damage = loaded.reduce((n, t) => n + towerDamage(range(t.pos, hostile.pos)), 0);
-    return { hostile, net: damage - healing(hostile, hostiles) };
-  });
+  const rated = hostiles.map((hostile) => ({ hostile, net: netDamage(loaded, hostile, hostiles) }));
   const killable = rated.filter(({ net }) => net > 0).sort((a, b) => a.hostile.hits / a.net - b.hostile.hits / b.net);
   if (killable.length > 0) return killable[0].hostile;
   const spawn = economy.mainSpawn(room);
@@ -106,14 +118,48 @@ function runTower(room, tower, hostiles, target) {
   else if (weakest && Game.time % RAMPART_EVERY === 0) tower.repair(weakest);
 }
 
-// Whether the spawn is about to be lost: fighters or dismantlers are close, and the towers are empty or too weak to stop them.
+// Whether a creep with CLAIM is about to block safe mode: attackController() beside the controller keeps it off for
+// 1,000 ticks. The towers only stop one if they shoot at it this tick and that kills it.
+/**
+ * @param {Room} room
+ * @param {Creep[]} hostiles
+ * @param {StructureTower[]} towers
+ * @param {Creep | null} target
+ */
+function claimerClose(room, hostiles, towers, target) {
+  return hostiles.some(
+    (h) =>
+      h.getActiveBodyparts(CLAIM) > 0 &&
+      range(h.pos, room.controller.pos) <= CLAIM_RANGE &&
+      !(h === target && netDamage(loadedOnly(towers), h, hostiles) >= h.hits),
+  );
+}
+
+// Safe mode can only be on in one room of ours, so one whose spawn is under threat goes before a controller.
 /** @param {Room} room */
-function needsSafeMode(room) {
+function spawnThreatenedElsewhere(room) {
+  return Object.values(Game.rooms || {}).some(
+    (other) => other !== room && other.controller && other.controller.my && situation.danger(other).threat === 'spawn',
+  );
+}
+
+// Whether the spawn is about to be lost: fighters or dismantlers are close, and the towers are empty or too weak to stop
+// them. Or whether safe mode itself is about to be taken away by a claimer.
+/**
+ * @param {Room} room
+ * @param {Creep[]} hostiles
+ * @param {StructureTower[]} towers
+ * @param {Creep | null} target
+ */
+function needsSafeMode(room, hostiles, towers, target) {
   // The facts of this tick, never the posture that is held.
   const { protection, threat, defense } = situation.danger(room);
-  if (!(protection.charges > 0) || protection.ticks || protection.cooldown || threat !== 'spawn') return false;
-  const spawn = economy.mainSpawn(room);
-  return defense !== 'ready' || spawn.hits < spawn.hitsMax / 2;
+  if (!(protection.charges > 0) || protection.ticks || protection.cooldown) return false;
+  if (threat === 'spawn') {
+    const spawn = economy.mainSpawn(room);
+    if (defense !== 'ready' || spawn.hits < spawn.hitsMax / 2) return true;
+  }
+  return !room.controller.upgradeBlocked && claimerClose(room, hostiles, towers, target) && !spawnThreatenedElsewhere(room);
 }
 
 module.exports = { run, armed, pickTarget, towerDamage };

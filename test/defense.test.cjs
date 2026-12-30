@@ -6,7 +6,7 @@ Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_STRUCTURES: 'mine', FIND_STRUCTURES: 'structures', FIND_MY_CREEPS: 'creeps',
   FIND_MY_SPAWNS: 'spawns', FIND_MY_CONSTRUCTION_SITES: 'sites', STRUCTURE_TOWER: 'tower', STRUCTURE_WALL: 'constructedWall', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container',
   RESOURCE_ENERGY: 'energy', TOWER_ENERGY_COST: 10, ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack',
-  WORK: 'work', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
+  WORK: 'work', CLAIM: 'claim', EVENT_ATTACK: 1, HEAL: 'heal', HEAL_POWER: 12, RANGED_HEAL_POWER: 4, BOOSTS: { heal: { LO: { heal: 2 } } },
   TOWER_POWER_ATTACK: 600, TOWER_OPTIMAL_RANGE: 5, TOWER_FALLOFF_RANGE: 20, TOWER_FALLOFF: 0.75,
 });
 globalThis.Game = { time: 0 };
@@ -41,7 +41,7 @@ function setUp({ energy = [], hostiles = [], creeps = [], structures = [], rampa
   found.mine = [spawn, ...energy.map(tower), ...ramparts.map((hits) => ({ id: `rampart ${hits}`, structureType: 'rampart', hits, pos: { x: 25, y: 25 } }))];
   run({
     getEventLog: () => events,
-    controller: { safeModeAvailable: 1, activateSafeMode: () => done.push(['safeMode']), ...controller },
+    controller: { pos: { x: 40, y: 10 }, safeModeAvailable: 1, activateSafeMode: () => done.push(['safeMode']), ...controller },
     find: (type, opts = {}) => found[type].filter(opts.filter || (() => true)),
   });
   return done;
@@ -169,4 +169,47 @@ test('a container is the creeps\' to repair until it is below half its hits', ()
   const container = (hits) => ({ id: 'container', structureType: 'container', pos: { x: 24, y: 22 }, hits, hitsMax: 250000 });
   assert.deepEqual(setUp({ energy: [1000], structures: [container(125000)] }), []);
   assert.deepEqual(setUp({ energy: [1000], structures: [container(124999)] }), [['repair', 'container']]);
+});
+
+// The controller is at 40,10 and the towers at 23,23: 15 away from a claimer at 38,10, so each does 300.
+const claimer = (x, y, hits = 600) => hostile('claimer', x, y, 'claim', { hits });
+const shots = (done) => done.filter(([act]) => act === 'safeMode');
+
+test('safe mode is used before a claimer can block it, unless the towers kill it in one shot', () => {
+  const hostiles = [claimer(38, 10)];
+  assert.deepEqual(setUp({ hostiles }), [['safeMode']]);
+  assert.deepEqual(setUp({ hostiles: [claimer(37, 13)] }), [['safeMode']]);
+  assert.deepEqual(shots(setUp({ hostiles, energy: [9, 9, 9, 9] })), [['safeMode']]);
+  assert.equal(shots(setUp({ hostiles, energy: [1000] })).length, 1); // 300 against 600 hits
+  assert.equal(shots(setUp({ hostiles, energy: [1000, 1000] })).length, 0); // 600
+});
+
+test('a claimer that is far, a creep without CLAIM, or safe mode that cannot be used brings none', () => {
+  assert.deepEqual(setUp({ hostiles: [claimer(30, 10)] }), []);
+  assert.deepEqual(setUp({ hostiles: [claimer(36, 10)] }), []);
+  assert.deepEqual(setUp({ hostiles: [hostile('scout', 39, 10, 'move')] }), []);
+  assert.deepEqual(setUp({ hostiles: [hostile('spent', 39, 10, 'claim', { parts: 0 })] }), []);
+  for (const controller of [{ safeModeAvailable: 0 }, { safeMode: 100 }, { safeModeCooldown: 100 }, { upgradeBlocked: 100 }]) {
+    assert.deepEqual(setUp({ hostiles: [claimer(38, 10)], controller: { pos: { x: 40, y: 10 }, ...controller } }), []);
+  }
+});
+
+test('a claimer a healer keeps alive, or a second one while the towers take the first, brings safe mode', () => {
+  const energy = [1000, 1000];
+  const healer = hostile('healer', 39, 9, 'heal', { parts: 25, hits: 5000 });
+  assert.equal(shots(setUp({ energy, hostiles: [claimer(38, 10), healer] })).length, 1);
+  const second = hostile('second', 38, 11, 'claim', { hits: 600 });
+  assert.equal(shots(setUp({ energy, hostiles: [claimer(38, 10), second] })).length, 1);
+});
+
+test('a claimer brings no safe mode while another room of ours has its spawn under threat', (t) => {
+  t.after(() => delete Game.rooms);
+  const other = (my, hostiles) => ({
+    controller: { my, safeModeAvailable: 1 },
+    find: (type) => ({ hostiles, mine: [], sites: [], spawns: [{ pos: { inRangeTo: () => true } }] })[type],
+  });
+  Game.rooms = { other: other(true, [hostile('raider', 1, 1)]) };
+  assert.deepEqual(setUp({ hostiles: [claimer(38, 10)] }), []);
+  Game.rooms = { theirs: other(false, [hostile('raider', 1, 1)]), quiet: other(true, []) };
+  assert.deepEqual(setUp({ hostiles: [claimer(38, 10)] }), [['safeMode']]);
 });

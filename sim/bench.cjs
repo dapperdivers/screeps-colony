@@ -17,7 +17,8 @@
 // LEVEL_SEED from SPAWNS_LEVEL, one from STOCK_LEVEL that has to buy STOCK at MARKET with a book of BOOK (`"market"`,
 // sim/market.cjs), runs that start at each of LEVELS on one map, one from STOCK_LEVEL with a terminal full of STOCK
 // (`"stock"`), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map
-// (fixed at RAID_TICKS, whatever ticks are asked for), and last the run from LAST_LEVEL at LAST_MARKET (#199). The one of
+// (fixed at RAID_TICKS, whatever ticks are asked for), then the run from LAST_LEVEL at LAST_MARKET (#199), and last the
+// raid on RAID_ONLY_SEEDS (#235), which no average counts: the raid's average stays maps 1 to 3. The one of
 // LEVELS from MARKET_LEVEL has that market too (#225). Prints one RESULT line per run.
 // main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
@@ -56,6 +57,9 @@ const BOOK = 1000; // worse orders per resource there: more slow the simulator d
 const FIXED_SEEDS = ['1', '2', '3'];
 const POOR_SEEDS = ['1', '2']; // poor map 3 never moved alone (#207)
 const RESERVED_SEEDS = ['1']; // the reserved poor maps only ever moved together (#201, #207)
+// Maps whose raid took the spawn while the first tower came too late (#235). Played last, and in no average: that stays
+// maps 1 to 3.
+const RAID_ONLY_SEEDS = ['8', '9', '10'];
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
 const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0, 10).replaceAll('-', '')];
@@ -186,6 +190,7 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: LAST_LEVEL, market: LAST_MARKET },
+    ...RAID_ONLY_SEEDS.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
   ];
   const clock = deadline(limit, grace);
   const began = Date.now();

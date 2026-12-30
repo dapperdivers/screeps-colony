@@ -30,7 +30,8 @@ function run(room) {
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carrier.income(room);
-  const home = nextCreep({ ...survey.survey(room, economy.mainSpawn(room)), remoteIncome: income, unprotected: unprotected(room) }, capacity);
+  const seen = survey.survey(room, economy.mainSpawn(room));
+  const home = nextCreep({ ...seen, remoteIncome: income, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;
