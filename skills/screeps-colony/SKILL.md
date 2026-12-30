@@ -390,6 +390,19 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   maps of `main`, but in one later duel of the same `src/` (map 1) for 941 of 2,446 ticks. On the wide `gcl` 2 maps
   (starts 0, 3 and 7) the count alone and pairs were both exactly `main`. A second fighter in a wave: wide `gcl` 2, one
   start, -0.2% with closed ticks 6,861 to 4,604.
+- Which raiders no body beats (#255; the duel's report names the three most frequent as `hits/damage/heal`, and counts
+  more armed creeps than anybody goes to as "too many"). `main` on ddc7713, seven Hivemind runs of maps 1 to 3 with
+  `"safe": 5000`, 104,910 closed ticks: never hurt us 18,241, no body wins 9,735, taken 9,054, count used up 2,821, no way
+  2,099, wanted but not ordered 1,819, not seen 569, too many 464. Nearly all raiders nobody beats are melee: 1200/200/12,
+  1400/150/24 and 1000/170/12, which the melee body of today beats from 910 to 1,040 capacity, and 2000/330/24 (1,820).
+  Over 40,000 ticks with `"safe": 20000` (map 1, two sides of `main`) no body won for 9,503 and 7,671 ticks: mostly
+  1400/150/24, and a shooter 1000/30/24 that only one with `HEAL` beats, from 1,300.
+- Tried for #255, none in `src/`, against the 341,008 of those seven runs (map 1 had 296,648 to 465,367 for the same code):
+  a shooter with `HEAL` and 20 or 30 extensions after 300 ticks of a raider that only they beat -2.1% (one run); a crew of
+  up to three reservers that takes a neighbor back with `attackController`, only where they can finish it +8.3% (one run),
+  always and with a second crew +11.0% (one run); that last one with the extensions +7.7% and +2.3%. Open: the crew
+  alone needs two more runs and the 40,000-tick duel. The code is on `exp/retake-255`, with the extensions on
+  `exp/neighbors-255`; keep those branches.
 - Invader cores (#51, `--level 4 --cores 500`, 5,000 ticks, starts 0, 3 and 7): a neighbor is lost 1 to 52 ticks after its core comes, as one
   reserver only keeps the level, and once the core is dead we wait about as long again as it held the room. Two attackers
   per core and a reserver that takes the rest down with `attackController` gave +60.4% (error 2.5%). One attacker gave +51.1%.
