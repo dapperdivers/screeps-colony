@@ -265,6 +265,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   +1.8%. A share of 0.75 instead gave +2.2% on the deep poor maps. Without the neighbor condition the lowest bucket of
   wide map 1 was 8,166 (`main` 8,685). With each home judged by its own neighbors: deep poor +1.8%, wide +1.5%. The same
   reduction in the second row's check: no gain (one start).
+- A home's own share of the neighbors (free sources without the rooms another home of ours takes, `ceded()`), not in
+  `src/` (#245). Deep poor maps, level 5, `gcl` 2, starts 0, 3 and 7, over 2445727: seven extensions by it +0.3% (error
+  1.00%; it was +2.1% on 4a5df29, before #243), the same and no second row by it +0.6% (0.75%), from starts 11, 17 and 23
+  +0.6% (0.89%). None is `clear`. Deciding it once and keeping it scored exactly as asking anew. `SPARE_PILE` 500 with one
+  room too, one start: normal -0.6%, poor -2.6%; with several rooms whether or not one is poor: normal -0.3%, wide +0.6%.
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
