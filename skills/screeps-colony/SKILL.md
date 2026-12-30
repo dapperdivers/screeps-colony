@@ -303,7 +303,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - With three rooms at 20 CPU, homes still mine behind their neighbors where every home from level 4 on has
   `poorNeighbors()` (#238, `roomy()`; decided once per home and kept). It acts only where the second room keeps a free room
   beyond the third (`--deep --poor` maps 3, 6 and 8; map 5 only after 28,960 ticks, maps 1, 2, 4 and 7 never). Level 5, `"gcl": 3`, 30,000 ticks, starts 0, 3 and 7:
-  map 3 +3.5%, map 6 +2.3%, the four maps where it acts +1.9% (error 0.67%), bucket 10,000; at 50,000 ticks map 3 +1.7%, map 6 +1.2%. Asking only the home itself did the same there, but opened
+  map 3 +3.5%, map 6 +2.3%, the four maps where it acts +1.9% (error 0.67%), bucket 10,000; at 50,000 ticks (start 0) map 3 +1.7%,
+  map 6 +1.2%, map 10 +1.0%, but map 5 **-2.6%** and falling further behind; on maps 3 and 6 the lead no longer grows after tick 30,000. Asking only the home itself did the same there, but opened
   rooms on wide map 2 (-1.4%) and deep wide map 2. A creep limit can't tell the maps apart: 33 to 59 creeps with three rooms on
   the deep poor maps, 42 to 65 on the wide ones. Not shipped: a third room only with two sources (map 3 at 30,000 ticks +6.9%,
   but at 50,000 with the far rooms open 2,049,995 against 2,053,743), and the same rule for the young home (exactly `main`).
