@@ -451,8 +451,14 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
     ...heldTotals({ held }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
+  const lastOf = (own) => {
+    const values = own.map(lastEnergy);
+    return values.every(Number.isFinite) && { lastEnergy: Math.round(values.reduce((a, b) => a + b, 0) / values.length) };
+  };
   const side = (result, raided, own) => ({
     ...numbers(result, raided),
+    ...lastOf(own || [result]),
+    ...(result.buildings && { buildings: result.buildings }),
     scores: (own || [result]).map(controllerEnergy),
     ...(starts && own.some((r) => r.rivalFrom !== undefined) && { rivalFrom: own.map((r) => r.rivalFrom) }),
   });
@@ -460,6 +466,16 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
   const main = base && { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
   const variant = head === UNFINISHED ? null : side(head, raid.head, runs && runs.head);
   return annotation(LAB_TITLE, JSON.stringify({ map, ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant }));
+}
+
+const LAST = 20000; // ticks at the end of a longer run whose energy the lab table shows on its own
+const CURVE_EVERY = 10000; // ticks between two entries of `energyAt` (sim/meter.cjs)
+
+// The controller energy of a run's last 20,000 ticks, undefined where `energyAt` has no entry for the tick they begin at.
+/** @param {any} result */
+function lastEnergy({ ticks, energyAt, controllerEnergy: all }) {
+  const before = energyAt && energyAt[(ticks - LAST) / CURVE_EVERY - 1];
+  return Number.isFinite(before) && Number.isFinite(all) ? all - before : undefined;
 }
 
 const LAB_ROWS_TITLE = 'Lab rows'; // tools/lab.cjs prints them with `rows <name>`
