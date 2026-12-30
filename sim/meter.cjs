@@ -418,7 +418,8 @@ function loadFighter(srcDir) {
  * Why a closed room has no fighter: the first of these that holds. `homes` are our rooms, `capacity` the energy capacity
  * of the record's home. A room of ours counts as taken only while it isn't in the posture `defend` in `stats`, the rows
  * of Memory.stats.rooms: without a tower that shoots, a fighter is ordered for it (#252). In a duel there is one home, so "the other home keeps the room" doesn't come up.
- * @returns {'unhurt' | 'taken' | 'noWay' | 'noBody' | 'usedUp' | 'notSeen' | 'notOrdered'}
+ * `crowd` is more armed creeps than anybody goes to, so no bigger body would help there.
+ * @returns {'unhurt' | 'taken' | 'noWay' | 'crowd' | 'noBody' | 'usedUp' | 'notSeen' | 'notOrdered'}
  */
 function whyNone(rooms, record, { fighter, game }, capacity, time, homes = [], name = '', stats = {}) {
   const { threat, via } = record;
@@ -427,26 +428,51 @@ function whyNone(rooms, record, { fighter, game }, capacity, time, homes = [], n
   const near = via && rooms[via];
   const shut = near && (near.hostile || !near.seen || (near.taken && near.claimed !== false && !homes.includes(via)));
   if (shut || !Object.values(record.sources || {}).some((s) => s.distance)) return 'noWay';
-  // `null` is a crowd that nobody goes to. Without the key the enemy left, and the room waits to be looked at again.
+  // Without the key the enemy left, and the room waits to be looked at again.
   if (threat === undefined) return 'notSeen';
+  if (!threat) return 'crowd';
   game.time = time;
-  const fresh = { threat, fighters: 0 };
-  if (!threat || (!fighter.wanted(fresh, capacity) && !fighter.pairBody?.(fresh, capacity))) return 'noBody';
+  // The whole record: whom a body is for can depend on more than the threat.
+  const fresh = { ...record, fighters: 0 };
+  if (!fighter.wanted(fresh, capacity) && !fighter.pairBody?.(fresh, capacity)) return 'noBody';
   if ((record.fighters || 0) >= MAX_FIGHTERS && !(time >= record.foughtAt + RETRY_TICKS)) return 'usedUp';
   return time > record.hostile + FIGHT_TICKS ? 'notSeen' : 'notOrdered';
 }
 
 /**
- * Splits the `none` ticks of watchFighters by why (whyNone), and counts the fighters ordered: alone, or in pairs against a
+ * The raider in a room that no body beats, as `melee` or `shooter` and its `hits/damage/heal`. Of two, the first that
+ * a fighter loses to alone.
+ */
+function unbeaten(record, { fighter, game }, capacity, time) {
+  game.time = time;
+  const { melee, shooter, ...threat } = record.threat;
+  const kinds = Object.entries({ melee, shooter }).filter(([, enemy]) => enemy);
+  const [kind, { hits, damage, heal }] = kinds.find(([key, enemy]) => !fighter.wanted({ ...record, fighters: 0, threat: { ...threat, [key]: enemy } }, capacity)) || kinds[0];
+  return `${kind} ${hits}/${damage}/${heal}`;
+}
+
+const MOST_RAIDERS = 3; // of those nobody beats, in a report
+
+/** The most frequent raiders of all these lists of `[raider, ticks]`, the most frequent first. */
+function topRaiders(...lists) {
+  const sum = new Map();
+  for (const [raider, ticks] of lists.flat()) sum.set(raider, (sum.get(raider) || 0) + ticks);
+  return [...sum].sort((a, b) => b[1] - a[1]).slice(0, MOST_RAIDERS);
+}
+
+/**
+ * Splits the `none` ticks of watchFighters by why (whyNone), counts the raiders that no body beats, and counts the fighters ordered: alone, or in pairs against a
  * player or against invaders. Call `read` with Memory, our creeps, the energy capacity of a home by name and the time.
  */
 function watchOrders(src) {
-  const why = { unhurt: 0, taken: 0, noWay: 0, noBody: 0, usedUp: 0, notSeen: 0, notOrdered: 0 };
+  const why = { unhurt: 0, taken: 0, noWay: 0, crowd: 0, noBody: 0, usedUp: 0, notSeen: 0, notOrdered: 0 };
   const orders = { single: 0, pairsPlayer: 0, pairsInvader: 0 };
   const known = new Set();
+  const raiders = new Map();
   return {
     why,
     orders,
+    raiders: () => topRaiders([...raiders]),
     read({ remote = {}, creeps: memory = {}, stats } = {}, creeps = [], capacity = () => 0, time = 0) {
       for (const [name, { role, home, room, pair, second }] of Object.entries(memory)) {
         if (role !== 'fighter' || known.has(name)) continue;
@@ -458,7 +484,12 @@ function watchOrders(src) {
       for (const [home, rooms] of Object.entries(remote)) {
         if (creeps.some((c) => memory[c.name]?.role === 'fighter' && memory[c.name].home === home)) continue;
         for (const [name, record] of Object.entries(rooms || {})) {
-          if (record?.hostile) why[whyNone(rooms, record, src, capacity(home), time, Object.keys(remote), name, stats?.rooms)]++;
+          if (!record?.hostile) continue;
+          const reason = whyNone(rooms, record, src, capacity(home), time, Object.keys(remote), name, stats?.rooms);
+          why[reason]++;
+          if (reason !== 'noBody') continue;
+          const raider = unbeaten(record, src, capacity(home), time);
+          raiders.set(raider, (raiders.get(raider) || 0) + 1);
         }
       }
     },
@@ -706,4 +737,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
 }
 
-module.exports = { CURVE_EVERY, ROW_EVERY, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn };
+module.exports = { CURVE_EVERY, ROW_EVERY, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };

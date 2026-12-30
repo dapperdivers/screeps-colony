@@ -140,7 +140,8 @@ tombstone, as of age), the neighbors whose reservation is ours taking turns. No 
 Every run with neighbor rooms has `held` in `RESULT`: per neighbor `[ticks ours, ticks others', times lost]`, lost meaning
 that it went from us to somebody else, with or without a gap. It is read every tick with `--contest`, else every tenth.
 `compare` and the lab table sum it over the neighbors. The duel report has it for every room but the two homes, and splits
-the closed ticks by whether a fighter was in the room, was elsewhere, or did not exist.
+the closed ticks by whether a fighter was in the room, was elsewhere, or did not exist. Those without one are split by why, and
+the three most frequent raiders that no body beats are named with their `hits/damage/heal`.
 
 ### Every home, and rows like the live report
 

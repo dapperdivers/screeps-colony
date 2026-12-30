@@ -149,7 +149,7 @@ async function duel(dirs, { ticks, seed, safe }) {
       ...remote.seen,
       closedBy: reasons.seen,
       closedFighters: fighters.seen,
-      ...(orders && { closedWhy: orders.why, fighterOrders: orders.orders }),
+      ...(orders && { closedWhy: orders.why, closedRaiders: orders.raiders(), fighterOrders: orders.orders }),
       held: held.seen,
       control: control(await db['rooms.objects'].find({ type: 'controller' }), sides.map((s) => s.bot.id), await server.world.gameTime),
       seconds: Math.round((Date.now() - started) / 1000),
@@ -174,9 +174,9 @@ function winner(ours, theirs) {
   return ours.energy > theirs.energy ? 'ours' : 'theirs';
 }
 
-const WHY = { unhurt: 'never hurt us', taken: 'taken', noWay: 'no way', noBody: 'no body wins', usedUp: 'count used up', notSeen: 'not seen', notOrdered: 'wanted, not ordered' };
+const WHY = { unhurt: 'never hurt us', taken: 'taken', noWay: 'no way', crowd: 'too many', noBody: 'no body wins', usedUp: 'count used up', notSeen: 'not seen', notOrdered: 'wanted, not ordered' };
 
-function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters, closedWhy, fighterOrders, held = {}, control: rooms = [], sides: [ours, theirs] }) {
+function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters, closedWhy, closedRaiders = [], fighterOrders, held = {}, control: rooms = [], sides: [ours, theirs] }) {
   const row = (label, a, b) => `${label.padEnd(26)}${String(a).padStart(14)}${String(b).padStart(14)}`;
   const lines = [
     `both in one world for ${ticks} ticks, map ${seed}, safe mode for the first ${safe}`,
@@ -208,6 +208,7 @@ function report(bot, { ticks, seed, safe, closedTicks, closedBy, closedFighters,
     lines.push(row('neighbor ticks closed, no fighter', '-', n(closedFighters.none)));
   }
   if (closedWhy) for (const [key, label] of Object.entries(WHY)) lines.push(row(`neighbor ticks closed, no fighter: ${label}`, '-', n(closedWhy[key])));
+  for (const [raider, count] of closedRaiders) lines.push(`neighbor ticks closed, no body wins: ${raider} (hits/damage/heal) for ${n(count)}`);
   if (fighterOrders) {
     const { single, pairsPlayer, pairsInvader } = fighterOrders;
     lines.push(`fighters ordered alone: ${n(single)}, pairs against a player: ${n(pairsPlayer)}, pairs against invaders: ${n(pairsInvader)}`);
