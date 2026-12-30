@@ -259,10 +259,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   thirty by 8.8% over 40,000 ticks. At level 6 ten only tied with forty (+0.1%) and cost half as many actions again (#73).
 - An upgrader walks once, so one `MOVE` pays (+2.3%), and ordering the next one ahead adds +0.9 points (#129; poor maps:
   +0.7% with both, +4.7% with one `MOVE` alone). 11 or 12 extensions for it don't pay (0%, -1.6%).
-- With several rooms upgraders are ordered for 0.75 of the energy mined, never of the level 8 cap or what carriers bring
-  (#241). Deep poor maps, level 5, `gcl` 2, starts 0, 3 and 7: +2.2% (error 0.74%), 0.85 +1.7%, the living creeps'
-  upkeep taken off instead +2.2%. `SPARE_PILE` 500 added +0.7% to 0.75 and +1.5% to the upkeep, within the error, so not
-  shipped. The reduction in the second row's check: no gain (one start). Lowest bucket on wide map 1: 8,092 (`main` 8,685).
+- With several rooms of ours, one with poor neighbors, upgraders are ordered for what is left of the energy mined after
+  the living creeps' cost over their lifetime, one more only from 500 waiting; never off the level 8 cap or what carriers
+  bring (#241). Level 5, `gcl` 2, starts 0, 3 and 7: deep poor +3.6% (error 0.87%), wide +0.9% (0.29%), one start normal
+  +1.8%. A share of 0.75 instead gave +2.2% on the deep poor maps. Without the neighbor condition the lowest bucket of
+  wide map 1 was 8,166 (`main` 8,685). With each home judged by its own neighbors: deep poor +1.8%, wide +1.5%. The same
+  reduction in the second row's check: no gain (one start).
 - A store for the surplus at the controller from level 4 (#101, not in `src/`) does not pay: a storage (30,000) with places for
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.

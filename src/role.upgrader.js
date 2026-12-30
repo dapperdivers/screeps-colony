@@ -120,10 +120,9 @@ function first(colony, capacity) {
   return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way) } : null;
 }
 
-// Whether a home orders upgraders only for what its creeps leave. Only with several rooms of ours and poor neighbors:
-// with one room it did not pay, and on wide maps it drained the CPU bucket further (#241).
-/** @param {string} home */
-function shares(home) {
+// Whether the homes order upgraders only for what their creeps leave. Only with several rooms of ours, of which one has
+// poor neighbors: with one room it did not pay, and on wide maps it drained the CPU bucket further (#241).
+function shares() {
   const ours = Object.keys(Game.rooms).filter(remote.owned);
   return ours.length > 1 && ours.some(remote.poorNeighbors);
 }

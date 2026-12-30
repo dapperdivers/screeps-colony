@@ -170,16 +170,18 @@ function another(upgraderWork, { mined = 20, pile = 500, ...over } = {}) {
 }
 const orders = (...args) => another(...args) !== null;
 
-test('the cost of the creeps comes off only with several rooms of ours and poor neighbors', (t) => {
+test('the cost of the creeps comes off only with several rooms of ours, one of which has poor neighbors', (t) => {
   const before = Game.rooms;
   const poor = t.mock.method(remote, 'poorNeighbors', () => true);
   const rooms = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
   Game.rooms = rooms(1);
-  assert.equal(upgrader.shares('W0N0'), false);
+  assert.equal(upgrader.shares(), false);
   Game.rooms = rooms(2);
-  assert.equal(upgrader.shares('W0N0'), true);
+  assert.equal(upgrader.shares(), true);
+  poor.mock.mockImplementation((name) => name === 'W1N0');
+  assert.equal(upgrader.shares(), true);
   poor.mock.mockImplementation(() => false);
-  assert.equal(upgrader.shares('W0N0'), false);
+  assert.equal(upgrader.shares(), false);
   Game.rooms = before;
 });
 

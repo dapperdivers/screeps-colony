@@ -115,7 +115,7 @@ function survey(room, spawn) {
     upgraders: staying.length,
     upgraderWork: work(staying),
     way,
-    upkeep: upgrader.shares(room.name) ? upkeep(room.name) : undefined,
+    upkeep: upgrader.shares() ? upkeep(room.name) : undefined,
     level: room.controller.level,
     places: economy.dropRing(room).places.length,
     rear: upgrader.rearPlaces(room).length,
