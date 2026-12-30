@@ -15,6 +15,7 @@ const fighter = require('fighter');
 const attacker = require('role.attacker');
 const situation = require('situation');
 const totals = require('totals');
+const pool = require('pool');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
 const MIN_LEVEL = 2; // controller level: before it, the first upgrades are worth more
@@ -739,8 +740,12 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
-  const sources = [];
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, mined: number, staffed: boolean }[]} */
+  const found = [];
+  let carry = 0; // CARRY of all the home's haulers: they belong to no source (pool.js)
+  for (const c of creeps) {
+    if (c.memory.role === 'remoteHauler' && !useless(c, rooms[c.memory.room])) carry += parts(c, CARRY);
+  }
   /** @type {string[]} */
   const scout = [];
   /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, waiting: number, allowed: boolean }[]} */
@@ -793,9 +798,8 @@ function survey(room) {
       if (!distance) continue;
       const mine = able.filter((c) => c.memory.source === id);
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
-      const carry = mine.filter((c) => c.memory.role === 'remoteHauler').reduce((n, c) => n + parts(c, CARRY), 0);
       const mined = Math.min(rate, HARVEST_POWER * miners.reduce((n, c) => n + parts(c, WORK), 0));
-      sources.push({
+      found.push({
         id: /** @type {Id<Source>} */ (id),
         room: name,
         distance,
@@ -805,8 +809,8 @@ function survey(room) {
         miners: miners.filter(
           (c) => !(c.ticksToLive <= replaceAhead(distance, c.body.length)) && HARVEST_POWER * parts(c, WORK) >= rate - 1,
         ).length,
-        carry,
-        income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
+        mined,
+        staffed: miners.length > 0,
       });
     }
     const { controller } = record;
@@ -827,6 +831,9 @@ function survey(room) {
       allowed: !record.core && reservable(record),
     });
   }
+  const sources = pool
+    .share(found.sort((a, b) => a.distance - b.distance), carry)
+    .map((s) => ({ ...s, income: Math.min(s.mined, (s.rate * s.carry) / economy.carryNeeded(s.distance, s.rate)) }));
   const ordering = open(room) && growing(room);
   // After its own fights, so those come first.
   if (ordering && room.controller.level >= GROWN_LEVEL) lend(room, rooms, fights);
@@ -841,7 +848,7 @@ function survey(room) {
     fights,
     cores,
     retake,
-    sources: sources.sort((a, b) => a.distance - b.distance),
+    sources,
     reservations,
     far,
   };
@@ -1012,7 +1019,7 @@ function roomy(room) {
  * @param {number} capacity of the home whose spawn builds it
  * @param {number} distance
  * @param {number} rate
- * @param {number} carry CARRY parts the source's haulers have
+ * @param {number} carry CARRY parts of the pool that are left for the source
  * @param {boolean} spare whether a small leftover stays unserved
  */
 function haulerFor(capacity, distance, rate, carry, spare) {
@@ -1099,6 +1106,11 @@ function arriving(creep) {
 // the home haulers.
 /** @param {Creep} creep */
 function act(creep) {
+  // A new hauler, or one whose room has closed while it was at home.
+  if (creep.memory.role === 'remoteHauler' && !creep.memory.working && !creep.memory.pushed && creep.room.name === creep.memory.home) {
+    const at = roomsOf(creep.memory.home);
+    if (!creep.memory.assigned || !at[creep.memory.room] || (closed(at, at[creep.memory.room]) && Game.time % 10 === 0)) assign(creep);
+  }
   const { role, home, room, source } = creep.memory;
   const rooms = roomsOf(home);
   const record = rooms[room];
@@ -1217,10 +1229,48 @@ function scout(creep, rooms) {
   follow(creep, route, 1);
 }
 
-// A hauler that just unloaded starts back along its route in the same tick. Not one that collect() is about to recycle
-// or that has no room to go to: those stay until the next tick, when their store reads empty.
+// Gives an empty hauler the source where the most energy waits for it, of all that its home mines. With none it can still
+// bring home from, it keeps its own, and collect() ends it. A source counts from its first miner on.
+/** @param {Creep} creep */
+function assign(creep) {
+  const { memory } = creep;
+  const { home } = memory;
+  const rooms = roomsOf(home);
+  /** @type {Record<string, number>} */
+  const coming = {};
+  for (const c of Object.values(Game.creeps)) {
+    if (c.memory.role !== 'remoteHauler' || c.memory.home !== home || c.memory.working || c.name === creep.name) continue;
+    coming[c.memory.source] = (coming[c.memory.source] || 0) + CARRY_CAPACITY * parts(c, CARRY) - (c.store?.[RESOURCE_ENERGY] || 0);
+  }
+  /** @type {import('pool').Load[]} */
+  const loads = [];
+  for (const name in rooms) {
+    if (closed(rooms, rooms[name]) || ceded(home, name)) continue;
+    for (const [id, plan] of Object.entries(rooms[name].sources)) {
+      const source = plan.path && Game.getObjectById(/** @type {Id<Source>} */ (id));
+      if (!source) continue;
+      const miners = source.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.memory.role === 'remoteMiner' });
+      const rate = Math.min(rooms[name].reserved > Game.time ? RESERVED_PER_TICK : ENERGY_PER_TICK, HARVEST_POWER * miners.reduce((n, c) => n + parts(c, WORK), 0));
+      const piles = source.pos.findInRange(FIND_DROPPED_RESOURCES, 2, { filter: (r) => r.resourceType === RESOURCE_ENERGY });
+      const waiting = piles.reduce((n, r) => n + r.amount, 0) + miners.reduce((n, c) => n + c.store[RESOURCE_ENERGY], 0);
+      if (rate > 0 || waiting > 0) loads.push({ id, room: name, distance: plan.distance, waiting, rate, coming: coming[id] || 0 });
+    }
+  }
+  const load = pool.choose(loads, CARRY_CAPACITY * parts(creep, CARRY), creep.ticksToLive);
+  memory.assigned = true;
+  if (!load || load.id === memory.source) return;
+  Object.assign(memory, { source: load.id, room: load.room });
+  for (const name of ['at', 'pushed']) delete memory[name];
+}
+
+// A hauler that just unloaded starts out again in the same tick, to where the pool sends it. Not one that collect() is
+// about to recycle or that has no room to go to: those stay until the next tick, when their store reads empty.
 /** @param {Creep} creep */
 function setOut(creep) {
+  if (!roomsOf(creep.memory.home)[creep.memory.room]) return;
+  // Until its next tick others would take it for a loaded one.
+  creep.memory.working = false;
+  assign(creep);
   const { home, room, source } = creep.memory;
   const rooms = roomsOf(home);
   const record = rooms[room];
