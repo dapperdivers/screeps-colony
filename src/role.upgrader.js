@@ -10,6 +10,8 @@ const SPARE_PILE = 200; // energy waiting at the controller that justifies one m
 const REAR_PILE = 1800;
 const SITE_UPGRADERS = 4; // upgraders at most while a site is open
 const TOWER_UPGRADERS = 2; // and while that is a tower, which has to stand before the first raid
+// With several rooms, the share of the energy mined that upgraders are ordered for: creeps cost the rest (#241).
+const LEFT_SHARE = 0.75;
 // Upgrades an upgrader in front keeps energy for when it hands some back: this tick's and the next one's, in which it
 // refills. While it repairs, it keeps one more.
 const KEPT_UPGRADES = 2;
@@ -118,8 +120,16 @@ function first(colony, capacity) {
   return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way) } : null;
 }
 
+// What of the energy mined is not left for the upgraders. Nothing with one room of ours: it did not pay there (#241).
+/** @param {number} mined */
+function spent(mined) {
+  const several = Object.keys(Game.rooms).filter(remote.owned).length > 1;
+  return several ? (1 - LEFT_SHARE) * mined : 0;
+}
+
 /**
- * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number, level?: number }} colony
+ * @param {ReturnType<typeof import('survey').survey> & { remoteIncome?: number, carried?: number, level?: number }} colony
+ *   carried: the part of remoteIncome that carriers bring, paid for already
  * @param {number} capacity
  * @param {number} mined energy per tick at home
  * @param {boolean} plenty more than the colony spends waits at the controller
@@ -132,7 +142,9 @@ function more(colony, capacity, mined, plenty) {
   const siteMost = colony.hasSites && !plenty ? SITE_UPGRADERS : room;
   const most = Math.min(colony.towerSite ? TOWER_UPGRADERS : siteMost, room);
   const takes = colony.level >= CAPPED_LEVEL ? CONTROLLER_MAX_UPGRADE_PER_TICK : Infinity;
-  const income = Math.min(takes, mined + (colony.remoteIncome || 0));
+  const brought = mined + (colony.remoteIncome || 0);
+  // The cap comes last: it is what the controller takes, not what was mined.
+  const income = Math.min(takes, brought - spent(brought - (colony.carried || 0)));
   const waits = colony.pile >= (colony.upgraders < colony.places ? SPARE_PILE : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
     const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork) };

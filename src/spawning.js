@@ -29,9 +29,10 @@ function run(room) {
   if (!spawn) return;
   const capacity = room.energyCapacityAvailable;
   const abroad = remote.survey(room);
-  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carrier.income(room);
+  const carried = carrier.income(room);
+  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
   const seen = survey.survey(room, economy.mainSpawn(room));
-  const home = nextCreep({ ...seen, remoteIncome: income, unprotected: seen.towerSite && unprotected(room) }, capacity);
+  const home = nextCreep({ ...seen, remoteIncome: income, carried, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;
@@ -73,7 +74,7 @@ function unprotected(room) {
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, unprotected?: boolean }} colony
+ * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, unprotected?: boolean }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {

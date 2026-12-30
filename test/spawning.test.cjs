@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // Screeps modules load each other by bare name.
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
-Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, map: { describeExits: () => ({}) } }, Memory: {}, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
+Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, rooms: {}, map: { describeExits: () => ({}) } }, Memory: {}, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
 const economy = require('../src/economy.js');
 const remote = require('../src/remote.js');
 const settle = require('../src/settle.js');
@@ -331,7 +331,7 @@ test('plenty of waiting energy and remote income do not stop a restart from zero
 
 // run() with a spawn of 800 capacity, and what the second room and the neighbors want. `colony` is what survey() sees.
 function spawned(t, seen, { away = null, settling = null, affordable = true, safeMode = 20000, find = null } = {}) {
-  globalThis.Game = { time: 1, creeps: {} };
+  globalThis.Game = { time: 1, rooms: {}, creeps: {} };
   const calls = [];
   const spawn = {
     spawning: null,
