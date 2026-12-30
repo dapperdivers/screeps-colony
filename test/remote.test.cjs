@@ -2321,3 +2321,54 @@ test('the mark of a raider ends when it can have no life left', () => {
   meet([breakParts(raider(), 'ranged_attack')]);
   assert.equal(rooms.EAST.threat, undefined);
 });
+
+// A second room of ours. With `busy` it mines a room behind one of its neighbors, so its spawn is short of time.
+function neighbor({ level = 4, spawns = 1, busy = false } = {}) {
+  Game.rooms.SECOND = { name: 'SECOND', controller: { my: true, level }, find: () => new Array(spawns).fill({}) };
+  if (busy) Memory.remote.SECOND = { W: { seen: 990, scouts: 0, taken: false, sources: {} }, BEYOND: { seen: 990, scouts: 0, taken: false, via: 'W', sources: {}, reach: 50 } };
+  else delete Memory.remote.SECOND;
+}
+// Whether a level 2 home with two free neighbor sources looks behind EAST, beside what `over` describes.
+function youngBeside(over) {
+  rings(null);
+  rooms.NORTH = north({ sources: two });
+  if (over) neighbor(over);
+  remote.run(at4(550, 2));
+  return 'FAR' in rooms;
+}
+
+test('a young home beside a grown one of ours mines behind its neighbors from level 2', () => {
+  assert.equal(youngBeside({}), true);
+  assert.equal(remote.poorNeighbors('HOME'), false);
+  rooms.FAR = farRecord();
+  assert.deepEqual([nextAt(550, 2).role, nextAt(550, 2).room], ['remoteMiner', 'FAR']);
+});
+
+test('alone, or beside a young one, one without a spawn or one short of time, it waits for level 4', () => {
+  for (const over of [null, { level: 3 }, { spawns: 0 }, { busy: true }]) {
+    assert.equal(youngBeside(over), false, JSON.stringify(over));
+    assert.equal(remote.poorNeighbors('HOME'), false, JSON.stringify(over));
+    rooms.FAR = { scouts: 0, via: 'EAST', way: way('EAST') };
+    assert.equal(nextAt(550, 3), null, JSON.stringify(over));
+    assert.equal(nextAt(550, 4).room, 'FAR', JSON.stringify(over));
+  }
+});
+
+test('a room opened early stays open through its sources once the grown home is short of time', () => {
+  assert.equal(youngBeside({}), true);
+  rooms.FAR = farRecord();
+  neighbor({ busy: true });
+  assert.ok(remote.shortOfTime(Game.rooms.SECOND));
+  assert.deepEqual([nextAt(550, 2).role, nextAt(550, 2).room], ['remoteMiner', 'FAR']);
+});
+
+test('with three rooms at 20 CPU a young home still starts at level 2', () => {
+  rings(null);
+  Game.cpu.limit = 20;
+  Game.rooms.THIRD = { name: 'THIRD', controller: { my: true, level: 3 }, find: () => [] };
+  Game.rooms.HOME = { name: 'HOME', controller: { my: true, level: 2 }, find: () => [] };
+  neighbor();
+  assert.ok(remote.crowded());
+  remote.run(at4(550, 2));
+  assert.ok('FAR' in rooms);
+});
