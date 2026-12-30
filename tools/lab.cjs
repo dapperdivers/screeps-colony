@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { LAB_ROWS_TITLE, LAB_TITLE, parseLab } = require('../sim/compare.cjs');
+const { topRaiders } = require('../sim/meter.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
 // Long enough for three starts: a job of the Lab workflow may take 45 minutes. It counts from when the first map job
@@ -202,8 +203,10 @@ function closedCells({ lab, numbers = [] }) {
   const text = `invaders ${cell((s) => s.closedBy.invaders)}, a player who hurt us ${cell((s) => s.closedBy.hurt)}, one who did not ${cell((s) => s.closedBy.unhurt)}, creeps that died early ${cell((s) => s.lost)}`;
   if (!all.every((m) => m.main.closedWhy && m.variant.closedWhy)) return text;
   const why = (key) => cell((s) => s.closedWhy[key]);
+  // Hits/damage/heal of each.
+  const raiders = (side) => topRaiders(...all.map((m) => m[side].closedRaiders || [])).map(([raider, ticks]) => `${raider} ${ticks}`).join(', ') || 'none';
   const ordered = (key) => cell((s) => s.fighterOrders[key]);
-  return `${text}; without a fighter: never hurt us ${why('unhurt')}, taken ${why('taken')}, no way ${why('noWay')}, no body wins ${why('noBody')}, count used up ${why('usedUp')}, not seen ${why('notSeen')}, wanted, not ordered ${why('notOrdered')}; fighters ordered alone ${ordered('single')}, pairs against a player ${ordered('pairsPlayer')}, against invaders ${ordered('pairsInvader')}`;
+  return `${text}; without a fighter: never hurt us ${why('unhurt')}, taken ${why('taken')}, no way ${why('noWay')}, too many ${why('crowd')}, no body wins ${why('noBody')}, count used up ${why('usedUp')}, not seen ${why('notSeen')}, wanted, not ordered ${why('notOrdered')}; fighters ordered alone ${ordered('single')}, pairs against a player ${ordered('pairsPlayer')}, against invaders ${ordered('pairsInvader')}; no body wins against ${raiders('variant')} (${raiders('main')})`;
 }
 
 // Whether the bucket of the variant fell below 5,000 on a map where main's never did. By map, not by the sums, and a

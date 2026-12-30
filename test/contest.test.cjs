@@ -5,7 +5,7 @@ const path = require('node:path');
 const { run } = require('./child.cjs');
 const { merge } = require('../sim/compare.cjs');
 const { report } = require('../sim/duel.cjs');
-const { watchFighters, watchHeld, watchOrders, watchRemote } = require('../sim/meter.cjs');
+const { topRaiders, watchFighters, watchHeld, watchOrders, watchRemote, whyNone } = require('../sim/meter.cjs');
 const { notice } = require('../tools/notice.cjs');
 const { addRival } = require('../sim/world.cjs');
 
@@ -141,7 +141,7 @@ test('each closed tick without a fighter has one reason, and they add up to the 
     E: { ...open, threat: threat(), fighters: 2 },
     F: { ...open }, // the enemy left
     G: { ...open, threat: threat() },
-    H: { ...open, threat: threat({ strong: true }) },
+    H: { ...open, threat: threat({ strong: true, shooter: { hits: 9, damage: 8, heal: 7 } }) },
     I: { ...open, threat: threat(), fighters: 2, foughtAt: 600 },
     J: { ...open, threat: threat({ hurt: false }), taken: true }, // never hurt us comes before taken
     K: { ...open, threat: threat(), via: 'V' }, // the neighbor on the way is another player's
@@ -152,10 +152,32 @@ test('each closed tick without a fighter has one reason, and they add up to the 
   const src = { game: {}, fighter: { wanted: ({ threat }) => (threat.strong ? null : ['attack']) } };
   const orders = watchOrders(src);
   orders.read({ remote: { H: rooms } }, [], () => 800, 1100);
-  assert.deepEqual(orders.why, { unhurt: 2, taken: 1, noWay: 2, noBody: 2, usedUp: 1, notSeen: 1, notOrdered: 3 });
+  assert.deepEqual(orders.why, { unhurt: 2, taken: 1, noWay: 2, crowd: 1, noBody: 1, usedUp: 1, notSeen: 1, notOrdered: 3 });
   assert.equal(Object.values(orders.why).reduce((a, b) => a + b), Object.values(rooms).filter((r) => r.hostile).length);
   orders.read({ remote: { H: { G: { ...open, threat: threat() } } } }, [], () => 800, 1201);
   assert.equal(orders.why.notSeen, 2);
+});
+
+test('a crowd is told apart from raiders that no body beats, and those are counted by their numbers', () => {
+  const open = { sources: { s: { distance: 9 } }, hostile: 1000 };
+  const shooter = (hits) => ({ id: 'e', hurt: true, shooter: { hits, damage: 30, heal: 24 } });
+  // Beats 600 hits, more with a higher capacity, and only one that hurt us then.
+  const wanted = ({ threat, hurtBy, fighters }, capacity) =>
+    fighters === 0 && !threat.melee && (threat.shooter.hits <= 600 || (capacity >= 1300 && hurtBy?.[threat.id])) ? ['ranged_attack'] : null;
+  const src = { game: {}, fighter: { wanted } };
+  const why = (record, capacity) => whyNone({}, { ...open, ...record }, src, capacity, 1100);
+  assert.equal(why({ threat: null }, 1300), 'crowd');
+  assert.equal(why({ threat: shooter(900), hurtBy: { e: 2000 } }, 800), 'noBody');
+  assert.equal(why({ threat: shooter(900) }, 1300), 'noBody');
+  assert.equal(why({ threat: shooter(900), hurtBy: { e: 2000 } }, 1300), 'notOrdered');
+  const orders = watchOrders(src);
+  const pair = { ...shooter(500), melee: { hits: 700, damage: 60, heal: 0 } };
+  const rooms = { A: { ...open, threat: shooter(900) }, B: { ...open, threat: null }, C: { ...open, threat: pair } };
+  orders.read({ remote: { H: rooms } }, [], () => 800, 1100);
+  orders.read({ remote: { H: { A: rooms.A } } }, [], () => 800, 1101);
+  assert.equal(orders.why.crowd, 1);
+  assert.deepEqual(orders.raiders(), [['shooter 900/30/24', 2], ['melee 700/60/0', 1]]);
+  assert.deepEqual(topRaiders([['a', 1], ['b', 2]], [['a', 4], ['c', 3], ['d', 1]]), [['a', 5], ['c', 3], ['b', 2]]);
 });
 
 test('a room of ours counts as taken only while it is not defending itself', () => {
@@ -200,13 +222,14 @@ test('the fighters ordered are counted once each, pairs apart by whom they go ag
 
 test('the duel report says how the rooms were held and where the fighters were, and the notice keeps it', () => {
   const side = { energy: 1, rooms: 1, rcl: 1, spawns: 1, spawnLostAt: null, creeps: 1, lost: 0, damage: 0, cpuMax: 1, errors: 0, errorKinds: [] };
-  const closedWhy = { unhurt: 11, taken: 12, noWay: 13, noBody: 14, usedUp: 15, notSeen: 16, notOrdered: 17 };
+  const closedWhy = { unhurt: 11, taken: 12, noWay: 13, crowd: 14, noBody: 15, usedUp: 16, notSeen: 17, notOrdered: 18 };
   const fighterOrders = { single: 21, pairsPlayer: 22, pairsInvader: 23 };
-  const lines = report('hivemind', { ticks: 5, seed: '1', safe: 0, closedFighters: { there: 1, coming: 2, none: 98 }, closedWhy, fighterOrders, held: { W1N1: [1200, 30, 1] }, sides: [side, side] }).join('\n');
+  const lines = report('hivemind', { ticks: 5, seed: '1', safe: 0, closedFighters: { there: 1, coming: 2, none: 98 }, closedWhy, closedRaiders: [['shooter 900/30/24', 1500]], fighterOrders, held: { W1N1: [1200, 30, 1] }, sides: [side, side] }).join('\n');
   const kept = notice('Duel', lines);
   assert.match(kept, /room W1N1 reserved by our colony for 1,200 ticks, by others for 30, lost 1 times/);
+  assert.match(kept, /neighbor ticks closed, no body wins: shooter 900\/30\/24 \(hits\/damage\/heal\) for 1,500/);
   assert.match(kept, /neighbor ticks closed, no fighter/);
-  for (const [i, why] of ['never hurt us', 'taken', 'no way', 'no body wins', 'count used up', 'not seen', 'wanted, not ordered'].entries()) {
+  for (const [i, why] of ['never hurt us', 'taken', 'no way', 'too many', 'no body wins', 'count used up', 'not seen', 'wanted, not ordered'].entries()) {
     assert.match(kept, new RegExp(`neighbor ticks closed, no fighter: ${why} +- +${11 + i}(%0A|$)`, 'm'));
   }
   assert.match(kept, /fighters ordered alone: 21, pairs against a player: 22, pairs against invaders: 23/);
