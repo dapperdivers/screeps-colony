@@ -32,9 +32,16 @@ The owner sets these. Knights never edit this file.
     a level (#62). The live colony gets there in days, with whatever plan it has then.
     Level 6 deserves an early look: it brings minerals (the extractor), the terminal that moves resources between
     rooms and trades on the market, and labs. Know what the colony will do with them before it arrives.
+12. **Trade:** from level 6, earn credits by selling what we mine. Report credits beside controller energy.
 
-Goals 5 to 9 and 11 can run side by side. Take the one where the next change gains most, but don't leave any of them
+Goals 5 to 9, 11 and 12 can run side by side. Take the one where the next change gains most, but don't leave any of them
 without progress for more than four cycles.
+
+## Build systems, not single changes
+
+The owner decided on 2026-12-30: an issue covers a whole system for a controller level. Test all its parts together
+first, then remove one at a time. A part that lost alone may still belong. Small issues are for bugs and for harm to the
+live colony.
 
 ## Economy first
 
