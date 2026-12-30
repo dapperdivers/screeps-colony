@@ -16,7 +16,8 @@
 // LEVEL_SEED from SPAWNS_LEVEL, one from STOCK_LEVEL that has to buy STOCK at MARKET with a book of BOOK (`"market"`,
 // sim/market.cjs), runs that start at each of LEVELS on one map, one from STOCK_LEVEL with a terminal full of STOCK
 // (`"stock"`), one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`), then the raid scenario on each map
-// (fixed at RAID_TICKS, whatever ticks are asked for), and last the run from LAST_LEVEL at LAST_MARKET (#199). Prints one RESULT line per run.
+// (fixed at RAID_TICKS, whatever ticks are asked for), and last the run from LAST_LEVEL at LAST_MARKET (#199). The one of
+// LEVELS from MARKET_LEVEL has that market too (#225). Prints one RESULT line per run.
 // main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
 // Usage: node sim/bench.cjs [ticks]
@@ -34,6 +35,7 @@ const GRACE_MS = 10000; // from SIGTERM to SIGKILL; longer than sim/parent.cjs g
 const LONG = 3; // the long line plays this many times the ticks
 const RAID_TICKS = 2000;
 const LEVELS = [5, 7]; // level 6 without stock or market scored what level 5 does (#201), level 4 never moved alone (#207)
+const MARKET_LEVEL = 7; // of LEVELS, from here on with LAST_MARKET: a nearly empty lab goes first from level 7 (#225)
 const LAST_LEVEL = 8; // without a market it never moved in 29 benchmarks, so the first to be lost (#207)
 const LAST_MARKET = 'GH=9.15,XGH2O=18.57'; // without a market its controller takes 15 per tick whatever the code does
 const LEVEL_TICKS = 5000;
@@ -175,7 +177,7 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, market: MARKET, book: BOOK },
-    ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level })),
+    ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level, ...(level >= MARKET_LEVEL && { market: LAST_MARKET }) })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, stock: STOCK },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),

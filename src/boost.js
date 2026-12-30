@@ -10,7 +10,7 @@ const REFILL = 1500; // compound in the lab, half of what it holds, below which 
 const URGENT = 300; // and below which the way there doesn't matter
 const LAB_ENERGY = 600; // energy the lab is filled to: 20 for each WORK
 const LAB_LOW = 200; // and below which it is filled again
-const FIRST_LEVEL = 8; // from here on a nearly empty lab goes before the extensions: they are hardly ever all full
+const FIRST_LEVEL = 7; // from here on a nearly empty lab goes before the extensions: they are hardly ever all full
 const FIRST_ENERGY = 3500; // energy for the spawn that must be there then: a miner and the biggest hauler, and some more
 
 /** @param {Room} room */
