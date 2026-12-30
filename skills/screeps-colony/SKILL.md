@@ -393,7 +393,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   maps +6.7%, normal +1.5%, wide `gcl` 2 +2.4%); `main` hardly used what it bought. Tried there, not in `src/`, against
   that: `FIRST_ENERGY` 2,000 (normal -0.8%, wide +1.4%, `gcl` 2 -1.7%); no rest for the terminal's energy under 480
   compound (wide -5.3%, `gcl` 2 -3.2%, normal -1.9%); counting every upgrade compound in stock before buying (normal same,
-  wide -1.5%, `gcl` 2 +0.2%). Not trading at all at level 7 lost 4.9% on normal maps.
+  wide -1.5%, `gcl` 2 +0.2%); all three together (normal -0.4%, wide +0.8%, `gcl` 2 -2.3%). Not trading at all at level
+  7: normal -6.3%, wide -3.9%, `gcl` 2 -1.8%. Open: from starts 0, 3 and 7 it still beat part 1 on wide map 2 (+5.2%;
+  `gcl` 2 map 2 +1.0%), so `choose()` counts too much gain there. Standing buildings trading only from a gain of 4.4 at
+  level 7: wide +5.5%, `gcl` 2 +2.7%, but normal -4.4% (it buys nothing there). The cost counted 1.5 times: wide +3.4%,
+  `gcl` 2 +1.7%, normal not measured.
 - A warm-up of 1,500 ticks ends before the colony has grown: in its last 500 ticks at level 6, 13.7 energy per tick reach
   the controller, and 38 from about tick 3,000. Don't measure an income there.
 
