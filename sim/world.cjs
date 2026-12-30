@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
 const { addInvaders } = require('./invaders.cjs');
-const { HOME: ROOM, generateMap } = require('./map.cjs');
+const { HOME: ROOM, generateMap, neighborsOf } = require('./map.cjs');
 const { addBucket } = require('./meter.cjs');
 const { InProcessServer } = require('./server.cjs');
 
@@ -99,6 +99,10 @@ const RIVAL_MOST = 5000; // the most a reservation can have left
 const RIVAL_RENEWS = 1500; // ticks it renews a room it took
 const RIVAL_AWAY = 1000; // ticks it leaves a room alone after its reservation ran out
 const RESERVER_DIES_EVERY = 1500; // ticks between two reservers of ours that die
+
+// The rooms the rival of a map that isn't poor comes for: the home's neighbors. With --gcl, every room but the first
+// home, so that it also comes to a second home's neighbors; it leaves owned rooms alone.
+const contestRooms = (rooms, gcl) => (gcl ? rooms.filter((name) => name !== ROOM) : neighborsOf(rooms));
 
 // The rival of a contest run on a map that isn't poor (--contest without --poor). From tick `from` after this call on:
 // it reserves any of `rooms` that nobody owns or holds, builds that up, renews it for RIVAL_RENEWS ticks, lets it run
@@ -275,4 +279,4 @@ function stopColony(server) {
   server.stop();
 }
 
-module.exports = { MAX_LATE, ROOM, addContest, addLapse, addRival, buildMap, lapseLeft, lateModules, loadModules, rivalTakes, startColony, stopColony };
+module.exports = { MAX_LATE, ROOM, addContest, addLapse, addRival, contestRooms, buildMap, lapseLeft, lateModules, loadModules, rivalTakes, startColony, stopColony };
