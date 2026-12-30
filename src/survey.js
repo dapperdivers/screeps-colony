@@ -1,5 +1,6 @@
 // What the spawn decides on, read from the room.
 const economy = require('economy');
+const strategy = require('strategy');
 const upgrader = require('role.upgrader');
 
 const HARVEST_PER_WORK = 2;
@@ -85,6 +86,7 @@ function survey(room, spawn) {
   const way = upgraderWay(room, spawn);
   const due = (c) => c.ticksToLive <= Math.min(MOST_AHEAD, 3 * c.body.length + way * Math.ceil(parts(c, WORK) / parts(c, MOVE)));
   const staying = upgraders.filter((c) => !due(c));
+  const { minerWork, upgraderWork: mostWork } = strategy.of(room);
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -95,6 +97,7 @@ function survey(room, spawn) {
       // Miners due for replacement don't count here, so a source with one open tile can still order the next one.
       miners: lasting.length,
       maxMiners: Math.min(MAX_MINERS, economy.openAround(room, source.pos).length),
+      minerWork,
       missingWork: Math.max(0, economy.MINER_WORK - work(lasting)),
       // Capped, because a miner and its replacement overlap for a while.
       energyPerTick: HARVEST_PER_WORK * Math.min(economy.MINER_WORK, work(mine)),
@@ -114,6 +117,7 @@ function survey(room, spawn) {
     builders: role('builder').length,
     upgraders: staying.length,
     upgraderWork: work(staying),
+    mostWork,
     way,
     upkeep: upgrader.shares() ? upkeep(room.name) : undefined,
     level: room.controller.level,
