@@ -405,6 +405,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   left of a pair, and one `SHOOTER` beats 1000/30/24 (its guns break first), which the two notes above miss. With
   `--raiders 1000` (level 4, 10,000 ticks) that was +10.8% and closed ticks 18,169 to 3,541; the margin alone gave +0.4%, four
   `RANGED_ATTACK` alone +2.5%.
+- A grown home sends the fighter that a young second room can't pay for (#264): deep poor maps, level 5, `"gcl": 2`,
+  `"raiders": 1000`, 10,000 ticks, one start, +6.5% and closed ticks 15,509 to 7,003 over three maps. Sending only while
+  no room of its own wants one, only while the raider lives long enough, and also after `FIGHT_TICKS` until it dies all
+  scored exactly the same, so none of them is in `src/`.
 - Tried for #255, none in `src/`, against the 341,008 of those seven runs (map 1 had 296,648 to 465,367 for the same code):
   a shooter with `HEAL` and 20 or 30 extensions after 300 ticks of a raider that only they beat -2.1% (one run); a crew of
   up to three reservers that takes a neighbor back with `attackController`, only where they can finish it +8.3% (one run),
