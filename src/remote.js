@@ -901,6 +901,27 @@ function gain(sources, toController) {
  */
 const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
+// The reserver that keeps a reservation of ours from running out: it arrives with RESERVE_MARGIN left. That costs more than
+// a late miner, so it comes first, if anyone mines there, and before the home's next upgrader or builder (spawning.js). A
+// room given to a young home is held for it until it can do that itself.
+/**
+ * @param {ReturnType<typeof survey>} remote
+ * @param {number} capacity
+ */
+function renewal(remote, capacity) {
+  if (!remote.open) return null;
+  const body = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
+  const due = remote.reservations.find(
+    (r) =>
+      (remote.further || !remote.far.has(r.room)) &&
+      r.active &&
+      r.allowed &&
+      r.lapsesIn <= 3 * body.length + r.distance + RESERVE_MARGIN &&
+      (r.given || remote.sources.some((s) => s.room === r.room && s.income > 0)),
+  );
+  return due ? { role: 'reserver', room: due.room, body } : null;
+}
+
 // What to order when the home room wants nothing. The rooms behind the neighbors take their turn by distance, like any
 // other. A neighbor's first reserver comes as soon as its own sources are staffed: waiting until every source was, a busy
 // spawn never sent one (#196).
@@ -924,16 +945,8 @@ function nextCreep(remote, capacity) {
   const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   const retake = remote.retake.find((room) => wanted({ room }));
   if (retake) return { role: 'reserver', room: retake, body: reserver };
-  // A reservation that runs out costs more than a late miner, so renewing it comes first, if anyone mines there. A room
-  // given to a young home is held for it until it can do that itself.
-  const renew = reservations.find(
-    (r) =>
-      r.active &&
-      r.allowed &&
-      r.lapsesIn <= 3 * reserver.length + r.distance + RESERVE_MARGIN &&
-      (r.given || sources.some((s) => s.room === r.room && s.income > 0)),
-  );
-  if (renew) return { role: 'reserver', room: renew.room, body: reserver };
+  const renewed = renewal(remote, capacity);
+  if (renewed) return renewed;
   // With a rival about, the reservation that runs out first is built up, also before a missing miner: that lost less in
   // the lab than a room did.
   const thin =
@@ -1511,5 +1524,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };

@@ -19,6 +19,7 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 650; // energy capacity from which this is done
+const WAITING = ['upgrader', 'builder']; // home roles that a reservation about to run out goes before
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
 // What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
@@ -39,9 +40,11 @@ function run(room) {
   const home = nextCreep({ ...seen, remoteIncome: income, carried, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
-  const first = home && !home.rear;
-  const settling = first ? null : settle.nextCreep(room);
-  const away = first ? null : settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
+  // And upgraders and builders wait for a reservation that runs out: it is half of what a room gives.
+  const held = home && WAITING.includes(home.role) ? remote.renewal(abroad, capacity) : null;
+  const first = home && !home.rear && !held;
+  const settling = first || held ? null : settle.nextCreep(room);
+  const away = first ? null : held || settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
