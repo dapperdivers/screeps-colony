@@ -200,23 +200,176 @@ function watchReasons() {
  * How the rooms were held. Call `read` with their controllers, the game time and the ticks the sample stands for. `seen`
  * has per room [ticks ours, ticks others', times lost]. An owner holds a room, as does a reservation that still runs.
  * Lost is a room whose last holder was ours and whose next one is somebody else, with or without a gap in between.
+ * `add` follows one more room from the next `read` on. With `tick`, the ticks of the run so far, `reservedAt` has the
+ * first one at which we reserved each room.
  */
 function watchHeld(rooms, ours) {
   const seen = Object.fromEntries([...rooms].sort().map((room) => [room, [0, 0, 0]]));
+  const reservedAt = {};
   const last = {};
   return {
     seen,
-    read(controllers, now, ticks = 1) {
+    reservedAt,
+    add(room) {
+      seen[room] ||= [0, 0, 0];
+    },
+    read(controllers, now, ticks = 1, tick = undefined) {
       for (const { room, user, reservation } of controllers) {
         const holder = user || (reservation && reservation.endTime > now ? reservation.user : null);
         if (!seen[room] || !holder) continue;
         const mine = holder === ours;
         seen[room][mine ? 0 : 1] += ticks;
+        if (mine && !user && tick !== undefined) reservedAt[room] ??= tick;
         if (last[room] && !mine) seen[room][2]++;
         last[room] = mine;
       }
     },
   };
+}
+
+const ROOM_SIZE = 50;
+
+/** The place of a room in the world, east and south counting up. */
+function roomPlace(name) {
+  const [, we, x, ns, y] = /^([WE])(\d+)([NS])(\d+)$/.exec(name);
+  return [we === 'W' ? -x - 1 : Number(x), ns === 'N' ? -y - 1 : Number(y)];
+}
+
+/**
+ * The rooms of `terrains` ({ name: terrain }) that `room` has an exit to: a tile of the shared edge that is no wall on
+ * either side. Two rooms can touch without a way between them.
+ */
+function exitsOf(terrains, room) {
+  const [x, y] = roomPlace(room);
+  const open = (name, tx, ty) => !(Number(terrains[name][ty * ROOM_SIZE + tx]) & 1);
+  const end = ROOM_SIZE - 1;
+  return Object.keys(terrains).filter((name) => {
+    const [ox, oy] = roomPlace(name);
+    const [dx, dy] = [ox - x, oy - y];
+    if (Math.abs(dx) + Math.abs(dy) !== 1) return false;
+    for (let i = 0; i < ROOM_SIZE; i++) {
+      const [mine, theirs] = dx ? [[dx > 0 ? end : 0, i], [dx > 0 ? 0 : end, i]] : [[i, dy > 0 ? end : 0], [i, dy > 0 ? 0 : end]];
+      if (terrains[room] && open(room, ...mine) && open(name, ...theirs)) return true;
+    }
+    return false;
+  });
+}
+
+/** The rooms with an exit to `home` (`beside`), and those with an exit to one of these (`behind`). */
+function roomsAround(terrains, home) {
+  const beside = exitsOf(terrains, home);
+  const behind = [...new Set(beside.flatMap((room) => exitsOf(terrains, room)))].filter((room) => room !== home && !beside.includes(room));
+  return { beside, behind };
+}
+
+/** All the energy a controller has had since level 1: the cost of its levels and its progress. */
+function energyInto(level, progress = 0) {
+  const { CONTROLLER_LEVELS } = require('@screeps/common/lib/constants');
+  let sum = progress || 0;
+  for (let l = 1; l < level; l++) sum += CONTROLLER_LEVELS[l];
+  return sum;
+}
+
+const TOP_LEVEL = 8; // its controller shows no progress
+const SMALL_SPAWN = 650; // the capacities an entry of `homes` notes the tick of; `full` and `less50` count from the first
+const LARGE_SPAWN = 800;
+
+/**
+ * One entry per home. `add` a room when it is ours first, with the energy its controller had then, as energyInto counts
+ * it. Call `update` with `Memory.stats.rooms` after every tick, and `sample` every few ticks with Memory, our creeps,
+ * the number of spawns by room and the ticks of the run so far. `full` and `less50` are the shares of the samples with a
+ * capacity of 650 or more in which spawn and extensions were full, and held exactly 50 less.
+ */
+function watchHomes(known) {
+  const homes = new Map();
+  return {
+    homes,
+    add(room, start = 0) {
+      if (!homes.has(room)) homes.set(room, { spawn: watchSpawn(room, known), start, total: start, samples: 0, full: 0, less50: 0 });
+    },
+    update(rooms = {}) {
+      for (const [room, home] of homes) {
+        const row = rooms[room];
+        if (!row) continue;
+        Object.assign(home, { level: row.rcl, capacity: row.capacity, total: energyInto(row.rcl, row.progress) });
+      }
+    },
+    sample(memory, creeps, spawns, tick) {
+      for (const [room, home] of homes) {
+        home.spawn.read(memory, creeps, spawns[room] || 0);
+        const row = memory.stats?.rooms?.[room];
+        if (!row) continue;
+        if (row.capacity >= SMALL_SPAWN) {
+          home.at650 ??= tick;
+          home.samples++;
+          if (row.energy >= row.capacity) home.full++;
+          if (row.energy === row.capacity - 50) home.less50++;
+        }
+        if (row.capacity >= LARGE_SPAWN) home.at800 ??= tick;
+      }
+    },
+    /** `colony` is all the energy of the run: a home at level 8 gets what the others didn't, if it is the only one. */
+    result(colony) {
+      const all = [...homes.values()];
+      const top = all.filter((h) => h.level === TOP_LEVEL);
+      const others = all.filter((h) => h.level !== TOP_LEVEL).reduce((sum, h) => sum + h.total - h.start, 0);
+      const energy = (home) => {
+        if (home.level !== TOP_LEVEL) return home.total - home.start;
+        return top.length === 1 && colony !== undefined ? Math.round(colony - others) : undefined;
+      };
+      const share = (n, of) => Number((n / of).toFixed(3));
+      return Object.fromEntries([...homes].map(([room, home]) => [room, {
+        level: home.level,
+        capacity: home.capacity,
+        ...(energy(home) !== undefined && { energy: energy(home) }),
+        spawnBusy: home.spawn.result(1).spawnBusy,
+        ...(home.at650 !== undefined && { at650: home.at650 }),
+        ...(home.at800 !== undefined && { at800: home.at800 }),
+        ...(home.samples && { full: share(home.full, home.samples), less50: share(home.less50, home.samples) }),
+      }]));
+    },
+  };
+}
+
+const ROW_EVERY = 860; // about an hour of the official server, at 4.2 seconds a tick
+
+/**
+ * Rows like those of the live report (#48), one every ROW_EVERY ticks. Call `read` after every tick with the ticks of the
+ * run so far, Memory and our creeps (needed only on the ticks `due` says). `start` has what energyInto counts for the
+ * controllers we have at the start, by room. `controller` is the energy since the last row, left out at level 8, which
+ * shows no progress.
+ */
+function watchRows(start = {}) {
+  const before = { ...start };
+  const rows = [];
+  const due = (tick) => tick % ROW_EVERY === 0;
+  return {
+    rows,
+    due,
+    read(tick, memory, creeps = []) {
+      if (!due(tick)) return;
+      const roles = {};
+      for (const { name } of creeps) {
+        const role = memory.creeps?.[name]?.role || 'unknown';
+        roles[role] = (roles[role] || 0) + 1;
+      }
+      const homes = {};
+      for (const [room, { rcl, progress, energy, capacity }] of Object.entries(memory.stats?.rooms || {}).sort()) {
+        const total = energyInto(rcl, progress);
+        homes[room] = { level: rcl, energy, capacity, ...(rcl < TOP_LEVEL && { controller: total - (before[room] || 0) }) };
+        before[room] = total;
+      }
+      rows.push({ tick, creeps: creeps.length, roles, homes });
+    },
+  };
+}
+
+/** The rows as lines of text. No line may look like a score to tools/notice.cjs, or the benchmark publishes it. */
+function rowLines(rows) {
+  return rows.map(({ tick, creeps, roles, homes }) => [
+    `row ${tick}: creeps ${creeps} (${Object.entries(roles).sort().map(([role, n]) => `${role} ${n}`).join(', ')})`,
+    ...Object.entries(homes).map(([room, h]) => `${room} L${h.level} ${h.energy}/${h.capacity} +${h.controller ?? '-'}`),
+  ].join(' | '));
 }
 
 /**
@@ -334,6 +487,12 @@ function watchGrowth(home, atStart) {
   };
 }
 
+/** `reservedAt` of a result: the rooms that never were ours, left out when empty. */
+function reserved({ reservedAt }, homes) {
+  const rooms = Object.entries(reservedAt).filter(([room]) => !homes.has(room)).sort();
+  return rooms.length ? { reservedAt: Object.fromEntries(rooms) } : {};
+}
+
 const CURVE_EVERY = 10000;
 const CURVE_OVER = 20000; // a run no longer than this has no curve
 
@@ -440,21 +599,46 @@ function watchSpawn(home, known) {
  * Memory, and with `sample` for the ticks whose CPU goes into the mean. `home` is the room whose spawn is measured.
  * `neighbors` are its neighbor rooms, whose controllers are read every `every` ticks for `held`. The colony's own
  * controllers are read every 10th tick, in all rooms, for `levelAt` and `roomsAt`. With `byRole` the result also has
- * `actionsByRole`.
+ * `actionsByRole`. With more than one home the result has `homes`, `reservedAt`, and `held` also for the rooms behind
+ * `home` and those around the other homes. With `rows`, `rows()` has a row every 860 ticks.
  */
-async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false } = {}) {
+async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
-  const own = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'controller' }, { user: bot.id }] });
+  const allControllers = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'controller' }] });
+  const mine = (controllers) => controllers.filter((c) => c.user === bot.id);
   const ownCreeps = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot.id }] });
   const charged = watchActions();
   // Those of a warm-up, which may die before the first sample.
   charged.creeps(await ownCreeps(), atStart);
-  const growth = watchGrowth(home, await own());
+  const first = await allControllers();
+  const growth = watchGrowth(home, mine(first));
+  // Read once: which rooms have a controller, and where the exits are.
+  const claimable = new Set(first.map((c) => c.room));
+  const terrains = neighbors.length
+    ? Object.fromEntries((await server.common.storage.db['rooms.terrain'].find({})).map((t) => [t.room, t.terrain]))
+    : {};
   const remote = watchRemote(atStart);
   const held = watchHeld(neighbors, bot.id);
-  const spawn = watchSpawn(home, Object.keys(atStart.creeps || {}));
+  const known = Object.keys(atStart.creeps || {});
+  const spawn = watchSpawn(home, known);
+  const startEnergy = Object.fromEntries(mine(first).map((c) => [c.room, energyInto(c.level, c.progress)]));
+  const homes = watchHomes(known);
+  homes.add(home, startEnergy[home]);
+  const hourly = rows ? watchRows(startEnergy) : null;
+  // A room we own, now or ever, has no place in `held`. With a second home, the rooms behind the first come in too.
+  const follow = (controllers) => {
+    const news = mine(controllers).filter((c) => !homes.homes.has(c.room));
+    if (!news.length) return;
+    for (const { room } of news) homes.add(room, startEnergy[room]);
+    if (!neighbors.length) return;
+    for (const room of homes.homes.keys()) {
+      const { beside, behind } = roomsAround(terrains, room);
+      for (const near of [...(room === home ? [] : beside), ...behind]) if (claimable.has(near)) held.add(near);
+    }
+  };
+  follow(first);
   const cpu = [];
   let actions = 0;
   let moves = 0;
@@ -473,25 +657,35 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
     async tick(memory, sample) {
       ticks++;
       remote.read(memory);
-      if (neighbors.length && ticks % every === 0) {
-        const controllers = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'controller' }, { room: { $in: neighbors } }] });
-        held.read(controllers, await server.world.gameTime, every);
+      homes.update(memory.stats?.rooms);
+      // One read for `held`, `homes` and `levelAt`.
+      let controllers = null;
+      if (ticks % every === 0 || ticks % 10 === 0) {
+        controllers = await allControllers();
+        follow(controllers);
       }
+      if (neighbors.length && ticks % every === 0) held.read(controllers, await server.world.gameTime, every, ticks);
+      // A row's tick is a 10th one too.
       // Every 10th tick is enough, and counts for 10: reading all creeps on every tick would slow the benchmark.
       if (ticks % 10 === 0) {
         const creeps = await ownCreeps();
         charged.creeps(creeps, memory);
-        const spawns = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'spawn' }, { user: bot.id }, { room: home }] });
-        spawn.read(memory, creeps, spawns.length);
+        const spawns = {};
+        for (const { room } of await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'spawn' }, { user: bot.id }] })) spawns[room] = (spawns[room] || 0) + 1;
+        spawn.read(memory, creeps, spawns[home] || 0);
+        homes.sample(memory, creeps, spawns, ticks);
+        hourly?.read(ticks, memory, creeps);
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
-        growth.read(await own(), ticks);
+        growth.read(mine(controllers), ticks);
       }
       const bucket = await bot.cpuAvailable;
       bucketMin = Math.min(bucketMin, bucket);
       if (bucket < LOW_BUCKET) lowBucketTicks++;
       if (sample && memory.stats) cpu.push(memory.stats.cpu);
     },
-    result: () => ({
+    rows: () => (hourly ? hourly.rows : []),
+    /** @param {number} [colonyEnergy] all the energy of the run into controllers, for a home at level 8 */
+    result: (colonyEnergy) => ({
       actionsPerTick: Number((actions / ticks).toFixed(3)),
       movesPerTick: Number((moves / ticks).toFixed(3)),
       ...(byRole && { actionsByRole: charged.top(ticks) }),
@@ -499,7 +693,11 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       bucketMin: Math.floor(bucketMin),
       lowBucketTicks,
       ...remote.seen,
-      ...(neighbors.length && { held: held.seen }),
+      ...(neighbors.length && { held: Object.fromEntries(Object.entries(held.seen).filter(([room]) => !homes.homes.has(room)).sort()) }),
+      ...(homes.homes.size > 1 && {
+        homes: homes.result(colonyEnergy),
+        ...reserved(held, homes.homes),
+      }),
       lateMinerTicks,
       ...spawn.result(ticks),
       ...growth.result(),
@@ -507,4 +705,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
 }
 
-module.exports = { CURVE_EVERY, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchFighters, watchGrowth, watchHeld, watchOrders, watchReasons, watchRemote, watchSpawn };
+module.exports = { CURVE_EVERY, ROW_EVERY, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn };

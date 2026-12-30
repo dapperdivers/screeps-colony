@@ -42,7 +42,7 @@ const levels = require('./level.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { neighborsOf } = require('./map.cjs');
-const { bucketOk, onCurve, startMeter } = require('./meter.cjs');
+const { bucketOk, onCurve, rowLines, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -235,7 +235,7 @@ async function main() {
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl) });
+    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl), rows: Boolean(gcl) });
     const started = Date.now();
     const cutBefore = bucket.cutTicks; // the warm-up's don't count
     for (let i = 1; i <= ticks; i++) {
@@ -292,7 +292,7 @@ async function main() {
       progress: room ? room.progress : 0,
       creeps: last ? last.creeps : 0,
       cpuMax: Number(cpuMax.toFixed(2)),
-      ...meter.result(),
+      ...meter.result(energyScored - energyAtStart),
       maxDeadTicks,
       errors: errors.length,
       cutTicks: bucket.cutTicks - cutBefore,
@@ -331,9 +331,12 @@ async function main() {
       Object.assign(result, outcome, { pass: result.pass && pass });
       if (!pass) failed.push(`scenario ${JSON.stringify(outcome)}`);
     }
+    // Lines of their own, and only in the file: a RESULT line with them would not fit into a notice.
+    const rows = meter.rows();
+    rowLines(rows).forEach((line) => console.log(line));
     console.log(`RESULT ${JSON.stringify(result)}`);
     [...new Set(errors)].slice(0, 5).forEach((e) => console.log(e));
-    if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
+    if (out) fs.writeFileSync(out, JSON.stringify({ ...result, ...(rows.length && { rows }) }, null, 2) + '\n');
     if (!result.pass) reportFailure(`failed: ${failed.join(', ')}${errors.length ? `. First error: ${errors[0]}` : ''}`);
     return result.pass ? 0 : 1;
   } finally {
