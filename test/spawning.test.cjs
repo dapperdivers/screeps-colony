@@ -5,14 +5,14 @@ const assert = require('node:assert/strict');
 // Screeps modules load each other by bare name.
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
-Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, rooms: {}, map: { describeExits: () => ({}) } }, Memory: {}, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack' });
+Object.assign(globalThis, { OK: 0, FIND_MY_SPAWNS: 'spawns', Game: { time: 1, rooms: {}, map: { describeExits: () => ({}) } }, Memory: {}, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 } });
 const carrier = require('role.carrier');
 const economy = require('../src/economy.js');
 const remote = require('../src/remote.js');
 const settle = require('../src/settle.js');
 const situation = require('../src/situation.js');
 const survey = require('../src/survey.js');
-const { run, nextCreep } = require('../src/spawning.js');
+const { run, nextCreep, fit } = require('../src/spawning.js');
 
 const COST = { work: 100, carry: 50, move: 50 };
 const cost = (body) => body.reduce((n, p) => n + COST[p], 0);
@@ -482,4 +482,58 @@ test('run() counts what carriers bring as income, and as paid for', (t) => {
   assert.deepEqual([ordersUpgrader(t, 47, 30), ordersUpgrader(t, 48, 30)], [true, false]);
   // Creeps that cost more than is mined still leave the 20 that are brought.
   assert.deepEqual([ordersUpgrader(t, 19, 1000), ordersUpgrader(t, 20, 1000)], [true, false]);
+});
+
+// A miner as ordered for a reserved source at 800 capacity.
+const spare = () => ['work', 'work', 'work', 'work', 'work', 'carry', 'carry', 'carry', 'carry', 'carry', 'move', 'move'];
+const fitted = (role, body, energy) => {
+  return fit({ role, body }, energy);
+};
+
+test('an order short of a little comes smaller, only as much as it can be paid at once', () => {
+  const miner = spare();
+  assert.equal(cost(miner), 850);
+  const next = fit({ role: 'remoteMiner', body: miner, source: 's', room: 'W1N1', rear: true }, 800);
+  assert.equal(cost(next.body), 800);
+  assert.equal(count(next.body, 'work'), 5);
+  assert.deepEqual([next.source, next.room, next.rear, count(next.body, 'carry')], ['s', 'W1N1', true, 4]);
+  assert.deepEqual(miner, spare()); // the order's body is not written to
+  assert.equal(count(fitted('upgrader', ['work', 'work', 'work', 'carry', 'move'], 320).body, 'work'), 2);
+  const hauler = fitted('remoteHauler', ['carry', 'carry', 'carry', 'move', 'move', 'move'], 250).body;
+  assert.deepEqual([count(hauler, 'carry'), count(hauler, 'move')], [2, 2]);
+});
+
+test('an order that can be paid, is short of more than the limit or cannot be cut enough comes back as it is', () => {
+  for (const [role, body, energy] of [
+    ['remoteMiner', spare(), 850],
+    ['remoteMiner', spare(), 749], // more than 100 short
+    ['remoteMiner', ['work', 'carry', 'move'], 150], // never below one part of a kind
+    ['remoteMiner', ['work', 'work', 'carry', 'carry', 'move'], 250], // one CARRY is not enough: not half cut
+    ['remoteHauler', ['carry', 'move'], 50],
+  ]) {
+    const order = { role, body };
+    assert.equal(fit(order, energy), order, `${role} at ${energy}`);
+    assert.equal(order.body, body);
+  }
+});
+
+test('the first miner, hauler and harvester are never cut, and neither is a reserver', () => {
+  for (const role of ['miner', 'hauler', 'harvester', 'builder', 'reserver', 'fighter']) {
+    const order = { role, body: ['work', 'work', 'carry', 'carry', 'move', 'move'] };
+    assert.equal(fitted(role, order.body, 350).body, order.body, role);
+  }
+});
+
+test('run() orders the smaller creep at once, and it is what the totals count', (t) => {
+  const bodies = [];
+  const spawn = { spawning: null, spawnCreep: (body) => (bodies.push(body), OK) };
+  t.mock.method(remote, 'orderingSpawns', () => [spawn]);
+  t.mock.method(remote, 'survey', () => ({ sources: [] }));
+  t.mock.method(remote, 'ordered', () => {});
+  t.mock.method(remote, 'nextCreep', () => ({ role: 'remoteMiner', body: spare(), source: 's', room: 'W1N1' }));
+  t.mock.method(settle, 'nextCreep', () => null);
+  t.mock.method(survey, 'survey', () => colony({ pile: 0 }));
+  t.mock.method(economy, 'mainSpawn', () => spawn);
+  run({ name: 'R', controller: { level: 4, safeMode: 100 }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] });
+  assert.deepEqual(bodies.map(cost), [800]);
 });

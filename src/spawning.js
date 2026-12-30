@@ -21,6 +21,10 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 const SPLIT_CAPACITY = 650; // energy capacity from which this is done
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
+// What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
+const SPARE_PARTS = { remoteMiner: [CARRY], upgrader: [WORK], remoteHauler: [CARRY, MOVE] };
+const SHORT_BY = 100;
+
 /** @param {Room} room */
 function run(room) {
   delivery.fed(room);
@@ -41,7 +45,7 @@ function run(room) {
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
-  const next = own || helping;
+  const next = fit(own || helping, room.energyAvailable);
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
   if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
@@ -57,6 +61,28 @@ function run(room) {
   if (result === OK && !away && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
   if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);
   if (result === OK) totals.spawned(next.body);
+}
+
+// An order for a full spawn doesn't wait for its last extension: the creep comes a little smaller. The order itself
+// comes back when it can be paid, or can't be cut enough.
+/**
+ * @param {{ role: string, body: BodyPartConstant[] } & Record<string, any> | null | undefined} next
+ * @param {number} energy
+ */
+function fit(next, energy) {
+  const parts = next && SPARE_PARTS[next.role];
+  if (!parts) return next;
+  const cost = (body) => body.reduce((n, part) => n + BODYPART_COST[part], 0);
+  const short = cost(next.body) - energy;
+  if (short <= 0 || short > SHORT_BY) return next;
+  const body = [...next.body];
+  while (cost(body) > energy) {
+    for (const part of parts) {
+      if (body.filter((p) => p === part).length < 2) return next;
+      body.splice(body.lastIndexOf(part), 1);
+    }
+  }
+  return { ...next, body };
 }
 
 // No safe mode and no tower yet. If the facts can't be read, the orders are the usual ones.
@@ -108,4 +134,4 @@ function nextCreep(colony, capacity) {
   );
 }
 
-module.exports = { run, nextCreep };
+module.exports = { run, nextCreep, fit };
