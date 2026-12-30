@@ -42,6 +42,11 @@ again within 3,000 ticks (with a new spawn) or 1,500 ticks. `--scenario wipe-lat
 four maps, in CI only; `wipe-late` must also have its spawn within 600 ticks on maps 1, 2 and 3, and only reports the
 default room.
 
+`--scenario wipe-creeps-late` starts at level 6 after that warm-up and at tick 60 removes every creep in all rooms,
+leaving 200 energy in the spawn. It needs 1,560 ticks and fails unless the controller gains energy again within 1,500 ticks.
+Its `RESULT` has `energyLeft`, the energy in containers and on the ground at home at the loss. `npm test` plays it on maps 1
+and 3, in CI only.
+
 `--scenario wipe-second` needs `--map` and 3,800 ticks. It plays `--level 4 --gcl 2 --wide`, and 200 ticks after the first
 spawn of the second room stood it removes that room's spawn, extensions and creeps. It fails unless a spawn stands there
 again within 2,000 ticks. `npm test` plays it on map 1, in CI only.

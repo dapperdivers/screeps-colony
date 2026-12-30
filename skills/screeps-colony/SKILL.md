@@ -29,6 +29,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 2000 --scenario raid` | A raid at tick 1,000 on a level 3 colony without safe mode; takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 10000 --map 1 --scenario siege` | Six growing raids with healers; the bodies are in `sim/siege.cjs` | Sandbox, a few minutes per map; only when an issue asks for it |
 | `node sim/run.cjs 4000 --scenario wipe` | Loses the spawn at tick 1,000; `wipe-creeps` loses all creeps. `wipe-late` (2,000 ticks) loses it at tick 500 of a level 4 colony. `npm test` plays all three on four maps in CI only: read them from the notices of the `Test and simulate` check | GitHub Actions |
+| `node sim/run.cjs 1560 --scenario wipe-creeps-late --map 1` | Level 6, every creep in every room lost at tick 60; passes with the controller fed again within 1,500 ticks. Read `controllerEnergy`, `recoveredAt`, `creeps` and `energyLeft` (at home at the loss). CI plays maps 1 and 3 | GitHub Actions, or about a minute per map in the sandbox |
 | `node sim/run.cjs 3800 --scenario wipe-second --map 1` | Level 4, `gcl` 2, wide: the second room loses spawn, extensions and creeps 200 ticks after its spawn stood; passes with a spawn there again within 2,000 (`room`, `lostAt`, `spawnAt`). CI plays it on map 1 | GitHub Actions |
 | `node sim/run.cjs 4000 --map 1 --wide --level 4 --gcl 2` | CI plays it in `npm test` (notice `two-rooms`): passes, claims a second room, `bucketMin` 5,000 or more. 4,000 ticks don't show a slow drain: the 20,000-tick two-room lab stays the rule. With `--gcl`, `RESULT` has `actionsByRole`; `inspect` prints every role by action | GitHub Actions |
 | `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
@@ -403,6 +404,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
 ## Rebuilding a spawn
 
+- After losing every creep (#227, `--scenario wipe-creeps-late`), miners for a full spawn left energy lying in the spawn:
+  under 10 mined per tick they cost what is there, 300 at least. At level 7 the home haulers also filled 5,300 of
+  extensions before the controller: now a harvester order marks the room, and 1,500 in them is enough (`delivery.js`). A
+  floor of 750 was better at level 7 and worse on map 1 at levels 4 and 6.
 - A second room that loses its spawn and creeps is settled again (#165, `--scenario wipe-second`). Below level 4 that
   starts at once, not when the last creep is gone: with two creeps left the spawn stood 138 ticks sooner (map 1, one run).
 - The spawn costs 15,000 and a source gives 10 per tick, so the last creeps only just mine enough. Each miner's pile loses
