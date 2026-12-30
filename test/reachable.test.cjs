@@ -47,8 +47,38 @@ test('a room judged too low forgets it, and holds its full capacity again', () =
   assert.equal(at(150), 750);
   assert.equal(at(1649), 750);
   assert.equal(at(1650), 800);
-  assert.equal(at(1799), 800);
-  assert.equal(at(1800), 750); // and learns it again if it is still so
+  assert.equal(at(1669), 800);
+  assert.equal(at(1670), 750); // and learns it again soon if it is still so
+});
+
+test('what it forgot is learned again in 20 ticks, another value takes 150', () => {
+  const { at } = standing({ energy: 700 });
+  at(0);
+  at(150);
+  assert.equal(at(1650), 800);
+  assert.equal(at(1660, 750), 800);
+  assert.equal(at(1809), 800);
+  assert.equal(at(1810), 750);
+});
+
+test('a room that has held more forgets the value: it takes 150 ticks again', () => {
+  const { at } = standing();
+  at(0);
+  at(150);
+  assert.equal(at(160, 800), 800);
+  assert.equal(at(170, 750), 800);
+  assert.equal(at(319), 800);
+  assert.equal(at(320), 750);
+});
+
+test('a room whose capacity rises forgets the limit at once', () => {
+  const { room, at } = standing();
+  at(0);
+  assert.equal(at(150), 750);
+  room.energyCapacityAvailable = 1300;
+  assert.equal(at(200), 1300);
+  assert.equal(at(219), 1300);
+  assert.equal(at(220), 750); // it still stands there
 });
 
 test('without a creep that delivers there, nothing is learned before 300 ticks', () => {

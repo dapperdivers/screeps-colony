@@ -451,9 +451,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   less than two. The same for every later tower (not shipped) scored the same on the raid and the siege.
 
 - A structure nobody reaches never fills, and an order for a full spawn then waits for good (#247): one dead extension in
-  the second room cost 30.2% on the deep poor maps. `economy.reachableCapacity()` sizes orders by what the energy stands
-  still at (-0.1% with the fault, so size orders with it, not `energyCapacityAvailable`). A standstill of 50 or 100 ticks
-  judged healthy rooms low (-1.5% to -2.1%), 150 is exactly `main`. `destroy()` of the dead extension was no better than leaving it.
+  the second room cost 30.2% on the deep poor maps. So size orders with `economy.reachableCapacity()`, not
+  `energyCapacityAvailable`: it takes what the energy stands still at for 150 ticks, forgets it after 1,500 ticks or when
+  the capacity rises, and takes the same value again after 20. With the fault, deep poor: -0.1% (maps 98.4% to 103% of
+  `main`). Without the quick relearning it was -4.5% (map 1 93.5%). A first standstill of 50 or 100 ticks judged healthy
+  rooms low (-1.5% to -2.1%). `destroy()` of the dead extension was no better than leaving it.
 
 ## Rebuilding a spawn
 

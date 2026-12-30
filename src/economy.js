@@ -14,12 +14,13 @@ const spots = {};
 // full spawn would wait for good: one dead extension stopped a room's orders for the rooms around it (#247).
 // Ticks, while a creep that delivers there is alive. At 50 and 100 healthy rooms were judged low, up to 2% of the score.
 const STANDSTILL = 150;
+const AGAIN = 20; // at the value it forgot, which was seen to stand before
 const ALONE_STANDSTILL = 300; // without one: a room whose haulers are all gone may only be poor
 // A room judged too low orders at exactly that and never holds more, so it forgets. Learning again costs STANDSTILL.
 const FORGET = 1500;
 const LEAST = 300; // the spawn fills to that by itself
 const DELIVERS = ['hauler', 'remoteHauler', 'harvester'];
-/** @type {Record<string, { tick: number, energy: number, since: number, most?: number, learned?: number }>} */
+/** @type {Record<string, { tick: number, energy: number, since: number, capacity: number, most?: number, learned?: number, last?: number }>} */
 const fills = {};
 
 // The energy to size orders by: the room's capacity, or what its spawn and extensions reach in the end. Worked out once
@@ -29,17 +30,25 @@ function reachableCapacity(room) {
   const { name, energyAvailable: energy, energyCapacityAvailable: capacity } = room;
   let seen = fills[name];
   // A clock that went back is another world: only tests have that.
-  if (!seen || Game.time < seen.tick) seen = fills[name] = { tick: -1, energy, since: Game.time };
+  if (!seen || Game.time < seen.tick) seen = fills[name] = { tick: -1, energy, capacity, since: Game.time };
   if (seen.tick !== Game.time) {
     seen.tick = Game.time;
     if (energy !== seen.energy) {
       seen.energy = energy;
       seen.since = Game.time;
     }
-    if (seen.most !== undefined && (energy > seen.most || Game.time >= seen.learned + FORGET)) {
+    // It holds more after all: what was known is wrong.
+    if (energy > (seen.most ?? seen.last)) {
+      delete seen.most;
+      delete seen.last;
+    }
+    // The time is up, or there is more to fill now, which a room that orders at the limit would never show.
+    if (seen.most !== undefined && (capacity > seen.capacity || Game.time >= seen.learned + FORGET)) {
+      seen.last = seen.most;
       delete seen.most;
       seen.since = Game.time;
     }
+    seen.capacity = capacity;
     if (energy >= LEAST && energy < capacity) learn(room, seen);
   }
   return Math.min(capacity, seen.most ?? capacity);
@@ -56,7 +65,7 @@ function learn(room, seen) {
     return;
   }
   const still = Game.time - seen.since;
-  if (seen.most !== undefined || still < STANDSTILL) return;
+  if (seen.most !== undefined || still < (seen.energy === seen.last ? AGAIN : STANDSTILL)) return;
   const delivers = (c) => DELIVERS.includes(c.memory.role) && (c.memory.home || c.room.name) === room.name;
   if (still < ALONE_STANDSTILL && !Object.values(Game.creeps || {}).some(delivers)) return;
   seen.most = seen.energy;
