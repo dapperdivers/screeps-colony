@@ -2362,13 +2362,15 @@ test('a room opened early stays open through its sources once the grown home is 
   assert.deepEqual([nextAt(550, 2).role, nextAt(550, 2).room], ['remoteMiner', 'FAR']);
 });
 
-test('with three rooms at 20 CPU a young home still starts at level 2', () => {
-  rings(null);
-  Game.cpu.limit = 20;
-  Game.rooms.THIRD = { name: 'THIRD', controller: { my: true, level: 3 }, find: () => [] };
-  Game.rooms.HOME = { name: 'HOME', controller: { my: true, level: 2 }, find: () => [] };
-  neighbor();
-  assert.ok(remote.crowded());
-  remote.run(at4(550, 2));
-  assert.ok('FAR' in rooms);
+test('with three rooms at 20 CPU a young home waits for level 4, with more CPU it does not', () => {
+  for (const [limit, early] of [[20, false], [30, true]]) {
+    rings(null);
+    rooms.NORTH = north({ sources: two });
+    Game.cpu.limit = limit;
+    Game.rooms.THIRD = { name: 'THIRD', controller: { my: true, level: 3 }, find: () => [] };
+    Game.rooms.HOME = { name: 'HOME', controller: { my: true, level: 2 }, find: () => [] };
+    neighbor();
+    remote.run(at4(550, 2));
+    assert.equal('FAR' in rooms, early, String(limit));
+  }
 });

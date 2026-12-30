@@ -295,7 +295,8 @@ function farLevel(rooms, near) {
 }
 
 // The level from which a home mines them now. A young home beside a grown one of ours starts sooner, as that one pays for
-// it, but not while the grown one is short of time: then the CPU is short too (#236).
+// it, but not while the grown one is short of time: then the CPU is short too (#236). Nor in a crowded colony, where the
+// bucket fell far with it (#222).
 /**
  * @param {Room} room the home
  * @param {Record<string, any>} rooms Memory.remote of the home
@@ -303,7 +304,7 @@ function farLevel(rooms, near) {
  */
 function farStart(room, rooms, near) {
   const from = farLevel(rooms, near);
-  if (room.controller.level >= GROWN_LEVEL || from <= YOUNG_FAR_LEVEL) return from;
+  if (room.controller.level >= GROWN_LEVEL || from <= YOUNG_FAR_LEVEL || crowded()) return from;
   const helped = Object.values(Game.rooms).some(
     (r) => r.controller?.my && r.controller.level >= GROWN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0 && !shortOfTime(r),
   );
