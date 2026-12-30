@@ -8,7 +8,7 @@
 // mines rooms behind its neighbors, and so has something else to do.
 // Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
 // The rooms behind the neighbors are reserved last, once every source is staffed. With three rooms at 20 CPU a grown home
-// sends nobody there any more.
+// sends nobody there any more, unless the neighbors of all of them are poor (roomy()).
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
@@ -865,10 +865,17 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 // that aren't roomy() mine only their neighbors.
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
-// Whether the CPU has room for a home's creeps behind its neighbors. In a crowded colony only where the neighbors offer
-// little: with more of them the bucket fell to 2,910 (#222), and here it stayed full (#238). The bucket is still full when
-// the third room is claimed, so it can't tell. The answer is kept while the colony is crowded: it would change with a
-// neighbor's reservation, and crews ordered for a room that closes again are lost.
+// Whether what a home knows about its neighbors is complete, also that one of them has just become ours.
+/** @param {string} home */
+function surveyed(home) {
+  const rooms = roomsOf(home);
+  return Object.values(Game.map.describeExits(home) || {}).every((name) => rooms[name]?.seen && (rooms[name].taken || !owned(name)));
+}
+
+// Whether the CPU has room for a home's creeps behind its neighbors. In a crowded colony only where the neighbors of this
+// home and of every grown one offer little: with more of them the bucket fell to 2,910 (#222), and here it stayed full
+// (#238). The bucket is still full when the third room is claimed, so it can't tell. The answer is kept while the colony
+// is crowded: it would change with a neighbor's reservation, and crews ordered for a room that closes again are lost.
 /** @param {Room} room */
 function roomy(room) {
   const kept = Memory.homes?.[room.name];
@@ -877,12 +884,12 @@ function roomy(room) {
     return true;
   }
   if (kept?.roomy !== undefined) return kept.roomy;
-  const rooms = roomsOf(room.name);
-  // Until all neighbors have been seen, nobody knows.
-  if (!Object.values(Game.map.describeExits(room.name) || {}).every((name) => rooms[name]?.seen)) return false;
+  const grown = Object.keys(Game.rooms).filter((name) => owned(name) && Game.rooms[name].controller.level >= GROWN_LEVEL);
+  const homes = [room.name, ...grown];
+  if (!homes.every(surveyed)) return false;
   Memory.homes = Memory.homes || {};
   const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
-  home.roomy = poorNeighbors(room.name);
+  home.roomy = homes.every(poorNeighbors);
   return home.roomy;
 }
 

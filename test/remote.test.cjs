@@ -2377,9 +2377,13 @@ test('with three rooms at 20 CPU a young home waits for level 4, with more CPU i
   }
 });
 
-// Three rooms of ours at 20 CPU. HOME can mine EAST, NORTH as `over` describes it, and FAR behind EAST.
-function crowd(over, far = farRecord()) {
+// Three rooms of ours at 20 CPU. HOME can mine EAST, NORTH as `over` describes it, and FAR behind EAST. Beside the other
+// two lies one room each, with the sources given.
+function crowd(over, far = farRecord(), others = {}) {
   rings(far);
+  const exits = Game.map.describeExits;
+  Game.map.describeExits = (name) => ({ SECOND: { 1: 'BESIDE' }, THIRD: { 1: 'BESIDE' } })[name] || exits(name);
+  for (const name of ['SECOND', 'THIRD']) Memory.remote[name] = { BESIDE: north({ sources: others }) };
   rooms.NORTH = north(over);
   Game.cpu.limit = 20;
   for (const name of ['HOME', 'SECOND', 'THIRD']) Game.rooms[name] = { name, controller: { my: true, level: 4 }, find: () => [] };
@@ -2393,6 +2397,28 @@ test('with three rooms at 20 CPU a grown home mines behind its neighbors only wh
   assert.equal(nextAt().room, 'FAR');
   crowd({ sources: two });
   assert.equal(nextAt(), null);
+});
+
+test('in a crowded colony one grown home with more neighbor sources keeps the rooms behind closed for all', () => {
+  crowd({ sources: {} }, farRecord(), two);
+  assert.equal(remote.poorNeighbors('HOME'), true);
+  assert.equal(nextAt(), null);
+  // Young ones don't count: they have hardly any creeps yet.
+  crowd({ sources: {} }, farRecord(), two);
+  Game.rooms.SECOND.controller.level = Game.rooms.THIRD.controller.level = 3;
+  assert.equal(nextAt().room, 'FAR');
+});
+
+test('a crowded colony decides only when every record says which rooms are ours', () => {
+  // THIRD has just been claimed, and SECOND still has it as free with two sources.
+  crowd({ sources: {} });
+  const exits = Game.map.describeExits;
+  Game.map.describeExits = (name) => (name === 'SECOND' ? { 1: 'THIRD' } : exits(name));
+  Memory.remote.SECOND = { THIRD: north({ sources: two }) };
+  assert.equal(nextAt(), null);
+  assert.equal(Memory.homes?.HOME, undefined);
+  Memory.remote.SECOND.THIRD.taken = true;
+  assert.equal(nextAt().room, 'FAR');
 });
 
 test('a crowded colony keeps its answer when a neighbor is reserved or free again', () => {
@@ -2429,7 +2455,9 @@ test('in a crowded colony a young home with poor neighbors looks behind them fro
   // One free source in EAST and none in NORTH: alone it would wait for level 3.
   for (const [sources, early] of [[{}, true], [two, false]]) {
     crowd({ sources }, null);
+    Game.rooms.HOME.controller.level = 2;
     neighbor();
+    Memory.remote.SECOND = { BESIDE: north() };
     remote.run(at4(550, 2));
     assert.equal('FAR' in rooms, early, JSON.stringify(sources));
   }
