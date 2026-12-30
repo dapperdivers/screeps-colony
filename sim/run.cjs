@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
+// --deep, with --wide or --poor, adds a room to mine behind those (sim/map.cjs).
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
 // --reserved, with --poor, also has that player reserve the free neighbor.
 // --contest, with --poor, has it own that room too, and reserve the free one from that tick on whenever we don't hold it.
@@ -89,6 +90,11 @@ if (poor && (seed === null || wide || args.includes('--scenario'))) {
   console.error(seed === null ? '--poor needs --map: the default room has no neighbors' : `--poor cannot be combined with ${wide ? '--wide' : '--scenario'}`);
   process.exit(2);
 }
+const deep = args.includes('--deep');
+if (deep && !wide && !poor) {
+  console.error('--deep needs --wide or --poor');
+  process.exit(2);
+}
 const leftovers = args.includes('--leftovers');
 if (leftovers && (seed === null || poor || args.includes('--scenario'))) {
   console.error(seed === null ? '--leftovers needs --map: the default room has no neighbors' : `--leftovers cannot be combined with ${poor ? '--poor' : '--scenario'}`);
@@ -139,7 +145,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -201,7 +207,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left } = await startColony({ src, seed, prepare, wide, poor, reserved, lapse, contest, split, late, leftovers });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left } = await startColony({ src, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, late, leftovers });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -266,6 +272,7 @@ async function main() {
     const result = {
       ...(seed !== null && { seed }),
       ...(wide && { wide }),
+      ...(deep && { deep }),
       ...(poor && { poor }),
       ...(reserved && { reserved }),
       ...(lapse && { lapse }),

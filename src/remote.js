@@ -21,6 +21,7 @@ const MIN_LEVEL = 2; // controller level: before it, the first upgrades are wort
 const FAR_LEVEL = 4; // from here on the rooms behind the neighbors are mined too
 const POOR_FAR_LEVEL = 3; // and from here on where the neighbors have few sources to offer
 const NONE_FAR_LEVEL = 2; // and from here on where they have none: before level 3 there is nothing else to mine
+const YOUNG_FAR_LEVEL = 2; // and from here on in a young home beside a grown one of ours whose spawn has time
 const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
@@ -293,7 +294,24 @@ function farLevel(rooms, near) {
   return free < FEW_SOURCES ? POOR_FAR_LEVEL : FAR_LEVEL;
 }
 
-// Whether a room behind a neighbor is mined, `from` being what farLevel() gives. One with a known source stays so: a
+// The level from which a home mines them now. A young home beside a grown one of ours starts sooner, as that one pays for
+// it, but not while the grown one is short of time: then the CPU is short too (#236). Nor in a crowded colony, where the
+// bucket fell far with it (#222).
+/**
+ * @param {Room} room the home
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {string[]} near
+ */
+function farStart(room, rooms, near) {
+  const from = farLevel(rooms, near);
+  if (room.controller.level >= GROWN_LEVEL || from <= YOUNG_FAR_LEVEL || crowded()) return from;
+  const helped = Object.values(Game.rooms).some(
+    (r) => r.controller?.my && r.controller.level >= GROWN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0 && !shortOfTime(r),
+  );
+  return helped ? YOUNG_FAR_LEVEL : from;
+}
+
+// Whether a room behind a neighbor is mined, `from` being what farStart() gives. One with a known source stays so: a
 // reservation next door that lapses raises that level again, and would leave the room and its creeps behind.
 /**
  * @param {Room} room the home
@@ -352,7 +370,7 @@ function run(room) {
   const rooms = roomsOf(room.name);
   const near = Object.values(Game.map.describeExits(room.name) || {});
   for (const name of near) rooms[name] = rooms[name] || { scouts: 0 };
-  const listFrom = farLevel(rooms, near);
+  const listFrom = farStart(room, rooms, near);
   for (const via of near) {
     if (!rooms[via].seen) continue;
     for (const name of Object.values(Game.map.describeExits(via) || {})) {
@@ -369,7 +387,7 @@ function run(room) {
   if (lastSearch === Game.time || Game.time % 50 === 0) return;
   // The ways of the scouts come first: none is ordered without one.
   if (room.find(FIND_MY_SPAWNS).length > 0) {
-    const from = farLevel(rooms, near); // what was just looked at may have changed it
+    const from = farStart(room, rooms, near); // what was just looked at may have changed it
     for (const name in rooms) {
       if (!farOpen(room, from, rooms[name]) || !wantsWay(room.name, rooms, name)) continue;
       lastSearch = Game.time;
@@ -610,7 +628,7 @@ function useless(creep, record) {
 function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
-  const farFrom = farLevel(rooms, Object.values(Game.map.describeExits(room.name) || {}));
+  const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
   /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
   const sources = [];
   /** @type {string[]} */

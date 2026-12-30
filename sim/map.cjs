@@ -9,12 +9,12 @@ const SWAMP = 2;
 const HOME = 'W0N1';
 
 // Each side of the home room: the room behind it, the room behind that one, the side of both that faces home, and the
-// tile at position i. `far` is one room farther still: only a wide map has it.
+// tile at position i. `far` is one room farther still: only a wide or a deep map has it, and `last`, behind it, only a deep one.
 const SIDES = {
-  top: { room: 'W0N2', outer: 'W0N3', far: 'W0N4', opposite: 'bottom', tile: (i, depth) => [i, depth] },
-  right: { room: 'E0N1', outer: 'E1N1', far: 'E2N1', opposite: 'left', tile: (i, depth) => [SIZE - 1 - depth, i] },
-  bottom: { room: 'W0N0', outer: 'W0S0', far: 'W0S1', opposite: 'top', tile: (i, depth) => [i, SIZE - 1 - depth] },
-  left: { room: 'W1N1', outer: 'W2N1', far: 'W3N1', opposite: 'right', tile: (i, depth) => [depth, i] },
+  top: { room: 'W0N2', outer: 'W0N3', far: 'W0N4', last: 'W0N5', opposite: 'bottom', tile: (i, depth) => [i, depth] },
+  right: { room: 'E0N1', outer: 'E1N1', far: 'E2N1', last: 'E3N1', opposite: 'left', tile: (i, depth) => [SIZE - 1 - depth, i] },
+  bottom: { room: 'W0N0', outer: 'W0S0', far: 'W0S1', last: 'W0S2', opposite: 'top', tile: (i, depth) => [i, SIZE - 1 - depth] },
+  left: { room: 'W1N1', outer: 'W2N1', far: 'W3N1', last: 'W4N1', opposite: 'right', tile: (i, depth) => [depth, i] },
 };
 
 const between = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
@@ -175,8 +175,9 @@ function addOuterExit(rng, room, { side, from }) {
 // row by row: 0 plain, 1 wall, 2 swamp. The home room is W0N1. Behind each neighbor lies an empty room for the invaders.
 // With `wide` that room is like a neighbor, with a controller, one or two sources and a mineral, and the empty one lies
 // behind it. The home room and the neighbors are the same either way.
-function generateMap(seed, { wide = false, poor = false, reserved = false, lapse = false, contest = null, split = false } = {}) {
-  if (poor) return generatePoor(seed, { reserved, lapse, contest, split });
+// With `deep`, beside `wide` or `poor`, `far` has a controller, sources and a mineral too, and `last` behind it as well.
+function generateMap(seed, { wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false } = {}) {
+  if (poor) return generatePoor(seed, { deep, reserved, lapse, contest, split });
   const rng = random(seed);
   const sides = Object.keys(SIDES);
   for (let i = sides.length - 1; i > 0; i--) {
@@ -208,7 +209,12 @@ function generateMap(seed, { wide = false, poor = false, reserved = false, lapse
     const { room, outer, far } = SIDES[exit.side];
     const { exit: next, behind } = addOuterExit(outerRng, rooms[room], exit);
     rooms[outer] = wide ? mineable(wideRng, wideRng, next) : behind;
-    if (wide) rooms[far] = addOuterExit(wideRng, rooms[outer], next).behind;
+    if (!wide) continue;
+    const third = addOuterExit(wideRng, rooms[outer], next);
+    rooms[far] = third.behind;
+    if (!deep) continue;
+    rooms[far] = mineable(wideRng, wideRng, third.exit);
+    rooms[SIDES[exit.side].last] = mineable(wideRng, wideRng, addOuterExit(wideRng, rooms[far], third.exit).exit);
   }
   return { spawn: { x: spawn.x, y: spawn.y }, rooms };
 }
@@ -217,7 +223,7 @@ function generateMap(seed, { wide = false, poor = false, reserved = false, lapse
 // room to mine, as on a wide map. With `reserved` the rival reserves the free neighbor too, and the terrain is the same.
 // With `lapse` the rival owns that far room, and `lapse` in the result names the free neighbor, which it reserves for a
 // while during the run (sim/world.cjs). With `split` walls cut the free neighbor in two (splitRoom).
-function generatePoor(seed, { reserved = false, lapse = false, contest = null, split = false } = {}) {
+function generatePoor(seed, { deep = false, reserved = false, lapse = false, contest = null, split = false } = {}) {
   const rng = random(`${seed}/poor`);
   const mineralRng = random(`${seed}/poor/minerals`);
   const sides = Object.keys(SIDES);
@@ -249,7 +255,14 @@ function generatePoor(seed, { reserved = false, lapse = false, contest = null, s
   const outer = mineable(next, between(rng, 1, 2));
   rooms[SIDES[free.side].outer] = outer;
   if (lapse || contest) outer.objects.find((o) => o.type === 'controller').taken = true;
-  rooms[SIDES[free.side].far] = addOuterExit(rng, outer, next).behind;
+  const third = addOuterExit(rng, outer, next);
+  rooms[SIDES[free.side].far] = third.behind;
+  // After everything a map without it has: its random numbers shift nothing.
+  if (deep) {
+    const beyond = mineable(third.exit, 1);
+    rooms[SIDES[free.side].far] = beyond;
+    rooms[SIDES[free.side].last] = mineable(addOuterExit(rng, beyond, third.exit).exit, between(rng, 1, 2));
+  }
   // Last, and without random numbers: everything else is as without it.
   if (split) splitRoom(rooms[HOME], near, free);
   return { spawn: { x: spawn.x, y: spawn.y }, rooms, ...(lapse && { lapse: SIDES[free.side].room }), ...(contest && { contest: SIDES[free.side].room }) };

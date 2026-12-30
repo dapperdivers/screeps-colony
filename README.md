@@ -74,7 +74,8 @@ run has an `energyAt` entry for, map 1 is played like the others.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
 and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then map 1 `--wide` from
 level 4, with `"wide":true`, as many ticks as the others (20,000; until #201 it was 5,000 ticks and scored 167,438 on
-76d8e5e, so don't compare across that). Then come the maps from level 1, and seeds 1 and 2 with `--poor` from level 1,
+76d8e5e, so don't compare across that). Then poor map 2 `--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236).
+Then come the maps from level 1, and seeds 1 and 2 with `--poor` from level 1,
 with `"poor":true` in their `RESULT` lines and a `map <seed> poor` heading. Seed 1 plays again with `--reserved`, with
 `"reserved":true` too and a `map 1 poor reserved` heading. Map 1 `--poor` runs once more with `--contest 6700`, with
 `"contest":6700` and `"rivalFrom"` in its `RESULT` line. The last long one is map 1 `--poor --level 4 --gcl 2`, 8,000 ticks.
@@ -98,7 +99,7 @@ When all runs have ended, one line starting with `benchmark seconds` says how cl
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
 the time taken, and the headings of the runs that never started and of those that were stopped.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `rich`, `cores` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `cores` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
@@ -165,6 +166,11 @@ sources and a mineral, like the neighbors, and the empty room for the invaders l
 the neighbors are the same with and without it, and without it nothing changes. Invaders only come through an exit to a
 room that nobody owns or reserves. A room behind a neighbor always has one, but once the colony reserves that room,
 invaders can't come to the neighbor in front of it any more.
+
+`--deep`, with `--wide` or `--poor` (`run`, `compare` and `inspect`; `"deep": true` in `lab.json`), adds rooms one farther
+out: the empty room at the end of a row gets a controller, sources and a mineral, and so does one more behind it. A second
+room then has rooms behind its own neighbors to mine (#236). On a poor map only the free neighbor's row grows. Without it
+every map is the same, tile for tile.
 
 ### Another start of the same code
 
@@ -326,7 +332,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 

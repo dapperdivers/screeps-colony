@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]]
 // [--gcl 2-8] [--every n]. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const markets = require('./market.cjs');
@@ -335,6 +335,7 @@ async function main(args) {
   let seed = null;
   let level = null;
   let wide = false;
+  let deep = false;
   let poor = false;
   let reserved = false;
   let lapse = false;
@@ -352,6 +353,7 @@ async function main(args) {
       else if (args[i] === '--map' && args[i + 1] && !args[i + 1].startsWith('--')) seed = args[++i];
       else if (args[i] === '--level') level = parseLevel(args[++i]);
       else if (args[i] === '--wide') wide = true;
+      else if (args[i] === '--deep') deep = true;
       else if (args[i] === '--poor') poor = true;
       else if (args[i] === '--reserved') reserved = true;
       else if (args[i] === '--lapse') lapse = true;
@@ -385,6 +387,7 @@ async function main(args) {
     if (poor && seed === null) throw new Error('--poor needs --map: the default room has no neighbors');
     if (cores && seed === null) throw new Error('--cores needs --map: the default room has no neighbors');
     if (poor && wide) throw new Error('--poor cannot be combined with --wide');
+    if (deep && !wide && !poor) throw new Error('--deep needs --wide or --poor');
     if (reserved && !poor) throw new Error('--reserved needs --poor');
     if (split && !poor) throw new Error('--split needs --poor');
     if (lapse && !poor) throw new Error('--lapse needs --poor');
@@ -392,10 +395,10 @@ async function main(args) {
     if (contest && seed === null) throw new Error('--contest needs --map: the default room has no neighbors');
     if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--every n]`);
     return 2;
   }
-  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, poor, reserved, lapse, contest, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, bot, errors, rooms } = await startColony({ src: path.join(__dirname, '..', 'src'), seed, wide, deep, poor, reserved, lapse, contest, split, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (stock) await wantStock(server, bot, ROOM, stock);
     if (market) await markets.wantMarket(server, bot, ROOM, level);

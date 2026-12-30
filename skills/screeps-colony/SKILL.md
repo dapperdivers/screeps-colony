@@ -317,6 +317,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   grown colony has reserved its rooms before it claims a second one. Only while home had a source short of creeps for 300
   ticks still lost 2.9% without wide maps. 60 tiles did the same as 25. Counting the other home's crew gave +1.8% on wide
   maps instead of +2.4% (one start).
+- A young home beside a grown one with time mines behind its neighbors from level 2 (#236): +10.1% on `--deep --poor`,
+  level 5, `"gcl": 2`, starts 0, 3 and 7. Did not ship: level 3 where the grown one is short of time (+0.8% deep wide, map 3's
+  lowest bucket 8,040 to 7,097); the grown spawn building the young home's far haulers (+0.4% over the rule, within the
+  error); the rule while `crowded()` (`"gcl": 3`, 40,000 ticks: map 3's bucket 6,630 to 2,603).
 - The young room's idle spawn builds remote haulers for a home whose spawns are all busy (#174), at a bucket of 10,000.
   With more than one room, a source with a hauler gets no second one for 1 or 2 missing `CARRY`. Level 4, `gcl` 2,
   starts 0, 3 and 7: wide +2.5% (error 0.38%, lowest bucket 5,942), not wide +1.4% (0.34%). At 9,900 the bucket fell to

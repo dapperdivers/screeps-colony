@@ -241,8 +241,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn, undefined, undefined, out), 1);
-  // The long run comes first, then the runs with GCL, the wide map 1, then the maps, two poor ones, one reserved, the contest, poor map 1 with GCL, two wide maps, the wide map 1 from level 7, the market, two levels on map 1, the stock, the cores, the raids and level 8.
-  assert.deepEqual(started, ['1', '1', '20261228', '1', 'bad', 'good', '1', '2', '1', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', 'bad', 'good', '1']);
+  // The long run comes first, then the runs with GCL, the wide map 1, the deep poor map 2, then the maps, two poor ones, one reserved, the contest, poor map 1 with GCL, two wide maps, the wide map 1 from level 7, the market, two levels on map 1, the stock, the cores, the raids and level 8.
+  assert.deepEqual(started, ['1', '1', '20261228', '1', '2', 'bad', 'good', '1', '2', '1', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', 'bad', 'good', '1']);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -359,6 +359,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['20000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
     ['20000', '--map', '20261228', '--level', '4', '--gcl', '2'],
     ['20000', '--map', '1', '--level', '4', '--wide'],
+    ['20000', '--map', '2', '--level', '5', '--poor', '--deep', '--gcl', '2'],
     // Map 1 from level 1 is read off the long line.
     ['20000', '--map', '2'],
     // The poor and wide maps are fixed seeds, whatever maps the other runs got.
@@ -416,8 +417,8 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.equal(sims.length, 3);
   assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
   const results = resultsOf(out);
-  // 21 runs and the line read off the long one.
-  assert.equal(results.length, 22);
+  // 22 runs and the line read off the long one.
+  assert.equal(results.length, 23);
   assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
   assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
@@ -511,6 +512,7 @@ test('the rich map is marked in its RESULT line, also when it crashes, and today
     assert.ok(printed.includes(`map 20261228\nRESULT {"seed":"20261228",${rest}}\n`));
     // One rich line, the one from level 4 with GCL.
     assert.equal(printed.match(/"rich":true/g).length, 1);
+    assert.ok(printed.includes('map 2 level 5 poor deep gcl 2\nRESULT {'));
     assert.ok(printed.includes('map 20261228 level 4 rich gcl 2\nRESULT {'));
   }
 });
@@ -545,9 +547,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
-  assert.equal(finished, 23);
+  assert.equal(finished, 24);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?)?\n/g).length, 24); // one more: map 1, read off the long line
+  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| level \d poor deep gcl \d| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?)?\n/g).length, 25); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
@@ -580,7 +582,7 @@ test('the summary line comes once, last, and names the runs never started and th
   // The line read off the long run adds nothing; the two stopped runs add the moment they ran.
   assert.ok(sum >= 1000 && sum <= 1002, sum);
   assert.equal(stopped, 'map 1 long, map 20261228 level 4 rich gcl 2');
-  assert.ok(never.startsWith('map 1 level 4 wide, map 1 poor, ') && never.endsWith(', map 1 raid, map 1 level 8 market'), never);
+  assert.ok(never.startsWith('map 1 level 4 wide, map 2 level 5 poor deep gcl 2, map 1 poor, ') && never.endsWith(', map 1 raid, map 1 level 8 market'), never);
   // Still one RESULT line per planned run, and the one read off the long run.
   assert.equal(never.split(', ').length + 3 + 1, resultsOf(out).length);
 });
@@ -735,4 +737,25 @@ test('maps without split are the same as before it, tile for tile', () => {
   }
   // Taken from main at 8d5b00b.
   assert.equal(createHash('sha256').update(JSON.stringify(all)).digest('hex'), '386c3e76617a7c472558c5755f7e19a8c20b2c1ecaa0d3d6a615987f920aa7ac');
+});
+
+test('a deep map adds rooms to mine behind the far one, and nothing moves without the flag', () => {
+  const sources = (room) => room.objects.filter((o) => o.type === 'source').length;
+  for (const seed of ['1', '2', '3']) {
+    const plain = generateMap(seed, { poor: true });
+    const deep = generateMap(seed, { poor: true, deep: true });
+    const added = Object.keys(deep.rooms).filter((name) => !plain.rooms[name]);
+    assert.equal(added.length, 1); // `last`
+    const changed = Object.keys(plain.rooms).filter((name) => JSON.stringify(plain.rooms[name]) !== JSON.stringify(deep.rooms[name]));
+    assert.equal(changed.length, 1); // `far`, empty without the flag
+    assert.equal(plain.rooms[changed[0]].objects.length, 0);
+    assert.equal(sources(deep.rooms[changed[0]]), 1);
+    assert.ok([1, 2].includes(sources(deep.rooms[added[0]])));
+    assert.ok(deep.rooms[added[0]].objects.some((o) => o.type === 'controller'));
+
+    const wide = generateMap(seed, { wide: true });
+    const further = generateMap(seed, { wide: true, deep: true });
+    assert.ok(Object.keys(further.rooms).length > Object.keys(wide.rooms).length);
+    for (const name of Object.keys(further.rooms).filter((n) => !wide.rooms[n])) assert.ok(sources(further.rooms[name]) >= 1);
+  }
 });
