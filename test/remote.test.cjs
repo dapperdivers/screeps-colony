@@ -91,6 +91,52 @@ test('home creeps come first, and a remote one is ordered only when home wants n
   ]);
 });
 
+test('a reservation about to run out goes before an upgrader or builder of the home, not before its miners and haulers', () => {
+  const ordered = (reserved, colony) => {
+    world(claimable({ reserved }));
+    staff(25, 5);
+    const orders = [];
+    const spawn = { spawnCreep: (parts, name, opts) => (orders.push(opts.memory.role), 0) };
+    const room = { ...home(800), find: (what) => (what === 'spawns' ? [spawn] : []) };
+    const original = survey.survey;
+    survey.survey = () => ({
+      sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4 }],
+      harvesters: 0, builders: 0, upgraders: 0, upgraderWork: 0, places: 6, level: 2, energy: 800, pile: 0, hasSites: false, towerSite: false, ...colony,
+    });
+    try {
+      spawning.run(room);
+    } finally {
+      survey.survey = original;
+    }
+    return orders;
+  };
+  assert.deepEqual(ordered(1176), ['reserver']);
+  assert.deepEqual(ordered(1177), ['upgrader']);
+  assert.deepEqual(ordered(1176, { sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 3 }] }), ['hauler']);
+});
+
+test('a hauler that has unloaded goes to the source where most energy waits, and past a closed room', () => {
+  const near = { ...plan(), distance: 20 };
+  const far = { ...plan(), distance: 60, path: [['HOME', '4610471048104910'], ['WEST', '0010']] };
+  const setOut = (piles, over = {}, ticksToLive = 1000) => {
+    world({ seen: 990, scouts: 0, taken: false, sources: { s: near }, ...over });
+    rooms.WEST = { seen: 990, scouts: 0, taken: false, sources: { west: far } };
+    const miner = { memory: { role: 'remoteMiner' }, body: body(['work', 3]), store: { energy: 0 } };
+    Game.getObjectById = (id) => ({ pos: { findInRange: (what) => (what === 'creeps' ? [miner] : [{ amount: piles[id] }]) } });
+    const creep = {
+      name: 'me', memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', at: 3 }, body: body(['carry', 8], ['move', 8]),
+      pos: new Pos(47, 10, 'HOME'), fatigue: 0, ticksToLive, move: () => 0, moveTo: () => 0,
+    };
+    remote.setOut(creep);
+    return creep.memory;
+  };
+  assert.equal(setOut({ s: 400, west: 400 }).source, 's');
+  const moved = setOut({ s: 0, west: 400 });
+  assert.deepEqual([moved.source, moved.room, moved.at, moved.working], ['west', 'WEST', undefined, false]);
+  assert.equal(setOut({ s: 400, west: 400 }, { hostile: 1000 }).source, 'west');
+  assert.equal(setOut({ s: 0, west: 400 }, {}, 130).source, 's'); // too old for the far one
+});
+
 test('remote income lets more upgraders work', () => {
   const colony = {
     sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4 }],
