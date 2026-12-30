@@ -133,3 +133,8 @@ test("one SHOOTER goes against a player's shooter of 1000/30/24, not against an 
   assert.equal(against({ shooter: strong }, 800), null);
   for (const damage of [32, 60]) assert.equal(against({ shooter: { ...strong, damage, player: true } }, 800), null);
 });
+
+test('six pairs are not ordered at about 0.7 of the margin', () => {
+  // 12 parts last 6.3 ticks against 190 damage, and need 9.0 to kill 1,400 hits that heal 24.
+  assert.equal(against({ melee: melee(1400, 190, 24) }, 800), null);
+});
