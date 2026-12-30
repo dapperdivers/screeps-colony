@@ -12,6 +12,7 @@ const mineral = require('role.mineral');
 const harvester = require('role.harvester');
 const delivery = require('delivery');
 const carrier = require('role.carrier');
+const totals = require('totals');
 
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
@@ -52,6 +53,7 @@ function run(room) {
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
   if (result === OK && !away && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
   if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);
+  if (result === OK) totals.spawned(next.body);
 }
 
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be

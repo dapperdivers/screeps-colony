@@ -1,6 +1,26 @@
 const situation = require('situation');
 
 // The numbers the simulator and the analyst knight read. Keep the shape stable.
+//
+// Memory.stats:
+//   tick        Game.time of this row
+//   cpu         CPU used in this tick
+//   bucket      CPU in the bucket
+//   creeps      number of our creeps
+//   rooms       per room we own: rcl (level), progress (controller points), energy and capacity (energy in and room in
+//               spawn and extensions), hostiles (creeps), posture and why (names), and, every COUNT_EVERY ticks and with
+//               the rooms around it, ground (energy in piles), decay (energy per tick) and stored (energy)
+//   totals      running totals, kept by totals.js. They only grow, so subtract two readings; if `since` changed, don't.
+//     since        Game.time they began
+//     lost         creeps gone before their time ran out, without those we removed ourselves
+//     spawnEnergy  energy of the bodies ordered (renewing is not counted)
+//     errors       errors caught by guard()
+//     harvested    energy our creeps took from sources: home (rooms we own) and remote (all others), a tick late
+//     cpu          from (first tick of the window of 1,000), max (CPU, the highest tick in it so far) and last (the same
+//                  of the window before; null when there is none)
+//     rooms        per room we own: since (Game.time its row began), hostileTicks (ticks with a hostile creep in it),
+//                  hostileAt (Game.time of the last one; null before the first) and spawnBusy (spawn ticks: with two
+//                  spawns busy it grows by 2 in a tick)
 
 // The energy counts are the slow part, so they are taken every COUNT_EVERY ticks and
 // copied from the last row in between.
@@ -61,7 +81,8 @@ function energyAround(home) {
 
 function run() {
   const rooms = {};
-  const previous = (Memory.stats && Memory.stats.rooms) || {};
+  const before = Memory.stats;
+  const previous = (before && before.rooms) || {};
   for (const name in Game.rooms) {
     const room = Game.rooms[name];
     if (!room.controller || !room.controller.my) continue;
@@ -91,6 +112,8 @@ function run() {
     creeps: Object.keys(Game.creeps).length,
     rooms,
   };
+  // totals.js counts in place; this only carries it over.
+  if (before && before.totals) Memory.stats.totals = before.totals;
 }
 
 module.exports = { run };

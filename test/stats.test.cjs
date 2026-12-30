@@ -9,8 +9,10 @@ require('node:module').Module._initPaths();
 Object.assign(globalThis, {
   FIND_DROPPED_RESOURCES: 'dropped', FIND_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles',
   RESOURCE_ENERGY: 'energy', STRUCTURE_CONTAINER: 'container', STRUCTURE_STORAGE: 'storage',
+  FIND_MY_SPAWNS: 'spawns', EVENT_HARVEST: 5, OK: 0, BODYPART_COST: { work: 100, carry: 50, move: 50 },
 });
 const stats = require('stats');
+const totals = require('totals');
 
 // A room with its piles, structures and hostiles. `find` honours the filter option.
 // `owner` and `reservation` are usernames; a room of ours is owned by "me".
@@ -151,4 +153,166 @@ test('lists only the rooms the colony owns now, not an old one from the last sta
   const home = room('W1N1', { my: true });
   const out = tick({ rooms: { W1N1: home }, previous: { time: 999, rooms: { W9N9: { rcl: 4, ground: 1, decay: 1, stored: 1 } } } });
   assert.deepEqual(Object.keys(out.rooms), ['W1N1']);
+});
+
+// Running totals (totals.js).
+
+// A room for the totals: hostiles, spawns (true is busy) and the last tick's harvest events.
+function field(name, { my = true, hostiles = 0, spawns = [], events = [] } = {}) {
+  const base = room(name, { my, hostiles });
+  return {
+    ...base,
+    find: (type, opts) => (type === FIND_MY_SPAWNS ? spawns.map((busy) => ({ spawning: busy ? {} : null })) : base.find(type, opts)),
+    getEventLog: () => events,
+  };
+}
+const creep = (name, ticksToLive, more = {}) => ({ name, id: name, my: true, ticksToLive, memory: {}, suicide: () => OK, ...more });
+const harvest = (objectId, targetId, amount) => ({ event: EVENT_HARVEST, objectId, data: { targetId, amount } });
+
+// One tick as main.js runs it. `creeps` live at its start; `act` is what happens during the tick.
+function play(time, { rooms = {}, creeps = [], objects = {}, used = 1, act } = {}) {
+  globalThis.Game = {
+    time,
+    rooms,
+    creeps: Object.fromEntries(creeps.map((c) => [c.name, c])),
+    getObjectById: (id) => objects[id] || creeps.find((c) => c.id === id) || null,
+    cpu: { getUsed: () => used, bucket: 9000 },
+    map: { describeExits: () => ({}) },
+  };
+  totals.begin();
+  for (const name in Memory.creeps) if (!Game.creeps[name]) delete Memory.creeps[name];
+  for (const c of creeps) Memory.creeps[c.name] = {};
+  if (act) act();
+  totals.end();
+  stats.run();
+  return Memory.stats.totals;
+}
+const fresh = (memory = {}) => {
+  globalThis.Memory = { creeps: {}, ...memory };
+};
+
+test('totals grow over ticks and survive the replacement of Memory.stats', () => {
+  fresh();
+  const rooms = {
+    W1N1: field('W1N1', { hostiles: 2, spawns: [true, true, false], events: [harvest('a', 'source', 4), harvest('stranger', 'source', 8), harvest('a', 'mineral', 1)] }),
+    W2N1: field('W2N1', { my: false, events: [harvest('a', 'source', 6)] }),
+  };
+  const objects = { source: { energyCapacity: 3000 }, mineral: {}, stranger: { my: false } };
+  const run = (time) => play(time, { rooms, creeps: [creep('a', 100)], objects, act: () => totals.spawned(['work', 'carry', 'move']) });
+  run(1000);
+  const first = Memory.stats;
+  const out = run(1001);
+  assert.notEqual(Memory.stats, first, 'stats.run() replaced it');
+  assert.equal(out.since, 1000);
+  assert.deepEqual(out.harvested, { home: 8, remote: 12 });
+  assert.equal(out.spawnEnergy, 400);
+  assert.deepEqual(out.rooms, { W1N1: { since: 1000, hostileTicks: 2, hostileAt: 1001, spawnBusy: 4 } });
+  assert.equal(Memory.stats.tick, 1001);
+  assert.equal(Memory.stats.rooms.W1N1.hostiles, 2);
+});
+
+test('missing, old-format and damaged totals start again without an error', () => {
+  const old = { tick: 999, cpu: 3, bucket: 100, creeps: 4, rooms: {} };
+  const whole = () => ({ since: 1, lost: 5, spawnEnergy: 0, errors: 0, harvested: { home: 0, remote: 0 }, cpu: { from: 0, max: 0, last: null }, rooms: {} });
+  const damaged = [undefined, 'x', old, { totals: 7 }, { totals: { ...whole(), lost: null } }, { totals: { ...whole(), harvested: {} } }, { totals: { ...whole(), cpu: null } }, { totals: { ...whole(), rooms: null } }];
+  for (const before of damaged) {
+    fresh({ stats: before });
+    const out = play(2000, { rooms: { W1N1: field('W1N1') } });
+    assert.equal(out.since, 2000);
+    assert.equal(out.lost, 0);
+  }
+  // Only a bad room row: that row starts again, the rest stays.
+  fresh({ stats: { totals: { ...whole(), rooms: { W1N1: { since: 1, hostileTicks: 'many' } } } } });
+  const out = play(2000, { rooms: { W1N1: field('W1N1') } });
+  assert.equal(out.lost, 5);
+  assert.deepEqual(out.rooms.W1N1, { since: 2000, hostileTicks: 0, hostileAt: null, spawnBusy: 0 });
+});
+
+test('a lost room loses its row, and one claimed again starts again, so the size stays bounded', () => {
+  fresh();
+  const both = { W1N1: field('W1N1'), W2N2: field('W2N2', { hostiles: 1 }) };
+  play(1000, { rooms: both });
+  assert.deepEqual(Object.keys(play(1001, { rooms: { W1N1: both.W1N1, W2N2: field('W2N2', { my: false }) } }).rooms), ['W1N1']);
+  const out = play(1002, { rooms: both });
+  assert.deepEqual(out.rooms.W2N2, { since: 1002, hostileTicks: 1, hostileAt: 1002, spawnBusy: 0 });
+  assert.equal(out.rooms.W1N1.since, 1000);
+});
+
+test('a killed creep is lost once; one that died of old age, or that we removed, is not', () => {
+  fresh();
+  const spawn = { recycleCreep: () => OK };
+  const out = [
+    play(1000, {
+      creeps: [creep('old', 1), creep('killed', 2), creep('quit', 500), creep('recycled', 500), creep('hatching', undefined), creep('ordered', undefined, { id: undefined })],
+      act: () => {
+        totals.suicide(Game.creeps.quit);
+        totals.recycle(spawn, Game.creeps.recycled);
+      },
+    }),
+    play(1001),
+    play(1002),
+  ];
+  // `killed` and `hatching`, once each.
+  assert.equal(out[2].lost, 2);
+});
+
+test('a suicide or recycling that did not happen leaves the creep on record', () => {
+  fresh();
+  play(1000, {
+    creeps: [creep('a', 500, { suicide: () => -4 })],
+    act: () => totals.suicide(Game.creeps.a),
+  });
+  assert.equal(play(1001).lost, 1);
+});
+
+test('the CPU peak is kept for the running window and the one before', () => {
+  fresh();
+  const at = (time, used) => ({ ...play(time, { used }).cpu });
+  assert.deepEqual(at(1500, 7), { from: 1000, max: 7, last: null });
+  assert.deepEqual(at(1999, 3), { from: 1000, max: 7, last: null });
+  assert.deepEqual(at(2000, 2), { from: 2000, max: 2, last: 7 });
+  // A whole window without a tick: no old peak.
+  assert.deepEqual(at(4000, 5), { from: 4000, max: 5, last: null });
+});
+
+test('errors are counted, and counting one never throws', () => {
+  fresh();
+  play(1000);
+  totals.error();
+  assert.equal(play(1001).errors, 1);
+  for (const stats of [undefined, null, { totals: 'x' }]) {
+    globalThis.Memory = { stats };
+    totals.error();
+  }
+});
+
+test('a failure in main.js while counting stops neither the colony nor the numbers', () => {
+  require('./fakes.cjs'); // the constants that the colony's modules read when they load
+  fresh();
+  const log = console.log;
+  const lines = [];
+  console.log = (line) => lines.push(line);
+  try {
+    globalThis.Game = { time: 1, rooms: {}, creeps: {}, cpu: { getUsed: () => 1, bucket: 1 } };
+    const begin = totals.begin;
+    totals.begin = () => {
+      throw new Error('broken');
+    };
+    try {
+      require('main').loop();
+    } finally {
+      totals.begin = begin;
+    }
+  } finally {
+    console.log = log;
+  }
+  assert.equal(Memory.stats.tick, 1);
+  assert.match(lines.join('\n'), /ERROR totals/);
+});
+
+test('only totals.js removes creeps itself, so that none of ours counts as lost', () => {
+  const fs = require('node:fs');
+  const src = path.join(__dirname, '..', 'src');
+  const direct = fs.readdirSync(src).filter((f) => f !== 'totals.js' && /(?<!totals)\.(suicide|recycleCreep)\(/.test(fs.readFileSync(path.join(src, f), 'utf8')));
+  assert.deepEqual(direct, []);
 });

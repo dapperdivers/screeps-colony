@@ -11,8 +11,11 @@ const situation = require('situation');
 const market = require('market');
 const forget = require('forget');
 const stay = require('stay');
+const totals = require('totals');
 
 module.exports.loop = function () {
+  // Before the memory of the dead is deleted: it counts the creeps we lost.
+  guard('totals', () => totals.begin());
   for (const name in Memory.creeps) {
     if (!Game.creeps[name]) delete Memory.creeps[name];
   }
@@ -34,6 +37,7 @@ module.exports.loop = function () {
   for (const name in Game.creeps) {
     guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
+  guard('totals', () => totals.end());
   guard('stats', () => stats.run());
 };
 
@@ -43,5 +47,6 @@ function guard(label, fn) {
     fn();
   } catch (err) {
     console.log(`ERROR ${label}: ${err.stack || err}`);
+    totals.error();
   }
 }

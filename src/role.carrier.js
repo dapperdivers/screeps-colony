@@ -4,6 +4,7 @@ const economy = require('economy');
 const remote = require('remote');
 const { choose, take } = require('energy');
 const { stock } = require('delivery');
+const totals = require('totals');
 
 const FULL_LEVEL = 8;
 const SURPLUS = 3000; // energy waiting at home's controller from which one more is ordered
@@ -68,7 +69,7 @@ function load(creep, way) {
   const { memory, room, store } = creep;
   const held = store[RESOURCE_ENERGY];
   if (creep.ticksToLive <= way + LAST_TRIP) {
-    if (held === 0) creep.suicide();
+    if (held === 0) totals.suicide(creep);
     else memory.working = true;
     return;
   }
@@ -89,7 +90,7 @@ function load(creep, way) {
 function retire(creep) {
   const { memory, room, store } = creep;
   const back = remote.owned(memory.home) ? memory.home : null;
-  if (store[RESOURCE_ENERGY] === 0 || !back) return void creep.suicide();
+  if (store[RESOURCE_ENERGY] === 0 || !back) return void totals.suicide(creep);
   if (room.name === back && !remote.nearExit(creep.pos)) return stock(creep);
   if (recordsOf(back)[memory.room]?.controller?.path) remote.travel(creep, -1);
   else creep.moveTo(new RoomPosition(25, 25, back), { range: 20, reusePath: 20 });
