@@ -299,12 +299,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   The numbers of #219 were measured with both claims open at once, over 20,000 ticks: three rooms 959,103 with a lowest bucket
   of **0** / 2,219 / 9,998, two rooms 896,897. Holding back crews and claims by the bucket's trend or above 50 to 65 creeps
   never saved map 1 then (739 to 2,117). The bucket is full when the third room is claimed, so it can't show what is coming.
-- A young home below 650 that has the shorter route to a neighbor is its only keeper and can't pay for a reserver, so
-  nobody reserves it (#233, seen live; not fixed in `src/`, as no fix paid). The grown home reserving it until then
-  (`keeps()` falling back among the homes with 650): wide maps 3 to 6 and 20261228, `gcl` 2, starts 0, 3 and 7, +0.3%
-  (error 0.57%, not clear; map 6 -1.0%), ticks reserved up. The grown home mining it too until then: -1.1%. The young
-  home also using the reserved rate with small miners: -0.6% on wide maps 1 to 3 (one start), lowest bucket 4,404.
-  The rule does not change wide maps 1 and 2 or the normal maps 1 to 3.
+- A young home below 650 can't pay for a reserver, so a room it takes from the grown one loses its reservation (#233,
+  seen live). Wide maps 3 to 6 and 20261228, `gcl` 2, starts 0, 3 and 7: a room that is reserved **now** stays with a
+  home that has 650 (the narrow rule, in `minerOf()`) +1.1% (error 0.40%, clear), lowest bucket 7,058 as `main`. That
+  with `keeps()` also falling back among the homes with 650: +0.8% (clear); that fallback alone: +0.3% (not clear). The
+  broad rule, a home below 650 is never given a room that one with 650 can mine: -1.1% (clear), though one start had it
+  at +2.0%. Open: a lapsed reservation still goes to the young home, and stays so until 650 where its route is shorter.
 - With two rooms home's spawn can be the limit while the young room's is idle (#172, level 4, `"gcl": 2`). So a home below level 4
   gets a room both can mine when its route is less than 25 tiles longer (`YOUNG_LEAD`), but only from a home that mines
   another room behind its neighbors (`minesBehind`), and then keeps it until level 4 or until it stops growing. The gain

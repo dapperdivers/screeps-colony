@@ -498,33 +498,52 @@ test('a room given to a young home is defended and reserved by the other one unt
   assert.deepEqual(fighting({ level: 3, capacity: 800 }), ['NEXT']);
 });
 
-test('a rival does not make two homes build a reserve in the room one of them gave to the other', () => {
-  const reservers = (over) => {
+test('a rival does not make two homes build a reserve in a room that is reserved', () => {
+  const reservers = (miner, over) => {
     staffedBy(50, 60, over);
-    creeps.miner = { memory: { role: 'remoteMiner', home: 'NEXT', room: 'FAR', source: 's' }, body: Array(5).fill({ type: 'work' }), ticksToLive: 1400, room: { name: 'NEXT' }, getActiveBodyparts: () => 5 };
-    creeps.hauler = { memory: { role: 'remoteHauler', home: 'NEXT', room: 'FAR', source: 's' }, body: Array(20).fill({ type: 'carry' }), ticksToLive: 1400, room: { name: 'NEXT' }, getActiveBodyparts: () => 20 };
+    creeps.miner = { memory: { role: 'remoteMiner', home: miner, room: 'FAR', source: 's' }, body: Array(5).fill({ type: 'work' }), ticksToLive: 1400, room: { name: miner }, getActiveBodyparts: () => 5 };
+    creeps.hauler = { memory: { role: 'remoteHauler', home: miner, room: 'FAR', source: 's' }, body: Array(20).fill({ type: 'carry' }), ticksToLive: 1400, room: { name: miner }, getActiveBodyparts: () => 20 };
     for (const home of ['HOME', 'NEXT']) Object.assign(Memory.remote[home].FAR, { reserved: Game.time + 1000, rival: 900 });
     return ['HOME', 'NEXT'].filter((name) => {
       const next = remote.nextCreep(remote.survey(Game.rooms[name]), Game.rooms[name].energyCapacityAvailable);
       return next?.role === 'reserver' && next.room === 'FAR';
     });
   };
-  // HOME holds it for NEXT until that one can afford a reserver.
-  assert.deepEqual(reservers({ capacity: 550 }), ['HOME']);
-  assert.deepEqual(reservers({ level: 3, capacity: 650 }), ['NEXT']);
+  // HOME mines and holds it until NEXT can afford a reserver.
+  assert.deepEqual(reservers('HOME', { capacity: 550 }), ['HOME']);
+  assert.deepEqual(reservers('NEXT', { level: 3, capacity: 650 }), ['NEXT']);
 });
 
-test('home starts and renews the reservation of a room it gave away', () => {
+test('home starts the reservation of a room it gave away, and keeps the room while it is reserved', () => {
   assert.deepEqual(staffedBy(50, 60), ['NEXT']);
   delete rooms.BACK; // given stays given: HOME has nothing else to order for here
   const wants = () => remote.nextCreep(remote.survey(Game.rooms.HOME), 800);
   assert.deepEqual([wants()?.role, wants()?.room], ['reserver', 'FAR']);
+  add('reserver', { body: [{ type: 'claim' }], ticksToLive: 600, room: { name: 'HOME' } }, { home: 'HOME', room: 'FAR' });
+  assert.equal(wants(), null);
+  creeps = Game.creeps = {};
   rooms.FAR.reserved = 4000;
+  assert.deepEqual(staffing(), ['HOME']);
+  assert.deepEqual([wants()?.role, wants()?.room], ['remoteMiner', 'FAR']);
+  add('remoteMiner', { body: Array(5).fill({ type: 'work' }), room: { name: 'HOME' }, getActiveBodyparts: () => 5 }, { home: 'HOME', room: 'FAR', source: 's' });
+  add('remoteHauler', { body: Array(20).fill({ type: 'carry' }), room: { name: 'HOME' }, getActiveBodyparts: () => 20 }, { home: 'HOME', room: 'FAR', source: 's' });
   assert.equal(wants(), null);
   rooms.FAR.reserved = 1100;
   assert.equal(wants()?.role, 'reserver');
-  add('reserver', { body: [{ type: 'claim' }], ticksToLive: 600, room: { name: 'HOME' } }, { home: 'HOME', room: 'FAR' });
-  assert.equal(wants(), null);
+  rooms.FAR.reserved = 900; // lapsed: the young home's again
+  assert.deepEqual(staffing(), ['NEXT']);
+});
+
+test('a reserved room stays with the grown home until the young one can afford a reserver', () => {
+  const both = ['HOME', 'NEXT'];
+  for (const [mine, theirs] of [[50, 60], [60, 50]]) {
+    for (const [capacity, level, home] of [[300, 2, 'HOME'], [550, 2, 'HOME'], [650, 3, 'NEXT'], [800, 3, 'NEXT']]) {
+      staffedBy(mine, theirs, { capacity, level });
+      for (const name of both) Memory.remote[name].FAR.reserved = Game.time + 1000;
+      const keepers = both.filter((name) => remote.survey(Game.rooms[name]).reservations.some((r) => r.room === 'FAR'));
+      assert.deepEqual([staffing(), keepers], [[home], [home]], `routes ${mine} and ${theirs}, capacity ${capacity}`);
+    }
+  }
 });
 
 test('a room of the other home is still scouted after hostiles, since the way to others may cross it', () => {
