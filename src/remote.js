@@ -169,7 +169,7 @@ function reach(record) {
 // doesn't know its way yet, or can't mine abroad, takes nothing. Where a grown home could mine it too, the routes of a
 // young one that grows count as `lead` tiles shorter: its spawn is idle. Only while the grown one has rooms behind its
 // neighbors to mine instead, or its own spawn would stand idle. A room once given stays until the young home is grown or
-// stops growing.
+// stops growing. A room that is reserved stays with a home that can pay for a reserver, until the other can too (#233).
 /**
  * @param {string} home the one that asks, which counts even if it can't mine now
  * @param {string} name
@@ -183,6 +183,12 @@ function minerOf(home, name, lead) {
     return other === home || (owned(other) && open(Game.rooms[other]) && Game.rooms[other].find(FIND_MY_SPAWNS).length > 0);
   });
   if (homes.length < 2) return homes[0];
+  // A room we hold stays with a home that can go on reserving it.
+  const able = homes.filter((other) => Game.rooms[other]?.energyCapacityAvailable >= RESERVE_CAPACITY);
+  if (able.length > 0 && able.length < homes.length && homes.some((other) => Memory.remote[other][name].reserved > Game.time)) {
+    homes.splice(0, homes.length, ...able);
+    if (homes.length < 2) return homes[0];
+  }
   const grown = (other) => Game.rooms[other].controller.level >= GROWN_LEVEL;
   const led = lead > 0 && homes.some(grown);
   const leads = (other) => {
