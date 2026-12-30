@@ -2602,6 +2602,16 @@ test('a raider that only a bigger fighter beats brings more extensions after 300
   delete Memory.homes;
 });
 
+test('the melee raiders of the Hivemind duels bring twenty extensions, but not the one that 1,300 does not beat', () => {
+  for (const [melee, extensions] of [[{ hits: 1000, damage: 170, heal: 12 }, 20], [{ hits: 1200, damage: 200, heal: 12 }, 20], [{ hits: 1400, damage: 150, heal: 24 }, 20], [{ hits: 2000, damage: 330, heal: 24 }, 0]]) {
+    delete Memory.homes;
+    raided();
+    rooms.EAST.threat = { id: 'e', hurt: true, melee };
+    assert.equal(armed(300), extensions, `${melee.hits} hits`);
+  }
+  delete Memory.homes;
+});
+
 test('no more extensions for a taken room, a raider that hurt nobody, one that a fighter of today beats, or one too strong', () => {
   const none = (what, over = {}, enemy = [2, 2]) => {
     delete Memory.homes;
