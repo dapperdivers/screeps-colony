@@ -113,7 +113,7 @@ function buildUnderneath(creep, site) {
 function first(s, supplied, capacity, budget) {
   if (s.miners > 0) return null;
   const energy = supplied ? capacity : Math.max(200, budget); // the first one can be small too
-  return { role: 'miner', source: s.id, body: minerBody(energy) };
+  return { role: 'miner', source: s.id, body: minerBody(energy, undefined, s.minerWork) };
 }
 
 /**
@@ -123,19 +123,20 @@ function first(s, supplied, capacity, budget) {
  */
 function more(s, capacity) {
   if (!(s.missingWork > 0 && s.miners < s.maxMiners)) return null;
-  return { role: 'miner', source: s.id, body: minerBody(capacity, s.missingWork) };
+  return { role: 'miner', source: s.id, body: minerBody(capacity, s.missingWork, s.minerWork) };
 }
 
 // A miner that empties the source alone as soon as one fits: every miner's pile decays by itself, so one beats
 // three. Until then as many WORK as fit, up to what the source misses. One MOVE is enough for a creep that walks once.
 /**
  * @param {number} energy
- * @param {number} missing
+ * @param {number} [missing]
+ * @param {number} [most] WORK in one that empties the source alone (strategy.js)
  */
-function minerBody(energy, missing = economy.MINER_WORK) {
+function minerBody(energy, missing = economy.MINER_WORK, most = economy.MINER_WORK) {
   const fits = Math.floor((energy - 50) / 100);
   // With energy to spare it gets a CARRY, to repair its container.
-  if (energy >= 600) return economy.repeat(WORK, economy.MINER_WORK).concat(CARRY, MOVE);
+  if (energy >= 600) return economy.repeat(WORK, Math.min(most, Math.floor((energy - 100) / 100))).concat(CARRY, MOVE);
   if (fits >= economy.MINER_WORK) return economy.repeat(WORK, economy.MINER_WORK).concat(MOVE);
   // One of several needs a CARRY, to hand its energy to the one on the container.
   const work = Math.min(missing, Math.floor((energy - 100) / 100));

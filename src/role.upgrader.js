@@ -3,6 +3,7 @@ const economy = require('economy');
 const boost = require('boost');
 const { choose, claim, take } = require('energy');
 const remote = require('remote');
+const strategy = require('strategy');
 
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 // The same where the creeps' cost comes off the income (shares(), #241).
@@ -20,7 +21,6 @@ const REPAIR_MISSING = 2000; // hits the container at the controller lacks befor
 // Way from the spawn in plain tiles (swamp counts 5) above which a second MOVE pays: a body with 800 capacity does
 // 7 x (1,500 - 7 x way) of work in its life with one MOVE and 6 x (1,500 - 3 x way) with two.
 const LONG_WAY = 48;
-const MOST_WORK = 8; // in one upgrader
 // From this level on the controller takes CONTROLLER_MAX_UPGRADE_PER_TICK energy and no more, whoever brings it.
 const CAPPED_LEVEL = 8;
 
@@ -117,7 +117,7 @@ function waitForPlace(creep) {
  * @param {number} capacity
  */
 function first(colony, capacity) {
-  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way) } : null;
+  return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way, undefined, colony.mostWork) } : null;
 }
 
 // Whether the homes order upgraders only for what their creeps leave. Only with several rooms of ours, of which one has
@@ -149,7 +149,7 @@ function more(colony, capacity, mined, plenty) {
   const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
   const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
-    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork) };
+    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork, colony.mostWork) };
     if (colony.upgraders < colony.places) return order;
     // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
     // (#241). Marked, because it waits for the other rooms (spawning.js).
@@ -164,12 +164,13 @@ function more(colony, capacity, mined, plenty) {
 /**
  * @param {number} energy
  * @param {number} [way] plain tiles from the spawn to the drop spot, swamp 5
- * @param {number} [missing] WORK at most
+ * @param {number} [missing] WORK that the controller still takes
+ * @param {number} [most] WORK in one at most (strategy.js)
  */
-function upgraderBody(energy, way = 0, missing = MOST_WORK) {
+function upgraderBody(energy, way = 0, missing = Infinity, most = strategy.at().upgraderWork) {
   const moves = (work) => (way > LONG_WAY ? Math.ceil(work / 4) : 1);
   let work = 0;
-  while (work < Math.min(MOST_WORK, missing) && (work + 1) * 100 + 50 + 50 * moves(work + 1) <= energy) work++;
+  while (work < Math.min(most, missing) && (work + 1) * 100 + 50 + 50 * moves(work + 1) <= energy) work++;
   return work > 0 ? economy.repeat(WORK, work).concat(CARRY, economy.repeat(MOVE, moves(work))) : [];
 }
 
