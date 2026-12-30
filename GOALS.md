@@ -43,6 +43,11 @@ The owner decided on 2026-12-30: an issue covers a whole system for a controller
 first, then remove one at a time. A part that lost alone may still belong. Small issues are for bugs and for harm to the
 live colony.
 
+## Judge on live what the lab can't show
+
+The owner decided on 2026-12-30: for the market and other players, the lab only has to show that nothing else gets worse.
+Then try it on the live colony with limits set in advance: how long, how much energy it may cost, and when to roll back.
+
 ## Economy first
 
 The owner decided on 2026-12-28: for now, growth wins when it competes with safety. This stands until he changes it, and
