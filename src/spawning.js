@@ -10,6 +10,7 @@ const upgrader = require('role.upgrader');
 const builder = require('role.builder');
 const mineral = require('role.mineral');
 const harvester = require('role.harvester');
+const delivery = require('delivery');
 const carrier = require('role.carrier');
 
 const STARTED = 10; // energy mined per tick from which haulers are sized for a full spawn
@@ -20,6 +21,7 @@ const PLENTY = 1000; // energy waiting at the controller, with remote income, fo
 
 /** @param {Room} room */
 function run(room) {
+  delivery.fed(room);
   // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
   const spawn = remote.orderingSpawns(room).find((s) => !s.spawning);
   if (!spawn) return;
@@ -48,6 +50,7 @@ function run(room) {
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
+  if (result === OK && !away && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
   if (away && result === OK) (settling ? settle : remote).ordered(room.name, away);
 }
 
@@ -65,12 +68,16 @@ function nextCreep(colony, capacity) {
   const mined = colony.sources.reduce((n, s) => n + s.energyPerTick, 0);
   // Until there is a real income, waiting for a full spawn costs more than small haulers do.
   const budget = mined < STARTED ? Math.min(capacity, Math.max(100, colony.energy)) : capacity;
+  // Miners too: one for a full spawn would wait for energy that nobody brings yet. 300 the spawn reaches by itself.
+  const able = mined < STARTED ? Math.min(capacity, Math.max(300, colony.energy)) : capacity;
   const split = mined >= STARTED && capacity >= SPLIT_CAPACITY;
   for (const s of colony.sources) {
+    // With one open tile a small miner would keep the full one out for its whole life.
+    const size = s.maxMiners > 1 ? able : capacity;
     const next =
-      miner.first(s, supplied, capacity, budget) ||
+      miner.first(s, supplied, size, budget) ||
       hauler.next(s, budget, split, capacity) ||
-      miner.more(s, capacity) ||
+      miner.more(s, size) ||
       builder.forTower(colony, capacity);
     if (next) return next;
   }

@@ -16,18 +16,22 @@ const START = [
 ];
 
 // Plays the loss against a scripted room: `after(tick, objects)` says what stands in it from then on.
-async function play(scenario, after = (t, objects) => objects) {
+async function play(scenario, after = (t, objects) => objects, { rooms, elsewhere = [] } = {}) {
   const { loss, ticks } = SCENARIOS[scenario];
   let now = 0;
   let objects = structuredClone(START);
+  let away = structuredClone(elsewhere);
   const collection = {
-    removeWhere: async ({ _id }) => { objects = objects.filter((o) => o._id !== _id); },
+    removeWhere: async ({ _id }) => {
+      objects = objects.filter((o) => o._id !== _id);
+      away = away.filter((o) => o._id !== _id);
+    },
     update: async ({ _id }, { $set }) => { Object.assign(objects.find((o) => o._id === _id), $set); },
   };
-  const world = { load: async () => ({ db: { 'rooms.objects': collection } }), roomObjects: async () => (now > loss ? after(now, objects) : objects) };
-  const wipe = createWipe(world, HOME, scenario);
+  const world = { load: async () => ({ db: { 'rooms.objects': collection } }), roomObjects: async (name) => (name !== HOME ? away : now > loss ? after(now, objects) : objects) };
+  const wipe = createWipe(world, HOME, scenario, rooms);
   for (now = 1; now <= ticks; now++) await wipe.tick(now);
-  return { result: wipe.result(), objects };
+  return { result: wipe.result(), objects, away };
 }
 const upgrading = (from) => (t, objects) => objects.map((o) => (o.type === 'controller' ? { ...o, progress: Math.max(0, t - from) } : o));
 
@@ -63,6 +67,15 @@ test('wipe-late takes the same as wipe, at tick 500, and passes within 1,500 tic
   assert.deepEqual(objects.map((o) => o._id), ['c', 't', 'a']);
   assert.equal((await play('wipe-late', rebuilt(800, 1999))).result.pass, true);
   assert.equal((await play('wipe-late', upgrading(500))).result.pass, false);
+});
+
+test('wipe-creeps-late takes the creeps in all rooms and reports the energy left at home', async () => {
+  const elsewhere = [{ _id: 'r', type: 'creep', user: 'us' }, { _id: 'o', type: 'creep', user: 'other' }];
+  const lying = (t, objects) => [...upgrading(1000)(t, objects), { type: 'creep', user: 'us' }];
+  const { result, objects, away } = await play('wipe-creeps-late', lying, { rooms: [HOME, 'W1N1'], elsewhere });
+  assert.deepEqual(objects.map((o) => o._id), ['c', 's', 'e', 't']);
+  assert.deepEqual(away.map((o) => o._id), ['o']);
+  assert.deepEqual(result, { scenario: 'wipe-creeps-late', lost: 3, recoveredAt: 1001, energyLeft: 0, pass: true });
 });
 
 test('wipe-second takes the spawn, extensions and creeps of the second room 200 ticks after its spawn stood', async () => {
@@ -122,6 +135,18 @@ for (const scenario of ['wipe', 'wipe-creeps', 'wipe-late']) {
     assert.deepEqual(slow.map((r) => r.map), []);
   });
 }
+
+// Maps 1 and 3 only: a level 6 warm-up takes long.
+test('a level 6 colony recovers from --scenario wipe-creeps-late', { skip: SKIP }, async () => {
+  const results = await Promise.all(['1', '3'].map(async (map) => {
+    const args = [path.join(__dirname, '..', 'sim', 'run.cjs'), String(SCENARIOS['wipe-creeps-late'].ticks), '--scenario', 'wipe-creeps-late', '--map', map];
+    const { err, stdout, stderr } = await child(args, { maxBuffer: 64 * 1024 * 1024 });
+    const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
+    return { map, pass: !err, line: line || `did not finish: ${stderr.slice(0, 500)}` };
+  }));
+  console.log(`\n${annotation('wipe-creeps-late', results.map((r) => `${r.map}: ${r.line}`).join('\n'))}`);
+  assert.deepEqual(results.filter((r) => !r.pass).map((r) => r.map), []);
+});
 
 // On map 1 only: two rooms take long.
 test('a second room is settled again on --scenario wipe-second', { skip: SKIP }, async () => {
