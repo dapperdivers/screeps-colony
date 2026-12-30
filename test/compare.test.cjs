@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { DEFAULT_MAPS, LAB_TITLE, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main } = require('../sim/compare.cjs');
+const { duelResult, DEFAULT_MAPS, LAB_TITLE, MAX_PARALLEL, TICKS, controllerEnergy, parseArgs, runPool, verdict, main } = require('../sim/compare.cjs');
 const { notice } = require('../tools/notice.cjs');
 
 const result = (rcl, progress, extra = {}) => ({ rcl, progress, pass: true, creeps: 4, cpuMax: 5, actionsPerTick: 20.5, movesPerTick: 9, cpuMean: 4.5, bucketMin: 9000, lowBucketTicks: 0, remoteRaids: 1, closedTicks: 200, lateMinerTicks: 30, ...extra });
@@ -644,6 +644,29 @@ test('--cores and "cores" in lab.json take a tick, need a map, and go without a 
   const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
   assert.deepEqual([main.coresKilled, main.coreTicks, variant.coresKilled, variant.coreTicks], [0, 900, 4, 300]);
   assert.ok(lines.some((l) => /^neighbor ticks held by invaders\s+900\s+300/.test(l)));
+});
+
+test('--raiders and "raiders" in lab.json take a tick, need a map, and go without a scenario and cores', async (t) => {
+  assert.equal(parseArgs(['--map', '1', '--level', '4', '--raiders', '1000']).raiders, 1000);
+  assert.equal(parseArgs(['--map', '1'], '{"level":4,"raiders":1000}').raiders, 1000);
+  assert.throws(() => parseArgs(['--raiders', '500']), /--raiders needs --map/);
+  assert.throws(() => parseArgs(['--map', '1', '--raiders', '0']), /--raiders must be a tick/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"raiders":true}'), /raiders in lab\.json/);
+  assert.throws(() => parseArgs(['--map', '1', '--ticks', '10000'], '{"raiders":500,"scenario":"siege"}'), /cannot be combined with raiders/);
+  assert.throws(() => parseArgs(['--map', '1', '--cores', '5', '--raiders', '5']), /cannot be combined with --cores/);
+  const came = (killed) => ({ raiders: 500, raidersCame: 7, raidersKilled: killed });
+  const lines = await printed(t, ['HEAD', '--map', '1', '--raiders', '500'], [result(2, 100, came(0)), result(2, 100, came(3))]);
+  const { main, variant } = JSON.parse(lines.find((l) => l.startsWith('::')).split(`::notice title=${LAB_TITLE}::`)[1]);
+  assert.deepEqual([main.raidersCame, main.raidersKilled, variant.raidersKilled], [7, 0, 3]);
+  assert.ok(lines.some((l) => /^neighbor raiders killed\s+0\s+3/.test(l)));
+  // On a lab branch they are a notice too.
+  const arrival = 'raider came: head on map 1: tick 500, room W0N1';
+  assert.match(notice('Scores', arrival), /raider came: head on map 1/);
+});
+
+test('one side of a duel keeps the raiders that no body beats', () => {
+  const closedRaiders = [['shooter 900/30/24', 5]];
+  assert.deepEqual(duelResult({ ticks: 10, closedWhy: {}, closedRaiders, sides: [{ energy: 1, spawns: 1 }] }).closedRaiders, closedRaiders);
 });
 
 test('the lab notice of a contest map says when the rival got the room', async (t) => {

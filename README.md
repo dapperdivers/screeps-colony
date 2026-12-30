@@ -81,7 +81,8 @@ Then come the short runs, by what they show, those that hardly ever move last, s
 time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
 `map 1 level 6 market` heading; map 1 from controller levels 5, 7 and 8, with `"level"` in their `RESULT` lines (7 and 8
 with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); seeds 2 and 3 with `--wide` from level 4, with a
-`map <seed> level 4 wide` heading; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195).
+`map <seed> level 4 wide` heading; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
+`--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders").
 Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks. Seed 1 `--poor` plays again with `--reserved`, with `"reserved":true`
 too and a `map 1 poor reserved` heading, and once more with `--contest 6700`, with `"contest":6700` and `"rivalFrom"` in its
 `RESULT` line: both 10,000 ticks, whatever tick count is given. Then, 5,000 ticks on map 1, one from level 6 with
@@ -100,7 +101,7 @@ When all runs have ended, one line starting with `benchmark seconds` says how cl
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
 the time taken, and the headings of the runs that never started and of those that were stopped.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `cores` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `stock`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `cores`, `raiders` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
@@ -174,6 +175,23 @@ nearby does: from that tick of the run on, the warm-up of `--level` not counted,
 500 ticks, until each one with a controller nobody owns has had one. It takes our reservation down and holds the room for the
 invaders, and nobody can harvest there. `RESULT` then has `"cores":true`, `coresFrom`, `coresKilled`, and `coreTicks`: the ticks that invaders held a neighbor's
 reservation, summed over the neighbors. It doesn't go with `--scenario`.
+
+### A player's raiders
+
+```
+node sim/run.cjs 1500 --map 1 --level 4 --raiders 300
+```
+
+`--raiders <tick>` (`run`, `compare` and `inspect`, with `--map`; `"raiders": <tick>` in `lab.json`) has creeps of the player
+`Rival` walk into a neighbor room we mine, from that tick of the run on, the warm-up of `--level` not counted. The rooms take
+turns by name; if none is mined, the raider waits for the next that is. The next one comes 1,500 ticks after the last came,
+just inside an exit that doesn't lead home, and is removed after 1,500 ticks. In turn: melee 1200/200/12 (an attacker and a
+small shooter), 1400/150/24, 1000/170/12 (a pair too), 1200/120/24, and a shooter 1000/30/24, as the duel report names them.
+They behave like Hivemind's brawlers (`sim/raiders.cjs`; Mirroar/hivemind, MIT) and use no random numbers, so a run repeats
+exactly. `RESULT` has `raiders` (the tick), `raidersCame` and `raidersKilled` (creeps, so a pair counts two), `closedWhy` and
+`closedRaiders` as a duel does, and fails if nobody came. Each arrival also prints a `raider came:` line: the ticks until it
+died or was removed, the ticks the room was closed, and how many of them after it was gone. It doesn't go with `--scenario`
+or `--cores`.
 
 ### Rooms beyond the neighbors
 
@@ -349,6 +367,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
 - `--poor` plays a map with little to mine around it ("A poor map"). It needs `--map`.
 - `--cores <tick>` has invader cores take the neighbors ("Invader cores"). It needs `--map`.
+- `--raiders <tick>` has a player's raiders walk into the neighbors we mine ("A player's raiders"). It needs `--map`.
 - `--starts 0,3,7` plays both sides once from each of one to five starts (`--late`), and compares the means: the energy is
   the rounded mean, a side passes only if every start does, `cpuMax` is the highest, `bucketMin` the lowest, and the other
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
@@ -372,7 +391,7 @@ Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays e
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level (from 6 on with `"stock": "GH"`, see "Start with a full terminal"), `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
-for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), and `"cores": 500` sends invader cores. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
+for a second room. `"poor": true` plays the poor maps (with `"reserved"`, `"lapse"`, `"contest"` or `"split"`, see "A poor map"; `"contest"` alone works too, see "A rival that takes rooms"), `"cores": 500` sends invader cores and `"raiders": 1000` a player's raiders. The raid ignores all of these. `{ "ticks": 10000, "scenario": "siege" }` plays the siege instead of the
 normal run; `!` marks a map where the variant failed it, and a line below the table those where `main` did.
 `{ "ticks": 20000, "scenario": "duel", "bot": "hivemind", "safe": 20000 }` plays both sides against that bot in one world
 (`sim/duel.cjs`), with safe mode on both homes for `safe` ticks (20,000 by default). The bots are those of

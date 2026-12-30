@@ -241,8 +241,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn, undefined, undefined, out), 1);
-  // The long run comes first, then the runs with GCL, the wide map 1, the deep poor map 2, then the maps, one poor one, the market, three levels on map 1, two wide maps, the wide map 1 from level 7, poor map 1 with GCL, reserved, the contest, the stock, the cores, the raids and the raids on maps 8, 9 and 10.
-  assert.deepEqual(started, ['1', '1', '20261228', '1', '2', 'bad', 'good', '1', '1', '1', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', 'bad', 'good', '8', '9', '10']);
+  // The long run comes first, then the runs with GCL, the wide map 1, the deep poor map 2, then the maps, one poor one, the market, three levels on map 1, two wide maps, the wide map 1 from level 7, poor map 1 with GCL, reserved, the contest, the stock, the cores, the player's raiders (before the lines that hardly move), the raids and the raids on maps 8, 9 and 10.
+  assert.deepEqual(started, ['1', '1', '20261228', '1', '2', 'bad', 'good', '1', '1', '1', '1', '1', '2', '3', '1', '1', '1', '1', '1', '1', '1', 'bad', 'good', '8', '9', '10']);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":100,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -309,6 +309,21 @@ test('the run with invader cores has its own heading, and says so when it crashe
   assert.ok(printed.includes('map 1 level 4 cores\nRESULT {"seed":"1","cores":true,"coresFrom":500,"level":4,"ticks":5000,"pass":false,"crashed":true}\n'));
 });
 
+test('the run with a player\'s raiders has its own heading, and says so when it crashes', async (t) => {
+  const out = t.mock.fn();
+  const fakeSpawn = (cmd, args) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
+    setImmediate(() => {
+      if (!args.includes('--raiders')) child.stdout.emit('data', 'RESULT {"pass":true}\n');
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
+  assert.ok(printed.includes('map 1 level 4 raiders\nRESULT {"seed":"1","raiders":1000,"level":4,"ticks":10000,"pass":false,"crashed":true}\n'));
+});
+
 test('the run with a stock has its own heading, and says so when it crashes', async (t) => {
   const out = t.mock.fn();
   const fakeSpawn = (cmd, args) => {
@@ -370,6 +385,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['5000', '--map', '1', '--level', '8', '--market', 'GH=9.15,XGH2O=18.57'],
     ...['2', '3'].map((seed) => ['5000', '--map', seed, '--level', '4', '--wide']),
     ['5000', '--map', '1', '--level', '7', '--wide'],
+    ['10000', '--map', '1', '--level', '4', '--raiders', '1000'],
     ['8000', '--map', '1', '--level', '4', '--poor', '--gcl', '2'],
     ['10000', '--map', '1', '--poor', '--reserved'],
     ['10000', '--map', '1', '--poor', '--contest', '6700'],
@@ -424,8 +440,8 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.equal(sims.length, 3);
   assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
   const results = resultsOf(out);
-  // 24 runs and the line read off the long one.
-  assert.equal(results.length, 25);
+  // 25 runs and the line read off the long one.
+  assert.equal(results.length, 26);
   assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
   assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
@@ -554,9 +570,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
-  assert.equal(finished, 26);
+  assert.equal(finished, 27);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| level \d poor deep gcl \d| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?)?\n/g).length, 27); // one more: map 1, read off the long line
+  assert.equal(printed.match(/map \d+( raid| poor( reserved| contest \d+)?| level \d poor deep gcl \d| rich| long| level \d( wide| poor| rich)?( gcl \d)?( stock GH)?( market)?( cores)?( raiders)?)?\n/g).length, 28); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 

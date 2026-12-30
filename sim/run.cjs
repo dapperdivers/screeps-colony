@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
@@ -15,6 +15,8 @@
 // --leftovers, with --map, leaves another player's spawn, tower and extensions in each room with two sources that nobody
 // owns (sim/world.cjs). Not with --poor or --scenario.
 // --cores, with --map, puts an invader core into one neighbor after the other from that tick of the run on, one every 500 ticks.
+// --raiders, with --map, has another player's raiders walk into a neighbor room we mine from that tick of the run on, the
+// next 1,500 ticks after the last (sim/raiders.cjs). Not with --scenario or --cores.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --stock, from level 6 on, starts the run with a terminal and a lab, and that compound in the terminal (sim/level.cjs).
 // --market, with --map and from level 5 on, gives a neighbor room an NPC terminal that sells those compounds and buys
@@ -41,6 +43,7 @@ if (wantsParent(process.env)) {
 const levels = require('./level.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
+const { createRaiders } = require('./raiders.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { bucketOk, onCurve, rowLines, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
@@ -105,6 +108,11 @@ if (coresFrom !== null && (!/^[1-9]\d*$/.test(coresFrom || '') || seed === null 
   console.error(!/^[1-9]\d*$/.test(coresFrom || '') ? '--cores needs a tick, a whole number from 1 up' : seed === null ? '--cores needs --map: the default room has no neighbors' : '--cores cannot be combined with --scenario');
   process.exit(2);
 }
+const raidersFrom = args.includes('--raiders') ? opt('--raiders', '') : null;
+if (raidersFrom !== null && (!/^[1-9]\d*$/.test(raidersFrom || '') || seed === null || args.includes('--scenario') || coresFrom !== null)) {
+  console.error(!/^[1-9]\d*$/.test(raidersFrom || '') ? '--raiders needs a tick, a whole number from 1 up' : seed === null ? '--raiders needs --map: the default room has no neighbors' : `--raiders cannot be combined with ${coresFrom !== null ? '--cores' : '--scenario'}`);
+  process.exit(2);
+}
 let level = null;
 if (args.includes('--level')) {
   try {
@@ -145,7 +153,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -235,7 +243,8 @@ async function main() {
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl), rows: Boolean(gcl) });
+    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom) });
+    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl), rows: Boolean(gcl), ...(raiders && { orders: src }) });
     const started = Date.now();
     const cutBefore = bucket.cutTicks; // the warm-up's don't count
     for (let i = 1; i <= ticks; i++) {
@@ -244,10 +253,12 @@ async function main() {
       if (onCurve(i, ticks)) energyAt.push(Math.round((await levels.energySpent(server, bot)) - energyAtStart));
       await server.tick();
       if (played) await played.tick(i);
+      if (raiders) await raiders.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
       const memory = JSON.parse((await bot.memory) || '{}');
       const sample = i % 10 === 0 || i === ticks;
       await meter.tick(memory, sample);
+      if (raiders) raiders.read(memory);
       if (!sample) continue;
       last = memory.stats || last;
       const counts = last && last.rooms && last.rooms[ROOM];
@@ -280,6 +291,7 @@ async function main() {
       ...(split && { split }),
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
+      ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),
@@ -330,6 +342,14 @@ async function main() {
       const { pass, ...outcome } = played.result();
       Object.assign(result, outcome, { pass: result.pass && pass });
       if (!pass) failed.push(`scenario ${JSON.stringify(outcome)}`);
+    }
+    if (raiders) {
+      if (!raiders.result().pass) {
+        result.pass = false;
+        failed.push('no raider came: no neighbor room was mined');
+        console.log('raider came: none, no neighbor room was mined');
+      }
+      raiders.lines(ticks).forEach((line) => console.log(line));
     }
     // Lines of their own, and only in the file: a RESULT line with them would not fit into a notice.
     const rows = meter.rows();

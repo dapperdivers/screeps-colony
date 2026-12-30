@@ -634,7 +634,7 @@ function watchSpawn(home, known) {
  * `actionsByRole`. With more than one home the result has `homes`, `reservedAt`, and `held` also for the rooms behind
  * `home` and those around the other homes. With `rows`, `rows()` has a row every 860 ticks.
  */
-async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false } = {}) {
+async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false, orders = null } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
@@ -659,6 +659,8 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   const homes = watchHomes(known);
   homes.add(home, startEnergy[home]);
   const hourly = rows ? watchRows(startEnergy) : null;
+  // Why closed rooms have no fighter, where `orders` is the src/ that is played. One without a fighter.js has none.
+  const why = orders && fs.existsSync(path.join(orders, 'fighter.js')) ? watchOrders(loadFighter(orders)) : null;
   // A room we own, now or ever, has no place in `held`. With a second home, the rooms behind the first come in too.
   const follow = (controllers) => {
     const news = mine(controllers).filter((c) => !homes.homes.has(c.room));
@@ -689,6 +691,14 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
     async tick(memory, sample) {
       ticks++;
       remote.read(memory);
+      if (why) {
+        // The energy capacity of our rooms: what their spawns and extensions hold.
+        const capacity = {};
+        for (const o of await server.common.storage.db['rooms.objects'].find({ user: bot.id })) {
+          if (o.type === 'spawn' || o.type === 'extension') capacity[o.room] = (capacity[o.room] || 0) + (o.storeCapacityResource?.energy || 0);
+        }
+        why.read(memory, await ownCreeps(), (room) => capacity[room] || 0, await server.world.gameTime);
+      }
       homes.update(memory.stats?.rooms);
       // One read for `held`, `homes` and `levelAt`.
       let controllers = null;
@@ -725,6 +735,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       bucketMin: Math.floor(bucketMin),
       lowBucketTicks,
       ...remote.seen,
+      ...(why && { closedWhy: why.why, closedRaiders: why.raiders() }),
       ...(neighbors.length && { held: Object.fromEntries(Object.entries(held.seen).filter(([room]) => !homes.homes.has(room)).sort()) }),
       ...(homes.homes.size > 1 && {
         homes: homes.result(colonyEnergy),
@@ -737,4 +748,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
 }
 
-module.exports = { CURVE_EVERY, ROW_EVERY, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
+module.exports = { CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
