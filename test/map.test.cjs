@@ -373,7 +373,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['5000', '--map', '1', '--level', '6', '--stock', 'GH'],
     ['5000', '--map', '1', '--level', '4', '--cores', '500'],
     ...['1', '2'].map((seed) => ['2000', '--map', seed, '--scenario', 'raid']),
-    ['5000', '--map', '1', '--level', '8'],
+    ['5000', '--map', '1', '--level', '8', '--market', 'GH=9.15,XGH2O=18.57'],
   ]);
 });
 
@@ -579,7 +579,7 @@ test('the summary line comes once, last, and names the runs never started and th
   // The line read off the long run adds nothing; the two stopped runs add the moment they ran.
   assert.ok(sum >= 1000 && sum <= 1002, sum);
   assert.equal(stopped, 'map 1 long, map 20261228 level 4 rich gcl 2');
-  assert.ok(never.startsWith('map 1 level 4 wide, map 1 poor, ') && never.endsWith(', map 1 raid, map 1 level 8'), never);
+  assert.ok(never.startsWith('map 1 level 4 wide, map 1 poor, ') && never.endsWith(', map 1 raid, map 1 level 8 market'), never);
   // Still one RESULT line per planned run, and the one read off the long run.
   assert.equal(never.split(', ').length + 3 + 1, resultsOf(out).length);
 });

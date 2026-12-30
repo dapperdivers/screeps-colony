@@ -81,7 +81,8 @@ Then, 5,000 ticks on map 1 each: one from level 6 with `--market GH=9.15 --book 
 one from level 6 with `--stock GH`, with `"stock":"GH"` and a `map 1 level 6 stock GH` heading; and one from level 4 with
 `--cores 500`, with `"cores":true` and a `map 1 level 4 cores` heading.
 Then the raid (2,000 ticks, whatever tick count is given) on each map, one more `RESULT` line per map with
-`"scenario":"raid"`; the raid runs print a `map <seed> raid` heading. Last is map 1 from level 8, 5,000 ticks.
+`"scenario":"raid"`; the raid runs print a `map <seed> raid` heading. Last is map 1 from level 8 with
+a market (`--market GH=9.15,XGH2O=18.57`), 5,000 ticks.
 
 Since #207 the benchmark has no one-room line of map 20261228 (`"rich"` without `"gcl"`), no poor map 3, with or without
 `--reserved`, and no map 1 from level 4: none of them ever moved alone. An average of the poor maps from before includes

@@ -4,9 +4,13 @@ require('./fakes.cjs');
 Object.assign(globalThis, {
   ORDER_BUY: 'buy', ORDER_SELL: 'sell', EVENT_UPGRADE_CONTROLLER: 4, FIND_MINERALS: 'minerals',
   STRUCTURE_LAB: 'lab', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_EXTRACTOR: 'extractor',
+  CREEP_LIFE_TIME: 1500, CONTROLLER_MAX_UPGRADE_PER_TICK: 15, LAB_BOOST_MINERAL: 30, ENERGY_DECAY: 1000,
   ERR_NOT_OWNER: -1, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_RESOURCES: -6, ERR_INVALID_TARGET: -7, ERR_FULL: -8, ERR_INVALID_ARGS: -10, ERR_TIRED: -11,
 });
+const economy = require('economy');
 const market = require('market');
+// Asked at level 8 only: nothing waits at the controller unless a test says so.
+Object.assign(economy, { dropSpot: () => null, pilesBeside: () => [], controllerPile: () => 0 });
 
 const HOME = 'W1N1';
 let ids = 0;
@@ -102,6 +106,27 @@ test('the buildings need a gain of 4.4 per tick, trading for those that stand an
   assert.deepEqual([at(9.4).known().yes, at(9.5).known().yes], [1, 0]);
   // Each unit of energy sold costs the transfer too.
   assert.equal(at(8, { fee: 0.3 }).known().yes, 0);
+});
+
+test('at level 8 a lot lasts longer, and what the controller leaves pays for it first', (t) => {
+  const gains = (level, piles, compoundPrice = 20) => {
+    t.mock.method(economy, 'pilesBeside', () => piles.map((amount) => ({ amount })));
+    t.mock.method(economy, 'controllerPile', () => piles.reduce((a, b) => a + b, 0));
+    const standing = { terminal: { energy: 0 }, lab: {} };
+    return at(compoundPrice, { compound: 'XGH2O', income: 15, level, ...standing }).known();
+  };
+  // 26,000 energy: 17.3 per tick below level 8, which is more than the income, and 6 at level 8, where 15 WORK use 450
+  // of the 1,300 in 1,500 ticks. (15 - 6) * 2 is more than 15.
+  assert.equal(gains(7, [9000]).compound, null);
+  assert.equal(gains(8, []).compound, 'XGH2O');
+  // At 30, 9 per tick don't pay out of the income. Of 5,000 that wait, 5 per tick rot and 1.15 are to spare.
+  assert.equal(gains(8, [], 30).compound, null);
+  assert.equal(gains(8, [5000], 30).compound, 'XGH2O');
+  // The terminal's next load comes when this one is used up: 450 of 26,000 energy are 75 ticks.
+  gains(8, []);
+  Game.time = 100;
+  market.brought({ name: HOME, controller: { level: 8 } }, 450);
+  assert.equal(Memory.market[HOME].rest, 175);
 });
 
 test('a marginal check does not count towards the three', () => {
