@@ -206,6 +206,28 @@ test('an invader core, a tower or a rampart keeps everybody out, and an armed st
   assert.equal(record.hostile, undefined);
 });
 
+test('a crew that is there fights an invader itself: the room stays open for it, and the others leave', () => {
+  world();
+  const invader = { id: 'i', name: 'x', hits: 1000, owner: { username: 'Invader' }, pos: new Pos(12, 25, 'KEEP'), getActiveBodyparts: (type) => (type === 'attack' ? 1 : 0) };
+  found.hostiles.push(invader);
+  const crew = [8, 7, 6].map((x) => add('keeper', x, 25, 'KEEP', { memory: { inside: true, formed: true } }));
+  const miner = add('remoteMiner', 10, 25);
+  found.creeps = crew;
+  keeper.look(Game.rooms.KEEP, record);
+  assert.deepEqual([record.hostile, record.raid], [undefined, Game.time]);
+  step([miner, ...crew]);
+  assert.deepEqual(moved(miner), [[-1, 0]]);
+  assert.deepEqual(moved(crew[0]), [[12, 25]]);
+  invader.pos = new Pos(11, 25, 'KEEP');
+  Game.time++;
+  step(crew);
+  assert.ok(crew[0].did.some(([what, target]) => what === 'rangedAttack' && target === invader));
+  // Not a crowd, and not a player's.
+  invader.owner = { username: 'other' };
+  keeper.look(Game.rooms.KEEP, record);
+  assert.deepEqual([record.hostile, record.raid], [Game.time, undefined]);
+});
+
 test('a highway gets no lairs or mines, a keeper room does, and neither has sources for the other rules', () => {
   world();
   const seen = (structures) => {

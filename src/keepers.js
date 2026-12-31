@@ -261,7 +261,7 @@ function act(creep) {
   if (!site) return true;
   const mine = site.mines.find((m) => m.id === source);
   const away = record.fort || Game.time < record.leaveUntil || remote.closedTo(home, room);
-  if (away) {
+  if (away || (record.raid >= Game.time - 1 && role !== 'keeper')) {
     if (!atHome) retreat(creep, record, (mine || site.mines[0]).route);
     return true;
   }

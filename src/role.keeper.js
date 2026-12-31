@@ -13,6 +13,8 @@ const REACH = 3; // tiles a keeper and our RANGED_ATTACK reach
 const ZONE = 4; // tiles around a lair and its source where nobody stays while a keeper is there or about to come
 const SPOT = 5; // tiles from its lair within which a keeper takes a source or mineral
 const KEEPER = 'Source Keeper';
+const INVADER = 'Invader';
+const MAX_FOES = 2; // invaders a crew takes on
 const MEND = 0.6; // share of its hits below which the crew leaves the fight until all are whole again
 const REPATH = 5;
 /** @param {any} s a structure */
@@ -49,9 +51,13 @@ function look(room, record) {
   }
   if (structures.some(isFort)) record.fort = Game.time;
   else delete record.fort;
-  const { hostile, alive } = strangers(room);
-  if (hostile) record.hostile = Game.time;
-  else delete record.hostile;
+  const { foes, alive } = strangers(room);
+  // A crew that is here takes on the game's own invaders. While it does, only the miners and haulers leave.
+  const fights = foes.length <= MAX_FOES && foes.every((c) => c.owner.username === INVADER) &&
+    room.find(FIND_MY_CREEPS).filter((c) => c.memory.role === 'keeper' && c.memory.formed).length >= SIZE;
+  delete record.raid;
+  delete record.hostile;
+  if (foes.length > 0) record[fights ? 'raid' : 'hostile'] = Game.time;
   // Where a keeper has come to rest is where the next one will.
   for (const id in record.lairs) {
     const lair = record.lairs[id];
@@ -60,21 +66,22 @@ function look(room, record) {
   }
 }
 
-// The keepers of a room by lair, and whether anybody else there is armed: that one closes it, as in any other room.
+// The keepers of a room by lair, and who else there is armed.
 /** @param {Room} room */
 function strangers(room) {
   /** @type {Record<string, Creep>} */
   const alive = {};
-  let hostile = false;
+  /** @type {Creep[]} */
+  const foes = [];
   for (const c of room.find(FIND_HOSTILE_CREEPS)) {
     if (c.owner.username === KEEPER) alive[c.name.slice('Keeper'.length)] = c;
-    else if (c.getActiveBodyparts(ATTACK) + c.getActiveBodyparts(RANGED_ATTACK) > 0) hostile = true;
+    else if (c.getActiveBodyparts(ATTACK) + c.getActiveBodyparts(RANGED_ATTACK) > 0) foes.push(c);
   }
-  return { alive, hostile };
+  return { alive, foes };
 }
 
 // How many ticks each lair's ground is free: 0 with a keeper there, or in a room nobody sees. Once per tick and room.
-/** @type {{ tick: number, rooms: Record<string, { free: Record<string, number>, alive: Record<string, Creep> }> }} */
+/** @type {{ tick: number, rooms: Record<string, { free: Record<string, number>, alive: Record<string, Creep>, foes: Creep[] }> }} */
 const seen = { tick: -1, rooms: {} };
 /**
  * @param {string} name
@@ -84,14 +91,14 @@ function watch(name, record) {
   if (seen.tick !== Game.time) Object.assign(seen, { tick: Game.time, rooms: {} });
   if (seen.rooms[name]) return seen.rooms[name];
   const room = Game.rooms[name];
-  const alive = room ? strangers(room).alive : {};
+  const { alive, foes } = room ? strangers(room) : { alive: {}, foes: [] };
   /** @type {Record<string, number>} */
   const free = {};
   for (const id in record.lairs) {
     const lair = room && /** @type {any} */ (Game.getObjectById(/** @type {any} */ (id)));
     free[id] = lair && !alive[id] ? lair.ticksToSpawn || 0 : 0;
   }
-  return (seen.rooms[name] = { free, alive });
+  return (seen.rooms[name] = { free, alive, foes });
 }
 
 // Whether a tile is on the ground of a lair: near it, near its source or on the keeper's way between them.
@@ -197,6 +204,7 @@ function target(name, record, guards, current, from) {
   return able.sort((a, b) => cost(a) - cost(b))[0];
 }
 
+const isKeeper = (c) => c.owner.username === KEEPER;
 /** @param {Creep[]} crew */
 const rested = (crew) => crew.every((c) => !(c.fatigue > 0));
 
@@ -211,7 +219,7 @@ function fight(crew, keepers) {
     const near = crew.filter((c) => c.room.name === creep.room.name && range(c.pos, creep.pos) <= 1);
     const [weak] = near.sort((a, b) => a.hits - b.hits || front(a) - front(b));
     if (weak && (weak.hits < weak.hitsMax || keepers.length > 0)) creep.heal(weak);
-    const [enemy] = keepers.filter((k) => range(k.pos, creep.pos) <= REACH).sort((a, b) => a.hits - b.hits);
+    const [enemy] = keepers.filter((k) => range(k.pos, creep.pos) <= REACH).sort((a, b) => Number(isKeeper(a)) - Number(isKeeper(b)) || a.hits - b.hits);
     if (enemy) creep.rangedAttack(enemy);
   }
 }
@@ -247,9 +255,9 @@ function march(crew, to, costCallback) {
  */
 function hold(crew, record, guards, rally, busy) {
   const { name } = crew[0].room;
-  const { alive } = watch(name, record);
+  const { alive, foes } = watch(name, record);
   const { memory } = crew[0];
-  fight(crew, Object.values(alive));
+  fight(crew, [...foes, ...Object.values(alive)]);
   const id = target(name, record, guards, memory.lair, crew[0].pos);
   if (memory.lair !== id) memory.lair = id;
   if (crew.some((c) => c.hits < MEND * c.hitsMax)) memory.mend = true;
@@ -261,6 +269,11 @@ function hold(crew, record, guards, rally, busy) {
   const costs = (open) => (room, matrix) => {
     if (room === name) avoid(name, record, matrix, { open, shut });
   };
+  const [foe] = foes.sort((a, b) => range(a.pos, crew[0].pos) - range(b.pos, crew[0].pos));
+  if (foe && !memory.mend) {
+    if (range(foe.pos, crew[0].pos) > REACH) march(crew, foe.pos, costs([]));
+    return;
+  }
   const tiles = id && !memory.mend && post(name, record, id, busy);
   if (!tiles) {
     // Out of reach first, each by itself: a step or two is enough.
