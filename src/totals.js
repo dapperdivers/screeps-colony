@@ -59,7 +59,7 @@ function countLost(totals) {
     const last = expiry.get(name);
     if (Game.creeps[name] || !(last?.at > Game.time)) continue;
     totals.lost++;
-    const { home, room, role } = Memory.creeps[name] || {};
+    const { home, room, role } = /** @type {any} */ (Memory.creeps[name] || {});
     gone.push({ stood: last.room, home, room, role });
   }
   expiry = new Map();
