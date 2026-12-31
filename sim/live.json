@@ -20,6 +20,8 @@
     "E0S0": { "live": "E59S48", "sources": 2 }
   },
   "empty": ["W0N3", "W2N1", "E1N0", "W0S2"],
+  "keepersSource": "only with --keepers: `room` stands for E56S46, the keeper room two west of E58S46. It then holds three sources, a mineral and four lairs, its entrance is that of the neighbor `near`, and a second exit leads to `behind`, a new empty room, so that invaders can come",
+  "keepers": { "near": "W1N1", "room": "W2N1", "behind": "W3N1" },
   "beyondSource": "only with --beyond: the free rooms behind E58S49 in #48. Nobody has seen them, so their sources and exits are made up. None leads to E58S48, which #48 lists without an exit there",
   "beyond": {
     "W1S1": { "live": "E57S49", "sources": 1, "exits": ["W0S1"] },

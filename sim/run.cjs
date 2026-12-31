@@ -9,6 +9,8 @@
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --deep, with --wide or --poor, adds a room to mine behind those (sim/map.cjs).
 // --keepers, with --poor --deep, puts a room of source keepers behind the free neighbor, on a side that is closed without it.
+// With --from live it makes W2N1 one instead, with a second exit to a new empty room (sim/live.json). RESULT then has
+// `keeperPerTick`: energy per tick mined there, spent on the bodies of creeps that work there, and decayed there.
 // --poor makes the map as poor as the live room: one free neighbor source and a neighbor another player owns.
 // --reserved, with --poor, also has that player reserve the free neighbor.
 // --contest, with --poor, has it own that room too, and reserve the free one from that tick on whenever we don't hold it.
@@ -54,7 +56,7 @@ if (wantsParent(process.env)) {
 }
 const levels = require('./level.cjs');
 const live = require('./live.cjs');
-const { createSpending, spendingResult, roomReader } = require('./spent.cjs');
+const { createSpending, spendingResult, keeperResult, roomReader } = require('./spent.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { createRaiders } = require('./raiders.cjs');
@@ -113,8 +115,10 @@ if (deep && !wide && !poor) {
   process.exit(2);
 }
 const keepers = args.includes('--keepers');
-if (keepers && (!poor || !deep || split)) {
-  console.error(split ? '--keepers cannot be combined with --split' : '--keepers needs --poor and --deep');
+try {
+  live.checkKeepers({ keepers, poor, deep, split, from: args.includes('--from') ? opt('--from') : null });
+} catch (err) {
+  console.error(err.message);
   process.exit(2);
 }
 const leftovers = args.includes('--leftovers');
@@ -327,6 +331,8 @@ async function main() {
       const memory = JSON.parse((await bot.memory) || '{}');
       const sample = i % 10 === 0 || i === ticks;
       await meter.tick(memory, sample);
+      // Every tick: the entry of a dead creep is gone from Memory soon.
+      if (spending && keeperRoom) spending.note(memory.creeps);
       scouting = memory.scouting || scouting;
       if (raiders) raiders.read(memory);
       if (!sample) continue;
@@ -400,6 +406,7 @@ async function main() {
     // `roleCost` is only for the file: the RESULT line has little room.
     const { roleCost, ...spent } = spending ? spendingResult(spending, ticks) : {};
     Object.assign(result, spent);
+    if (spending && keeperRoom) result.keeperPerTick = keeperResult(spending, keeperRoom, result.keeperEnergy, ticks);
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades. Each check is named for what is
     // wrong when it is false.
     const checks = {

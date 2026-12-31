@@ -38,11 +38,22 @@ const checkSwamp = ({ swamp, from }) => {
 };
 
 // What the start sets by itself, or what was made for another map.
-const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'keepers', 'cores', 'raiders', 'leftovers'];
+const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers'];
 const TRADES = 'live'; // the start that goes with a market all the same (#317)
 
 /** The level that --market goes by: the one asked for, or that of a start's first home. @param {string | null | undefined} from @param {any} [level] */
 const marketLevel = (from, level) => (from ? Object.values(readStart(from).homes)[0].level : level);
+
+/**
+ * Throws unless --keepers, if asked for, has a room to be in: that of a poor deep map, or that of --from live.
+ * @param {Record<string, any>} opts
+ */
+function checkKeepers({ keepers, poor, deep, split, from }) {
+  if (!keepers || from === 'live') return;
+  if (from) throw new Error(`--keepers cannot be combined with --from ${from}: of the starts only live has a keeper room`);
+  if (split) throw new Error('--keepers cannot be combined with --split');
+  if (!poor || !deep) throw new Error('--keepers needs --poor and --deep, or --from live');
+}
 
 /** Throws if `opts` ask for something that doesn't go with a start. @param {Record<string, any>} opts */
 function checkStart({ from, map, gcl, ...opts }) {
@@ -50,6 +61,7 @@ function checkStart({ from, map, gcl, ...opts }) {
   if (!map) throw new Error('--from needs --map');
   const other = ALONE.find((key) => opts[key] && !(key === 'market' && from === TRADES));
   if (other) throw new Error(`--from cannot be combined with ${other}: the start sets its own`);
+  checkKeepers({ ...opts, from });
   if (gcl < homes) throw new Error(`--from ${from} needs --gcl ${homes} or more: it has ${homes} homes`);
 }
 
@@ -242,4 +254,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };

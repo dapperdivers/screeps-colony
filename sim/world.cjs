@@ -256,7 +256,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, dee
   try {
     await server.world.reset();
     const drawn = start && mapOf(start, beyond);
-    const map = seed === null ? null : drawn ? generateLive(seed, drawn.data, { beyond: drawn.beyond, swamp }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
+    const map = seed === null ? null : drawn ? generateLive(seed, drawn.data, { beyond: drawn.beyond, swamp, keepers }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;

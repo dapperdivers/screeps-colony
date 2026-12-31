@@ -407,8 +407,9 @@ function sideTowards(a, b) {
 // A world with the rooms of sim/live.json: two homes beside each other, their neighbors, rooms that another player owns
 // and empty ones for the invaders. The file says which rooms there are, the seed draws their terrain. Rooms of the file
 // that touch have an exit to each other. `homes` in the result has each home with its spawn. With `beyond` the rooms of
-// that list are there too (addBeyond). With `swamp` each home source has a ring of swamp around it (addSwamp).
-function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options = {}) {
+// that list are there too (addBeyond). With `swamp` each home source has a ring of swamp around it (addSwamp). With
+// `keepers` the room of the file's `keepers` is one of source keepers (addLiveKeepers), and `keepers` in the result names it.
+function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers }, options = {}) {
   const rng = random(`${seed}/live`);
   const mineralRng = random(`${seed}/live/minerals`);
   const names = [...Object.keys(homes), ...Object.keys(neighbors), ...Object.keys(owned), ...empty];
@@ -439,7 +440,31 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options 
     rooms[name] = room;
   }
   if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);
-  return { spawn: spawns[0].spawn, homes: spawns, rooms };
+  // Last: the room is drawn with the others first, so that leaving it out doesn't move every room after it.
+  if (options.keepers) addLiveKeepers(random(`${seed}/live/keepers`), rooms, exits, keepers);
+  return { spawn: spawns[0].spawn, homes: spawns, rooms, ...(options.keepers && { keepers: keepers.room }) };
+}
+
+// Replaces the empty room `room` behind the neighbor `near` by a keeper room with the same entrance, and opens a second
+// exit opposite it, to the new empty room `behind`. Only those two rooms change. It draws another keeper room where rock
+// or an object closes the whole far side.
+function addLiveKeepers(rng, rooms, exits, { near, room, behind }) {
+  const side = sideTowards(near, room);
+  const entrance = exits[near].find((exit) => exit.side === side);
+  const back = SIDES[side].opposite;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const guarded = keeperRoom(rng, entrance);
+    let outer;
+    try {
+      outer = addOuterExit(rng, guarded, { side: sideTowards(room, behind), from: entrance.from, entrance: back });
+    } catch {
+      continue;
+    }
+    rooms[room] = guarded;
+    rooms[behind] = outer.behind;
+    return;
+  }
+  throw new Error('no place for a second exit of the keeper room');
 }
 
 const RING = [3, 6]; // tiles from a source

@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkHome, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -228,7 +228,7 @@ test('the map has the rooms of the file, and the seed draws them', () => {
 test('--from needs a map and goes with nothing that sets another start', async () => {
   assert.throws(() => checkStart({ from: 'live' }), /--map/);
   assert.throws(() => checkStart({ from: 'dead', map: '1' }), /must be one of live, grown/);
-  for (const key of ['level', 'poor', 'wide', 'stock', 'scenario', 'contest', 'keepers']) assert.throws(() => checkStart({ from: 'live', map: '1', [key]: true }), new RegExp(key));
+  for (const key of ['level', 'poor', 'wide', 'stock', 'scenario', 'contest']) assert.throws(() => checkStart({ from: 'live', map: '1', [key]: true }), new RegExp(key));
   assert.throws(() => parseLab('{"from":"dead"}'), /must be one of/);
   assert.throws(() => parseArgs(['--map', '1'], '{"from":"live","level":5}'), /level/);
   assert.equal(parseArgs(['--map', '1'], '{"from":"live","starts":[0,3]}').from, 'live');
@@ -318,7 +318,7 @@ test('the live start goes with a market, by the level of its first home, and wit
   assert.equal(marketLevel('live'), 5);
   assert.equal(marketLevel(null, 7), 7);
   assert.throws(() => checkStart({ from: 'grown', map: '1', market }), /market/);
-  for (const key of ['level', 'stock', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'keepers', 'cores', 'raiders', 'leftovers']) {
+  for (const key of ['level', 'stock', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers']) {
     for (const from of ['live', 'grown']) assert.throws(() => checkStart({ from, map: '1', market: from === 'live' && market, [key]: true }), new RegExp(key), `${from} ${key}`);
   }
   const bad = [['--market', 'GH=0'], ['--market', 'GH=1', '--book', '10'], ['--market', 'GH=1', '--bare']];
@@ -413,4 +413,81 @@ test('energy into sites counts what they gain and the rest of one that became a 
   await read([], async ({ _id }) => _id === 'a');
   assert.equal(seen.built, 140);
   assert.deepEqual([lastPart(10000), lastPart(40000), lastPart(60000)], [5000, 20000, 20000]);
+});
+
+const KEEPER_SEEDS = [...Array.from({ length: 30 }, (_, i) => String(i + 1)), '20261228'];
+
+test('--keepers changes W2N1, adds W3N1 and leaves every other room byte for byte, with and without --beyond', () => {
+  for (const beyond of [false, true]) {
+    for (const seed of KEEPER_SEEDS) {
+      const [plain, map] = [generateLive(seed, data, { beyond }), generateLive(seed, data, { beyond, keepers: true })];
+      assert.equal(map.keepers, 'W2N1');
+      assert.equal(plain.keepers, undefined);
+      assert.deepEqual(Object.keys(map.rooms).filter((room) => !plain.rooms[room]), ['W3N1'], seed);
+      const changed = Object.keys(plain.rooms).filter((room) => JSON.stringify(plain.rooms[room]) !== JSON.stringify(map.rooms[room]));
+      assert.deepEqual(changed, ['W2N1'], `${seed} ${beyond}`);
+      assert.deepEqual([map.spawn, map.homes], [plain.spawn, plain.homes]);
+    }
+  }
+});
+
+// The tiles a creep reaches from `start`, with a search of its own.
+function reached({ terrain, objects }, start) {
+  const taken = new Set(objects.map(({ x, y }) => y * 50 + x));
+  const seen = new Set([start]);
+  for (const at of seen) {
+    for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
+      const [x, y] = [(at % 50) + dx, Math.floor(at / 50) + dy];
+      if (x >= 0 && y >= 0 && x < 50 && y < 50 && terrain[y * 50 + x] !== '1' && !taken.has(y * 50 + x)) seen.add(y * 50 + x);
+    }
+  }
+  return seen;
+}
+
+test('the keeper room of --from live has three sources, four lairs, no controller and exits to W1N1 and W3N1 only', () => {
+  for (const seed of KEEPER_SEEDS) {
+    const map = generateLive(seed, data, { keepers: true });
+    const room = map.rooms.W2N1;
+    assert.deepEqual(room.objects.map((o) => o.type).sort(), [...new Array(4).fill('keeperLair'), 'mineral', ...new Array(3).fill('source')], seed);
+    const terrains = Object.fromEntries(Object.entries(map.rooms).map(([name, { terrain }]) => [name, terrain]));
+    assert.deepEqual(roomsAround(terrains, 'W2N1').beside.sort(), ['W1N1', 'W3N1'], seed);
+    // Both exits, and the same tiles on both sides of each.
+    const column = (name, x) => Array.from({ length: 50 }, (_, y) => map.rooms[name].terrain[y * 50 + x]).join('');
+    assert.equal(column('W2N1', 49), column('W1N1', 0), seed);
+    assert.equal(column('W2N1', 0), column('W3N1', 49), seed);
+    assert.match(column('W2N1', 0), /0/, seed);
+    for (const line of [room.terrain.slice(0, 50), room.terrain.slice(49 * 50)]) assert.equal(line, '1'.repeat(50), seed);
+    assert.deepEqual(map.rooms.W3N1.objects, []);
+    const exit = (x) => Array.from({ length: 50 }, (_, y) => y * 50 + x).find((at) => room.terrain[at] !== '1');
+    const walk = reached(room, exit(49));
+    assert.ok(walk.has(exit(0)), seed);
+    for (const { x, y } of room.objects.filter((o) => o.type === 'source')) {
+      assert.ok([...walk].some((at) => Math.max(Math.abs((at % 50) - x), Math.abs(Math.floor(at / 50) - y)) === 1), seed);
+    }
+  }
+});
+
+test('--keepers goes with --from live, or --poor --deep, and not with --from grown', async () => {
+  assert.doesNotThrow(() => checkKeepers({ keepers: true, from: 'live' }));
+  assert.doesNotThrow(() => checkKeepers({ keepers: true, poor: true, deep: true }));
+  assert.throws(() => checkKeepers({ keepers: true }), /--keepers needs --poor and --deep, or --from live/);
+  assert.throws(() => checkKeepers({ keepers: true, poor: true, deep: true, split: true }), /--split/);
+  assert.throws(() => checkStart({ from: 'grown', map: '1', keepers: true }), /--keepers cannot be combined with --from grown/);
+  assert.doesNotThrow(() => checkStart({ from: 'live', map: '1', gcl: 3, beyond: true, keepers: true }));
+  assert.equal(parseArgs(['--map', '1'], '{"from":"live","gcl":2,"keepers":true}').keepers, true);
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--keepers', '--beyond', '--swamp'], null).keepers, true);
+  assert.throws(() => parseArgs(['--map', '1'], '{"from":"grown","keepers":true}'), /--from grown/);
+  for (const script of ['run.cjs', 'inspect.cjs']) {
+    const { err, stderr } = await run([path.join(ROOT, 'sim', script), '10', '--map', '1', '--from', 'grown', '--keepers']);
+    assert.equal(err && err.code, 2, script);
+    assert.match(stderr, /--keepers cannot be combined with --from grown/, script);
+  }
+});
+
+test('keepers reaches both sides of a live-like start, and not the raid', async (t) => {
+  const { calls } = await played(t, ['HEAD', '--map', '1'], { from: 'live', gcl: 2, keepers: true });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.ok(args.includes('--keepers'));
+  for (const args of calls.filter((a) => a.includes('--scenario'))) assert.equal(args.includes('--keepers'), false);
 });

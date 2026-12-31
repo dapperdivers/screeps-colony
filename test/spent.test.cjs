@@ -6,7 +6,7 @@ const C = require('@screeps/common/lib/constants');
 const spentOf = require('../sim/spent.cjs');
 const { table } = require('../tools/lab.cjs');
 
-const { EVENT, createSpending, spendingResult } = spentOf;
+const { EVENT, createSpending, spendingResult, keeperResult } = spentOf;
 const spawn = (energy, room = 'W0N1', user = 'me') => ({ _id: `p${room}`, type: 'spawn', room, x: 25, y: 25, user, store: { energy } });
 const creep = (name, parts, more = {}) => ({ _id: name, type: 'creep', name, room: 'W0N1', x: 11, y: 25, user: 'me', store: { energy: 0 }, body: parts.map((type) => ({ type })), ...more });
 const event = (type, objectId, data) => ({ event: type, objectId, data });
@@ -121,4 +121,34 @@ test('inspect refuses what run refuses with --from', () => {
       assert.ok(`${stderr}${stdout}`.includes(why), `${script} ${args.join(' ')}: ${stderr}${stdout}`);
     }
   }
+});
+
+test('the keeper room costs the bodies and renewals of the creeps that work there, and what decays there', () => {
+  const at = (name, parts, room, more) => creep(name, parts, { room, ...more });
+  const old = at('crew-1', WORKER, 'W2N1', { ageTime: 1000 });
+  const pile = (_id, room, energy) => ({ _id, type: 'energy', resourceType: 'energy', room, x: 5, y: 5, energy });
+  const spending = createSpending([spawn(300), old], { running: true, user: 'me' });
+  const memory = { 'crew-1': { room: 'W2N1' }, 'miner-2': { room: 'W2N1' }, 'hauler-3': { room: 'W2N1' }, 'miner-4': { room: 'W1N1' } };
+  // A miner and a hauler ordered for the keeper room, and a miner for another.
+  const ordered = [at('miner-2', WORKER, 'W0N1'), at('hauler-3', ['carry', 'move'], 'W0N1'), at('miner-4', WORKER, 'W0N1')];
+  spending.tick([spawn(300), old, ...ordered, pile('a', 'W2N1', 1000), pile('b', 'W1N1', 1000)], []);
+  spending.note(memory);
+  // The crew is renewed, the hauler dies and its Memory goes with it.
+  const renewed = { ...old, ageTime: 1000 + Math.floor(600 / 3) };
+  spending.tick([spawn(300), renewed, ordered[0], ordered[2]], []);
+  spending.note({ 'crew-1': memory['crew-1'], 'miner-2': memory['miner-2'], 'miner-4': memory['miner-4'] });
+  const renewal = Math.ceil((spentOf.SPAWN_RENEW_RATIO * 200) / spentOf.CREEP_SPAWN_TIME / 3);
+  assert.deepEqual(spending.inRoom('W2N1'), { cost: 200 + 100 + renewal, decayed: 2 });
+  assert.deepEqual(keeperResult(spending, 'W2N1', 1000, 100), { mined: 10, cost: (300 + renewal) / 100, decayed: 0.02 });
+  // The parts of decayed are as they were.
+  assert.equal(Object.values(spending.decayedAt).reduce((a, b) => a + b), spending.totals.decayed);
+});
+
+test('the lab table has what the keeper room brings and costs, and - for a result from before', () => {
+  const lab = { ticks: 1000, maps: [{ map: 1, main: 10, variant: 10, pass: true }], main: 10, average: 10, change: 0, healthy: true, better: false };
+  const row = (name, more) => ({ name, state: 'done', lab, numbers: [{ map: '1', main: { ...more }, variant: { ...more } }] });
+  const lines = table([row('new', { keeperMined: 15, keeperCost: 4.5, keeperDecay: 0.5 }), row('old', { actionsPerTick: 1 })]).split('\n');
+  assert.match(lines[0], /keeper mined\/tick +keeper cost\/tick +keeper decay\/tick$/);
+  assert.match(lines[1], /15 \(15\) +4\.5 \(4\.5\) +0\.5 \(0\.5\)$/);
+  assert.match(lines[2], /- +- +-$/);
 });

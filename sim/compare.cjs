@@ -28,7 +28,7 @@
 // --map, and goes without a scenario and without --cores.
 // With --starts both sides are played once for each start (--late of sim/run.cjs), and compared by their means: one run
 // is off by up to 1.2%. A side passes only if each of its starts does. Not with a siege or a duel.
-// With --keepers, beside --poor --deep, a room of source keepers lies behind the free neighbor (sim/map.cjs).
+// With --keepers, beside --poor --deep or --from live, there is a room of source keepers (sim/map.cjs).
 // A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `from`, `beyond`, `swamp`, `warmUp`, `starts` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
@@ -54,7 +54,7 @@ const { execFile, execFileSync } = require('child_process');
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
 const { FROM_OUTSIDE, diedFrom, wroteResult } = require('./ending.cjs');
-const { CURVE_STEP, checkBeyond, checkStart, checkSwamp, marketLevel, readStart } = require('./live.cjs');
+const { CURVE_STEP, checkBeyond, checkKeepers, checkStart, checkSwamp, marketLevel, readStart } = require('./live.cjs');
 const { parseGcl, parseLevel, parseStock } = require('./level.cjs');
 const { parseBare, parseBook, parseMarket, prices } = require('./market.cjs');
 const { BOTS, download } = require('./versus.cjs');
@@ -255,8 +255,7 @@ function parseArgs(argv, labText = null) {
   if (opts.bare) parseBare(opts.market, opts.level);
   if (opts.deep && !opts.poor && !opts.wide) throw new Error('--deep needs --wide or --poor');
   if (opts.deep && !opts.map) throw new Error('--deep needs --map: the default room has no neighbors');
-  if (opts.keepers && (!opts.poor || !opts.deep)) throw new Error('--keepers needs --poor and --deep');
-  if (opts.keepers && opts.split) throw new Error('--keepers cannot be combined with --split');
+  checkKeepers(opts);
   if (opts.reserved && !opts.poor) throw new Error('--reserved needs --poor');
   if (opts.split && !opts.poor) throw new Error('--split needs --poor');
   if (opts.lapse && !opts.poor) throw new Error('--lapse needs --poor');
@@ -519,7 +518,7 @@ function lossTotals(homes) {
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, warmUp }) {
-  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, minedHome, minedAway, homes, remote, spent, decayedAt, upgraderUse, roleCost }, raided) => ({
+  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, keeperPerTick, minedHome, minedAway, homes, remote, spent, decayedAt, upgraderUse, roleCost }, raided) => ({
     actionsPerTick,
     movesPerTick,
     cpuMean,
@@ -547,6 +546,7 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, w
     minedPerTick,
     carryPerMined,
     ...(keepersKilled !== undefined && { keeperEnergy, keepersKilled, keeperLosses }),
+    ...(keeperPerTick && { keeperMined: keeperPerTick.mined, keeperCost: keeperPerTick.cost, keeperDecay: keeperPerTick.decayed }),
     minedHome,
     minedAway,
     ...lossTotals(homes),
