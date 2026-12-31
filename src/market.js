@@ -7,6 +7,10 @@
 //
 // getAllOrders copies every order, so a check reads one resource per tick, one read in a tick for the whole colony, and
 // keeps only the orders a lot can use. The last read decides.
+//
+// prices: what the last read saw, for Memory.stats (the keys are listed in stats.js). A check writes them for its room;
+// look() reads them for a home without a check (look: tick of its next one), and adds the usual prices of the last day
+// (undated: not added yet).
 
 const economy = require('economy');
 const remote = require('remote');
@@ -30,6 +34,9 @@ const ENERGY_CAP = 10000; // energy the terminal holds at most
 const LEAST_DEAL = 100; // units
 const TIGHT_LEVEL = 7; // from level 6 and at 8 nothing says a higher bar for trading pays (#231)
 const BATCH = 300; // units of the compound worth buying at once: more than one upgrader takes
+const LOOK_LEVEL = 4; // prices are read from here on
+const QUOTED = 10000; // units a price is the mean of, so that one tiny order doesn't look like a market
+const DAY_MS = 86400000;
 
 // Whether this home's energy is too dear to trade for a small gain: its spawn is short of time and it is at level 7.
 /** @param {Room} room */
@@ -111,6 +118,69 @@ function perUnit(current, room) {
   return cost;
 }
 
+/** @param {number} n */
+const round = (n) => Math.round(n * 1000) / 1000;
+
+// Takes `limit` units from the orders, best first.
+function fill(orders, limit) {
+  let wanted = limit;
+  return walk(orders, (o) => {
+    const part = Math.min(wanted, held(o));
+    wanted -= part;
+    return part;
+  });
+}
+
+// What buyers pay, over the first QUOTED units from the best after transfer. Null if nobody buys. It sorts a copy: rank()
+// keeps equal orders in the order they came.
+function quote(current, orders) {
+  const far = (roomName) => perUnit(current, roomName);
+  const gain = (o) => o.price / (1 + far(o.roomName));
+  const taken = fill([...orders].sort((a, b) => gain(b) - gain(a)), QUOTED);
+  const amount = sum(taken, (o) => o.amount);
+  if (!amount) return null;
+  const price = sum(taken, (o) => o.amount * o.price) / amount;
+  const transfer = sum(taken, (o) => o.amount * far(o.room)) / amount;
+  return { price: round(price), amount, fee: round(transfer), perEnergy: round(price / (1 + transfer)) };
+}
+
+// The mean price of one lot of each compound, of those the market holds a lot of.
+function lotPrices(offers) {
+  const prices = {};
+  for (const compound of Object.keys(FACTOR)) {
+    const taken = fill(offers[compound] || [], LOT);
+    if (sum(taken, (o) => o.amount) === LOT) prices[compound] = round(sum(taken, (o) => o.amount * o.price) / LOT);
+  }
+  return prices;
+}
+
+// The deposit of a room, as the prices name it.
+/** @param {Room} room */
+function depositOf(room) {
+  const [deposit] = room.find(FIND_MINERALS);
+  return { deposit, mineralType: deposit ? deposit.mineralType : null, left: deposit ? deposit.mineralAmount : 0 };
+}
+
+// One buy list of a check or a look: what it pays goes into `current.quotes`.
+function note(current, resource, orders) {
+  current.quotes[resource === RESOURCE_ENERGY ? 'energy' : 'sell'] = quote(current, orders);
+}
+
+function publish(current, known, offers) {
+  const { mineralType, left, quotes } = current;
+  known.prices = {
+    at: Game.time, mineral: mineralType, left, sell: quotes.sell || null, energy: quotes.energy || null,
+    day: { mineral: null, energy: null }, offers,
+  };
+  known.undated = true;
+}
+
+/** @param {OrderFilter['type']} type @param {ResourceConstant} resourceType @param {string} home */
+function ordersOf(type, resourceType, home) {
+  const orders = Game.market.getAllOrders(/** @type {OrderFilter} */ ({ type, resourceType }), home) || [];
+  return orders.filter((o) => held(o) > 0 && o.price > 0);
+}
+
 // The best orders, until `size` of them adds up to `limit`: a lot can't use more.
 function keep(orders, limit, size) {
   let total = 0;
@@ -168,11 +238,11 @@ function choose({ home, income, spare, ticks, rate, amount, energy, mineral, off
 
 // Starts a check of this room's market, always for this room: other orders may be out of its terminal's reach.
 function begin(room, known) {
-  const [deposit] = room.find(FIND_MINERALS);
+  const { deposit, mineralType, left } = depositOf(room);
   const reads = [[ORDER_BUY, RESOURCE_ENERGY], ...(deposit ? [[ORDER_BUY, deposit.mineralType]] : []), ...Object.keys(FACTOR).map((compound) => [ORDER_SELL, compound])];
   check = {
     home: room.name, time: Game.time - 1, reads, income: known.income, spare: spareOf(room), ticks: lasts(room), far: new Map(), rate: 0,
-    amount: deposit ? Math.min(MINED, deposit.mineralAmount) : 0, energy: [], mineral: [], offers: {},
+    amount: deposit ? Math.min(MINED, deposit.mineralAmount) : 0, energy: [], mineral: [], offers: {}, mineralType, left, quotes: {},
   };
 }
 
@@ -185,11 +255,86 @@ function step(room, known) {
   check = null;
   readAt = Game.time;
   const [type, resourceType] = current.reads.shift();
-  const orders = Game.market.getAllOrders(/** @type {OrderFilter} */ ({ type, resourceType }), current.home) || [];
-  rank(current, type, resourceType, orders.filter((o) => held(o) > 0 && o.price > 0));
+  const orders = ordersOf(type, resourceType, current.home);
+  if (type === ORDER_BUY) note(current, resourceType, orders); // before rank(), which sorts
+  rank(current, type, resourceType, orders);
   current.time = Game.time;
   if (current.reads.length) check = current;
-  else settle(room, known, choose(current));
+  else {
+    settle(room, known, choose(current));
+    publish(current, known, lotPrices(current.offers));
+  }
+}
+
+// The look going on: the buy lists of a home that gets no prices from a check. In the heap like `check`, but it may wait:
+// a check goes first.
+let looking = null;
+
+// Whether this home is one to look for: ours, from LOOK_LEVEL on, and no check reads its market.
+/** @param {Room | undefined} room */
+function unchecked(room) {
+  if (!room || !room.controller || !room.controller.my || room.controller.level < LOOK_LEVEL) return false;
+  return room.controller.level < FROM_LEVEL || (record(room.name) || {}).income === undefined;
+}
+
+// Begins a look for the first home that is due. Its clock is its own, and holds nothing run() reads.
+function beginLook() {
+  for (const name in Game.rooms) {
+    const room = Game.rooms[name];
+    if (!unchecked(room) || Game.time < (record(name) || {}).look) continue;
+    Memory.market = Memory.market || {};
+    const known = (Memory.market[name] = Memory.market[name] || {});
+    known.look = Game.time + CHECK_TICKS; // first, so that a look that throws isn't repeated every tick
+    const { mineralType, left } = depositOf(room);
+    const reads = [RESOURCE_ENERGY, ...(mineralType ? [mineralType] : [])];
+    return { home: name, reads, mineralType, left, far: new Map(), quotes: {} };
+  }
+  return null;
+}
+
+// Reads one buy list, unless a check reads or goes on.
+function readLook() {
+  if (readAt === Game.time || (check && check.time >= Game.time - 1) || (Game.cpu && Game.cpu.bucket < LOW_BUCKET)) return;
+  let current = looking;
+  looking = null;
+  if (!current || !unchecked(Game.rooms[current.home]) || !record(current.home)) current = beginLook();
+  if (!current) return;
+  readAt = Game.time;
+  const resource = current.reads.shift();
+  note(current, resource, ordersOf(ORDER_BUY, resource, current.home));
+  if (current.reads.length) looking = current;
+  else publish(current, record(current.home), {});
+}
+
+// The last full day (UTC) of a resource's history, or null. The list may come in any order, and the server gives no list
+// at all when it has none.
+/** @param {ResourceConstant | null} resource */
+function lastDay(resource) {
+  if (!resource || !Game.market.getHistory) return null;
+  const history = Game.market.getHistory(resource);
+  if (!Array.isArray(history)) return null;
+  const today = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  let last = null;
+  for (const entry of history) {
+    if (!entry || !Number.isFinite(entry.avgPrice) || !Number.isFinite(entry.volume)) continue;
+    const date = Date.parse(entry.date);
+    if (date < today && (!last || date > last.date)) last = { date, price: round(entry.avgPrice), volume: entry.volume };
+  }
+  return last && { price: last.price, volume: last.volume };
+}
+
+// Once a tick, after every room's run(): the prices for a home without a check, and the usual price beside new ones.
+// getHistory is only asked here, so that one that throws can't cost a check.
+function look() {
+  if (!Game.market || !Game.market.getAllOrders) return;
+  readLook();
+  for (const name in Game.rooms) {
+    const known = record(name);
+    if (!known || !known.undated) continue;
+    delete known.undated; // first, so that a call that throws isn't repeated
+    const { prices } = known;
+    prices.day = { mineral: lastDay(prices.mineral), energy: lastDay(RESOURCE_ENERGY) };
+  }
 }
 
 // What the check found goes into the record, with what stands and is being built now.
@@ -369,4 +514,4 @@ function connected(room) {
   return [...sell, ...buy].every((o) => Game.map.hasTerminalConnection(room, o.room));
 }
 
-module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, connected };
+module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, look, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, connected };

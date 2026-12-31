@@ -21,6 +21,18 @@ const situation = require('situation');
 //     rooms        per room we own: since (Game.time its row began), hostileTicks (ticks with a hostile creep in it),
 //                  hostileAt (Game.time of the last one; null before the first) and spawnBusy (spawn ticks: with two
 //                  spawns busy it grows by 2 in a tick)
+//   market      per room we own that has prices (market.js, every 1,000 ticks); missing while none has any
+//     at           Game.time of the read
+//     mineral      of its deposit ('O' and so on; null without one)
+//     left         units left in the deposit
+//     sell         what buyers pay for our mineral, over up to 10,000 units from the best after transfer: price (credits
+//                  per unit), amount (units), fee (energy per unit for the transfer), perEnergy (credits per energy
+//                  given up: price / (1 + fee)). Null when nobody buys it
+//     energy       the same for energy; null when nobody buys it
+//     day          the last full day of the market's history, mineral and energy: price (average) and volume; null each
+//                  when the server has none
+//     offers       GH, GH2O, XGH2O: credits per unit over one lot, left out when the market holds less. Empty for a home
+//                  without a check
 
 // The energy counts are the slow part, so they are taken every COUNT_EVERY ticks and
 // copied from the last row in between.
@@ -112,6 +124,13 @@ function run() {
     creeps: Object.keys(Game.creeps).length,
     rooms,
   };
+  // Ours only, and left out while no home has prices.
+  const market = {};
+  for (const name in rooms) {
+    const prices = ((Memory.market || {})[name] || {}).prices;
+    if (prices) market[name] = prices;
+  }
+  if (Object.keys(market).length) Memory.stats.market = market;
   // totals.js counts in place; this only carries it over.
   if (before && before.totals) Memory.stats.totals = before.totals;
 }

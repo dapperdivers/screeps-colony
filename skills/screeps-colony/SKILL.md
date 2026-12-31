@@ -450,6 +450,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   cost per tick, `f` the factor. A limit of two thirds of the worth bought at prices that lost up to 13.5% (#181).
   `src/market.js` builds from a gain of 4.4 per tick and trades for standing buildings from any gain,
   but from 4.4 at level 7 where `remote.shortOfTime` is true (#231).
+- The market's prices (our mineral, energy, the compounds, the last day's history) are in `Memory.market[room].prices`
+  and `Memory.stats.market[room]` (#272; keys at the top of `src/stats.js`), every 1,000 ticks from level 4: from the
+  check, else from `market.look()`, which `main.js` calls after all rooms so that it never delays a check. The
+  simulator has no history, so `day` is null there.
 - `--stock` skips the market. The simulator's engine has one: put a terminal without a user into a neighbor and orders into
   `db['market.orders']` (prices times 1,000), and `deal()` works. It knows nothing of terminal connections, so
   `hasTerminalConnection` stays untested. `--market` does all this (#188, `sim/market.cjs`). At level 6, 5,000 ticks on

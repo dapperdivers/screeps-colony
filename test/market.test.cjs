@@ -622,3 +622,168 @@ test('a record of an older version has one income, and the next window joins it'
   w.after(28);
   assert.deepEqual([w.known().incomes.length, w.known().income], [2, 38]);
 });
+
+// Prices for Memory.stats (#272).
+
+// One tick as main.js runs it: run() for every room, then look().
+function play(rooms, ticks = 1) {
+  Game.rooms = Object.fromEntries(rooms.map((room) => [room.name, room]));
+  for (let i = 0; i < ticks; i++) {
+    Game.time++;
+    for (const room of rooms) market.run(room);
+    market.look();
+  }
+}
+const pricesOf = (name = HOME) => ((Memory.market || {})[name] || {}).prices;
+
+test('a check keeps what buyers pay, also below the cost of the transfer, and the mean price of a lot', () => {
+  const w = world([order('sell', 'GH', 10), order('sell', 'GH2O', 16, 1000), order('buy', 'energy', 1), order('buy', 'U', 0.1)], { deposit: 50000, fee: 0.3 });
+  const known = w.check();
+  assert.deepEqual(known.prices, {
+    at: Game.time, mineral: 'U', left: 50000,
+    sell: { price: 0.1, amount: 10000, fee: 0.3, perEnergy: 0.077 },
+    energy: { price: 1, amount: 10000, fee: 0.3, perEnergy: 0.769 },
+    day: { mineral: null, energy: null }, // not looked at: check() does not call look()
+    offers: { GH: 10 },
+  });
+  assert.equal(known.mine, false);
+});
+
+test('nobody buying gives null, and a home without a deposit has no mineral to sell', () => {
+  const w = world([order('sell', 'GH', 10)], { deposit: 50000 });
+  const { sell, energy, offers } = w.check().prices;
+  assert.deepEqual([sell, energy, offers], [null, null, { GH: 10 }]);
+  const bare = world(GOOD());
+  bare.room.find = ((find) => (what) => (what === FIND_MINERALS ? [] : find(what)))(bare.room.find);
+  const prices = bare.check().prices;
+  assert.deepEqual([prices.mineral, prices.left, prices.sell], [null, 0, null]);
+});
+
+test('one tiny order at a high price does not set the mean', () => {
+  const w = world([order('buy', 'U', 100, 5), order('buy', 'U', 2, 20000), order('buy', 'energy', 1, 4000), order('buy', 'energy', 0.5, 3000)], { deposit: 1000 });
+  const { sell, energy } = w.check().prices;
+  assert.deepEqual([sell.price, sell.amount], [2.049, 10000]);
+  assert.deepEqual([energy.price, energy.amount], [0.786, 7000]);
+});
+
+test('a home at level 4 gets prices every 1,000 ticks from the two buy lists, one at level 3 reads nothing', () => {
+  const w = world([order('buy', 'energy', 1), order('buy', 'U', 3)], { level: 3, income: null, deposit: 700 });
+  play([w.room], 5);
+  assert.deepEqual([w.asked, Memory.market], [[], undefined]);
+  w.room.controller.level = 4;
+  play([w.room]);
+  assert.equal(pricesOf(), undefined); // one resource in a tick
+  play([w.room]);
+  assert.deepEqual(w.asked, [['buy', 'energy', HOME], ['buy', 'U', HOME]]);
+  const first = Game.time;
+  assert.deepEqual(pricesOf(), {
+    at: first, mineral: 'U', left: 700,
+    sell: { price: 3, amount: 10000, fee: 0, perEnergy: 3 },
+    energy: { price: 1, amount: 10000, fee: 0, perEnergy: 1 },
+    day: { mineral: null, energy: null }, offers: {},
+  });
+  assert.deepEqual(Object.keys(w.known()).sort(), ['look', 'prices']);
+  play([w.room], 998);
+  assert.equal(w.asked.length, 2);
+  play([w.room], 2);
+  assert.equal(w.asked.length, 4);
+});
+
+test('a home without an income is looked at from level 5 too, and one that reaches it starts its check at once', () => {
+  const w = world([order('buy', 'energy', 1)], { level: 4, income: null });
+  play([w.room], 3);
+  assert.equal(pricesOf().energy.price, 1);
+  w.room.controller.level = 5;
+  play([w.room]);
+  assert.equal(w.known().next, Game.time + market.CHECK_TICKS);
+  assert.ok(w.known().from);
+});
+
+test('no look with a bucket below 5,000, and a check that starts in between goes first', () => {
+  const w = world(GOOD(), { level: 4, income: null, deposit: 700 });
+  Game.cpu = { bucket: 4999 };
+  play([w.room], 3);
+  assert.equal(w.asked.length, 0);
+  Game.cpu.bucket = 5000;
+  play([w.room]);
+  const grown = { ...w.room, name: 'W3N3', controller: { my: true, level: 6 } };
+  Memory.market.W3N3 = { income: 50 };
+  const reads = [];
+  for (let i = 0; i < 6; i++) {
+    const before = w.asked.length;
+    play([w.room, grown]);
+    assert.ok(w.asked.length - before <= 1, `tick ${i}`);
+    reads.push(w.asked.at(-1)[2]);
+  }
+  delete Game.cpu;
+  assert.deepEqual(reads, ['W3N3', 'W3N3', 'W3N3', 'W3N3', 'W3N3', HOME]);
+  assert.equal(pricesOf().at, Game.time);
+  assert.equal(Memory.market.W3N3.yes, 1);
+});
+
+test('a look of a home before one in the middle of a check changes nothing about that check', () => {
+  const run = (young) => {
+    const w = world(GOOD(), { deposit: 50000 });
+    const low = { ...w.room, name: 'W3N3', controller: { my: true, level: 4 } };
+    play([w.room]); // the check has begun
+    for (let i = 0; i < 4; i++) play(young ? [low, w.room] : [w.room]);
+    const { yes, compound, sell, buy, next } = w.known();
+    return { done: !market.reading(HOME), yes, compound, amounts: [sell.length, buy.length], next: next - w.start };
+  };
+  assert.deepEqual(run(true), run(false));
+  assert.equal(run(true).done, true);
+});
+
+test('a look that throws is not repeated before the next one', () => {
+  const w = world(GOOD(), { level: 4, income: null, deposit: 700 });
+  let calls = 0;
+  Game.market.getAllOrders = () => {
+    calls++;
+    throw new Error('no market');
+  };
+  assert.throws(() => play([w.room]), /no market/);
+  play([w.room], 20);
+  assert.equal(calls, 1);
+});
+
+test('of two mineral orders of equal worth the check keeps the same one, in the same place', () => {
+  const w = world([...GOOD(), order('buy', 'U', 5, 500), order('buy', 'U', 5, 500)], { deposit: 50000 });
+  const [first, second] = w.orders.slice(2);
+  assert.deepEqual(w.check(3).sell.map((o) => o.id).slice(0, 2), [first.id, second.id]);
+});
+
+const entry = (daysAgo, avgPrice, volume = 100) => ({ date: new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10), avgPrice, volume });
+
+test('the usual price is that of the last full day, and nothing when there is no history', () => {
+  const dayWith = (getHistory) => {
+    const w = world(GOOD(), { level: 4, income: null, deposit: 700 });
+    if (getHistory) Game.market.getHistory = getHistory;
+    play([w.room], 2);
+    return pricesOf().day;
+  };
+  const history = [entry(1, 2.00049, 30), entry(0, 9), entry(3, 7), entry(2, 'x')];
+  assert.deepEqual(dayWith(() => history), { mineral: { price: 2, volume: 30 }, energy: { price: 2, volume: 30 } });
+  for (const none of [undefined, () => ({}), () => [], () => undefined, () => [entry(0, 3)]]) assert.deepEqual(dayWith(none), { mineral: null, energy: null });
+});
+
+test('getHistory throwing leaves the decision of the check and its prices, without a day, and is not asked again', () => {
+  const w = world(GOOD());
+  let calls = 0;
+  Game.market.getHistory = () => {
+    calls++;
+    throw new Error('no history');
+  };
+  Game.rooms = { [HOME]: w.room };
+  let thrown = 0;
+  for (let i = 0; i < 20; i++) {
+    Game.time++;
+    market.run(w.room);
+    try {
+      market.look();
+    } catch {
+      thrown++;
+    }
+  }
+  assert.deepEqual([calls, thrown, w.known().yes], [1, 1, 1]);
+  assert.deepEqual(pricesOf().day, { mineral: null, energy: null });
+});
