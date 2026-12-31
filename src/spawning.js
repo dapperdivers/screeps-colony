@@ -24,7 +24,7 @@ const WAITING = ['upgrader', 'builder']; // home roles that wait for a reservati
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
 // What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
-const SPARE_PARTS = { remoteMiner: [CARRY], upgrader: [WORK], remoteHauler: [CARRY, MOVE] };
+const SPARE_PARTS = { remoteMiner: [CARRY], upgrader: [WORK], remoteHauler: [CARRY, MOVE], hauler: [CARRY, MOVE] };
 const SHORT_BY = 100;
 
 /** @param {Room} room */
@@ -38,12 +38,12 @@ function run(room) {
   const carried = carrier.income(room);
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
   const seen = survey.survey(room, economy.mainSpawn(room));
-  const home = nextCreep({ ...seen, remoteIncome: income, carried, unprotected: seen.towerSite && unprotected(room) }, capacity);
+  const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
+  const home = nextCreep({ ...seen, remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   // With several rooms upgraders and builders wait for a reservation that runs out too: it is half of what a room gives,
   // and at live three of a second home's lapsed in one hour (#269).
-  const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
   const held = several && home && WAITING.includes(home.role) ? remote.renewal(abroad, capacity) : null;
   const first = home && !home.rear && !held;
   const settling = first || held ? null : settle.nextCreep(room);
@@ -111,7 +111,7 @@ function unprotected(room) {
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, unprotected?: boolean }} colony
+ * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, several?: boolean, unprotected?: boolean }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -131,7 +131,7 @@ function nextCreep(colony, capacity) {
     const next =
       miner.first(s, supplied, size, budget) ||
       builder.firstTower(colony, capacity, supplied) ||
-      hauler.next(s, budget, split, capacity) ||
+      hauler.next(s, budget, split, capacity, colony.several) ||
       miner.more(s, size) ||
       builder.forTower(colony, capacity);
     if (next) return next;
