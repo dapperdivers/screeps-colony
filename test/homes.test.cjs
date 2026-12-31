@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { energyInto, roomsAround, rowLines, startMeter, watchHeld, watchHomes, watchRows } = require('../sim/meter.cjs');
-const { meanHeld, rowsNotice } = require('../sim/compare.cjs');
+const { meanHeld, merge, rowsNotice } = require('../sim/compare.cjs');
 const { rowsTable, parseRows } = require('../tools/lab.cjs');
 const { openMarket, parseMarket } = require('../sim/market.cjs');
 const { annotation, notice } = require('../tools/notice.cjs');
@@ -166,4 +166,9 @@ test('a market on a poor map writes the smaller income', async () => {
     await open(level, true);
   }
   assert.deepEqual(written, [38.1, 26, 38.1, 26, 37.2, 23.8, 15, 14.9]);
+});
+
+test('the remote rooms of several starts are averaged, and one that a start did not mine counts as 0 there', () => {
+  const run = (remote) => ({ ticks: 10, controllerEnergy: 5, pass: true, remote });
+  assert.deepEqual(merge([run({ A: [1, 10, 0, 0, 0, 0, 2] }), run({ A: [1, 20, 0, 0, 0, 0, 0], B: [2, 4, 0, 0, 0, 0, 0] })]).remote, { A: [1, 15, 0, 0, 0, 0, 1], B: [1, 2, 0, 0, 0, 0, 0] });
 });

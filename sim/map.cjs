@@ -397,19 +397,26 @@ const placeOf = (name) => {
   return [we === 'W' ? -x - 1 : Number(x), ns === 'N' ? -y - 1 : Number(y)];
 };
 
+// The side of room `a` that touches room `b`, or null.
+function sideTowards(a, b) {
+  const [dx, dy] = placeOf(b).map((v, k) => v - placeOf(a)[k]);
+  if (Math.abs(dx) + Math.abs(dy) !== 1) return null;
+  return dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top';
+}
+
 // A world with the rooms of sim/live.json: two homes beside each other, their neighbors, rooms that another player owns
 // and empty ones for the invaders. The file says which rooms there are, the seed draws their terrain. Rooms of the file
-// that touch have an exit to each other. `homes` in the result has each home with its spawn.
-function generateLive(seed, { homes, neighbors, owned, empty }) {
+// that touch have an exit to each other. `homes` in the result has each home with its spawn. With `beyond` the rooms of
+// that list are there too (addBeyond).
+function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options = { beyond: false }) {
   const rng = random(`${seed}/live`);
   const mineralRng = random(`${seed}/live/minerals`);
   const names = [...Object.keys(homes), ...Object.keys(neighbors), ...Object.keys(owned), ...empty];
   const exits = Object.fromEntries(names.map((name) => [name, []]));
   for (const [i, a] of names.entries()) {
     for (const b of names.slice(i + 1)) {
-      const [dx, dy] = placeOf(b).map((v, k) => v - placeOf(a)[k]);
-      if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
-      const side = dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top';
+      const side = sideTowards(a, b);
+      if (!side) continue;
       const from = between(rng, 5, 33);
       const exit = { from, to: from + between(rng, 4, 11) };
       exits[a].push({ side, ...exit });
@@ -430,7 +437,33 @@ function generateLive(seed, { homes, neighbors, owned, empty }) {
     }
     rooms[name] = room;
   }
+  if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);
   return { spawn: spawns[0].spawn, homes: spawns, rooms };
+}
+
+// Adds rooms further out, each with the exits its entry names and no other, though it may touch more rooms. They have
+// random numbers of their own, so the others stay as they are but for the opening where a new room begins.
+function addBeyond(rng, rooms, exits, beyond) {
+  const own = Object.fromEntries(Object.keys(beyond).map((name) => [name, []]));
+  for (const [name, { exits: to }] of Object.entries(beyond)) {
+    for (const next of to) {
+      const side = sideTowards(next, name);
+      let exit;
+      if (rooms[next]) {
+        const [entrance] = exits[next];
+        ({ exit } = addOuterExit(rng, rooms[next], { side, from: entrance.from, entrance: entrance.side }));
+      } else {
+        const from = between(rng, 5, 33);
+        exit = { side, from, to: from + between(rng, 4, 11) };
+        own[next].push(exit);
+      }
+      own[name].push({ ...exit, side: SIDES[side].opposite });
+    }
+  }
+  for (const [name, { sources }] of Object.entries(beyond)) {
+    rooms[name] = buildRoom(rng, own[name], [...new Array(sources).fill('source'), 'controller']);
+    addMineral(rng, rooms[name], own[name]);
+  }
 }
 
 /** Those of a map's rooms that border the home room. @param {string[]} rooms */

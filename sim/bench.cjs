@@ -121,11 +121,11 @@ function runMap(job, start, clock, out) {
       let result;
       if (line) {
         result = JSON.parse(line.slice('RESULT '.length));
-        if (run.stopped) {
-          // Its score stays, but it is no pass.
-          Object.assign(result, { pass: false, timedOut: true });
-          output = output.replace(line, () => `RESULT ${JSON.stringify(result)}`);
-        }
+        // The rows per remote room would not fit: the lines fill nearly all of the notices a step may have.
+        delete result.remote;
+        // Its score stays, but it is no pass.
+        if (run.stopped) Object.assign(result, { pass: false, timedOut: true });
+        output = output.replace(line, () => `RESULT ${JSON.stringify(result)}`);
       } else {
         result = missing(run.stopped ? 'timedOut' : 'crashed');
         output += `${output.endsWith('\n') ? '' : '\n'}RESULT ${JSON.stringify(result)}\n`;

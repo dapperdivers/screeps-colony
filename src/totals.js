@@ -17,11 +17,14 @@ const removed = new Set();
 const numbers = (object, ...keys) => Boolean(object) && keys.every((key) => Number.isFinite(object[key]));
 const numberOrNull = (value) => value === null || Number.isFinite(value);
 
+// Not `remote`: totals from before it lack it, and it must not make the others start again.
 /** @param {any} t */
 const sound = (t) => numbers(t, 'since', 'lost', 'spawnEnergy', 'errors')
   && numbers(t.harvested, 'home', 'remote')
   && numbers(t.cpu, 'from', 'max') && numberOrNull(t.cpu.last)
   && Boolean(t.rooms) && typeof t.rooms === 'object';
+
+const soundRemote = (row) => numbers(row, 'since', 'sources', 'mined', 'lapsed', 'closed', 'unreserved', 'onWay', 'none') && typeof row.home === 'string';
 
 const soundRow = (row) => numbers(row, 'since', 'hostileTicks', 'spawnBusy') && numberOrNull(row.hostileAt);
 
@@ -42,6 +45,7 @@ function load() {
       harvested: { home: 0, remote: 0 },
       cpu: { from: windowStart(), max: 0, last: null },
       rooms: {},
+      remote: {},
     };
   }
   return Memory.stats.totals;
@@ -94,9 +98,71 @@ function countHarvest(totals) {
       // Only a source has an energyCapacity among what can be harvested.
       if (!source || source.energyCapacity === undefined) continue;
       const creep = /** @type {any} */ (Game.getObjectById(/** @type {any} */ (objectId)));
-      if (creep && creep.my) totals.harvested[where] += /** @type {any} */ (data).amount;
+      if (!creep || !creep.my) continue;
+      const { amount } = /** @type {any} */ (data);
+      totals.harvested[where] += amount;
+      const row = where === 'remote' && totals.remote?.[name];
+      if (row) row.mined += amount; // one that is damaged starts again in countRemote()
     }
   }
+}
+
+// Whether nobody of that home may mine the room: closed() and shut() of remote.js, which requires this module. Keep them alike.
+/**
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {any} record
+ */
+function closed(rooms, record) {
+  if (!record.seen || record.taken || record.hostile) return true;
+  if (!record.via) return false;
+  const near = rooms[record.via] || {};
+  const room = Game.rooms[record.via];
+  if (room && isOurs(room)) return Boolean(near.hostile);
+  return !near.seen || Boolean(near.hostile) || (Boolean(near.taken) && near.claimed !== false);
+}
+
+// The living remote miners by the room they are for.
+function minersByRoom() {
+  /** @type {Record<string, Creep[]>} */
+  const miners = {};
+  for (const name in Game.creeps) {
+    const { role, room } = /** @type {any} */ (Memory.creeps?.[name] || {});
+    if (role === 'remoteMiner' && room) (miners[room] ||= []).push(Game.creeps[name]);
+  }
+  return miners;
+}
+
+// A row per remote room, from its first miner on until the room is ours or its home's record of it is gone. The records
+// are those of the last tick, as the event log is.
+function countRemote(totals) {
+  const miners = minersByRoom();
+  const old = totals.remote && typeof totals.remote === 'object' ? totals.remote : {};
+  const rows = {};
+  for (const name of new Set([...Object.keys(old), ...Object.keys(miners)])) {
+    const own = miners[name] || [];
+    // Without a ticksToLive it is still spawning.
+    const last = own.reduce((a, b) => ((b.ticksToLive ?? Infinity) > (a.ticksToLive ?? Infinity) ? b : a), own[0]);
+    const row = soundRemote(old[name]) ? old[name] : { since: Game.time, sources: 0, mined: 0, lapsed: 0, closed: 0, unreserved: 0, onWay: 0, none: 0 };
+    const home = last ? /** @type {any} */ (Memory.creeps[last.name]).home : row.home;
+    const rooms = Memory.remote?.[home];
+    const record = rooms?.[name];
+    if (!record || (Game.rooms[name] && isOurs(Game.rooms[name]))) continue;
+    const sources = Object.entries(record.sources || {});
+    const reserved = record.reserved > Game.time;
+    row.home = home;
+    row.sources = sources.length;
+    if (!reserved) row.lapsed++;
+    for (const [id, { x, y }] of sources) {
+      const beside = ({ pos }) => pos.roomName === name && Math.max(Math.abs(pos.x - x), Math.abs(pos.y - y)) <= 1;
+      if (own.some(beside)) continue;
+      if (closed(rooms, record)) row.closed++;
+      else if (!reserved) row.unreserved++;
+      else if (own.some((creep) => /** @type {any} */ (Memory.creeps[creep.name]).source === id)) row.onWay++;
+      else row.none++;
+    }
+    rows[name] = row;
+  }
+  totals.remote = rows;
 }
 
 function begin() {
@@ -107,6 +173,8 @@ function begin() {
   countLost(totals);
   countRooms(totals);
   countHarvest(totals);
+  // Last: it reads records of another module, and a failure must not cost the others.
+  countRemote(totals);
 }
 
 function end() {

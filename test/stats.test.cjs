@@ -335,3 +335,105 @@ test('the market prices of our rooms are added, and the key is left out while th
   stats.run();
   assert.deepEqual(Memory.stats.market, { W1N1: { ...prices, credits: 70, sold: 5 } });
 });
+
+// The rows of the remote rooms. A record as remote.js keeps it, with sources at 10,10 and on: open, seen and reserved.
+const record = (more = {}, sources = 1) => ({ seen: 1, reserved: 5000, sources: Object.fromEntries(Array.from({ length: sources }, (_, i) => [`s${i}`, { x: 10 + 20 * i, y: 10 }])), ...more });
+const miner = (name, at = {}, memory = {}, ticksToLive = 900) => ({ ...creep(name, ticksToLive), pos: { roomName: 'W2N1', x: 11, y: 10, ...at }, memory: { role: 'remoteMiner', home: 'W1N1', room: 'W2N1', source: 's0', ...memory } });
+const away = { roomName: 'W1N1' };
+
+// Plays ticks with these miners and records and returns the rows. `rooms` are the rooms we see.
+function mine(time, creeps, remote, rooms = {}, objects = {}) {
+  const all = Object.fromEntries(creeps.map((c) => [c.name, c.memory]));
+  globalThis.Game = {
+    time, rooms, creeps: Object.fromEntries(creeps.map((c) => [c.name, c])), getObjectById: (id) => objects[id] || Game.creeps[id] || null,
+    cpu: { getUsed: () => 1, bucket: 9000 },
+  };
+  Memory.creeps = all;
+  Memory.remote = remote;
+  totals.begin();
+  totals.end();
+  return Memory.stats.totals.remote;
+}
+const NOTHING = { lapsed: 0, closed: 0, unreserved: 0, onWay: 0, none: 0 };
+const why = ({ lapsed, closed, unreserved, onWay, none }) => ({ lapsed, closed, unreserved, onWay, none });
+
+test('a source without a miner beside it is counted by the first reason that fits', () => {
+  const cases = [
+    ['a miner in place', {}, {}, {}, {}],
+    ['hostiles', { hostile: 999 }, {}, {}, { closed: 1 }],
+    ['taken by another player, also where nothing is reserved', { taken: true, reserved: 0 }, away, {}, { closed: 1, lapsed: 1 }],
+    ['never seen', { seen: undefined }, away, {}, { closed: 1 }],
+    ['not reserved', { reserved: 1000 }, away, {}, { unreserved: 1, lapsed: 1 }],
+    ['not reserved, with a miner in place', { reserved: 1000 }, {}, {}, { lapsed: 1 }],
+    ['the miner walks', {}, away, {}, { onWay: 1 }],
+    ['the miner stands two tiles off', {}, { x: 12 }, {}, { onWay: 1 }],
+    ['the miner of the other source walks', {}, away, { source: 's9' }, { none: 1 }],
+  ];
+  for (const [name, more, at, memory, expected] of cases) {
+    fresh();
+    const there = name === 'hostiles' ? away : at;
+    assert.deepEqual(why(mine(1000, [miner('a', there, memory)], { W1N1: { W2N1: record(more) } }).W2N1), { ...NOTHING, ...expected }, name);
+  }
+});
+
+test('the room on the way closes a room as in remote.js, and one of ours only by hostiles', () => {
+  const ours = { W5N5: field('W5N5') };
+  for (const [near, rooms, shut] of [
+    [{}, {}, 0], [{ hostile: 9 }, {}, 1], [{ seen: undefined }, {}, 1], [{ taken: true, claimed: true }, {}, 1], [{ taken: true }, {}, 1],
+    [{ taken: true, claimed: false }, {}, 0], [{ taken: true, claimed: true }, ours, 0], [{ taken: true, claimed: true, hostile: 9 }, ours, 1],
+  ]) {
+    fresh();
+    const records = { W5N5: record(near), W2N1: record({ via: 'W5N5' }) };
+    const row = mine(1000, [miner('a', away)], { W1N1: records }, rooms).W2N1;
+    assert.deepEqual([row.closed, row.onWay], [shut, 1 - shut], JSON.stringify(near));
+    // The same answer as the module that decides.
+    require('./fakes.cjs');
+    Object.assign(Game, { rooms });
+    assert.equal(require('remote').closed(records, records.W2N1), Boolean(shut), JSON.stringify(near));
+  }
+});
+
+test('a room with two sources can add two in a tick, and its row grows from the first miner on', () => {
+  fresh();
+  const remote = { W1N1: { W2N1: record({}, 2) } };
+  assert.deepEqual(mine(1000, [], remote), {}, 'a room we never mined has no row');
+  mine(1001, [miner('a', {}, {}, undefined)], remote);
+  mine(1002, [miner('a', away)], remote);
+  assert.deepEqual(mine(1003, [], remote).W2N1, { since: 1001, home: 'W1N1', sources: 2, mined: 0, ...NOTHING, onWay: 1, none: 4 });
+});
+
+test('a row has the energy our creeps mined in its room, and names the home of the last miner', () => {
+  fresh();
+  const remote = { W1N1: { W2N1: record() }, W3N1: { W2N1: record() } };
+  const objects = { s0: { energyCapacity: 3000 } };
+  const rooms = { W2N1: field('W2N1', { my: false, events: [harvest('a', 's0', 10)] }), W1N1: field('W1N1', { events: [harvest('a', 's0', 4)] }) };
+  mine(1000, [miner('a')], remote, rooms, objects);
+  const out = mine(1001, [miner('a', {}, {}, 50), miner('b', away, { home: 'W3N1' }, 1400)], remote, rooms, objects).W2N1;
+  assert.deepEqual([out.mined, out.home], [10, 'W3N1']);
+  assert.deepEqual(Memory.stats.totals.harvested, { home: 8, remote: 20 });
+});
+
+test('a row goes with the record of its home or when we claim the room, and stays while another player has it', () => {
+  for (const [gone, remote, rooms] of [
+    [true, {}, {}], [true, undefined, {}], [true, { W1N1: {} }, {}], [true, { W1N1: { W2N1: record() } }, { W2N1: field('W2N1') }],
+    [false, { W1N1: { W2N1: record({ taken: true, claimed: true, reserved: 0 }) } }, {}],
+  ]) {
+    fresh();
+    mine(1000, [miner('a')], { W1N1: { W2N1: record() } });
+    assert.equal('W2N1' in mine(1001, [], remote, rooms), !gone);
+  }
+  assert.equal(Memory.stats.totals.remote.W2N1.closed, 1);
+});
+
+test('old totals without remote rows go on, and a damaged row starts again alone', () => {
+  const whole = { since: 1, lost: 5, spawnEnergy: 0, errors: 0, harvested: { home: 7, remote: 0 }, cpu: { from: 0, max: 0, last: null }, rooms: {} };
+  const remote = { W1N1: { W2N1: record(), W2N2: record() } };
+  const good = { since: 3, home: 'W1N1', sources: 1, mined: 40, ...NOTHING };
+  for (const old of [undefined, null, 'x', { W2N1: 7, W2N2: good }, { W2N1: { ...good, mined: null }, W2N2: good }]) {
+    fresh({ stats: { totals: { ...structuredClone(whole), ...(old !== undefined && { remote: structuredClone(old) }) } } });
+    const rows = mine(2000, [miner('a')], remote);
+    assert.deepEqual([Memory.stats.totals.since, Memory.stats.totals.lost, Memory.stats.totals.harvested.home], [1, 5, 7]);
+    assert.deepEqual(rows.W2N1, { since: 2000, home: 'W1N1', sources: 1, mined: 0, ...NOTHING });
+    if (old?.W2N2) assert.deepEqual([rows.W2N2.since, rows.W2N2.mined, rows.W2N2.none], [3, 40, 1]);
+  }
+});

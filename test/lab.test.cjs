@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, playsAlone, settings, status, table, waitState } = require('../tools/lab.cjs');
+const { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, playsAlone, remoteTable, settings, status, table, waitState } = require('../tools/lab.cjs');
+const { labNotice } = require('../sim/compare.cjs');
 
 const lab = (average, change, extra = {}) => ({
   ticks: 20000,
@@ -452,4 +453,24 @@ test('the waiting and running jobs are those of every queued and running workflo
     return JSON.stringify({ jobs: url.includes('/1/') ? [{ status: 'queued' }, { status: 'completed' }] : [{ status: 'in_progress' }, { status: 'waiting' }] });
   };
   assert.deepEqual(countJobs(api), { waiting: 2, running: 1 });
+});
+
+test('the table has what the remote rooms lacked, also beside a main without it, and rows lists it per room', () => {
+  const lab = { ticks: 1000, maps: [{ map: 1, main: 100, variant: 100, pass: true, raid: true }], main: 100, average: 100, change: 0, healthy: true, better: false };
+  const remote = { W0N2: [1, 9000, 20, 0, 5, 7, 0], W1N1: [2, 4000, 0, 3, 0, 0, 1] };
+  const side = (more) => ({ controllerEnergy: 100, ticks: 1000, pass: true, ...more });
+  const line = labNotice({ map: '1', base: side({}), head: side({ minedHome: 40, minedAway: 13, remote }), raid: {} });
+  const numbers = parseNumbers(line.slice(line.indexOf('{')));
+  const [head, row] = table([{ name: 'a', state: 'done', lab, numbers: [numbers] }]).split('\n');
+  const cell = (title) => row.slice(head.indexOf(title)).split('  ')[0];
+  assert.equal(cell('mined home'), '40 (-)');
+  assert.equal(cell('mined away'), '13 (-)');
+  assert.equal(cell('not reserved'), '20 (-)');
+  assert.deepEqual(['closed', 'not reserved', 'on its way', 'none ordered'].map((why) => cell(`no miner: ${why}`)), ['3 (-)', '5 (-)', '7 (-)', '1 (-)']);
+
+  const found = parseRemote([JSON.stringify({ map: '1', variant: remote }), 'cut off {']);
+  assert.deepEqual(found, [{ map: '1', side: 'variant', rooms: remote }]);
+  const lines = remoteTable(found).split('\n');
+  assert.match(lines[1], /^remote room +sources +mined +lapsed +closed +unreserved +onWay +none$/);
+  assert.match(lines[2], /^W0N2 +1 +9,000 +20 +0 +5 +7 +0$/);
 });

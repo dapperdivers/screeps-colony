@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
+// [--leftovers] [--late 0-30] [--from live [--beyond] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --deep, with --wide or --poor, adds a room to mine behind those (sim/map.cjs).
@@ -28,7 +28,7 @@
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
 // --from live, with --map, starts from a colony like the real one (sim/live.cjs, sim/live.json): two homes at levels 5 and 4
-// that hold their neighbors. Not with --level, --gcl, --scenario or another kind of map. --start-src is the code that plays
+// that hold their neighbors. Not with --level, --scenario or another kind of map. --beyond adds made-up rooms further out. --start-src is the code that plays
 // its warm-up, so that two versions of the code get the same start; the default is --src.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
@@ -126,10 +126,12 @@ if (raidersFrom !== null && (!/^[1-9]\d*$/.test(raidersFrom || '') || seed === n
   process.exit(2);
 }
 let from = null;
+const beyond = args.includes('--beyond');
 const startSrc = path.resolve(opt('--start-src', src));
-if (args.includes('--from') || args.includes('--start-src')) {
+if (args.includes('--from') || args.includes('--start-src') || beyond) {
   try {
     from = opt('--from');
+    live.checkBeyond({ from, beyond });
     const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => [a.slice(2), true]));
     live.checkStart({ ...flags, from, map: seed });
   } catch (err) {
@@ -242,7 +244,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -331,7 +333,7 @@ async function main() {
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
-      ...(from && { from, built }),
+      ...(from && { from, built, ...(beyond && { beyond }) }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),
