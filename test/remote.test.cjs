@@ -2806,7 +2806,7 @@ test("what is wrong with the young home's record leaves the grown home's own ord
 // without `dead` and with the rooms dark, as totals.js sees it in main.js. `act` happens before the end of the first.
 function lose(dead, { act, run = () => remote.run(home()) } = {}) {
   Game.cpu.getUsed = () => 1;
-  for (const [name, c] of Object.entries(creeps)) Object.assign(c, { name, id: name, suicide: () => 0 });
+  for (const [name, c] of Object.entries(creeps)) Object.assign(c, { name, id: name, suicide: () => 0, pos: c.pos || { roomName: 'HOME', x: 25, y: 25 } });
   Memory.creeps = Object.fromEntries(Object.entries(creeps).map(([name, c]) => [name, c.memory]));
   totals.begin();
   if (act) act();
