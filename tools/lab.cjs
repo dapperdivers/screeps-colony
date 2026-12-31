@@ -4,6 +4,9 @@
 //   npm run lab -- <issue>               one table of every variant of that issue
 //   npm run lab -- <issue> --wait        the same, once all of them have finished
 //   npm run lab -- <issue> rows <name>   the rows of a variant and of main, map by map (runs with `gcl`)
+//   npm run lab -- <issue> package <name> [--wait]
+//                                        play a package of changes whole and without each of its parts, then the best
+//                                        for longer (tools/package.cjs). Run it again to go on; with --wait it does so itself
 //   npm run lab -- <issue> stop <name>   cancel the run of a variant that nobody needs any more
 //   npm run lab -- <issue> clean         stop what still runs and delete the issue's lab branches
 // The Lab workflow plays each variant against the commit of main it started from. Results are read from its notice,
@@ -15,7 +18,8 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { LAB_ROWS_TITLE, LAB_TITLE, parseLab } = require('../sim/compare.cjs');
+const { LAB_CURVE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, parseLab } = require('../sim/compare.cjs');
+const packages = require('./package.cjs');
 const { topRaiders } = require('../sim/meter.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
@@ -27,6 +31,7 @@ const POLL_MS = 20 * 1000;
 // Counting the jobs takes one request per workflow run, and the requests of an hour are shared by everybody.
 const COUNT_MS = 5 * 60 * 1000;
 // How long `clean` waits for the old runs to be cancelled before it deletes the branches anyway.
+const PACKAGE_POLL_MS = 60 * 1000; // a package has many runs to ask for
 const CANCEL_MS = 2 * 60 * 1000;
 // `push` adds "alone" from this many starts on. With one start a job has only two long runs for its four places, and
 // playing the variant alone did not make it a third shorter (#203), which is what main's own three jobs would cost.
@@ -35,7 +40,7 @@ const ALONE_FROM_STARTS = 2;
 const SIM_PATHS = ['sim', 'tools', 'package.json', 'package-lock.json', '.nvmrc'];
 const STOPPED = { ticks: 0, stopped: true }; // the Plan step refuses ticks below 100
 
-const USAGE = 'usage: npm run lab -- <issue> [push <name> | rows <name> | stop <name> | clean | --wait]';
+const USAGE = 'usage: npm run lab -- <issue> [push <name> | rows <name> | package <name> [--wait] | stop <name> | clean | --wait]';
 
 function parseArgs(argv) {
   const [issue, command, name, ...rest] = argv;
@@ -45,6 +50,12 @@ function parseArgs(argv) {
     return { issue, command: 'show', wait: command === '--wait' };
   }
   if (command === 'clean' && name === undefined) return { issue, command };
+  if (command === 'package' && (rest.length === 0 || (rest.length === 1 && rest[0] === '--wait'))) {
+    if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name || '') || name.includes(packages.MINUS) || name.endsWith(packages.LONG)) {
+      throw new Error(`a package name is lower-case letters, digits and dashes, without ${packages.MINUS} or ${packages.LONG} at its end`);
+    }
+    return { issue, command, name, wait: rest.length === 1 };
+  }
   if ((command === 'push' || command === 'stop' || command === 'rows') && rest.length === 0) {
     if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name || '')) {
       throw new Error('a variant name is lower-case letters, digits and dashes, like "four-builders"');
@@ -354,8 +365,8 @@ function read(variant) {
 const withNumbers = (row) => ({ ...row, numbers: (row.jobs || []).map((job) => (job ? parseNumbers(message(job.id, LAB_TITLE)) : null)) });
 
 // The variants of the issue, and the branches of main that they are compared with, each read once.
-function readAll(issue) {
-  const rows = variants(issue).map(read);
+function readAll(issue, only = (/** @type {any} */ _variant) => true) {
+  const rows = variants(issue).filter(only).map(read);
   const wanted = new Set(rows.filter((r) => r.alone).map((r) => r.main));
   const refs = wanted.size ? variants('main') : [];
   const mains = new Map(refs.map((v) => [`lab/main/${v.name}`, v]).filter(([branch]) => wanted.has(branch)).map(([branch, v]) => [branch, read(v)]));
@@ -428,13 +439,21 @@ function waitState(rows, mains, now, began) {
 
 // The jobs of every queued and running workflow run of the repository: that is who we wait behind.
 function countJobs(api = gh) {
-  const count = { waiting: 0, running: 0 };
-  const runs = new Set(['queued', 'in_progress'].flatMap((state) => JSON.parse(api(`repos/${REPO}/actions/runs?status=${state}&per_page=100`)).workflow_runs.map((r) => r.id)));
-  for (const id of runs) {
+  const { waiting, running } = findJobs(api);
+  return { waiting, running };
+}
+
+// The same, and `branches` of the workflow runs that have a job waiting.
+function findJobs(api = gh) {
+  const count = { waiting: 0, running: 0, branches: /** @type {string[]} */ ([]) };
+  const runs = new Map(['queued', 'in_progress'].flatMap((state) => JSON.parse(api(`repos/${REPO}/actions/runs?status=${state}&per_page=100`)).workflow_runs.map((r) => [r.id, r.head_branch])));
+  for (const [id, branch] of runs) {
+    const before = count.waiting;
     for (const job of JSON.parse(api(`repos/${REPO}/actions/runs/${id}/jobs?per_page=100`)).jobs) {
       if (job.status === 'in_progress') count.running++;
       else if (job.status !== 'completed') count.waiting++;
     }
+    if (count.waiting > before && branch) count.branches.push(branch);
   }
   return count;
 }
@@ -451,7 +470,7 @@ function jobsLine() {
 // Sorted, so that the same settings hash the same: the defaults of the Lab workflow filled in, without `alone` and what
 // is left at its default.
 function settings(lab) {
-  const { alone: _alone, main: _main, ...rest } = lab;
+  const { alone: _alone, main: _main, package: _package, parts: _parts, ...rest } = lab;
   const all = { ...rest, ticks: rest.ticks ?? 20000, maps: [...new Set(rest.maps ?? [1, 2, 3])].sort((a, b) => a - b) };
   if (all.starts) all.starts = [...all.starts].sort((a, b) => a - b);
   if (String(all.starts) === '0') delete all.starts;
@@ -471,8 +490,9 @@ function playsAlone(lab) {
 }
 
 // A commit on `parent` with its tree, `files` taken from `from` and `lab` as lab.json, made with an index of its own: the
+// `texts` are files with a new content. The
 // working tree and the local branch stay as they are. It has today's date, because the nightly sweep goes by it.
-function commit({ parent, lab, from, files = [], subject }) {
+function commit({ parent, lab, from, files = [], texts = {}, subject }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-'));
   const env = { ...process.env, GIT_INDEX_FILE: path.join(dir, 'index') };
   delete env.GIT_AUTHOR_DATE;
@@ -486,8 +506,9 @@ function commit({ parent, lab, from, files = [], subject }) {
       if (type === 'tree') own(['read-tree', `--prefix=${file}/`, id]);
       else if (type === 'blob') own(['update-index', '--add', '--cacheinfo', `${mode},${id},${file}`]);
     }
-    const blob = own(['hash-object', '-w', '--stdin'], `${JSON.stringify(lab)}\n`);
-    own(['update-index', '--add', '--cacheinfo', `100644,${blob},lab.json`]);
+    for (const [file, text] of Object.entries({ ...texts, 'lab.json': `${JSON.stringify(lab)}\n` })) {
+      own(['update-index', '--add', '--cacheinfo', `100644,${own(['hash-object', '-w', '--stdin'], text)},${file}`]);
+    }
     return own(['commit-tree', own(['write-tree']), '-p', parent, '-m', subject]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -522,6 +543,12 @@ function push({ issue, name }) {
   const head = git('rev-parse', 'HEAD');
   const lab = git('ls-tree', head, '--', 'lab.json') ? JSON.parse(git('show', `${head}:lab.json`)) : {};
   parseLab(JSON.stringify(lab));
+  pushVariant({ issue, name, head, lab });
+  console.log(jobsLine());
+}
+
+// Pushes a commit as a variant, and main's own branch where the variant is played alone. `texts` replace files of it.
+function pushVariant({ issue, name, head, lab, texts }) {
   const branch = `lab/${issue}/${name}`;
   let sha = head;
   if (playsAlone(lab)) {
@@ -529,17 +556,115 @@ function push({ issue, name }) {
     const main = mainBranch(base, lab, SIM_PATHS.map((file) => git('ls-tree', head, '--', file)));
     const make = () => commit({ parent: base, from: head, files: SIM_PATHS, lab: { ...settings(lab), alone: true }, subject: `chore(lab): main for ${main}` });
     console.log(ensureMain(main, make, settings(lab).maps));
-    sha = commit({ parent: head, lab: { ...lab, alone: true, main }, subject: `chore(lab): ${branch} alone` });
+    sha = commit({ parent: head, lab: { ...lab, alone: true, main }, texts, subject: `chore(lab): ${branch} alone` });
   }
   git('push', '--force', 'origin', `${sha}:refs/heads/${branch}`);
   console.log(`pushed ${git('rev-parse', '--short', head)} as ${branch}. See it with: npm run lab -- ${issue} --wait`);
-  console.log(jobsLine());
+}
+
+// What `package <name>` measures: { head, base, lab, parts, code, print }, from HEAD if it changes src/, else from the
+// branch that was pushed before, so that another session can go on. `print` is the same for the same package.
+function packageSource(issue, name) {
+  git('fetch', '--quiet', 'origin', 'main');
+  let head = git('rev-parse', 'HEAD');
+  if (!git('diff', '--name-only', git('merge-base', 'origin/main', head), head, '--', 'src')) {
+    const pushed = variants(issue).find((v) => v.name === name);
+    if (!pushed) throw new Error(`HEAD changes nothing in src/, and there is no lab/${issue}/${name} to go on with`);
+    git('fetch', '--quiet', 'origin', pushed.ref);
+    head = pushed.sha;
+  } else if (git('status', '--porcelain')) throw new Error('commit your changes first: only commits are measured');
+  const base = git('merge-base', 'origin/main', head);
+  const { alone: _alone, main: _main, package: _package, stopped, parts: named, ...own } = git('ls-tree', head, '--', 'lab.json') ? JSON.parse(git('show', `${head}:lab.json`)) : {};
+  if (stopped) throw new Error(`lab/${issue}/${name} was stopped: run this from the package's commit to push it again`);
+  const lab = Object.keys(own).every((key) => ['ticks', 'maps', 'starts'].includes(key)) ? { ...packages.ROUND1, ...own } : own;
+  parseLab(JSON.stringify(lab));
+  if (lab.scenario) throw new Error('a package is not played as a siege or a duel');
+  if (!lab.from) throw new Error('a package needs "from": "live" in lab.json: other starts have no curve and give buildings away');
+  const code = git('show', `${head}:src/strategy.js`);
+  const parts = packages.partsOf(packages.levelsOf(git('show', `${base}:src/strategy.js`)), packages.levelsOf(code), named);
+  for (const part of Object.keys(parts)) parseArgs([issue, 'push', packages.nameOf(name, part, 2)]); // or `stop` can't take it
+  const ids = ['src', ...SIM_PATHS].map((file) => git('ls-tree', head, '--', file));
+  return { head, lab, parts, named, code, print: packages.fingerprint(base, ids, settings(lab), parts) };
+}
+
+function pushPackage({ issue, name }, { head, lab, parts, named, code, print }, { part, round }) {
+  pushVariant({
+    issue, name: packages.nameOf(name, part, round), head,
+    // Alone also from one start: the runs of a package share one main.
+    lab: { ...lab, ...(round === 2 && packages.ROUND2), alone: true, package: print, ...(named && { parts: named }) },
+    texts: part ? { 'src/strategy.js': packages.strategyWithout(code, parts[part]) } : {},
+  });
+}
+
+// The curves of a run's map jobs, with main's from its own branch. A finished job never changes, so it is read once.
+const curvesRead = new Map();
+function curvesOf(row, main) {
+  const own = (of) => ((of && of.jobs) || []).map((job) => {
+    if (!job) return null;
+    if (!curvesRead.has(job.id)) {
+      const text = message(job.id, LAB_CURVE_TITLE);
+      curvesRead.set(job.id, text ? JSON.parse(text) : null);
+    }
+    return curvesRead.get(job.id);
+  });
+  const theirs = own(main);
+  return own(row).map((curve) => curve && { ...curve, main: theirs.find((c) => c && c.map === curve.map)?.variant });
+}
+
+// Everything `package` asks GitHub for, so that a test can answer.
+const GITHUB = {
+  source: packageSource,
+  rows({ issue, name }, print) {
+    const { rows, mains } = readAll(issue, (v) => packages.kindOf(name, v.name) !== null);
+    return rows.map((row) => ({ ...row, stale: labFile(row.sha).package !== print, curves: row.lab ? curvesOf(row, mains.get(row.main)) : [], mainState: mains.get(row.main)?.state }));
+  },
+  jobs: findJobs,
+  push: pushPackage,
+  stop: (issue, row) => pushStop(issue, row),
+};
+
+// One look at a package: pushes and stops what plan() says. Returns the table, and whether there is nothing left to do.
+function packageStep(opts, source, io = GITHUB) {
+  const { issue, name } = opts;
+  const rows = io.rows(opts, source.print);
+  const { waiting, running, branches } = io.jobs();
+  // Whole variants of others: what they try first. Not their runs without a part, or their second round.
+  const others = branches.some((b) => /^lab\/\d+\//.test(b) && !b.startsWith(`lab/${issue}/`) && !b.includes(packages.MINUS) && !b.endsWith(packages.LONG));
+  const parts = Object.keys(source.parts);
+  const next = packages.plan({ name, parts, rows, waiting, others });
+  for (const old of next.stop) {
+    io.stop(issue, rows.find((row) => row.name === old));
+    console.log(`stopped lab/${issue}/${old}: its answer no longer matters`);
+  }
+  for (const run of next.push) io.push(opts, source, run);
+  next.notes.forEach((note) => console.log(note));
+  // The table joins main's runs, so they have to be over too.
+  const open = rows.some((row) => !row.stale && row.lab && UNDER_WAY(row.mainState));
+  return { jobs: `jobs of the repository: ${running} running, ${waiting} waiting`, table: packages.packageTable({ name, parts, rows }), done: next.done && !open };
+}
+
+async function playPackage(opts) {
+  const source = packageSource(opts.issue, opts.name);
+  console.log(`parts of ${opts.name}: ${Object.keys(source.parts).join(', ')}`);
+  const began = Date.now();
+  let jobs = '';
+  for (;;) {
+    const step = packageStep(opts, source);
+    if (step.jobs !== jobs) console.log(step.jobs);
+    jobs = step.jobs;
+    if (step.done || !opts.wait || Date.now() - began >= TOTAL_MS) {
+      if (step.table) console.log(step.table);
+      if (!step.done) console.log('not finished: the same command goes on from here');
+      return;
+    }
+    await sleep(PACKAGE_POLL_MS);
+  }
 }
 
 // Pushes a commit that the Plan step refuses: the workflow's concurrency group then cancels the old run.
 function pushStop(issue, row) {
   git('fetch', '--quiet', 'origin', row.ref);
-  const sha = commit({ parent: row.sha, lab: STOPPED, subject: `chore(lab): stop lab/${issue}/${row.name}` });
+  const sha = commit({ parent: row.sha, lab: { ...STOPPED, ...(labFile(row.sha).package && { package: labFile(row.sha).package }) }, subject: `chore(lab): stop lab/${issue}/${row.name}` });
   git('push', `--force-with-lease=${row.ref}:${row.sha}`, 'origin', `${sha}:${row.ref}`);
   return sha;
 }
@@ -572,6 +697,10 @@ async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.command === 'push') {
     push(opts);
+    return 0;
+  }
+  if (opts.command === 'package') {
+    await playPackage(opts);
     return 0;
   }
   if (opts.command === 'rows') {
@@ -629,4 +758,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRows, playsAlone, rowsTable, settings, status, table, waitState };
+module.exports = { TOTAL_MS, WAIT_MS, countJobs, findJobs, packageStep, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRows, playsAlone, rowsTable, settings, status, table, waitState };
