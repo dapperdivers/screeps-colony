@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--from live [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
@@ -22,6 +22,8 @@
 // --stock, from level 6 on, starts the run with a terminal and a lab, and that compound in the terminal (sim/level.cjs).
 // --market, with --map and from level 5 on, gives a neighbor room an NPC terminal that sells those compounds and buys
 // energy, and --book adds worse orders (sim/market.cjs). Not with --stock.
+// `mineral=<price>` there has it buy the home's mineral, and --bare, with --market from level 6 on, starts the run without
+// extractor, terminal and lab.
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
@@ -157,7 +159,8 @@ if (args.includes('--stock')) {
 }
 let market = null;
 let book = 0;
-if (args.includes('--market') || args.includes('--book')) {
+const bare = args.includes('--bare');
+if (args.includes('--market') || args.includes('--book') || bare) {
   try {
     if (args.includes('--market')) {
       market = markets.parseMarket(opt('--market'), level);
@@ -165,6 +168,7 @@ if (args.includes('--market') || args.includes('--book')) {
       if (seed === null) throw new Error('--market needs --map: the default room has no neighbors');
     }
     if (args.includes('--book')) book = markets.parseBook(opt('--book'), market);
+    if (bare) markets.parseBare(market, level);
   } catch (err) {
     console.error(err.message);
     process.exit(2);
@@ -176,7 +180,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -246,11 +250,11 @@ async function main() {
   try {
     const warmed = level || (chosen && chosen.level); // the level the warm-up is played at
     if (stock) await levels.wantStock(server, bot, ROOM, stock);
-    if (market) await markets.wantMarket(server, bot, ROOM, level);
+    if (market) await markets.wantMarket(server, bot, ROOM, level, { offers: market, bare });
     if (warmed) await levels.warmUp(server, ROOM, warmed);
     if (stock) await levels.fillStock(server, ROOM, stock, ticks, levels.isOwn(src));
     if (market) {
-      await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src), poor });
+      await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src), poor, bare });
     }
     if (start) await live.playStart(server, bot, start, loadModules(src));
     const compoundAtStart = market || stock ? await markets.compoundInRooms(server, rooms) : 0;
@@ -332,6 +336,7 @@ async function main() {
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),
       ...(book && { book }),
+      ...(bare && { bare }),
       ...(gcl && { gcl }),
       ...(late && { late }),
       ticks,

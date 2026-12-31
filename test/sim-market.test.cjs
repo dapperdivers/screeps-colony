@@ -7,12 +7,13 @@ const path = require('path');
 const { run } = require('./child.cjs');
 require('./fakes.cjs');
 Object.assign(globalThis, {
+  CONSTRUCTION_COST: { extractor: 5000, terminal: 100000 }, CREEP_LIFE_TIME: 1500,
   ORDER_BUY: 'buy', ORDER_SELL: 'sell', FIND_MINERALS: 'minerals',
   STRUCTURE_LAB: 'lab', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_EXTRACTOR: 'extractor',
 });
 const market = require('market');
 const { parseArgs } = require('../sim/compare.cjs');
-const { bookOrders, bookRooms, compoundIn, parseBook, parseMarket, traded } = require('../sim/market.cjs');
+const { bookOrders, bookRooms, compoundIn, parseBare, parseBook, parseMarket, traded } = require('../sim/market.cjs');
 const { table } = require('../tools/lab.cjs');
 const { notice } = require('../tools/notice.cjs');
 
@@ -27,6 +28,11 @@ test('--market takes compounds with their prices from level 5 on, --book a whole
   assert.equal(parseBook('1000', true), 1000);
   for (const value of [undefined, '0', '-1', '1.5', 'x', true]) assert.throws(() => parseBook(value, true), /--book/, String(value));
   assert.throws(() => parseBook('10', null), /--book needs --market/);
+  assert.deepEqual(parseMarket('mineral=3.36', 6), [{ compound: 'mineral', price: 3.36 }]);
+  assert.equal(parseBare(true, 6), true);
+  assert.throws(() => parseBare(null, 6), /--bare needs --market/);
+  assert.throws(() => parseBare(true, 5), /--bare needs a level from 6/);
+  assert.equal(parseArgs(['--map', '1'], '{ "level": 6, "market": "GH=9.15,mineral=3.36", "bare": true }').bare, true);
 });
 
 test('run and inspect exit 2 on a wrong market or book', async () => {
@@ -130,7 +136,7 @@ test('the deals give the compound bought, and the energy sold with the cost of e
     { recipient: 'us', resourceType: 'GH', amount: 300, from: 'W1N1', to: 'W0N1' },
     { sender: 'other', recipient: undefined, resourceType: 'energy', amount: 9999, from: 'W2N1', to: 'W1N1' },
   ];
-  assert.deepEqual(traded(transactions, 'us', (from, to, amount) => amount / 100), { compoundBought: 300, energyTraded: 1000 + 10 + 3 });
+  assert.deepEqual(traded(transactions, 'us', (from, to, amount) => amount / 100), { compoundBought: 300, energyTraded: 1000 + 10 + 3, mineralSold: 0 });
 });
 
 test('the lab table has the market columns and cut ticks only when a variant has them, and notices keep the rows', () => {

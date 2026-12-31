@@ -165,6 +165,8 @@ const EXTRA_COLUMNS = [
   ['compound bought', 'compoundBought', Number.isFinite],
   ['compound used', 'compoundUsed', Number.isFinite],
   ['energy traded', 'energyTraded', Number.isFinite],
+  ['mineral sold', 'mineralSold', Number.isFinite],
+  ['credits', 'credits', Number.isFinite],
   ['cut ticks', 'cutTicks', (value) => value > 0],
   ['mined/tick', 'minedPerTick', Number.isFinite, true],
   ['carry/mined', 'carryPerMined', Number.isFinite, true],
