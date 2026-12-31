@@ -471,7 +471,7 @@ test('run() keeps the usual order when the situation cannot be read', (t) => {
 // Whether run() orders an upgrader for a home that mines 8, has 50 from the neighbors and 20 from carriers (#241).
 function ordersUpgrader(t, upgraderWork, upkeep) {
   t.mock.method(carrier, 'income', () => 20);
-  const seen = colony({ places: 6, upgraders: 1, upgraderWork, pile: 500, upkeep, level: 5 });
+  const seen = colony({ places: 6, upgraders: 1, upgraderWork, pile: 1000, upkeep, level: 5 });
   const roles = spawned(t, seen).map((m) => m.role);
   t.mock.restoreAll();
   return roles.includes('upgrader');
