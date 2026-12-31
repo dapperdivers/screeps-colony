@@ -3076,3 +3076,105 @@ test('a miner that is due goes before the haulers of a nearer source, a source w
   add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 'far' } });
   assert.deepEqual([next(800).role, next(800).source], ['remoteMiner', 'far']);
 });
+
+// EAST, which we had reserved before, in the hands of another player. `left` is what its reservation still has.
+const rival = (ticksToEnd = 3000) => ({ reservation: { username: 'other', ticksToEnd } });
+function lostRoom({ left = 3000, controller = rival(left), over = {}, record = {} } = {}) {
+  world();
+  Object.assign(rooms.EAST, { controller: { ...plan(), distance: 40 }, reserved: Game.time - 200, ...record });
+  visible({ controller, ...over });
+  remote.run(home(800, 4));
+}
+// Orders what is wanted, until it is something else than a reserver for a rival's room. Returns the bodies.
+function crewOf(capacity) {
+  const bodies = [];
+  for (let order = next(capacity); order?.crew; order = next(capacity)) {
+    remote.ordered('HOME', order);
+    add('reserver', { body: body(['claim', order.body.filter((p) => p === 'claim').length]), ticksToLive: 600 });
+    bodies.push(order.body.join());
+    assert.ok(bodies.length < 9, 'never stops');
+  }
+  return bodies;
+}
+
+test('a room of ours that another player reserved is taken back by a crew as big as it needs, three at most', () => {
+  lostRoom();
+  assert.deepEqual(crewOf(1300), new Array(3).fill('claim,claim,move,move'));
+  lostRoom({ left: 1000 });
+  assert.deepEqual(crewOf(1300), ['claim,claim,move,move']);
+  lostRoom({ left: 1000 });
+  assert.deepEqual(crewOf(800), new Array(2).fill('claim,move'));
+  lostRoom();
+  assert.deepEqual(crewOf(550), []);
+});
+
+test('nobody is sent to take back a room we never held, one with an owner, beside an armed creep, or behind a closed room', () => {
+  const none = (what, options, change = () => {}) => {
+    lostRoom({ left: 1000, ...options });
+    change();
+    assert.deepEqual(crewOf(1300), [], what);
+  };
+  none('never held', { record: { reserved: undefined } });
+  none('owned', { controller: { owner: { username: 'other' } } });
+  none('armed', { over: { hostiles: [foreign('attack')] } });
+  none('behind a closed room', {}, () => {
+    rooms.NORTH = { seen: 1, taken: true, claimed: true, sources: {} };
+    rooms.EAST.via = 'NORTH';
+  });
+});
+
+test('after one crew there is no other for 5,000 ticks, and a room that is ours again starts anew', () => {
+  lostRoom({ left: 1000 });
+  assert.equal(crewOf(800).length, 2);
+  for (const name of Object.keys(creeps)) delete creeps[name];
+  rooms.EAST.reservers = 0; // they had arrived
+  Game.time += 1000;
+  Game.rooms = {};
+  assert.deepEqual(crewOf(800), []);
+  Game.time += 4000;
+  // A scout has just looked again.
+  visible({ controller: rival(1000) });
+  remote.run(home(800, 4));
+  assert.equal(crewOf(800).length, 2);
+  visible({ controller: { reservation: { username: 'me', ticksToEnd: 50 } } });
+  remote.run(home(800, 4));
+  assert.equal(rooms.EAST.crew, undefined);
+});
+
+test('a crew attacks a rival\'s reservation, reserves once it is gone, and goes home from an armed creep or an owner', () => {
+  const turn = (over, record) => {
+    lostRoom({ left: 1000 });
+    const order = next(800);
+    remote.ordered('HOME', order);
+    const did = [];
+    const controller = { pos: new Pos(9, 11, 'EAST'), ...rival(1000), ...over };
+    const creep = add('reserver', {
+      pos: new Pos(9, 10, 'EAST'), room: { name: 'EAST', controller }, fatigue: 0,
+      attackController: () => did.push('attack'), reserveController: () => did.push('reserve'), move: () => did.push('move'), moveTo: () => did.push('move'),
+    });
+    creep.memory.source = undefined;
+    Object.assign(rooms.EAST, record);
+    remote.act(creep);
+    return did;
+  };
+  assert.deepEqual(turn(), ['attack']);
+  assert.equal(rooms.EAST.reservers, 0);
+  assert.deepEqual(turn({ reservation: undefined }, { taken: false }), ['reserve']);
+  assert.deepEqual(turn({}, { hostile: Game.time }), ['move']);
+  assert.deepEqual(turn({ owner: { username: 'other' } }, { claimed: true }), ['move']);
+});
+
+test('a missing home creep comes before a crew', () => {
+  lostRoom({ left: 1000 });
+  const orders = [];
+  const room = { ...home(800, 4), find: (what) => (what === 'spawns' ? [{ spawnCreep: (parts, name, opts) => (orders.push(opts.memory.role), 0) }] : what === 'structures' ? [{ structureType: 'tower', store: { energy: 1000 } }] : []) };
+  const original = survey.survey;
+  try {
+    survey.survey = () => ({ sources: [], harvesters: 0, builders: 0, upgraders: 0, energy: 800, pile: 0 });
+    spawning.run(room);
+  } finally {
+    survey.survey = original;
+  }
+  assert.deepEqual(orders, ['harvester']);
+  assert.equal(remote.nextCreep(remote.survey(room), 800).crew, 2);
+});
