@@ -12,6 +12,7 @@ const market = require('market');
 const forget = require('forget');
 const stay = require('stay');
 const totals = require('totals');
+const scouting = require('scouting');
 
 module.exports.loop = function () {
   // Before the memory of the dead is deleted: it counts the creeps we lost.
@@ -36,6 +37,7 @@ module.exports.loop = function () {
   }
   // After every room: a check that is being read goes first.
   guard('prices', () => market.look());
+  guard('scouting', () => scouting.run());
   for (const name in Game.creeps) {
     guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
