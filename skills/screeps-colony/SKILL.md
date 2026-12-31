@@ -370,6 +370,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   remote order behind it. Map 1 fell from 265,633 to 238,604. So `fit()` cuts home haulers too, also a source's first. Tried on
   top, average against 261,693: a full-size first hauler still waiting (`g-fit`) 261,626, remote haulers ordered before the old
   ones die 256,059, grown homes helping each other 259,912; a first hauler for what the spawn holds changed nothing.
+  It costs CPU with two rooms: lowest bucket 6,637 against 8,919 (wide) and 3,114 against 3,427 (deep wide), 20,000 ticks, one
+  start. Cutting only from a bucket of 5,000 or 9,000 did not help (deep wide 2,705 and 1,423).
 - Until #292, with three rooms at 20 CPU, homes mined behind their neighbors only where every home from level 4 on has
   `poorNeighbors()` **and** a free neighbor source left (#238, `roomy()`; decided once per home and kept). Deep poor maps,
   level 5, `"gcl": 3`, 50,000 ticks, start 0, against `main`, for three rules:
