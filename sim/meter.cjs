@@ -428,6 +428,33 @@ function watchHomes(known) {
   };
 }
 
+/**
+ * Where the energy of the sources in our homes is not mined. Call `read` after every tick with the tick's intents, the
+ * sources as they were before it, the homes, and `miners`, the id of the source of each of our miners by creep id. A
+ * source that had energy and nobody harvested counts in its room: in `mending` where its miner repaired, else in
+ * `unmined`. Each such tick is 10 energy that a miner of 5 WORK did not take. An empty source loses nothing.
+ */
+function watchLosses() {
+  const seen = new Map(); // room -> { unmined, mending }
+  return {
+    of: (room) => seen.get(room) || { unmined: 0, mending: 0 },
+    read(intents, sources, homes, miners) {
+      const harvested = new Set();
+      const mended = new Set();
+      for (const [id, { harvest, repair }] of Object.entries(intents || {})) {
+        if (harvest) harvested.add(harvest.id);
+        if (repair && miners.has(id)) mended.add(miners.get(id));
+      }
+      for (const { _id, room, energy } of sources) {
+        if (!homes.has(room) || !(energy > 0)) continue;
+        const row = seen.get(room) || { unmined: 0, mending: 0 };
+        seen.set(room, row);
+        if (!harvested.has(_id)) row[mended.has(_id) ? 'mending' : 'unmined']++;
+      }
+    },
+  };
+}
+
 const ROW_EVERY = 860; // about an hour of the official server, at 4.2 seconds a tick
 
 /**
@@ -802,9 +829,13 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
   follow(first);
   const energy = watchMined();
+  const losses = watchLosses();
+  const names = new Map(); // creep id -> name, of those whose intents said `repair`
+  let intents = []; // the bot's since the last tick()
   const allSources = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'source' }] });
   const sourcesAtStart = await allSources();
   energy.read(sourcesAtStart);
+  let sourcesBefore = sourcesAtStart;
   // Every room with a controller that isn't ours, from the first tick on: `held` gets some only with a second home.
   const shares = watchHeld([...claimable], bot.id);
   let carry = 0;
@@ -823,11 +854,25 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
     actions += countActions(result && result.intentsList);
     moves += countActions(result && result.intentsList, 'move');
     charged.count(result && result.intentsList);
+    if (result && result.intentsList) intents.push(result.intentsList);
   });
   return {
     async tick(memory, sample) {
       ticks++;
-      energy.read(await allSources());
+      const sources = await allSources();
+      energy.read(sources);
+      // Others' intents are in it too: they harvest none of our home sources.
+      const all = Object.assign({}, ...intents);
+      intents = [];
+      const repairers = Object.keys(all).filter((id) => all[id].repair);
+      if (repairers.some((id) => !names.has(id))) for (const { _id, name } of await ownCreeps()) names.set(_id, name);
+      const minersNow = new Map();
+      for (const id of repairers) {
+        const { role, source } = memory.creeps?.[names.get(id)] || {};
+        if (role === 'miner') minersNow.set(id, source);
+      }
+      losses.read(all, sourcesBefore, homes.homes, minersNow);
+      sourcesBefore = sources;
       if (guards) {
         const there = await server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'creep' }, { room: keepers }] });
         guards.read(there, await ownCreeps(), await server.world.gameTime);
@@ -884,9 +929,8 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       ...(why && { closedWhy: why.why, closedRaiders: why.raiders() }),
       ...(neighbors.length && { held: Object.fromEntries(Object.entries(held.seen).filter(([room]) => !homes.homes.has(room)).sort()) }),
       ...(homes.homes.size > 1 && {
-        homes: homeLevels
-          ? Object.fromEntries(Object.entries(homes.result(colonyEnergy)).map(([room, entry]) => [room, { ...entry, ...(growth.others[room] && { levelAt: growth.others[room] }) }]))
-          : homes.result(colonyEnergy),
+        homes: Object.fromEntries(Object.entries(homes.result(colonyEnergy)).map(([room, entry]) =>
+          [room, { ...entry, ...losses.of(room), ...(homeLevels && growth.others[room] && { levelAt: growth.others[room] }) }])),
         ...reserved(held, homes.homes),
       }),
       lateMinerTicks,
@@ -903,4 +947,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
 }
 
-module.exports = { REMOTE_KEYS, watchTotals, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
+module.exports = { REMOTE_KEYS, watchTotals, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchLosses, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
