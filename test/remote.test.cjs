@@ -2872,3 +2872,45 @@ test('miners in a clear room do not start the three tries again', () => {
   assert.equal(rooms.EAST.reservers, 3);
   assert.equal(next(800), null);
 });
+
+test('an even split orders few haulers of one size, takes over from a dying one, and orders none while the need is covered', () => {
+  const carry = (...args) => remote.haulerFor(...args)?.body?.length ?? remote.haulerFor(...args)?.filter((p) => p === 'carry').length;
+  // 60 tiles at 10 per tick need 25 CARRY: three of 9 with 1,200, not 12, 12 and a small one.
+  assert.equal(carry(1200, 60, 10, 0, true, 0), 9);
+  assert.equal(carry(1200, 60, 10, 9, true, 0), 9);
+  assert.equal(carry(1200, 60, 10, 18, true, 0), 7);
+  assert.equal(carry(1200, 60, 10, 18, true, 9), 9); // the next one is about to die: its share too, up to the even size
+  assert.equal(remote.haulerFor(1200, 60, 10, 25, true, 9), null);
+  assert.equal(remote.haulerFor(1200, 60, 10, 23, true, 9), null); // a small leftover
+  // Not crowded: as big as it gets, and then what is missing.
+  assert.equal(carry(1200, 60, 10, 0, true), 12);
+  assert.equal(carry(1200, 60, 10, 18, true), 7);
+});
+
+test('a crowded colony splits a source evenly over its haulers, and counts one that is about to die', () => {
+  crowd({ sources: {} });
+  staffFar();
+  for (const name of Object.keys(creeps)) if (creeps[name].memory.role === 'remoteHauler' && creeps[name].memory.source === 's') delete creeps[name];
+  const size = () => nextAt(1200).body.filter((p) => p === 'carry').length;
+  const need = () => remote.survey(at4(1200)).sources.find((s) => s.id === 's');
+  assert.equal(need().dying, 0);
+  assert.deepEqual([nextAt(1200).role, nextAt(1200).room], ['remoteHauler', 'EAST']);
+  const alone = size();
+  add('remoteHauler', { body: body(['carry', 3], ['move', 3]), ticksToLive: 300 });
+  assert.equal(need().dying, 3);
+  assert.equal(size(), Math.min(alone, 13 - 3 + 3));
+});
+
+test('a crowded colony reserves a room behind a neighbor once its own sources are staffed, others when every source is', () => {
+  const reservable = { x: 9, y: 20, made: 990, distance: 110, path: [['FAR', '0010']] };
+  // FAR is staffed, and NORTH's source further away is not.
+  const setUp = () => {
+    crowd({ sources: { n: { ...plan(), distance: 140 } } }, farRecord({ controller: reservable }));
+    staffFar();
+    rooms.EAST.controller = undefined;
+  };
+  setUp();
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'FAR']);
+  delete Game.rooms.THIRD; // two rooms: the crew comes first
+  assert.deepEqual([nextAt(800).role, nextAt(800).room], ['remoteMiner', 'NORTH']);
+});

@@ -455,6 +455,7 @@ test('once the foreign towers and extensions are gone, the planner places ours',
   const { room, tick } = claimed({ theirs: [['tower', 20], ...Array.from({ length: 10 }, (_, i) => ['extension', 30 + i])], spawn: true });
   Object.assign(globalThis, { CONTROLLER_STRUCTURES: { spawn: { 3: 1 }, extension: { 3: 10 }, tower: { 3: 1 } } });
   Game.map = { describeExits: () => ({}) };
+  Game.cpu = { limit: 100 };
   const placed = () => {
     room.found.sites.length = 0;
     planner.run(room);

@@ -602,3 +602,9 @@ test('the explorer comes after the second room and before the neighbors, never b
   // No creeps and 200 energy.
   assert.deepEqual(ask(dead({ energy: 200 })), ['harvester']);
 });
+
+test('with 26 extensions standing, no creeps and 200 energy, the first order costs 200 at most', () => {
+  const next = nextCreep(dead({ energy: 200, mostWork: 15 }), 1600);
+  assert.equal(next.role, 'harvester');
+  assert.ok(cost(next.body) <= 200);
+});

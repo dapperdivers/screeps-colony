@@ -15,3 +15,14 @@ test('every level has a row, and a room reads the one of its own level', () => {
   assert.deepEqual(rows.map((r) => r.fullLoads), new Array(8).fill(true));
   assert.deepEqual(strategy.of(/** @type {any} */ ({})), strategy.LEVELS[1]);
 });
+
+test('a crowded colony reads the crowded columns, and below level 4 they are the usual ones', () => {
+  const at = (level, crowded) => strategy.of(/** @type {any} */ ({ controller: { level } }), crowded);
+  const numbers = ({ extensions, poorExtensions, minerWork, upgraderWork }) => [extensions, poorExtensions, minerWork, upgraderWork];
+  for (const level of [1, 2, 3, 7, 8]) assert.deepEqual(numbers(at(level, true)), numbers(at(level, false)));
+  for (const level of [4, 5, 6]) {
+    const row = strategy.LEVELS[level];
+    assert.deepEqual(numbers(at(level, false)), [10, 7, 5, 8]);
+    assert.deepEqual(numbers(at(level, true)), [row.crowdedExtensions, row.crowdedPoorExtensions, row.crowdedMinerWork, row.crowdedUpgraderWork]);
+  }
+});

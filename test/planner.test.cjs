@@ -7,7 +7,7 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
-  Game: { map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { cpu: { limit: 100 }, map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_MY_STRUCTURES: 'structures', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
@@ -173,7 +173,7 @@ test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
 // One neighbor to the east, with as many sources as given.
 function nextTo(sources, run) {
   const { Game, Memory } = globalThis;
-  globalThis.Game = { map: { describeExits: () => ({ 3: 'EAST' }) } };
+  globalThis.Game = { cpu: { limit: 100 }, map: { describeExits: () => ({ 3: 'EAST' }) } };
   globalThis.Memory = { remote: { W35N35: { EAST: { seen: 1, taken: false, sources } } } };
   try {
     run();
@@ -588,4 +588,10 @@ test('a source container does not take the last tile beside an extension', () =>
   assert.deepEqual(beside({ isWall, blocked }), { x: 11, y: 24 });
   const kept = beside({ isWall, blocked, keep: [extension] });
   assert.ok(kept && !(kept.x === 11 && kept.y === 24));
+});
+
+test('a crowded colony builds 18 extensions from level 4 to 6, also beside poor neighbors, and a young home the usual', (t) => {
+  t.mock.method(remote, 'crowded', () => true);
+  nextTo({ a: {}, b: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 10, 18, 18, 18, 50]));
+  nextTo({ a: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 7, 18, 18, 18, 50]));
 });

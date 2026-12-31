@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
-  Game: { rooms: {}, map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { cpu: { limit: 100 }, rooms: {}, map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, TERRAIN_MASK_SWAMP: 2, MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
@@ -190,4 +190,21 @@ test('where the creeps\' cost comes off, the survey adds up what keeps the home\
   shares.mock.mockImplementation(() => false);
   assert.equal(survey(r, found.spawns[0]).upkeep, undefined);
   Game.creeps = before;
+});
+
+test('in a crowded colony a home from level 4 to 6 asks for bigger creeps, and a young one for the usual', (t) => {
+  const r = room('crowded');
+  const spawn = { pos: new RoomPosition(20, 10) };
+  r.find = (what) => ({ spawns: [spawn], sources: [{ id: 's', pos: new RoomPosition(30, 30) }] })[what] || [];
+  const asks = (level) => {
+    r.controller.level = level;
+    const { mostWork, sources } = survey(r, spawn);
+    return [mostWork, sources[0].minerWork];
+  };
+  const usual = [3, 4, 6].map(asks);
+  t.mock.method(remote, 'crowded', () => true);
+  const { LEVELS } = require('strategy');
+  assert.deepEqual([3, 4, 6].map(asks), [3, 4, 6].map((l) => [LEVELS[l].crowdedUpgraderWork, LEVELS[l].crowdedMinerWork]));
+  assert.deepEqual(asks(3), usual[0]);
+  assert.deepEqual(usual, [[8, 5], [8, 5], [8, 5]]);
 });
