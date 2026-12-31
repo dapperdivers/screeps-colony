@@ -1,1 +1,1 @@
-{"from":"live","gcl":2,"ticks":8000,"maps":[1,2,3]}
+{"from":"live","gcl":2,"ticks":8000,"maps":[1,2,3],"pack":[{"name":"hfour","commit":"4829ff0f2a7eb9305baed5f2dfa9d3d6ba62757b"},{"name":"hcatch","commit":"8431cc7a868004496c5df6ff9a7b30ab4c54a21b"},{"name":"hless","commit":"b035e15301de4798e264ed694b6afed291b8704b"}]}
