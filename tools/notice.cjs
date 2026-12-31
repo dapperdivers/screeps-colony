@@ -49,4 +49,4 @@ function notice(title, text) {
 
 if (require.main === module) console.log(notice(process.argv[2], fs.readFileSync(process.argv[3], 'utf8')));
 
-module.exports = { annotation, notice, shorten };
+module.exports = { MAX_BYTES, MAX_NOTICES, annotation, notice, shorten };
