@@ -983,7 +983,7 @@ const replaceAhead = (distance, size = MINER_BODY.length, slack = 0) => {
 };
 
 // One room plays without.
-const slack = () => (spread() ? SLACK : 0);
+const slack = () => 0;
 
 // Whether a reservation of ours that somebody uses would have fewer than `margin` ticks left when a reserver ordered now
 // arrives.
