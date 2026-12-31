@@ -1,6 +1,8 @@
 // Running totals in Memory.stats.totals, for a reader that looks only now and then: it subtracts two readings.
 // src/stats.js describes the fields. main.js calls begin() first thing in the tick, before it deletes the memory of
-// dead creeps, and end() after everything else. Requires no other module: many modules require this one.
+// dead creeps, and end() after everything else. Requires only scouting.js, which requires none: many modules require this one.
+
+const scouting = require('scouting');
 
 const CPU_WINDOW = 1000;
 
@@ -114,6 +116,7 @@ function countHarvest(totals) {
  */
 function closed(rooms, record) {
   if (!record.seen || record.taken || record.hostile) return true;
+  if (record.ring) return !scouting.clear(rooms, record.ring);
   if (!record.via) return false;
   const near = rooms[record.via] || {};
   const room = Game.rooms[record.via];

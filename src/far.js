@@ -28,8 +28,8 @@ function of(home, name) {
   return record && record.home === home ? record : undefined;
 }
 
-/** @param {string} name whether one of our homes knows the room as one nearby */
-const near = (name) => Object.keys(Memory.remote || {}).some((home) => remote.owned(home) && Memory.remote[home][name]);
+/** @param {string} name whether one of our homes knows the room as one nearby, not only of the third ring (ring.js) */
+const near = (name) => Object.keys(Memory.remote || {}).some((home) => remote.owned(home) && Memory.remote[home][name] && !Memory.remote[home][name].ring);
 
 // The rooms that may be claimed by what the last look said, if there is a way.
 /** @param {number} least sources */
@@ -52,7 +52,8 @@ const ticks = ({ plain, swamp }, { weight, moves }) => plain * Math.ceil(weight 
 function open({ home, way }) {
   return Boolean(way) && way.slice(1, -1).every((name) => {
     if (remote.owned(name)) return true;
-    if (Memory.remote?.[home]?.[name]?.hostile) return false;
+    const known = Memory.remote?.[home]?.[name];
+    if (known?.hostile && !known.ring) return false;
     const seen = Memory.scouting?.[name];
     if (!seen || !scouting.closed(seen)) return true;
     return Boolean(seen.armed && !seen.owner && !seen.keeper && !seen.core && Game.time > seen.seen + CREEP_LIFE_TIME);

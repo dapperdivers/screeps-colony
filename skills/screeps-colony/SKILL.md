@@ -102,6 +102,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Reading the room for the spawn | `survey.js` |
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
+| The third ring: rooms three steps out, mined only with two rooms of ours and CPU to spare | `ring.js`; `nextRing` in `remote.js` |
 | What the rooms up to 4 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
 | One more room: which one, when; who goes there; one that is far from home (`Memory.settle`) | `settle.js`; `role.claimer.js`, `role.settler.js`; `far.js` |
 | Walking without a route in `Memory.remote` (explorer, claimer and settlers of a far room) | `walk.js` |
@@ -453,6 +454,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   sources is nearby only came later there (wide map 3: tick 570 against 150), so that room is still claimed at once.
 - That claim needs #302's one CPU rule for all homes: without it the lowest bucket of the live-like start over 40,000 ticks was
   2,886, with it 6,084 (maps 1 to 3, starts 0, 3 and 7; +31.4% over `main` alone, start 0).
+- The third ring (#300, `--from live --beyond`, `gcl` 2; three steps, reserved, sources that leave 4 per tick or more): W1S1 costs about 11 creeps and 7 actions
+  per tick. 40,000 ticks, maps 1 to 3, starts 0, 3 and 7: the last 10,000 +1.6% (error 0.4), the total +1.9% (0.2), lowest bucket 9,785; W1S1 was without our
+  reservation for 6,500 ticks on average. An empty ring costs about 3,400 first. Only one source fits. Deep wide maps: bucket lows as `main`'s, ticks below
+  5,000 2,388 against 2,340.
+- That ring opened too early in two cases: beside a young second home (deep wide map 3 -4.1% in 2,000 ticks), and right before a claim (-1.9% in 700). A full
+  bucket says nothing there, so ask for the state of the rooms too (`rings()`).
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for

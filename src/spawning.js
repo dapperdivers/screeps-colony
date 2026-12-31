@@ -53,8 +53,11 @@ function run(room) {
   const own = looking || away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
+  // Last of all the third ring, which only CPU to spare pays for.
+  const ring = own || helping ? null : remote.nextRing(abroad, capacity);
+  const sent = away || ring;
   // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
-  const next = several ? fit(own || helping, room.energyAvailable) : own || helping;
+  const next = several ? fit(own || helping || ring, room.energyAvailable) : own || helping;
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
   if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
@@ -62,15 +65,15 @@ function run(room) {
   const memory = Object.assign(
     { role: next.role, working: false },
     next.source && { source: next.source },
-    away && { home: away.home || room.name, room: away.room },
+    sent && { home: sent.home || room.name, room: sent.room },
     // A fighter lent to a young home: it walks our way there first (remote.act).
     away && away.home && { from: room.name },
     helping && { home: helping.home, room: helping.room },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
-  if (result === OK && !away && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
-  if (away && result === OK) (settling ? settle : remote).ordered(away.home || room.name, away);
+  if (result === OK && !sent && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
+  if (sent && result === OK) (settling ? settle : remote).ordered(sent.home || room.name, sent);
   if (result === OK) totals.spawned(next.body);
 }
 
