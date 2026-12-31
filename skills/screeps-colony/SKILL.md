@@ -458,6 +458,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   per tick. 40,000 ticks, maps 1 to 3, starts 0, 3 and 7: the last 10,000 +1.6% (error 0.4), the total +1.9% (0.2), lowest bucket 9,785; W1S1 was without our
   reservation for 6,500 ticks on average. An empty ring costs about 3,400 first. Only one source fits. Deep wide maps: bucket lows as `main`'s, ticks below
   5,000 2,388 against 2,340.
+- Never reserving the third ring gave -0.25% on the total for about 3 fewer actions per tick, and renewing its lapsed reservation early gave no gain (#312).
 - That ring opened too early in two cases: beside a young second home (deep wide map 3 -4.1% in 2,000 ticks), and right before a claim (-1.9% in 700). A full
   bucket says nothing there, so ask for the state of the rooms too (`rings()`).
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
