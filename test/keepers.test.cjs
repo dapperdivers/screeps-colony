@@ -296,6 +296,23 @@ test('a miner and a hauler are off the ground of a lair when its keeper comes', 
   }
 });
 
+test('a loaded hauler goes straight to the controller while home has haulers of its own and energy to order with', () => {
+  const unload = (energy, own) => {
+    const home = world();
+    home.energyAvailable = energy;
+    home.find = (what) => (what === 'creeps' && own ? [{ memory: { role: 'hauler' } }] : []);
+    economy.controllerContainer = () => undefined;
+    economy.dropSpot = () => /** @type {any} */ (new Pos(10, 10, 'HOME'));
+    const hauler = add('remoteHauler', 12, 10, 'HOME', { room: home, memory: { working: true } });
+    hauler.store.energy = 800;
+    return [keepers.act(hauler), moved(hauler)];
+  };
+  assert.deepEqual(unload(300, true), [true, [[10, 10]]]);
+  // Else it unloads like any other remote hauler.
+  assert.deepEqual(unload(299, true), [false, []]);
+  assert.deepEqual(unload(1600, false), [false, []]);
+});
+
 test('a colony without creeps and with 200 energy orders for home first, keeper room or not', () => {
   const home = world();
   home.energyAvailable = 200;
