@@ -1,7 +1,7 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { run: child } = require('./child.cjs');
+const { run: child, runScript } = require('./child.cjs');
 const C = require('@screeps/common/lib/constants');
 const { STORAGE_START, fillStock, finish, isOwn, parseLevel, parseStock, standing, wantStock } = require('../sim/level.cjs');
 
@@ -109,12 +109,14 @@ const { ROOM, startColony } = require('./sim/world.cjs');
   await warmUp(server, ROOM, 8, 160);
   const objects = await server.world.roomObjects(ROOM);
   const { level, progress } = objects.find((o) => o.type === 'controller');
-  log(JSON.stringify({ errors, level, progress, buildings: standing(objects).buildings }));
+  const result = JSON.stringify({ errors, level, progress, buildings: standing(objects).buildings });
+  require('fs').writeFileSync(process.env.SIM_RESULT, result);
+  log(result);
   process.exit(0);
 })();`;
 
 test('after the warm-up the level is right, and what the planner places at that level stands', async () => {
-  const { stdout, stderr } = await node('-e', SHORT);
+  const { stdout, stderr } = await runScript(['-e', SHORT], { cwd: path.join(__dirname, '..') });
   assert.equal(stderr, '');
   const { errors, level, progress, buildings } = JSON.parse(stdout);
   assert.deepEqual([errors, level, progress], [[], 8, 0]);

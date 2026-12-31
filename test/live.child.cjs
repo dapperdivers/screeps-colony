@@ -3,6 +3,7 @@
 // for both sides at any length. With `rise` as the third argument the second home gets to the next
 // level in tick RISE of the warm-up and the first some progress: `held` is the level and progress of both one tick later.
 // With `grown` it is the start with three grown homes, and the code under test plays the warm-up too.
+const fs = require('fs');
 const path = require('path');
 const { playStart, readStart, siteMeter, snapshot } = require('../sim/live.cjs');
 const { standing } = require('../sim/level.cjs');
@@ -45,7 +46,9 @@ async function main(dir, ticks, mode) {
       out.extensions = standing(objects).buildings.extension;
     }
     out.storage = Boolean(standing(await server.world.roomObjects('W0N1')).buildings.storage);
-    console.log(`OUT ${JSON.stringify({ ...out, errors })}`);
+    const result = JSON.stringify({ ...out, errors });
+    fs.writeFileSync(process.env.SIM_RESULT, result);
+    console.log(`OUT ${result}`);
   } finally {
     stopColony(server);
   }

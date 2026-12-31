@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, 20,000 on more maps, shorter runs from higher levels; stops after 50 minutes
+npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, shorter runs from higher levels; stops after 50 minutes
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -76,22 +76,20 @@ live colony, plays 10,000 ticks whatever tick count is given (20,000 until #309)
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
 change in `src/`. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown` (`map 1 grown`), three homes that
 have grown, and map 1 `--from live --gcl 2 --beyond` (`map 1 live gcl 2`), the live colony with its two rooms.
-Both live-like lines are played on maps 2 and 3 too (#317), 4,000 ticks each and after the deep line below, with short lines
+Both live-like lines are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
 (`map 2 live gcl 3`). Judge a change by the mean of the three maps: one alone has moved by 3.6% without a reason. When all runs have ended,
 one line per global level has it at the tick where the short runs end, `live-like gcl 2 at tick 4000: mean 271234; map 1 ..., map 2 ..., map 3 ...`,
 and none where one of the three crashed or was cut off. These numbers have the last tick, which `controllerEnergy` leaves out.
 The homes reach levels 6 and 5 only after that tick, so what a change does there shows in the two lines of map 1.
 `levelAt` in an entry of `homes` has the ticks at which that home of the start reached its next levels.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
-and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Both play 10,000 ticks at most (20,000 until #309). Then poor map 2
-`--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236), 10,000 ticks at most too (20,000 until #317).
-Then come the maps from level 1. Today's is 10,000 ticks long whatever tick count is given: its score can't be compared
-from day to day anyway.
+and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). The wide one plays 8,000 ticks at most (10,000 until #321), the rich one 10,000 (20,000 until #309).
+Then comes today's map from level 1, 5,000 ticks long whatever tick count is given (10,000 until #321): its score can't be
+compared from day to day anyway.
 Then come the short runs, by what they show, those that hardly ever move last, so that they are the ones lost when the
-time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 100`, with `"market":true` and a
-`map 1 level 6 market` heading; poor map 1 from level 6 with `--market mineral=3.36`, with `"sale":true` and a
-`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller levels 5 and 8, with `"level"` in their `RESULT` lines (8
-with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
+time runs out. First, 5,000 ticks each: poor map 1 from level 6 with `--market mineral=3.36`, with `"sale":true` and a
+`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller level 8 with
+`--market GH=9.15,XGH2O=18.57`, with `"level":8` and `"market":true`; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
 `--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
 and map 1 `--poor --deep --level 5 --gcl 2` with the same raiders and ticks (`map 1 level 5 poor deep raiders gcl 2`, #264), where
 a young second room can't pay for a fighter. Two lines have `"raiders":1000`: `"deep":true` tells them apart.
@@ -114,7 +112,13 @@ from after. Since #266 it has no poor map 1 with `--reserved` or `--contest 6700
 no `--stock GH` line, dropped for time. Since #299
 it has no one-room line of wide map 1 from level 4, no wide maps 2 and 3, no poor map 1 from level 1 and no map 1 from level
 7 that isn't wide, today's map from level 1 is half as long, and the market line's book has 100 orders, not 1,000.
-Since #317 it has no poor map 1 from level 4 with `--gcl 2`: the two deep poor lines play two poor rooms.
+Since #317 it has no poor map 1 from level 4 with `--gcl 2`: the deep poor lines played two poor rooms.
+Since #321 it has no maps 2 and 3 from level 1, no deep poor map 2 (`"deep"` without `"raiders"`), no level 6 market line
+(`--book`) and no map 1 from level 5, and today's map from level 1 is half as long: the benchmark had grown to 4.8 long
+runs, and a slow runner didn't finish it. **The average of maps 1 to 3 from level 1 is now read from the "Scores" notice of
+Deploy's `Beats the live version` (`new`)**, which plays them for 20,000 ticks after every merge to `src/`; "Not worse at
+level 5" there plays the deep poor setting. A merge that touches only `sim/` has no Deploy, and needs none: `src/` is the
+same.
 
 When all runs have ended, one line starting with `benchmark seconds` says how close it came to the limit: the seconds of
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,

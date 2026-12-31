@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { run } = require('./child.cjs');
+const { run, runScript } = require('./child.cjs');
 const { generateMap } = require('../sim/map.cjs');
 
 const root = path.join(__dirname, '..');
@@ -30,8 +30,10 @@ const { startColony, stopColony } = require('./sim/world.cjs');
   for (const room of rooms) {
     for (const o of await server.world.roomObjects(room)) if (o.user === 'rival') theirs.push([room, o.type, o.x, o.y]);
   }
+  const result = JSON.stringify({ leftovers, theirs });
+  require('fs').writeFileSync(process.env.SIM_RESULT, result);
   stopColony(server);
-  log(JSON.stringify({ leftovers, theirs }));
+  log(result);
   process.exit(0);
 })();`;
 
@@ -50,7 +52,7 @@ function walk(terrain, blocked, start) {
 }
 
 test('--leftovers puts the same buildings into the rooms with two sources, and cuts nothing off', async () => {
-  const [first, second, without] = (await Promise.all([true, true, false].map((on) => node('-e', SCRIPT(on))))).map(({ stdout, stderr }) => {
+  const [first, second, without] = (await Promise.all([true, true, false].map((on) => runScript(['-e', SCRIPT(on)], { cwd: root })))).map(({ stdout, stderr }) => {
     assert.equal(stderr, '');
     return JSON.parse(stdout);
   });
