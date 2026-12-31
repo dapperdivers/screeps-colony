@@ -234,44 +234,61 @@ test('one hauler at a time supplies the terminal, also a remote one that is near
   assert.deepEqual(remoteAt(11, { lab: { GH: 500, energy: 0 }, terminal: null }), ['move', 30]);
 });
 
-// The mineral's creep and its order. The deposit is at 20,10.
-function digging(x, { amount = 5000, U = 0, ttl = 1000, terminal = {}, working = false } = {}) {
-  const room = home({ terminal });
+// The mineral's creeps and their orders. The deposit is at 20,10, the digger stands at 19,10 unless it is the one that runs.
+function digging(x, { role = 'mineral', amount = 5000, U = 0, room: size = role === 'mineral' ? 50 : 400, ttl = 1000, terminal = {}, working = false, other = role === 'mineral' ? null : 19 } = {}) {
+  const partner = other !== null && { id: 'partner', name: 'p', memory: { role: role === 'mineral' ? 'mineralHauler' : 'mineral' }, pos: position(other, 10) };
+  const room = home({ terminal, creeps: partner ? [partner] : [] });
   const { find } = room;
   const spawn = { pos: position(5, 10), recycleCreep: () => (did.push(['recycle']), 0) };
   room.find = (what, opts) => (what === 'minerals' ? [{ id: 'deposit', pos: position(20, 10), mineralType: 'U', mineralAmount: amount }] : what === 'spawns' ? [spawn] : find(what, opts));
   const did = [];
   roles.run({
-    memory: { role: 'mineral', working }, room, ticksToLive: ttl, pos: position(x, 10), store: { U, getFreeCapacity: () => 200 - U }, getActiveBodyparts: () => 4,
+    memory: { role, working }, room, ticksToLive: ttl, pos: position(x, 10), store: { U, getFreeCapacity: () => size - U }, getActiveBodyparts: () => 7,
     transfer: (to, type) => (position(x, 10).isNearTo(to) ? (did.push(['transfer', to.id, type]), 0) : -9),
     harvest: () => (did.push(['harvest']), 0), moveTo: (t) => did.push(['move', t.pos.x]),
   });
   return did;
 }
 
-test('the mineral creep digs until it is full, and carries its load to the terminal itself', () => {
+test('the digger parks, and gives what it holds to the hauler beside it when nothing more fits', () => {
   assert.deepEqual(digging(15), [['move', 20]]);
-  assert.deepEqual(digging(19, { U: 196 }), [['harvest']]);
-  assert.deepEqual(digging(19, { U: 200 }), [['move', 12]]);
-  assert.deepEqual(digging(13, { U: 200 }), [['transfer', 'terminal', 'U']]);
-  assert.deepEqual(digging(19, { U: 50, ttl: 38 }), [['move', 12]]); // it won't live long enough to dig more
-  assert.deepEqual(digging(19, { U: 50, amount: 0 }), [['move', 12]]);
+  assert.deepEqual(digging(19, { U: 42, other: 18 }), [['harvest']]);
+  assert.deepEqual(digging(19, { U: 49, other: 18 }), [['transfer', 'partner', 'U']]);
+  // While the hauler is away it waits: on the ground the mineral would decay.
+  assert.deepEqual(digging(19, { U: 49, other: 14 }), []);
+  assert.deepEqual(digging(19, { U: 49 }), []);
+  assert.deepEqual(digging(19, { U: 14, ttl: 2, other: 18 }), [['transfer', 'partner', 'U'], ['harvest']]);
   assert.deepEqual(digging(19, { amount: 0 }), [['recycle']]);
   assert.deepEqual(digging(19, { U: 50, terminal: null }), [['recycle']]);
 });
 
-test('one mineral creep is ordered, only while the market wants it, the buildings stand and something is left', () => {
-  const next = ({ mine = true, amount = 5000, extractor = true, terminal = {}, creeps = [] } = {}) => {
+test('the hauler waits beside the digger until it is full, and carries to the terminal', () => {
+  const hauler = (x, options) => digging(x, { role: 'mineralHauler', ...options });
+  assert.deepEqual(hauler(14), [['move', 19]]);
+  assert.deepEqual(hauler(18, { U: 343 }), []);
+  assert.deepEqual(hauler(18, { U: 392 }), [['move', 12]]);
+  assert.deepEqual(hauler(13, { U: 392, working: true }), [['transfer', 'terminal', 'U']]);
+  assert.deepEqual(hauler(18, { U: 50, ttl: 30 }), [['move', 12]]); // it won't live long enough to wait for more
+  assert.deepEqual(hauler(18, { U: 50, other: null }), [['move', 12]]);
+  assert.deepEqual(hauler(18, { amount: 0 }), [['recycle']]);
+});
+
+test('a digger and then a hauler are ordered, only while the market wants it, the buildings stand and something is left', () => {
+  const next = ({ known = { mine: true }, amount = 5000, extractor = true, terminal = {}, creeps = [], capacity = 800 } = {}) => {
     const room = home({ terminal, creeps });
     const { find } = room;
     room.find = (what, opts) => (what === 'minerals' ? [{ mineralType: 'U', mineralAmount: amount }] : [...find(what, opts), ...(what === 'structures' && extractor ? [{ structureType: 'extractor' }] : [])]);
-    Memory.market = { W1N1: { mine } };
-    return mineral.next(room, 800);
+    Memory.market = { W1N1: known };
+    return mineral.next(room, capacity);
   };
-  const order = next();
-  assert.equal(order.role, 'mineral');
-  assert.deepEqual(['work', 'carry', 'move'].map((part) => order.body.filter((p) => p === part).length), [4, 4, 4]);
-  for (const off of [{ mine: false }, { amount: 0 }, { extractor: false }, { terminal: null }, { terminal: { U: 5000 } }, { creeps: [{ memory: { role: 'mineral' } }] }]) {
+  const [digger, hauler] = [{ memory: { role: 'mineral' } }, { memory: { role: 'mineralHauler' } }];
+  const parts = ({ role, body }) => [role, ...['work', 'carry', 'move'].map((part) => body.filter((p) => p === part).length)];
+  assert.deepEqual(parts(next()), ['mineral', 7, 1, 1]);
+  assert.deepEqual(parts(next({ capacity: 650 })), ['mineral', 5, 1, 1]);
+  assert.deepEqual(parts(next({ creeps: [hauler] })), ['mineral', 7, 1, 1]);
+  assert.deepEqual(parts(next({ creeps: [digger] })), ['mineralHauler', 0, 2 * mineral.MAX_LOADS, mineral.MAX_LOADS]);
+  assert.deepEqual(parts(next({ known: { mine: false, sale: { mine: true } } })), ['mineral', 7, 1, 1]);
+  for (const off of [{ known: { mine: false } }, { known: { sale: { mine: false } } }, { amount: 0 }, { extractor: false }, { terminal: null }, { terminal: { U: 5000 } }, { creeps: [digger, hauler] }]) {
     assert.equal(next(off), null, JSON.stringify(off));
   }
 });

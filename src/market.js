@@ -8,6 +8,13 @@
 // getAllOrders copies every order, so a check reads one resource per tick, one read in a tick for the whole colony, and
 // keeps only the orders a lot can use. The last read decides.
 //
+// sale: what our mineral is worth by itself, without a boost (#283):
+// { orders, rate, gain, mine, yes, build, saved, claim }.
+// orders: who buys it. rate: credits one energy brings after its transfer. gain: energy per tick that boost and sale are worth.
+// mine: whether digging for it pays. yes, build: as above, for extractor and terminal only. saved: credits of our mineral set
+// aside for the reserve. claim: free credits this home's boost counts on. usual: the last day's mean price of our mineral.
+// sold: units of our mineral sold so far.
+//
 // prices: what the last read saw, for Memory.stats (the keys are listed in stats.js). A check writes them for its room;
 // look() reads them for a home without a check (look: tick of its next one), and adds the usual prices of the last day
 // (undated: not added yet).
@@ -28,8 +35,21 @@ const WINDOWS = 3; // measurements of the income that count: one poor stretch do
 const LOT = 1300; // what one crew of upgraders needs in LOT_TICKS, and the reserve we keep
 const LOT_TICKS = 1500;
 const CAPPED_LEVEL = 8; // from here on the controller takes CONTROLLER_MAX_UPGRADE_PER_TICK energy and no more
-const MINED = 800; // mineral that one creep (role.mineral.js) brings in its life
-const MINER_COST = 800; // energy for that creep
+const MINED = 1500; // mineral that a digger and its hauler (role.mineral.js) bring in their life: 2,040 in 2,000 ticks (#283)
+const MINER_COST = 1100; // energy for the two
+// The sale of our mineral. The owner may change these; `on: false` turns it off: nothing is built, dug or sold for a sale.
+// The digger and its hauler stay, so a boost that sells our mineral still counts with them.
+const SALE = {
+  on: true,
+  payback: 45000, // ticks within which boost and sale must have paid for what is missing of extractor and terminal
+  reserve: 2000, // credits the account keeps, as the energy that would bring them. Only sales of our mineral fill it
+  most: 2000, // units in one deal
+  lowest: 0.7, // of the last day's mean price: nothing is sold below that
+  homes: 1, // of ours that may have a terminal while one more is built for a sale
+};
+const SALE_LEVEL = 6; // the first with a terminal
+const SALE_UNITS = 10000; // the best orders kept, up to this many units
+const SALE_ORDERS = 25; // and this many: Memory is parsed every tick
 const ENERGY_CAP = 10000; // energy the terminal holds at most
 const LEAST_DEAL = 100; // units
 const TIGHT_LEVEL = 7; // from level 6 and at 8 nothing says a higher bar for trading pays (#231)
@@ -72,9 +92,9 @@ function sellEnergy(orders, credits, home) {
   return left > 1e-6 ? null : { sell: taken, energy: sum(taken, (o) => o.amount + fee(o, home)) };
 }
 
-// What a lot of a compound costs in energy, with the cheapest way to get the credits for it. Null if the orders don't
-// hold that much.
-function price(offers, { mineral, energy, rate, amount, home }) {
+// What a lot of a compound costs in energy, with the cheapest way to get the credits for it that `free` ones don't pay.
+// Null if the orders don't hold that much.
+function price(offers, { mineral, energy, rate, amount, home, free = 0 }) {
   let wanted = LOT;
   const buy = walk(offers, (o) => {
     const part = Math.min(wanted, held(o));
@@ -85,7 +105,8 @@ function price(offers, { mineral, energy, rate, amount, home }) {
   const need = sum(buy, (o) => o.amount * o.price);
   const transfer = sum(buy, (o) => fee(o, home));
   const ways = [];
-  const alone = sellEnergy(energy, need, home);
+  const owed = Math.max(0, need - free);
+  const alone = sellEnergy(energy, owed, home);
   if (alone) ways.push({ mine: false, ...alone });
   let dug = amount;
   const ours = walk(mineral, (o) => {
@@ -93,9 +114,9 @@ function price(offers, { mineral, energy, rate, amount, home }) {
     dug -= part;
     return part;
   });
-  if (ours.length) {
-    const rest = sellEnergy(energy, need - sum(ours, (o) => o.amount * o.price), home);
-    if (rest) ways.push({ mine: true, sell: [...ours, ...rest.sell], energy: MINER_COST + sum(ours, (o) => fee(o, home)) + rest.energy });
+  if (ours.length && owed > 0) {
+    const rest = sellEnergy(energy, owed - sum(ours, (o) => o.amount * o.price), home);
+    if (rest) ways.push({ mine: true, sell: [...ours, ...rest.sell], dug: sum(ours, (o) => o.amount), energy: MINER_COST + sum(ours, (o) => fee(o, home)) + rest.energy });
   }
   if (!ways.length) return null;
   const [best] = ways.sort((a, b) => a.energy - b.energy);
@@ -202,6 +223,7 @@ function rank(current, type, resource, orders) {
     current.energy = keep(orders, (current.income + current.spare) * current.ticks, (o) => held(o) * (1 + Math.max(0, far(o) - 0.001)));
   } else if (type === ORDER_BUY) {
     const worth = (o) => o.price - rate * far(o);
+    if (SALE.on) current.sale = saleOrders(current, orders);
     current.mineral = keep(orders.filter((o) => o.price > rate * far(o)).sort((a, b) => worth(b) - worth(a)), current.amount, held);
   } else {
     const cost = (o) => o.price + rate * far(o);
@@ -225,15 +247,67 @@ function spareOf(room) {
 // Returns the compound that gains the most energy per tick for the controller, or null if none gains any. `income` is the
 // energy that reaches it now. The compound is paid from what is to spare, then from that income, and boosted upgraders get
 // no more energy than before, so a lot that costs `c` per tick more than the spare energy leaves (income - c) * factor.
-function choose({ home, income, spare, ticks, rate, amount, energy, mineral, offers }) {
+function choose({ home, income, spare, ticks, rate, amount, energy, mineral, offers }, free = 0) {
   let best = null;
   for (const [compound, factor] of Object.entries(FACTOR)) {
-    const lot = price(offers[compound], { mineral, energy, rate, amount, home });
+    const lot = price(offers[compound], { mineral, energy, rate, amount, home, free });
     if (!lot) continue;
     const gained = (income - Math.max(0, lot.energy / ticks - spare)) * factor - income;
     if (gained > 0 && (!best || gained > best.gained)) best = { compound, gained, ...lot };
   }
   return best;
+}
+
+// The buyers of our mineral by itself: those our terminal can reach, that pay for the transfer and not too little, best
+// first. One out of reach is left out and doesn't stop the building: with a long list there is always one.
+function saleOrders(current, orders) {
+  const rate = saleRate(current);
+  if (!rate) return [];
+  const far = (o) => perUnit(current, o.roomName);
+  const worth = (o) => o.price - rate * far(o);
+  const { usual } = record(current.home) || {};
+  const reach = new Map();
+  const reaches = (name) => {
+    if (!reach.has(name)) reach.set(name, !Game.map.hasTerminalConnection || Game.map.hasTerminalConnection(current.home, name));
+    return reach.get(name);
+  };
+  const good = orders.filter((o) => worth(o) > 0 && !tooLow(o.price, usual)).sort((a, b) => worth(b) - worth(a));
+  const kept = [];
+  for (let units = 0, i = 0; i < good.length && units < SALE_UNITS && kept.length < SALE_ORDERS; i++) {
+    if (held(good[i]) < LEAST_DEAL || !reaches(good[i].roomName)) continue; // a tiny deal costs the terminal a cooldown too
+    kept.push(good[i]);
+    units += held(good[i]);
+  }
+  return fill(kept, SALE_UNITS).map((o) => ({ ...o, fee: round(far({ roomName: o.room })) }));
+}
+
+// Credits that one energy brings after its transfer, over many units: one good order is no market.
+const saleRate = ({ quotes }) => (quotes.energy ? quotes.energy.perEnergy : 0);
+
+/** @param {number} price @param {number | null} [usual] */
+const tooLow = (price, usual) => Boolean(usual) && price < SALE.lowest * usual;
+
+// What the sale of our mineral is worth, in energy per tick over the payback time, without what the boost's lot `found`
+// sells already: no unit counts twice. The deposit is finite, and only units that somebody buys between two checks count.
+function saleOf(current, found) {
+  const rate = saleRate(current);
+  const orders = current.sale || [];
+  const worth = (o) => o.price / rate - o.fee - MINER_COST / MINED;
+  const paying = orders.filter((o) => worth(o) > 0);
+  const bought = sum(paying, (o) => o.amount);
+  if (!bought) return { orders, rate, gain: 0, mine: false };
+  const used = found && found.mine ? found.dug / current.ticks : 0; // units per tick
+  const perTick = Math.max(0, Math.min(MINED / CREEP_LIFE_TIME, bought / CHECK_TICKS) - used);
+  const units = Math.min(perTick * SALE.payback, Math.max(0, current.left - used * SALE.payback));
+  return { orders, rate, gain: round(((units / SALE.payback) * sum(paying, (o) => o.amount * worth(o))) / bought), mine: true };
+}
+
+// The sale with the gain of the better of two: the mineral all sold for itself, or the boost with what its lot leaves.
+// The boost's gain counts only if it will be collected: it pays for a lab by itself, or one stands.
+function worthOf(current, found, lab) {
+  const alone = saleOf(current, null);
+  if (!found || !alone.gain || (found.gained < MIN_GAIN && !lab)) return alone;
+  return { ...alone, gain: Math.max(alone.gain, round(found.gained + saleOf(current, found).gain)) };
 }
 
 // Starts a check of this room's market, always for this room: other orders may be out of its terminal's reach.
@@ -242,7 +316,7 @@ function begin(room, known) {
   const reads = [[ORDER_BUY, RESOURCE_ENERGY], ...(deposit ? [[ORDER_BUY, deposit.mineralType]] : []), ...Object.keys(FACTOR).map((compound) => [ORDER_SELL, compound])];
   check = {
     home: room.name, time: Game.time - 1, reads, income: known.income, spare: spareOf(room), ticks: lasts(room), far: new Map(), rate: 0,
-    amount: deposit ? Math.min(MINED, deposit.mineralAmount) : 0, energy: [], mineral: [], offers: {}, mineralType, left, quotes: {},
+    amount: deposit ? Math.min(MINED, deposit.mineralAmount) : 0, energy: [], mineral: [], sale: [], offers: {}, mineralType, left, quotes: {},
   };
 }
 
@@ -261,7 +335,11 @@ function step(room, known) {
   current.time = Game.time;
   if (current.reads.length) check = current;
   else {
-    settle(room, known, choose(current));
+    const found = choose(current);
+    // Credits that are earned already pay for the compound, but never for a building: that sum counts its full price.
+    const free = freeCredits(room.name);
+    settle(room, known, found, free > 0 ? choose(current, free) : found, free);
+    if (SALE.on) settleSale(room, known, worthOf(current, found, labStands(room)));
     publish(current, known, lotPrices(current.offers));
   }
 }
@@ -334,12 +412,15 @@ function look() {
     delete known.undated; // first, so that a call that throws isn't repeated
     const { prices } = known;
     prices.day = { mineral: lastDay(prices.mineral), energy: lastDay(RESOURCE_ENERGY) };
+    // Beside the prices, which begin without a day at every read.
+    known.usual = prices.day.mineral ? prices.day.mineral.price : null;
   }
 }
 
-// What the check found goes into the record, with what stands and is being built now.
+// What the check found goes into the record, with what stands and is being built now. `found` decides about buildings,
+// `trade`, which may spend `free` credits, about deals for those that stand.
 /** @param {Room} room */
-function settle(room, known, found) {
+function settle(room, known, found, trade = found, free = 0) {
   const site = industrySite(room);
   const lab = labStands(room);
   // Once terminal and lab stand they are paid for, and any gain is worth trading for.
@@ -348,14 +429,49 @@ function settle(room, known, found) {
   known.yes = builds ? (known.yes || 0) + 1 : 0;
   known.build = builds ? Boolean(known.build) || known.yes >= CHECKS : Boolean(known.build) && (site || standing);
   // Trading has its own bar where energy is dear; what builds does not change.
-  const enough = builds || !tight(room);
-  const best = enough && (known.build || standing) ? found : null;
+  const deals = standing ? trade : found;
+  const enough = builds || (Boolean(deals) && deals.gained >= MIN_GAIN) || !tight(room);
+  const best = enough && (known.build || standing) ? deals : null;
   known.compound = best ? best.compound : null;
   known.mine = best ? best.mine : false;
   known.need = best ? best.need : 0;
   known.energy = best ? best.energy : 0;
   known.sell = best ? best.sell : [];
   known.buy = best ? best.buy : [];
+  if (known.sale) known.sale.claim = best && best === trade ? Math.min(free, best.need) : 0;
+}
+
+// Whether extractor and terminal pay: the boost's gain and the sale's together, against what is missing of the two. The
+// lab isn't in it: it follows only when the boost alone pays (settle).
+/** @param {Room} room */
+function settleSale(room, known, sale) {
+  const before = known.sale || {};
+  const missingCost = (terminalOf(room) ? 0 : CONSTRUCTION_COST[STRUCTURE_TERMINAL]) + (extractorStands(room) ? 0 : CONSTRUCTION_COST[STRUCTURE_EXTRACTOR]);
+  const pays = sale.gain > 0 && sale.gain >= missingCost / SALE.payback;
+  const yes = pays ? (before.yes || 0) + 1 : 0;
+  // What is begun is finished, as for a boost.
+  const build = pays ? Boolean(before.build) || (yes >= CHECKS && mayBuild(room)) : Boolean(before.build) && (industrySite(room) || !missingCost);
+  known.sale = { ...sale, yes, build, saved: before.saved || 0, claim: before.claim || 0 };
+}
+
+/** @param {Room} room */
+const extractorStands = (room) => room.find(FIND_MY_STRUCTURES).some((s) => s.structureType === STRUCTURE_EXTRACTOR);
+
+/** @param {string} except */
+const otherHomes = (except) => Object.values(Game.rooms || {}).filter((r) => r.name !== except && r.controller && r.controller.my);
+
+// Whether something may be built here for a sale: not while enough other homes of ours have a terminal, or build one. Of two
+// that decided at once, the first by name goes on.
+/** @param {Room} room */
+function mayBuild(room) {
+  if (terminalOf(room)) return true;
+  const isTerminal = (s) => s.structureType === STRUCTURE_TERMINAL;
+  const building = (name) => Boolean(((record(name) || {}).sale || {}).build);
+  const others = otherHomes(room.name).filter((r) => {
+    if (terminalOf(r) || r.find(FIND_MY_CONSTRUCTION_SITES).some(isTerminal)) return true;
+    return r.controller.level >= SALE_LEVEL && building(r.name) && (r.name < room.name || !building(room.name));
+  });
+  return others.length < SALE.homes;
 }
 
 /** @param {Room} room */
@@ -396,6 +512,39 @@ function missed(room, amount) {
   if (from) from.used += amount;
 }
 
+// The credits belong to the account, so the reserve is one over all homes: what sales of our mineral have set aside, up to
+// the limit at today's price of energy.
+function reserve() {
+  if (!SALE.on) return { saved: 0, limit: 0 };
+  let saved = 0;
+  let limit = 0;
+  for (const known of Object.values(Memory.market || {})) {
+    if (!known || !known.sale) continue;
+    saved += known.sale.saved || 0;
+    limit = Math.max(limit, SALE.reserve * (known.sale.rate || 0));
+  }
+  return { saved: Math.min(saved, limit), limit };
+}
+
+// Free credits that the boosts of other homes count on.
+/** @param {string} home */
+function claimed(home) {
+  if (!SALE.on) return 0;
+  return sum(otherHomes(home), ({ name }) => ((record(name) || {}).sale || {}).claim || 0);
+}
+
+// Credits this home may spend on a compound.
+/** @param {string} home */
+const spendable = (home) => Math.max(0, Game.market.credits - reserve().saved - claimed(home));
+
+// Credits a check may count as earned: only once sales have filled the reserve. Before that they are what the boost got
+// for energy it sold, which its lot pays for.
+/** @param {string} home */
+function freeCredits(home) {
+  const { saved, limit } = reserve();
+  return limit > 0 && saved >= limit ? spendable(home) : 0;
+}
+
 /** @param {Room} room */
 function run(room) {
   if (room.controller.level < FROM_LEVEL || !Game.market || !Game.market.getAllOrders) return;
@@ -431,29 +580,71 @@ function missing(room, terminal, compound) {
 }
 
 // Credits still short for what is missing.
-const short = (known, wanted) => Math.max(0, (known.need * wanted) / LOT - Game.market.credits);
+/** @param {string} home */
+const short = (home, known, wanted) => Math.max(0, (known.need * wanted) / LOT - spendable(home));
 
 // Whether the terminal holds enough of our mineral to sell it to somebody.
 const mineralToSell = (known, terminal) => (known.sell || []).some((o) => o.resource !== RESOURCE_ENERGY && terminal.store[o.resource] >= Math.min(LEAST_DEAL, o.amount));
 
-// One deal at a time: the terminal cools down after each. It buys once the credits pay for a batch, so that the first
-// upgraders don't wait for a whole lot, and sells until then.
+// One deal at a time: the terminal cools down after each. The boost goes first, then the sale of our mineral.
 /** @param {Room} room */
 function trade(room, known) {
-  if (!known.compound) return;
+  const sale = SALE.on && known.sale;
+  if (!known.compound && !(sale && sale.orders.length)) return;
   const terminal = terminalOf(room);
   if (!terminal || terminal.cooldown > 0) return;
+  if (known.compound && tradeBoost(room, known, terminal)) return;
+  if (sale) sell(room, known, terminal);
+}
+
+// It buys once the credits pay for a batch, so that the first upgraders don't wait for a whole lot, and sells until then.
+// True when the terminal's energy is spoken for.
+/** @param {Room} room @param {StructureTerminal} terminal */
+function tradeBoost(room, known, terminal) {
   const wanted = missing(room, terminal, known.compound);
-  if (wanted < LEAST_DEAL) return;
-  if (short(known, Math.min(BATCH, wanted)) === 0) {
+  if (wanted < LEAST_DEAL) return false;
+  if (short(room.name, known, Math.min(BATCH, wanted)) === 0) {
     // Without a deal it waits for energy: sold now, it would be missing for the way of the compound.
-    (known.buy || []).some((o) => deal(room, terminal, known.buy, o, Math.min(wanted, Math.floor(Game.market.credits / o.price))));
-    return;
+    (known.buy || []).some((o) => deal(room, terminal, known.buy, o, Math.min(wanted, Math.floor(spendable(room.name) / o.price))));
+    return (known.buy || []).length > 0;
   }
-  const credits = short(known, wanted);
-  // No more energy than the missing credits take. Our mineral is worth nothing else.
+  const credits = short(room.name, known, wanted);
+  // No more energy than the missing credits take. Our mineral goes on to sell() when the boost doesn't need it.
   const forSale = (o) => (o.resource === RESOURCE_ENERGY ? Math.ceil(credits / o.price) : terminal.store[o.resource] || 0);
-  (known.sell || []).some((o) => deal(room, terminal, known.sell, o, forSale(o)));
+  return (known.sell || []).some((o) => deal(room, terminal, known.sell, o, forSale(o)));
+}
+
+// The best order for the mineral in the terminal that pays enough now: the day's price can be newer than the check.
+/** @param {StructureTerminal} terminal */
+const buyerFor = (known, terminal) =>
+  known.sale.orders.find((o) => (terminal.store[o.resource] || 0) >= LEAST_DEAL && o.price > known.sale.rate * o.fee && !tooLow(o.price, known.usual));
+
+// Units of the mineral for this order in one deal.
+/** @param {StructureTerminal} terminal */
+const portion = (terminal, o) => Math.min(SALE.most, terminal.store[o.resource] || 0, o.amount);
+
+/** @param {Room} room @param {StructureTerminal} terminal */
+function sell(room, known, terminal) {
+  const order = buyerFor(known, terminal);
+  if (order) deal(room, terminal, known.sale.orders, order, portion(terminal, order));
+}
+
+// A deal that was made, in the books: the boost and the sale may both list the order, and the credits of a sale fill the
+// reserve first.
+function book(known, list, order, amount) {
+  const { sale } = known;
+  if (order.resource !== RESOURCE_ENERGY && (known.sell === list || (sale && sale.orders === list))) {
+    known.sold = (known.sold || 0) + amount;
+    for (const other of [known.sell || [], sale ? sale.orders : []]) {
+      const twin = other !== list && other.find((o) => o.id === order.id);
+      if (twin && (twin.amount -= amount) <= 0) other.splice(other.indexOf(twin), 1);
+    }
+    if (SALE.on && sale && sale.orders === list) {
+      const { saved, limit } = reserve();
+      sale.saved = (sale.saved || 0) + Math.min(amount * order.price, Math.max(0, limit - saved));
+    }
+  }
+  if (known.buy === list && sale) sale.claim = Math.max(0, (sale.claim || 0) - amount * order.price);
 }
 
 // Makes one deal over as much as the terminal's energy pays for. An order that fails is dropped until the next check,
@@ -468,7 +659,10 @@ function deal(room, terminal, list, order, most) {
   while (amount > 0 && costs(amount) > energy) amount--;
   if (!(amount >= Math.min(LEAST_DEAL, order.amount))) return false;
   const result = Game.market.deal(order.id, amount, room.name);
-  if (result === OK) order.amount -= amount;
+  if (result === OK) {
+    order.amount -= amount;
+    book(record(room.name), list, order, amount);
+  }
   if (result !== OK || order.amount <= 0) list.splice(list.indexOf(order), 1);
   return true;
 }
@@ -477,12 +671,25 @@ function deal(room, terminal, list, order, most) {
 /** @param {Room} room @param {StructureTerminal} terminal */
 function energyWanted(room, terminal) {
   const known = record(room.name);
-  if (!known || !known.compound || !Game.market) return 0;
+  if (!known || !Game.market) return 0;
+  return (known.compound && energyForBoost(room, known, terminal)) || energyForSale(room, known, terminal);
+}
+
+// The fee of one deal over the mineral that lies there now.
+/** @param {Room} room @param {StructureTerminal} terminal */
+function energyForSale(room, known, terminal) {
+  if (!SALE.on || !known.sale) return 0;
+  const order = buyerFor(known, terminal);
+  return order ? Math.min(ENERGY_CAP, fee({ amount: portion(terminal, order), room: order.room }, room.name)) : 0;
+}
+
+/** @param {Room} room @param {StructureTerminal} terminal */
+function energyForBoost(room, known, terminal) {
   const wanted = missing(room, terminal, known.compound);
   if (wanted < LEAST_DEAL) return 0;
   const fees = (list) => sum(list, (o) => fee(o, room.name));
   const transfer = fees(known.buy || []);
-  const credits = short(known, wanted);
+  const credits = short(room.name, known, wanted);
   if (!credits) return Math.min(ENERGY_CAP, transfer);
   if (mineralToSell(known, terminal)) return Math.min(ENERGY_CAP, transfer + fees(known.sell.filter((o) => o.resource !== RESOURCE_ENERGY)));
   const buyer = (known.sell || []).find((o) => o.resource === RESOURCE_ENERGY);
@@ -494,17 +701,32 @@ function energyWanted(room, terminal) {
 // The terminal's energy comes out of the upgraders' income, so it gets no more than the check counted with: what a lot
 // costs, spread over the ticks it lasts. A load is followed by a rest as long as that load is worth.
 /** @param {Room} room */
-const mayBring = (room) => !(Game.time < record(room.name).rest);
+const mayBring = (room) => record(room.name).energy === 0 || !(Game.time < record(room.name).rest);
 /** @param {Room} room @param {number} amount */
 function brought(room, amount) {
   const known = record(room.name);
-  known.rest = Game.time + Math.ceil((amount * lasts(room)) / known.energy);
+  // The fee of a sale has no lot to be spread over: it is only wanted once the mineral lies there.
+  if (known.energy !== 0) known.rest = Game.time + Math.ceil((amount * lasts(room)) / known.energy);
 }
 
 /** @param {string} room */
 const builds = (room) => Boolean(record(room) && record(room).build);
 /** @param {string} room */
 const mines = (room) => builds(room) && Boolean(record(room).mine);
+
+// Whether extractor and terminal are to be built, or stand, for the sale of our mineral.
+/** @param {Room} room */
+function sells(room) {
+  const { sale } = record(room.name) || {};
+  return SALE.on && Boolean(sale && sale.build) && mayBuild(room);
+}
+
+// Whether our mineral is worth digging now, for a boost or for its own price.
+/** @param {string} room */
+function digs(room) {
+  const known = record(room);
+  return Boolean(known) && (Boolean(known.mine) || (SALE.on && Boolean(known.sale && known.sale.mine)));
+}
 
 // Whether the terminal of this room could trade with everybody the decision counts on.
 /** @param {string} room */
@@ -514,4 +736,4 @@ function connected(room) {
   return [...sell, ...buy].every((o) => Game.map.hasTerminalConnection(room, o.room));
 }
 
-module.exports = { CHECK_TICKS, ENERGY_CAP, LOT, run, look, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, connected };
+module.exports = { SALE, CHECK_TICKS, ENERGY_CAP, LOT, run, look, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, sells, digs, connected };

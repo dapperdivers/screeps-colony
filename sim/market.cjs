@@ -3,7 +3,13 @@
 // own, as with --stock, but with no compound, so it has to trade. --book <n> (parseBook) adds n worse orders for each of
 // the five resources the colony reads, always the same ones. The engine knows nothing of terminal connections, so
 // `Game.map.hasTerminalConnection` is not tested.
+// `mineral=<price>` in the value has the neighbor buy the home's own mineral too, whatever it is; it may stand alone. The
+// colony then starts with an extractor as well. --bare (parseBare) gives none of the buildings: the colony has to decide
+// for them and to pay (#283).
+const { MINERAL_MIN_AMOUNT } = require('@screeps/common/lib/constants');
 const { STOCKS, STOCK_LEVEL, WARM_UP } = require('./level.cjs');
+
+const MINERALS = Object.keys(MINERAL_MIN_AMOUNT); // what deposits hold
 
 const MARKET_LEVEL = 5; // src/market.js reads the market from this level on
 // Energy per tick that reaches the controller of a colony that has grown into its level, without a boost, which
@@ -16,6 +22,7 @@ const INCOME = { 5: 38.1, 6: 38.1, 7: 37.2, 8: 15 };
 const INCOME_POOR = { 5: 26, 6: 26, 7: 23.8, 8: 14.9 };
 const ENERGY_PRICE = 1; // credits that the good order pays for one energy
 const ENDLESS = 1e8; // the amount of a good order: it never runs out
+const MINERAL = 'mineral'; // the name in --market for the mineral of the home room
 const PRICE_UNIT = 1000; // the engine's database holds prices times this
 
 /** Reads the value of --market into [{ compound, price }]. Throws on a wrong one. */
@@ -25,7 +32,7 @@ function parseMarket(value, level, name = '--market') {
   const offers = value.split(',').map((part) => {
     const [compound, price, ...rest] = part.split('=');
     if (price === undefined || rest.length) throw wrong(`needs <compound>=<price>[,...], got "${part}"`);
-    if (!STOCKS.includes(compound)) throw wrong(`takes ${STOCKS.join(', ')}, got "${compound}"`);
+    if (!STOCKS.includes(compound) && compound !== MINERAL) throw wrong(`takes ${STOCKS.join(', ')} and ${MINERAL}, got "${compound}"`);
     if (!/^\d+(\.\d+)?$/.test(price) || !(Math.round(Number(price) * PRICE_UNIT) > 0)) throw wrong(`needs a price above 0, got "${price}"`);
     return { compound, price: Number(price) };
   });
@@ -41,6 +48,13 @@ function parseBook(value, market, name = '--book') {
   return Number(value);
 }
 
+/** Checks --bare, which needs a market and a level where the buildings would be given. */
+function parseBare(market, level, name = '--bare') {
+  if (!market) throw new Error(`${name} needs --market`);
+  if (!(level >= STOCK_LEVEL)) throw new Error(`${name} needs a level from ${STOCK_LEVEL} on: below it nothing is given`);
+  return true;
+}
+
 /** The { compound: price } of a parsed market, for RESULT. */
 const prices = (offers) => Object.fromEntries(offers.map((o) => [o.compound, o.price]));
 
@@ -53,10 +67,11 @@ async function editMemory(server, bot, change) {
 }
 
 /** Before the first tick: from level 6 the colony is told to build what it needs to trade. Below that it decides itself. */
-async function wantMarket(server, bot, room, level) {
-  if (level < STOCK_LEVEL) return;
+async function wantMarket(server, bot, room, level, { offers = [], bare = false } = {}) {
+  if (level < STOCK_LEVEL || bare) return;
+  const mine = offers.some((o) => o.compound === MINERAL);
   const next = (await server.world.gameTime) + WARM_UP + 1;
-  await editMemory(server, bot, (market) => (market[room] = { next, compound: null, build: true, mine: false, yes: 0 }));
+  await editMemory(server, bot, (market) => (market[room] = { next, compound: null, build: true, mine, yes: 0 }));
 }
 
 const roomName = (x, y) => `${x < 0 ? `W${-x - 1}` : `E${x}`}${y < 0 ? `N${-y - 1}` : `S${y}`}`;
@@ -121,8 +136,10 @@ function wallSpot(terrain, objects) {
  * market in the first tick of the run. Without a terminal and a lab from level 6 it throws for our own code, and leaves
  * another version of the colony as it is.
  */
-async function openMarket(server, bot, { home, neighbors, level, offers, book = 0, own, poor = false }) {
-  if (level >= STOCK_LEVEL && own) {
+async function openMarket(server, bot, { home, neighbors, level, offers: asked, book = 0, own, poor = false, bare = false }) {
+  const offers = asked.filter((o) => o.compound !== MINERAL);
+  const forMineral = asked.find((o) => o.compound === MINERAL);
+  if (level >= STOCK_LEVEL && own && !bare) {
     const objects = await server.world.roomObjects(home);
     for (const type of ['terminal', 'lab']) {
       if (!objects.some((o) => o.type === type)) throw new Error(`--market: after the warm-up there is no ${type}`);
@@ -136,9 +153,16 @@ async function openMarket(server, bot, { home, neighbors, level, offers, book = 
   await db['rooms.objects'].insert({ type: 'terminal', room: seller, ...wallSpot(terrain, await server.world.roomObjects(seller)), store });
   const good = offers.map((o) => order(`market-${o.compound}`, 'sell', o.compound, Math.round(o.price * PRICE_UNIT), ENDLESS, seller));
   good.push(order('market-energy', 'buy', 'energy', ENERGY_PRICE * PRICE_UNIT, ENDLESS, seller));
+  const mineral = (await server.world.roomObjects(home)).find((o) => o.type === 'mineral');
+  if (forMineral) {
+    if (!mineral) throw new Error(`--market: there is no mineral in ${home}`);
+    good.push(order('market-mineral', 'buy', mineral.mineralType, Math.round(forMineral.price * PRICE_UNIT), ENDLESS, seller));
+    // What was dug in the warm-up is no part of the result.
+    const terminal = (await server.world.roomObjects(home)).find((o) => o.type === 'terminal');
+    if (terminal) await db['rooms.objects'].update({ _id: terminal._id }, { $set: { store: { ...terminal.store, [mineral.mineralType]: 0 } } });
+  }
   for (const o of good) await db['market.orders'].insert(o);
   if (book) {
-    const mineral = (await server.world.roomObjects(home)).find((o) => o.type === 'mineral');
     const worldSize = require('@screeps/driver').getWorldSize();
     for (const o of bookOrders(book, offers, mineral && mineral.mineralType, bookRooms(home, worldSize))) await db['market.orders'].insert(o);
   }
@@ -164,26 +188,29 @@ function compoundIn(objects) {
 
 /**
  * What the engine's records of the deals say: the compound that came to `user`, and the energy that left through its
- * terminal, sold or as the cost of a transfer. `fee(from, to, amount)` is that cost, which the colony's side pays.
+ * terminal, sold or as the cost of a transfer, and the units of a mineral it sold. `fee(from, to, amount)` is that cost, which the colony's side pays.
  */
 function traded(transactions, user, fee) {
   let compoundBought = 0;
   let energyTraded = 0;
+  let mineralSold = 0;
   for (const { sender, recipient, resourceType, amount, from, to } of transactions) {
     if ((sender === user) === (recipient === user)) continue;
     if (recipient === user && STOCKS.includes(resourceType)) compoundBought += amount;
     if (sender === user && resourceType === 'energy') energyTraded += amount;
+    if (sender === user && MINERALS.includes(resourceType)) mineralSold += amount;
     energyTraded += fee(from, to, amount);
   }
-  return { compoundBought, energyTraded };
+  return { compoundBought, energyTraded, mineralSold };
 }
 
-/** `traded` for the bot of a running server. */
+/** `traded` for the bot of a running server, and the credits it has. */
 async function deals(server, bot) {
   // Loaded here, because it needs the driver that the server sets up.
   const utils = require('@screeps/engine/dist/utils');
   const transactions = await server.common.storage.db.transactions.find({});
-  return traded(transactions, bot.id, (from, to, amount) => utils.calcTerminalEnergyCost(amount, utils.calcRoomsDistance(from, to, true)));
+  const { money = 0 } = await server.common.storage.db.users.findOne({ _id: bot.id });
+  return { ...traded(transactions, bot.id, (from, to, amount) => utils.calcTerminalEnergyCost(amount, utils.calcRoomsDistance(from, to, true))), credits: Math.round(money / PRICE_UNIT) };
 }
 
 /** The compound in all of `rooms`. */
@@ -193,4 +220,4 @@ async function compoundInRooms(server, rooms) {
   return total;
 }
 
-module.exports = { INCOME, INCOME_POOR, MARKET_LEVEL, bookOrders, bookRooms, compoundIn, compoundInRooms, deals, openMarket, parseBook, parseMarket, prices, traded, wantMarket };
+module.exports = { INCOME, INCOME_POOR, MARKET_LEVEL, bookOrders, bookRooms, compoundIn, compoundInRooms, deals, openMarket, parseBare, parseBook, parseMarket, prices, traded, wantMarket };

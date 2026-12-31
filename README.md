@@ -79,7 +79,8 @@ Then come the maps from level 1, and seed 1 with `--poor` from level 1, with `"p
 `map 1 poor` heading.
 Then come the short runs, by what they show, those that hardly ever move last, so that they are the ones lost when the
 time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
-`map 1 level 6 market` heading; map 1 from controller levels 5, 7 and 8, with `"level"` in their `RESULT` lines (7 and 8
+`map 1 level 6 market` heading; poor map 1 from level 6 with `--market mineral=3.36`, with `"sale":true` and a
+`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller levels 5, 7 and 8, with `"level"` in their `RESULT` lines (7 and 8
 with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); seeds 2 and 3 with `--wide` from level 4, with a
 `map <seed> level 4 wide` heading; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
 `--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
@@ -104,7 +105,7 @@ When all runs have ended, one line starting with `benchmark seconds` says how cl
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
 the time taken, and the headings of the runs that never started and of those that were stopped.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
@@ -328,6 +329,11 @@ The engine knows nothing of terminal connections, so `hasTerminalConnection` is 
 `energyTraded` (energy sold and the cost of every transfer). `compoundUsed` (also with `--stock`) is what was there at the
 start and bought, less what is left in any store or pile at the end.
 
+`mineral=<price>` in `--market` has the neighbor buy the home's own mineral, whatever it is; it may stand alone. The colony
+then starts with an extractor too. `--bare` (`"bare": true` in `lab.json`, from level 6 on) gives no extractor, terminal or
+lab: the colony decides about them and pays, which its three checks delay to tick 2,000 at the earliest. With a market
+`RESULT` also has `mineralSold` (units) and `credits` (what the account holds at the end).
+
 ### All levels
 
 Every `RESULT` line, with or without `--level`, ends with three fields to read above level 4:
@@ -403,7 +409,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
