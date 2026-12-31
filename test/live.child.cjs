@@ -2,6 +2,7 @@
 // builds. Usage: node test/live.child.cjs <dir of the code under test> [ticks]. The warm-up is short: the start is the same
 // for both sides at any length. With `rise` as the third argument the second home gets to the next
 // level in tick RISE of the warm-up and the first some progress: `held` is the level and progress of both one tick later.
+// With `grown` it is the start with three grown homes, and the code under test plays the warm-up too.
 const path = require('path');
 const { playStart, readStart, siteMeter, snapshot } = require('../sim/live.cjs');
 const { standing } = require('../sim/level.cjs');
@@ -11,9 +12,11 @@ const { console } = globalThis;
 const RISE = 100;
 const SRC = path.join(__dirname, '..', 'src');
 
-async function main(dir, ticks, rise) {
-  const start = { ...readStart('live'), warmUp: 700 };
-  const { server, bot, errors, rooms } = await startColony({ src: SRC, seed: '1', start });
+async function main(dir, ticks, mode) {
+  const rise = mode === 'rise';
+  const grown = mode === 'grown';
+  const start = { ...readStart(grown ? 'grown' : 'live'), warmUp: 700 };
+  const { server, bot, errors, rooms } = await startColony({ src: grown ? dir : SRC, seed: '1', start });
   const controller = async (room) => (await server.world.roomObjects(room)).find((o) => o.type === 'controller');
   const out = {};
   const tick = server.tick.bind(server);
@@ -48,7 +51,7 @@ async function main(dir, ticks, rise) {
   }
 }
 
-main(process.argv[2], Number(process.argv[3] || 0), process.argv[4] === 'rise').then(() => process.exit(0), (err) => {
+main(process.argv[2], Number(process.argv[3] || 0), process.argv[4]).then(() => process.exit(0), (err) => {
   console.error(err);
   process.exit(1);
 });

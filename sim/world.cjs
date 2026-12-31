@@ -6,7 +6,7 @@ const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
 const { addInvaders } = require('./invaders.cjs');
 const { HOME: ROOM, generateLive, generateMap, neighborsOf } = require('./map.cjs');
-const { prepareStart, startModules } = require('./live.cjs');
+const { mapOf, prepareStart, startModules } = require('./live.cjs');
 const { addBucket } = require('./meter.cjs');
 const { InProcessServer } = require('./server.cjs');
 
@@ -253,7 +253,8 @@ async function startColony({ src, seed = null, prepare = null, wide = false, dee
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : start ? generateLive(seed, start, { beyond }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
+    const drawn = start && mapOf(start, beyond);
+    const map = seed === null ? null : drawn ? generateLive(seed, drawn.data, { beyond: drawn.beyond }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
