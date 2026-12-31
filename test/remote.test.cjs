@@ -2979,3 +2979,64 @@ test('miners in a clear room do not start the three tries again', () => {
   assert.equal(rooms.EAST.reservers, 3);
   assert.equal(next(800), null);
 });
+
+// A second room of ours: the rules for miners apply only then.
+const secondRoom = () => (Game.rooms.HOME = { ...home(800, 4), name: 'HOME', controller: { my: true, level: 4, safeMode: 5000 } }, Game.rooms.OTHER = { ...Game.rooms.HOME, name: 'OTHER' });
+const miner = (ticksToLive, work = 5, over = {}) => add('remoteMiner', { ticksToLive, body: body(['work', work], ['move', 3]), ...over });
+
+test('with several rooms the next miner is ordered 40 ticks sooner, and not twice', () => {
+  world();
+  // 24 ticks to spawn 8 parts and 120 to walk.
+  const old = miner(185);
+  secondRoom();
+  assert.equal(next(800)?.role, 'remoteHauler');
+  old.ticksToLive = 184;
+  assert.equal(next(800).role, 'remoteMiner');
+  miner(undefined);
+  assert.notEqual(next(800)?.role, 'remoteMiner');
+  delete creeps['remoteMiner-1'];
+  delete Game.rooms.OTHER;
+  old.ticksToLive = 145;
+  assert.equal(next(800).role, 'remoteHauler');
+  old.ticksToLive = 144;
+  assert.equal(next(800).role, 'remoteMiner');
+});
+
+test('the slack is at most 60, and never makes a miner due in the first half of its life', () => {
+  assert.equal(remote.replaceAhead(60, 8, 500), 144 + 60);
+  assert.equal(remote.replaceAhead(350, 8, 40), 750);
+  assert.equal(remote.replaceAhead(400, 8, 40), 824);
+});
+
+test('a home with 750 capacity orders a miner of 6 WORK for a reserved source of several rooms, else the one of today', () => {
+  const work = (capacity, reserved = 2000) => {
+    world(claimable({ reserved }));
+    secondRoom();
+    Game.rooms.HOME.energyCapacityAvailable = capacity;
+    return remote.nextCreep(remote.survey(Game.rooms.HOME), capacity).body.filter((p) => p === 'work').length;
+  };
+  assert.equal(work(800), 6);
+  assert.equal(work(749), 5);
+  assert.equal(work(800, 0), 3);
+});
+
+test('a miner of 5 WORK is not too small for a reserved source', () => {
+  world(claimable({ reserved: 2000 }));
+  secondRoom();
+  miner(1000);
+  assert.equal(next(800).role, 'remoteHauler');
+});
+
+test('a miner that is due goes before the haulers of a nearer source, a source without a crew does not', () => {
+  world();
+  rooms.EAST.sources.far = { ...plan(), distance: 80 };
+  secondRoom();
+  miner(1000);
+  assert.deepEqual([next(800).role, next(800).source], ['remoteHauler', 's']);
+  miner(100, 5, { memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 'far' } });
+  assert.deepEqual([next(800).role, next(800).source], ['remoteMiner', 'far']);
+  // It has just died, its haulers live.
+  delete creeps['remoteMiner-1'];
+  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 'far' } });
+  assert.deepEqual([next(800).role, next(800).source], ['remoteMiner', 'far']);
+});

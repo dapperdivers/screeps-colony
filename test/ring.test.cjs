@@ -154,6 +154,20 @@ test('the best source gets its whole crew, then the room its reserver, then the 
   assert.deepEqual([next().role, next().source], ['remoteMiner', 'long']);
 });
 
+test('a ring source that was started comes before a better one', () => {
+  world({ known: { C: third() } });
+  add('remoteMiner', { source: 'long' }, new Array(5).fill('work'));
+  assert.deepEqual([next().role, next().source], ['remoteHauler', 'long']);
+});
+
+test('a ring room whose reservation lapsed is not renewed ahead of the home, unlike a neighbor', () => {
+  world({ known: { C: third({ reserved: 900 }) } });
+  crew('near');
+  assert.equal(remote.renewal(remote.survey(Game.rooms.HOME), 800), null);
+  const abroad = remote.survey(Game.rooms.HOME);
+  assert.equal(abroad.reservations.find((r) => r.room === 'C').lapsed, true);
+});
+
 test('a source that leaves too little is not mined', () => {
   world({ known: { C: third({ sources: { long: plan(260) }, controller: plan(260) }) } });
   assert.equal(next(), null);
@@ -225,7 +239,8 @@ function ordered(colony, energy = 800) {
 test('the ring is asked only when nothing else is wanted', () => {
   world({ known: { C: third() } });
   assert.deepEqual(ordered({}), { role: 'remoteMiner', working: false, source: 'near', home: 'HOME', room: 'C' });
-  assert.equal(ordered({ upgraders: 0, upgraderWork: 0, pile: 500 }).role, 'upgrader');
+  // The whole memory: an order for home carries no `home` or `room` of a ring room.
+  assert.deepEqual(ordered({ upgraders: 0, upgraderWork: 0, pile: 500 }), { role: 'upgrader', working: false });
   rooms.A.sources = { a: { ...plan(50), path: [['HOME', '4910'], ['A', '0010']] } };
   assert.equal(ordered({}).room, 'A');
 });
