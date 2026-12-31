@@ -50,10 +50,10 @@ const MINER_BODY = [WORK, WORK, WORK, MOVE, MOVE];
 /** @type {BodyPartConstant[]} */
 const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
 // With several rooms, from BIG_MINER_CAPACITY on: it takes 12 per tick, so it makes up for what a late miner left in a
-// reserved source.
+// reserved source. Below it RESERVED_MINER_BODY with spare CARRY is worth more: what a creep holds doesn't decay (#329).
 /** @type {BodyPartConstant[]} */
 const BIG_MINER_BODY = [WORK, ...RESERVED_MINER_BODY];
-const BIG_MINER_CAPACITY = 750;
+const BIG_MINER_CAPACITY = 950;
 // With several rooms the next miner is ordered this many ticks sooner (replaceAhead): the order waits for a spawn and
 // for energy, and the walk for traffic.
 const SLACK = 40;
@@ -61,9 +61,11 @@ const MAX_SLACK = 60;
 // Below 400 capacity: 4 of the 5 energy per tick of an unreserved source.
 /** @type {BodyPartConstant[]} */
 const SMALL_MINER_BODY = [WORK, WORK, MOVE];
-// CARRY parts at most with which a miner keeps energy off the ground until a hauler comes. None where the spawn is the
-// limit: in a grown home that orders for sources in the rooms behind its neighbors.
+// CARRY parts at most with which a miner keeps energy off the ground until a hauler comes. Where the spawn is the limit, in
+// a grown home that orders for sources in the rooms behind its neighbors: none with one room, and with several only
+// BUSY_HOLD, for a reserved source (#329).
 const HOLD = 8;
+const BUSY_HOLD = 3;
 const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
 // One CLAIM holds a reservation level. Two build up a reserve, so one creep is enough for twice its life.
@@ -1060,7 +1062,7 @@ function nextCreep(remote, capacity) {
       .sort((a, b) => a.lapsesIn - b.lapsesIn)[0];
   if (thin) return { role: 'reserver', room: thin.room, body: reserver };
   const spare = spread();
-  // A grown home that mines behind its neighbors has a busy spawn: its miners get no spare CARRY.
+  // A grown home that mines behind its neighbors has a busy spawn: its miners get little or no spare CARRY.
   const limited = remote.grown && sources.some((s) => remote.far.has(s.room));
   // One more room at a time, because its bigger creeps have to be paid for before they pay back.
   const starts = capacity >= RESERVE_CAPACITY && !reservations.some((r) => r.starting);
@@ -1072,7 +1074,9 @@ function nextCreep(remote, capacity) {
     const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
     const big = spare && capacity >= BIG_MINER_CAPACITY;
     const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
-    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
+    const fast = rate > ENERGY_PER_TICK;
+    const most = !limited ? HOLD : spare && fast ? BUSY_HOLD : 0;
+    return { role: 'remoteMiner', room, source: id, body: holding(fast ? reserved : small, capacity, most) };
   };
   // With several rooms the first reserver of a neighbor we mine goes before every missing miner and hauler: a rival takes
   // the room while it waits (#322).
