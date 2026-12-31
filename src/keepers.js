@@ -1,6 +1,7 @@
 // Mines a room of source keepers beside a crew that kills them (role.keeper.js): which home does, what it orders for that,
 // and the miners and haulers, who leave a source before its next keeper comes. What is known of the room is in
 // Memory.remote[home][room], as `lairs` and `mines`: its `sources` stay empty, so nothing else counts it as a room to mine.
+const delivery = require('delivery');
 const economy = require('economy');
 const keeper = require('role.keeper');
 const remote = require('remote');
@@ -19,6 +20,7 @@ const WAIT = 15; // ticks of a hauler's trip in which a keeper lives
 const LAST = 100; // ticks a crew must have left beyond the way to be made complete again
 const MAX_LOST = 2; // crews lost in a row before the room is left alone for CLOSED_TICKS
 const CLOSED_TICKS = 5000;
+const LEAST = 300; // energy in spawn and extensions below which these haulers help to fill them
 const GATHER = 7; // tiles before the entrance
 
 /** @returns {BodyPartConstant[]} */
@@ -247,7 +249,12 @@ function act(creep) {
   const record = recordOf(creep);
   const site = record?.mines && siteOf(home, room);
   const atHome = creep.room.name === home && !remote.nearExit(creep.pos);
-  if (atHome && role === 'remoteHauler' && creep.store[RESOURCE_ENERGY] > 0) return false;
+  if (atHome && role === 'remoteHauler' && creep.store[RESOURCE_ENERGY] > 0) {
+    // Home's own haulers fill the spawn. For the last hungry extension these walked past the drop spot and back.
+    if (creep.room.energyAvailable < LEAST || !creep.room.find(FIND_MY_CREEPS).some((c) => c.memory.role === 'hauler')) return false;
+    delivery.stock(creep);
+    return true;
+  }
   if (!site) return true;
   const mine = site.mines.find((m) => m.id === source);
   const away = record.fort || Game.time < record.leaveUntil || remote.closedTo(home, room);
