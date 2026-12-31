@@ -821,11 +821,13 @@ test('boost and sale are added, and no unit counts for both', () => {
   };
   const alone = world([ENERGY(), buyer(3)], mined({ deposit: 15000 })).check();
   assert.deepEqual([alone.sale.gain, alone.sale.yes], [0.756, 0]);
-  const both = gh(12.5);
-  assert.deepEqual([both.sale.build, both.build], [true, false]); // the lab needs a boost that pays alone
-  // The lot sells all that a digger brings in its life for the compound, so nothing of it is added a second time: the
-  // boost costs 12.5 * 1,300 - 1,500 * 3 + 1,100 energy in 1,500 ticks.
-  assert.equal(both.sale.gain, Math.round(((37.5 - 12850 / 1500) * (10 / 7) - 37.5) * 1000) / 1000);
+  // A boost below 4.4 gets no lab, so what it would gain is not counted.
+  const uncollected = gh(12.5);
+  assert.deepEqual([uncollected.sale.gain, uncollected.sale.build, uncollected.build], [0.756, false, false]);
+  // With a lab standing it is collected. The lot sells all that a digger brings in its life for the compound, so nothing
+  // of it is added a second time: the boost costs 12.5 * 1,300 - 1,500 * 3 + 1,100 energy in 1,500 ticks.
+  const both = gh(12.5, [buyer(3)], { lab: {} });
+  assert.deepEqual([both.sale.gain, both.sale.build], [Math.round(((37.5 - 12850 / 1500) * (10 / 7) - 37.5) * 1000) / 1000, true]);
   // A boost that gains next to nothing doesn't hide a sale that pays by itself.
   const poor = gh(15, [buyer(4)], { deposit: 50000 });
   assert.deepEqual([poor.sale.gain, poor.sale.build], [3.267, true]);

@@ -8,9 +8,10 @@
 // getAllOrders copies every order, so a check reads one resource per tick, one read in a tick for the whole colony, and
 // keeps only the orders a lot can use. The last read decides.
 //
-// sale: what our mineral is worth by itself, without a boost (#283): { orders, rate, gain, mine, yes, build, saved, claim }.
-// orders: who buys it. rate: credits one energy brings after its transfer. gain: energy per tick that boost and sale are worth. mine:
-// whether digging for it pays. yes, build: as above, for extractor and terminal only. saved: credits of our mineral set
+// sale: what our mineral is worth by itself, without a boost (#283):
+// { orders, rate, gain, mine, yes, build, saved, claim }.
+// orders: who buys it. rate: credits one energy brings after its transfer. gain: energy per tick that boost and sale are worth.
+// mine: whether digging for it pays. yes, build: as above, for extractor and terminal only. saved: credits of our mineral set
 // aside for the reserve. claim: free credits this home's boost counts on. usual: the last day's mean price of our mineral.
 // sold: units of our mineral sold so far.
 //
@@ -36,7 +37,8 @@ const LOT_TICKS = 1500;
 const CAPPED_LEVEL = 8; // from here on the controller takes CONTROLLER_MAX_UPGRADE_PER_TICK energy and no more
 const MINED = 1500; // mineral that a digger and its hauler (role.mineral.js) bring in their life: 2,040 in 2,000 ticks (#283)
 const MINER_COST = 1100; // energy for the two
-// The sale of our mineral. The owner may change these; `on: false` turns it off, and the colony plays as without it.
+// The sale of our mineral. The owner may change these; `on: false` turns it off: nothing is built, dug or sold for a sale.
+// The digger and its hauler stay, so a boost that sells our mineral still counts with them.
 const SALE = {
   on: true,
   payback: 45000, // ticks within which boost and sale must have paid for what is missing of extractor and terminal
@@ -90,8 +92,8 @@ function sellEnergy(orders, credits, home) {
   return left > 1e-6 ? null : { sell: taken, energy: sum(taken, (o) => o.amount + fee(o, home)) };
 }
 
-// What a lot of a compound costs in energy, with the cheapest way to get the credits for it that `free` ones don't pay. Null if the orders don't
-// hold that much.
+// What a lot of a compound costs in energy, with the cheapest way to get the credits for it that `free` ones don't pay.
+// Null if the orders don't hold that much.
 function price(offers, { mineral, energy, rate, amount, home, free = 0 }) {
   let wanted = LOT;
   const buy = walk(offers, (o) => {
@@ -301,9 +303,10 @@ function saleOf(current, found) {
 }
 
 // The sale with the gain of the better of two: the mineral all sold for itself, or the boost with what its lot leaves.
-function worthOf(current, found) {
+// The boost's gain counts only if it will be collected: it pays for a lab by itself, or one stands.
+function worthOf(current, found, lab) {
   const alone = saleOf(current, null);
-  if (!found || !alone.gain) return alone;
+  if (!found || !alone.gain || (found.gained < MIN_GAIN && !lab)) return alone;
   return { ...alone, gain: Math.max(alone.gain, round(found.gained + saleOf(current, found).gain)) };
 }
 
@@ -336,7 +339,7 @@ function step(room, known) {
     // Credits that are earned already pay for the compound, but never for a building: that sum counts its full price.
     const free = freeCredits(room.name);
     settle(room, known, found, free > 0 ? choose(current, free) : found, free);
-    if (SALE.on) settleSale(room, known, worthOf(current, found));
+    if (SALE.on) settleSale(room, known, worthOf(current, found, labStands(room)));
     publish(current, known, lotPrices(current.offers));
   }
 }
