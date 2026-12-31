@@ -375,7 +375,8 @@ test('the run with a market has its own heading, and says so when it crashes', a
 test('the bench runs the long runs first, then the raid on every map at a fixed length, what moves before what hardly does, and the raids last', async (t) => {
   const runs = [];
   const fakeSpawn = (cmd, args) => {
-    runs.push(args.slice(1));
+    // Which lines count `spent` is a test of its own below.
+    runs.push(args.slice(1).filter((arg) => arg !== '--no-spent'));
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
     setImmediate(() => {
       child.stdout.emit('data', 'RESULT {"pass":true}\n');
@@ -434,7 +435,7 @@ test('the contest line has a length of its own, whatever ticks are asked for', a
 function fakeSim({ line = () => 'RESULT {"pass":true}\n', hangs = () => false, partial = () => '', dies = 'SIGTERM' } = {}) {
   const sims = [];
   const start = (cmd, args) => {
-    const sim = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), args: args.slice(1), signals: [] });
+    const sim = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), args: args.slice(1).filter((arg) => arg !== '--no-spent'), all: args.slice(1), signals: [] });
     sim.kill = (signal) => {
       sim.signals.push(signal);
       if (signal === dies) setImmediate(() => sim.emit('close', null));
@@ -581,6 +582,13 @@ test('the run with GCL has its own heading, and says so when it crashes', async 
   assert.equal(await main(100, ['1'], fakeSpawn, undefined, undefined, out), 1);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('map 1 level 4 wide gcl 2\nRESULT {"seed":"1","wide":true,"level":4,"gcl":2,"ticks":100,"pass":false,"crashed":true}\n'));
+});
+
+test('the bench counts spent only for the live-like and grown lines of map 1', async () => {
+  const { sims, start } = fakeSim({ line: () => 'RESULT {"pass":true}\n' });
+  await main(20000, seeds(), start, LIMIT_MS, 10, () => {});
+  assert.deepEqual(sims.filter((sim) => !sim.all.includes('--no-spent')).map((sim) => sim.args.slice(0, 5).join(' ')),
+    ['10000 --map 1 --from live', '10000 --map 1 --from grown', '10000 --map 1 --from live']);
 });
 
 test('a failed raid makes the bench exit 1, after every run has finished', async (t) => {

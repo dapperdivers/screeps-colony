@@ -227,6 +227,8 @@ const EXTRA_COLUMNS = [
   ['keeper energy', 'keeperEnergy', Number.isFinite],
   ['keepers killed', 'keepersKilled', Number.isFinite],
   ['lost to keepers', 'keeperLosses', Number.isFinite],
+  ['creep cost/tick', 'creepCost', Number.isFinite, true],
+  ['upgrader use', 'upgraderUse', Number.isFinite, true],
 ];
 
 // The energy of the last 20,000 ticks of a longer run, the mean over its maps, with main's in brackets. `-` stands for a
@@ -340,6 +342,7 @@ function table(rows) {
   if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; the bucket is the lowest of the maps; ticks with the bucket below 5,000, raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map. Core ticks are those in which invaders held a neighbor\'s reservation, a sum like the cores destroyed. Spawn busy is the share of ticks in which the home spawn made a creep, remote hauler parts their share of the body parts it made; both are means. Ticks ours and ticks others are those in which a neighbor was reserved (or owned) by us and by somebody else, and rooms lost how often one went from us to somebody else; all are sums over rooms and maps.');
   if (extra.some(([, key]) => key === 'minedPerTick')) out.push('Mined per tick is the energy all sources lose, carry per mined the CARRY parts of all living haulers per energy mined in a tick; both are means.');
   if (extra.some(([, key]) => key === 'lapsedTicks')) out.push('Mined home and away is the energy per tick our creeps took from sources, by the colony\'s own count, a mean. Not reserved is the ticks a remote room we mine was without our reservation, and no miner the ticks a source there had no miner beside it, by the first reason that fits: sums over rooms and maps. Per room: npm run lab -- <issue> rows <name>.');
+  if (extra.some(([, key]) => key === 'creepCost')) out.push('Creep cost per tick is the energy of bodies and renewals less the free energy of the spawns and what dead creeps gave back, upgrader use the share of the upgraders\' WORK that upgraded, all homes; both are means.');
   if (long) out.push('Last 20,000 is the controller energy of the last 20,000 ticks of a longer run, a mean.');
   if (pays) out.push('Pays back is the tick from which the total of the variant stays at or above main\'s, on the mean of the maps. About tick: if both go on at their last rates.');
   if (done.some(lowBucket)) out.push('(low bucket): on some map the bucket fell below 5,000 with the variant and never with main. A warning, whatever the score says.');

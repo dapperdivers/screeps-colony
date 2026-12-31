@@ -397,7 +397,9 @@ npm run inspect -- 2000 --map 7 --every 500   # and a line for each 500 ticks
 
 `npm run inspect` runs the colony like the simulator and reads the rooms after every tick. Its report is at most 80 lines:
 the harvest from each source, where the energy went, how each role spent its ticks, the creeps that stood still longest,
-and the room as text. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
+and the room as text. It takes `--from live` and `--from grown`, with `--beyond` and `--gcl`, like the simulator, and
+doesn't count their warm-up. It also prints `spent` per tick, `upgraderUse` (the share of the upgraders' `WORK` that
+upgraded) and what each role's bodies and renewals cost. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
 controller), the rest of the home room and the other rooms, and says in what share of their ticks near the controller the
 upgraders had no energy. It doesn't pass or fail a change.
 After the report, outside those 80 lines, it prints the actions per tick of every role, split by action, with `other` for
