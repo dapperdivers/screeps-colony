@@ -529,6 +529,15 @@ test('a home hauler, also the first of its source, is cut by a pair, and the CAR
   assert.equal(nextCreep({ ...seen(need - 2), several: true }, 800).role, 'hauler');
 });
 
+test('a source that no hauler serves gets one with several rooms too, also if it needs a single CARRY', () => {
+  const unserved = source({ distance: 1, carry: 0, energyPerTick: 2 });
+  assert.equal(economy.carryNeeded(unserved.distance, unserved.energyPerTick), 1);
+  // Another source brings energy in, so that no harvester is ordered instead.
+  const seen = colony({ sources: [unserved, source({ id: 'far', energyPerTick: 10, carry: 25 })] });
+  const next = nextCreep({ ...seen, several: true }, 800);
+  assert.deepEqual([next?.role, next?.source], ['hauler', 'near']);
+});
+
 test('the first miner and the harvester are never cut, and neither is a reserver', () => {
   for (const role of ['miner', 'harvester', 'builder', 'reserver', 'fighter']) {
     const order = { role, body: ['work', 'work', 'carry', 'carry', 'move', 'move'] };
@@ -555,6 +564,29 @@ test('run() orders the smaller creep at once with several rooms of ours, and wai
   Game.rooms = { R: room, S: { name: 'S', controller: { my: true } } };
   run(room);
   assert.deepEqual(bodies.map(cost), [850, 800]);
+});
+
+test('run() leaves a missing CARRY of a home hauler unserved only with several rooms of ours', (t) => {
+  const need = economy.carryNeeded(source({}).distance, 10);
+  const seen = colony({ sources: [source({ carry: need - 1, energyPerTick: 10 })] });
+  const roles = [];
+  const spawn = { spawning: null, spawnCreep: (body, name, { memory }) => (roles.push(memory.role), OK) };
+  t.mock.method(remote, 'orderingSpawns', () => [spawn]);
+  t.mock.method(remote, 'survey', () => ({ sources: [] }));
+  t.mock.method(remote, 'nextCreep', () => null);
+  t.mock.method(remote, 'help', () => null);
+  t.mock.method(settle, 'nextCreep', () => null);
+  t.mock.method(survey, 'survey', () => seen);
+  t.mock.method(economy, 'mainSpawn', () => spawn);
+  const room = { name: 'R', controller: { level: 4, safeMode: 100, my: true }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] };
+  const rooms = Game.rooms;
+  t.after(() => (Game.rooms = rooms));
+  Game.rooms = { R: room };
+  run(room);
+  assert.deepEqual(roles, ['hauler']);
+  Game.rooms = { R: room, S: { name: 'S', controller: { my: true } } };
+  run(room);
+  assert.deepEqual(roles, ['hauler']); // nothing more
 });
 
 test('the explorer comes after the second room and before the neighbors, never before home', (t) => {
