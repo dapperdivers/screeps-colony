@@ -407,8 +407,8 @@ function sideTowards(a, b) {
 // A world with the rooms of sim/live.json: two homes beside each other, their neighbors, rooms that another player owns
 // and empty ones for the invaders. The file says which rooms there are, the seed draws their terrain. Rooms of the file
 // that touch have an exit to each other. `homes` in the result has each home with its spawn. With `beyond` the rooms of
-// that list are there too (addBeyond).
-function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options = { beyond: false }) {
+// that list are there too (addBeyond). With `swamp` each home source has a ring of swamp around it (addSwamp).
+function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options = {}) {
   const rng = random(`${seed}/live`);
   const mineralRng = random(`${seed}/live/minerals`);
   const names = [...Object.keys(homes), ...Object.keys(neighbors), ...Object.keys(owned), ...empty];
@@ -434,11 +434,25 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options 
     if (name in homes) {
       const [{ x, y }] = room.objects.splice(0, 1);
       spawns.push({ room: name, spawn: { x, y } });
+      if (options.swamp) addSwamp(room, { x, y });
     }
     rooms[name] = room;
   }
   if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);
   return { spawn: spawns[0].spawn, homes: spawns, rooms };
+}
+
+const RING = [3, 6]; // tiles from a source
+const CLEAR = 5; // tiles the ring stays from the spawn
+
+// Swamp on every plain tile of the ring around each source. Without random numbers: nothing else on the map moves.
+function addSwamp(room, spawn) {
+  const sources = room.objects.filter((o) => o.type === 'source');
+  room.terrain = [...room.terrain].map((tile, i) => {
+    const at = { x: i % SIZE, y: Math.floor(i / SIZE) };
+    const ringed = sources.some((s) => distance(s, at) >= RING[0] && distance(s, at) <= RING[1]);
+    return tile === String(PLAIN) && ringed && distance(spawn, at) >= CLEAR ? String(SWAMP) : tile;
+  }).join('');
 }
 
 // Adds rooms further out, each with the exits its entry names and no other, though it may touch more rooms. They have
