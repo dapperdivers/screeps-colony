@@ -91,9 +91,11 @@ function survey(room, spawn) {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
     const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK))));
+    const container = economy.sourceContainer(source);
     return {
       id: source.id,
       distance,
+      full: Boolean(container && container.store.getFreeCapacity(RESOURCE_ENERGY) === 0),
       // Miners due for replacement don't count here, so a source with one open tile can still order the next one.
       miners: lasting.length,
       maxMiners: Math.min(MAX_MINERS, economy.openAround(room, source.pos).length),

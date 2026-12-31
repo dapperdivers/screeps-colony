@@ -46,7 +46,7 @@ test('the survey adds up the miners of a source and counts its open tiles', () =
   const miner = (work, ticksToLive) => ({ memory: { role: 'miner', source: 's' }, ticksToLive, body: new Array(work).fill({ type: 'work' }) });
   const look = (creeps, walls = []) => {
     const r = walled('survey', walls);
-    const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps, mySites: [], sources: [{ id: 's', pos: new RoomPosition(30, 30) }] };
+    const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps, mySites: [], sources: [{ id: 's', room: r, pos: new RoomPosition(30, 30) }] };
     r.find = (what) => found[what];
     return survey(r, found.spawns[0]).sources[0];
   };
@@ -87,7 +87,7 @@ test('the survey counts the tiles of the second row, and none where the neighbor
 test('a site at a source asks for builders only when no miner there can build it', () => {
   for (const key in tiles) delete tiles[key];
   const r = room('own-site');
-  const site = { id: 'site', structureType: 'container', pos: { isEqualTo: () => false } };
+  const site = { id: 'site', structureType: 'container', pos: { isEqualTo: () => false }, store: { getFreeCapacity: () => 100 } };
   const source = { id: 's', room: r, pos: Object.assign(new RoomPosition(30, 30), { findInRange: () => [site] }) };
   const spawn = { pos: new RoomPosition(20, 10) };
   const hasSites = (body) => {
@@ -100,6 +100,19 @@ test('a site at a source asks for builders only when no miner there can build it
   assert.equal(hasSites(['work', 'move']), true);
   // A miner that empties the source carries to repair: builders still help it.
   assert.equal(hasSites(['work', 'work', 'work', 'work', 'work', 'carry', 'move']), true);
+});
+
+test('the survey says of each source whether its container is full', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('full');
+  const full = (free) => {
+    const container = { structureType: 'container', pos: { isEqualTo: () => false }, store: { getFreeCapacity: () => free } };
+    const source = { id: 's', room: r, pos: Object.assign(new RoomPosition(30, 30), { findInRange: () => (free === null ? [] : [container]) }) };
+    const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps: [], mySites: [], sources: [source] };
+    r.find = (what) => found[what];
+    return survey(r, found.spawns[0]).sources[0].full;
+  };
+  assert.deepEqual([full(0), full(50), full(null)], [true, false, false]);
 });
 
 test('haulers are sized for the way to the spawn until upgraders wait at the controller', () => {

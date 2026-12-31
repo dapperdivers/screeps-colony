@@ -6,8 +6,8 @@ const remote = require('remote');
 const strategy = require('strategy');
 
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
-// The same where the creeps' cost comes off the income (shares(), #241).
-const SHARED_SPARE_PILE = 500;
+// The same where the creeps' cost comes off the income (shares(), #241). There the upgraders waited for energy (#328).
+const SHARED_SPARE_PILE = 1000;
 // And one more behind them, once the first row is full: the container (2,000) is too. With 200 to 1,000 the second row
 // came before the energy did and stood idle (#148).
 const REAR_PILE = 1800;
@@ -120,11 +120,10 @@ function first(colony, capacity) {
   return colony.upgraders === 0 ? { role: 'upgrader', body: upgraderBody(capacity, colony.way, undefined, colony.mostWork) } : null;
 }
 
-// Whether the homes order upgraders only for what their creeps leave. Only with several rooms of ours, of which one has
-// poor neighbors: with one room it did not pay, and on wide maps it drained the CPU bucket further (#241).
+// Whether the homes order upgraders only for what their creeps leave: with several rooms of ours. With one it did not pay
+// (#241). Poor neighbors are not asked for any more: elsewhere too the upgraders waited for energy (#328).
 function shares() {
-  const ours = Object.keys(Game.rooms).filter(remote.owned);
-  return ours.length > 1 && ours.some(remote.poorNeighbors);
+  return Object.keys(Game.rooms).filter(remote.owned).length > 1;
 }
 
 /**
