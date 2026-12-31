@@ -70,7 +70,7 @@ function retire(creep) {
  * @param {number} capacity
  */
 function next(room, capacity) {
-  if (!(market.record(room.name) || {}).mine) return null;
+  if (!market.digs(room.name)) return null;
   const deposit = depositOf(room);
   const terminal = market.terminalOf(room);
   if (!deposit || !(deposit.mineralAmount > 0) || !terminal || terminal.store[deposit.mineralType] >= ENOUGH) return null;

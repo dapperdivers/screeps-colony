@@ -33,6 +33,8 @@ const situation = require('situation');
 //                  when the server has none
 //     offers       GH, GH2O, XGH2O: credits per unit over one lot, left out when the market holds less. Empty for a home
 //                  without a check
+//     credits      the account's now, the same in every room
+//     sold         units of our mineral this room has sold, a running total
 
 // The energy counts are the slow part, so they are taken every COUNT_EVERY ticks and
 // copied from the last row in between.
@@ -127,8 +129,8 @@ function run() {
   // Ours only, and left out while no home has prices.
   const market = {};
   for (const name in rooms) {
-    const prices = ((Memory.market || {})[name] || {}).prices;
-    if (prices) market[name] = prices;
+    const known = (Memory.market || {})[name] || {};
+    if (known.prices) market[name] = { ...known.prices, credits: Game.market ? Game.market.credits : 0, sold: known.sold || 0 };
   }
   if (Object.keys(market).length) Memory.stats.market = market;
   // totals.js counts in place; this only carries it over.

@@ -287,8 +287,8 @@ test('a digger and then a hauler are ordered, only while the market wants it, th
   assert.deepEqual(parts(next({ capacity: 650 })), ['mineral', 5, 1, 1]);
   assert.deepEqual(parts(next({ creeps: [hauler] })), ['mineral', 7, 1, 1]);
   assert.deepEqual(parts(next({ creeps: [digger] })), ['mineralHauler', 0, 2 * mineral.MAX_LOADS, mineral.MAX_LOADS]);
-
-  for (const off of [{ known: { mine: false } }, { amount: 0 }, { extractor: false }, { terminal: null }, { terminal: { U: 5000 } }, { creeps: [digger, hauler] }]) {
+  assert.deepEqual(parts(next({ known: { mine: false, sale: { mine: true } } })), ['mineral', 7, 1, 1]);
+  for (const off of [{ known: { mine: false } }, { known: { sale: { mine: false } } }, { amount: 0 }, { extractor: false }, { terminal: null }, { terminal: { U: 5000 } }, { creeps: [digger, hauler] }]) {
     assert.equal(next(off), null, JSON.stringify(off));
   }
 });
