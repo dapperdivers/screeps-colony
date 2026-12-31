@@ -541,7 +541,7 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, w
     minedAway,
     ...remoteTotals({ remote }),
     ...heldTotals({ held }),
-    ...(spent && { creepCost: spent.creeps }),
+    ...(spent && { spent, creepCost: spent.creeps }),
     upgraderUse,
     ...(roleCost && { roleCost }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
