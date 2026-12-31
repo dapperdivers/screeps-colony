@@ -544,3 +544,17 @@ test('run() orders the smaller creep at once with several rooms of ours, and wai
   run(room);
   assert.deepEqual(bodies.map(cost), [850, 800]);
 });
+
+test('the explorer comes after the second room and before the neighbors, never before home', (t) => {
+  const explorer = require('role.explorer');
+  const order = { role: 'explorer', body: ['move'] };
+  const ask = (seen, opts) => {
+    t.mock.restoreAll();
+    t.mock.method(explorer, 'next', () => order);
+    return spawned(t, seen, opts).map((m) => m.role);
+  };
+  assert.deepEqual(ask(rear(), { away: reserver }), ['explorer']);
+  assert.deepEqual(ask(rear(), { settling: crew }), ['miner']);
+  // No creeps and 200 energy.
+  assert.deepEqual(ask(dead({ energy: 200 })), ['harvester']);
+});

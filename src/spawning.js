@@ -12,6 +12,7 @@ const mineral = require('role.mineral');
 const harvester = require('role.harvester');
 const delivery = require('delivery');
 const carrier = require('role.carrier');
+const explorer = require('role.explorer');
 const totals = require('totals');
 const situation = require('situation');
 
@@ -46,8 +47,10 @@ function run(room) {
   const held = several && home && WAITING.includes(home.role) ? remote.renewal(abroad, capacity) : null;
   const first = home && !home.rear && !held;
   const settling = first || held ? null : settle.nextCreep(room);
-  const away = first ? null : held || settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
-  const own = away || home || mineral.next(room, capacity);
+  // One explorer costs 50 energy, and behind the remote creeps a spawn that is always busy would never order it.
+  const looking = first || held || settling ? null : explorer.next(room);
+  const away = first || looking ? null : held || settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
+  const own = looking || away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
   // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
