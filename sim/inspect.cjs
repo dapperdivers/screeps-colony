@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
 // energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]]
-// [--gcl 2-8] [--from live|grown [--beyond]] [--every n]. --from, --beyond and --gcl are those of sim/run.cjs; the
+// [--gcl 2-8] [--from live|grown [--beyond] [--swamp]] [--every n]. --from, --beyond, --swamp and --gcl are those of sim/run.cjs; the
 // warm-up of a start is not counted. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const live = require('./live.cjs');
@@ -299,6 +299,7 @@ async function main(args) {
   let every = null;
   let from = null;
   let beyond = false;
+  let swamp = false;
   try {
     for (let i = 0; i < args.length; i++) {
       if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
@@ -326,6 +327,7 @@ async function main(args) {
       else if (args[i] === '--gcl') gcl = parseGcl(args[++i]);
       else if (args[i] === '--from') from = args[++i] || '';
       else if (args[i] === '--beyond') beyond = true;
+      else if (args[i] === '--swamp') swamp = true;
       else if (args[i] === '--stock') stock = args[++i] || '';
       else if (args[i] === '--market') market = args[++i] || '';
       else if (args[i] === '--bare') bare = true;
@@ -337,6 +339,7 @@ async function main(args) {
       else throw new Error(`can't use ${args[i]}`);
     }
     live.checkBeyond({ from, beyond });
+    live.checkSwamp({ swamp, from });
     if (from !== null) {
       const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => [a.slice(2), true]));
       live.checkStart({ ...flags, from, map: seed, gcl: gcl ?? Infinity });
@@ -365,12 +368,12 @@ async function main(args) {
     if (contest && seed === null) throw new Error('--contest needs --map: the default room has no neighbors');
     if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--beyond]] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--beyond] [--swamp]] [--every n]`);
     return 2;
   }
   const src = path.join(__dirname, '..', 'src');
   const start = from && live.readStart(from);
-  const { server, bot, errors, rooms } = await startColony({ src, start, seed, wide, deep, poor, reserved, lapse, contest, split, keepers, beyond, worldSize: from && market ? markets.FAR.worldSize : null, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, bot, errors, rooms } = await startColony({ src, start, seed, wide, deep, poor, reserved, lapse, contest, split, keepers, beyond, swamp, worldSize: from && market ? markets.FAR.worldSize : null, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (stock) await wantStock(server, bot, ROOM, stock);
     if (market && !start) await markets.wantMarket(server, bot, ROOM, level, { offers: market, bare });
