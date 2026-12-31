@@ -424,6 +424,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   slowest settler walks 326 to 390 ticks there, so no limit from 400 up changes anything, and 250 rules the room out. The explorer
   has seen every room by then: the longest wait for it on any start was 446 ticks. Waiting, or going further, although a room with two
   sources is nearby only came later there (wide map 3: tick 570 against 150), so that room is still claimed at once.
+- That claim needs #302's one CPU rule for all homes: without it the lowest bucket of the live-like start over 40,000 ticks was
+  2,886, with it 6,084 (maps 1 to 3, starts 0, 3 and 7; +31.4% over `main` alone, start 0).
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
