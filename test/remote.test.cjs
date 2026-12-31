@@ -17,6 +17,7 @@ class Pos {
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
+  FIND_STRUCTURES: 'allStructures', FIND_MINERALS: 'minerals', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_RAMPART: 'rampart',
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, EVENT_HARVEST: 5, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
@@ -452,6 +453,63 @@ test('a reserver is replaced once, in time for the walk', () => {
   assert.equal(next(800), null);
   rooms.EAST.reserved = 1176;
   assert.equal(next(800).role, 'reserver');
+});
+
+// Two rooms of ours, of which this one is at level 4 and wants an upgrader. Returns the roles it orders, one per tick.
+const orderedBy = (ticks, { rooms: ours = ['OTHER', 'HOME'], colony = {} } = {}) => {
+  const orders = [];
+  for (const name of ours) Game.rooms[name] = { ...home(800, 4), name, controller: { my: true, level: 4, safeMode: 5000 } };
+  const spawn = {
+    spawnCreep(parts, name, { memory }) {
+      orders.push(memory.role === 'reserver' ? `reserver ${memory.room}` : memory.role);
+      if (memory.home) creeps[`${name}-${orders.length}`] = { ...add(memory.role, { memory, ticksToLive: undefined, body: parts.map((type) => ({ type, hits: 100 })) }) };
+      return 0;
+    },
+  };
+  const room = { ...home(800, 4), controller: { my: true, level: 4, safeMode: 5000 }, energyAvailable: 800, find: (what) => (what === 'spawns' ? [spawn] : []) };
+  Game.rooms.HOME.find = room.find;
+  const original = survey.survey;
+  survey.survey = () => ({
+    sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4 }],
+    harvesters: 0, builders: 0, upgraders: 0, upgraderWork: 0, places: 6, level: 4, energy: 800, pile: 0, hasSites: false, towerSite: false, ...colony,
+  });
+  try {
+    for (let i = 0; i < ticks; i++, Game.time++) spawning.run(room);
+  } finally {
+    survey.survey = original;
+  }
+  return orders;
+};
+const reservedRoom = (id) => claimable({ reserved: 1170, sources: { [id]: plan() } });
+const crewFor = (room, id, roles = ['remoteMiner', 'remoteHauler']) => {
+  if (roles.includes('remoteMiner')) add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source: id }, body: body(['work', 5], ['move', 3]) });
+  if (roles.includes('remoteHauler')) add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source: id }, body: body(['carry', 25], ['move', 25]) });
+};
+
+test('a second home with three reservations about to end renews all of them before its next upgrader and remote miner', () => {
+  world(reservedRoom('s'), { exits: { 1: 'NORTH', 3: 'EAST', 5: 'SOUTH' } });
+  Object.assign(rooms, { NORTH: reservedRoom('n'), SOUTH: reservedRoom('t') });
+  crewFor('EAST', 's');
+  crewFor('NORTH', 'n');
+  crewFor('SOUTH', 't');
+  // One more source there lacks its miner.
+  rooms.SOUTH.sources.u = plan();
+  assert.deepEqual(orderedBy(4), ['reserver EAST', 'reserver NORTH', 'reserver SOUTH', 'upgrader']);
+});
+
+test('with one room of ours the upgrader still goes before the reservation', () => {
+  world(reservedRoom('s'));
+  crewFor('EAST', 's');
+  assert.deepEqual(orderedBy(1, { rooms: ['HOME'] }), ['upgrader']);
+});
+
+test('miners and reservers that die together: the reservation is renewed before the haulers are replaced', () => {
+  const busy = { upgraders: 1, upgraderWork: 8 };
+  world(reservedRoom('s'));
+  assert.deepEqual(orderedBy(3, { colony: busy }), ['remoteMiner', 'reserver EAST', 'remoteHauler']);
+  world(reservedRoom('s'));
+  crewFor('EAST', 's', ['remoteHauler']);
+  assert.deepEqual(orderedBy(2, { colony: busy }), ['remoteMiner', 'reserver EAST']);
 });
 
 // A reserved room with a rival on record: 6 ticks to spawn, 70 to walk and 1,100 of reserve make 1,176.

@@ -20,6 +20,7 @@ const STARTED = 10; // energy mined per tick from which haulers are sized for a 
 // Every action costs the same CPU whatever the size of the creep, so home haulers are few: a source's need is split
 // evenly over as few as a full spawn can pay for.
 const SPLIT_CAPACITY = 650; // energy capacity from which this is done
+const WAITING = ['upgrader', 'builder']; // home roles that wait for a reservation about to run out
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
 // What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
@@ -41,14 +42,17 @@ function run(room) {
   const home = nextCreep({ ...seen, remoteIncome: income, carried, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
-  const first = home && !home.rear;
-  const settling = first ? null : settle.nextCreep(room);
-  const away = first ? null : settling || guarded.urgent || remote.nextCreep(abroad, capacity) || guarded.next || carrier.next(room);
+  // With several rooms upgraders and builders wait for a reservation that runs out too: it is half of what a room gives,
+  // and at live three of a second home's lapsed in one hour (#269).
+  const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
+  const held = several && home && WAITING.includes(home.role) ? remote.renewal(abroad, capacity) : null;
+  const first = home && !home.rear && !held;
+  const settling = first || held ? null : settle.nextCreep(room);
+  const away = first ? null : held || settling || guarded.urgent || remote.nextCreep(abroad, capacity) || guarded.next || carrier.next(room);
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
   // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
-  const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
   const next = several ? fit(own || helping, room.energyAvailable) : own || helping;
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
   if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
