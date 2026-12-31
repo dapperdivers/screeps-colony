@@ -6,21 +6,21 @@
 // at the end: LEVEL_SEED from level 1, LONG times as long as asked for, to see levels 5 and 6 and a second room come
 // (`"long"`, #191). The map 1 run of the asked length is not played: its line is read off the long one (`"fromLong"`),
 // unless that has no `energyAt` entry for those ticks.
-// Then the runs as long as asked for: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, one of
-// RICH_SEED the same way, where the spawn is what limits (#169; `"rich"`: the same map every day, whose neighbors offer
-// more than the colony can use), one wide run of LEVEL_SEED from WIDE_LEVEL, the deep poor map of DEEP_SEED from
-// DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1 and the poor maps of POOR_SEEDS. The short runs follow,
-// by what they show, as the last ones are lost when the time runs out (#207, #244). First those that move, LEVEL_TICKS
-// long: one from STOCK_LEVEL that has to buy a boost at MARKET with a book of BOOK (`"market"`, sim/market.cjs), one
-// of LEVEL_SEED poor from there whose mineral a neighbor buys at SALE (`"sale"`, #283), runs that
-// start at each of LEVELS on one map, from MARKET_LEVEL on with a market too, at LEVEL_MARKET (#199, #225), the other wide
-// maps of the fixed seeds and the wide map of LEVEL_SEED from SPAWNS_LEVEL, and one from WIDE_LEVEL with a player's
-// raiders in the neighbors (`"raiders"`, sim/raiders.cjs, #259), and one of RICH_SEED from
-// WIDE_LEVEL with GCL where a rival comes for the neighbors of both homes from CONTEST_FROM (`"contest"`, RIVAL_TICKS long
-// whatever ticks are asked for, #266). Then those that hardly ever move: LEVEL_SEED
-// poor from WIDE_LEVEL with GCL (TWO_POOR_TICKS) and one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`). Last the raid scenario (fixed at
-// RAID_TICKS too) on each map, then on RAID_ONLY_SEEDS (#235), which no average counts: the raid's average stays maps 1
-// to 3. Prints one RESULT line per run.
+// Then one that starts like the live colony, with LIVE_GCL and the rooms beyond (`"from":"live"`, sim/live.json, #299),
+// second so that it is never the one cut off. Then the runs as long as asked for: one wide run of LEVEL_SEED from
+// WIDE_LEVEL with GCL, to judge a second room, one of RICH_SEED the same way, where the spawn is what limits (#169;
+// `"rich"`: the same map every day, whose neighbors offer more than the colony can use), the deep poor map of DEEP_SEED
+// from DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1, today's map only DATE_TICKS long whatever ticks
+// are asked for. The short runs follow, by what they show, as the last ones are lost when the time runs out (#207, #244).
+// First those that move, LEVEL_TICKS long: one from STOCK_LEVEL that has to buy a boost at MARKET with a book of BOOK
+// (`"market"`, sim/market.cjs), one of LEVEL_SEED poor from there whose mineral a neighbor buys at SALE (`"sale"`, #283),
+// runs that start at each of LEVELS on one map, from MARKET_LEVEL on with a market too, at LEVEL_MARKET (#199, #225), the
+// wide map of LEVEL_SEED from SPAWNS_LEVEL, and one from WIDE_LEVEL with a player's raiders in the neighbors (`"raiders"`,
+// sim/raiders.cjs, #259), and one of RICH_SEED from WIDE_LEVEL with GCL where a rival comes for the neighbors of both
+// homes from CONTEST_FROM (`"contest"`, RIVAL_TICKS long whatever ticks are asked for, #266). Then those that hardly ever
+// move: LEVEL_SEED poor from WIDE_LEVEL with GCL (TWO_POOR_TICKS) and one from WIDE_LEVEL whose neighbors invader cores
+// take (`"cores"`). Last the raid scenario (fixed at RAID_TICKS too) on each map, then on RAID_ONLY_SEEDS (#235), which no
+// average counts: the raid's average stays maps 1 to 3. Prints one RESULT line per run.
 // main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
 // Usage: node sim/bench.cjs [ticks]
@@ -37,7 +37,9 @@ const LIMIT_MS = 50 * 60 * 1000;
 const GRACE_MS = 10000; // from SIGTERM to SIGKILL; longer than sim/parent.cjs gives its child
 const LONG = 3; // the long line plays this many times the ticks
 const RAID_TICKS = 2000;
-const LEVELS = [5, 7, 8]; // level 6 without stock or market scored what level 5 does (#201), level 4 never moved alone (#207)
+// Level 6 without stock or market scored what level 5 does (#201), level 4 never moved alone (#207), level 7 is on the wide
+// line from SPAWNS_LEVEL (#299).
+const LEVELS = [5, 8];
 // Of LEVELS, from here on with LEVEL_MARKET: a nearly empty lab goes first from level 7 (#225), and at level 8 without a
 // market the controller takes 15 per tick whatever the code does (#199).
 const MARKET_LEVEL = 7;
@@ -58,12 +60,13 @@ const RAIDER_TICKS = 10000; // long enough for all five bodies
 const STOCK_LEVEL = 6;
 const MARKET = 'GH=9.15'; // the price the market line sells the compound at (#188)
 const SALE = 'mineral=3.36'; // what a neighbor pays for the home's mineral on the sale line: the price of L in energy's (#283)
-const BOOK = 1000; // worse orders per resource there: more slow the simulator down
+const BOOK = 100; // worse orders per resource there: more slow the simulator down (1,000 until #299)
 const FIXED_SEEDS = ['1', '2', '3'];
-const POOR_SEEDS = ['1']; // poor map 3 never moved alone (#207), poor map 2 only ever with map 1 (#244)
 // Maps whose raid took the spawn while the first tower came too late (#235). Played last, and in no average: that stays
 // maps 1 to 3, which Deploy plays as well.
 const RAID_ONLY_SEEDS = ['8', '9', '10'];
+const DATE_TICKS = 10000; // today's map from level 1: its score can't be compared from day to day anyway (#299)
+const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
 const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0, 10).replaceAll('-', '')];
@@ -91,11 +94,11 @@ function deadline(limit, grace) {
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock, out) {
-  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, book } = job;
-  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
-  const heading = `map ${seed}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
+  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, book, from, beyond } = job;
+  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : [])];
+  const heading = `map ${seed}${from ? ` ${from}` : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
-  const missing = (why) => ({ seed, ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
+  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(book && { book }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
     out(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
@@ -169,7 +172,11 @@ function fromLong(long, passed, ticks) {
 function summary(runs, atOnce, limit, took) {
   const sum = runs.reduce((total, run) => total + run.seconds, 0);
   const cut = (how) => runs.filter((run) => run.cut === how).map((run) => run.heading).join(', ') || 'none';
-  return `benchmark seconds: ${Math.round(sum)} summed over all runs, ${atOnce} at once; limit ${limit / 1000}, took ${Math.round(took / 1000)}; never started: ${cut('neverStarted')}; stopped: ${cut('stopped')}`;
+  // The sum in long runs says how much work the benchmark is whatever the machine (#299). A long run that didn't end by
+  // itself took no time that says anything.
+  const long = runs.find((run) => run.result.long && !run.cut && !run.result.crashed && run.seconds > 0);
+  const ratio = long ? `${(sum / long.seconds).toFixed(1)} times the long run` : 'no long run to compare with';
+  return `benchmark seconds: ${Math.round(sum)} summed over all runs, ${atOnce} at once; limit ${limit / 1000}, took ${Math.round(took / 1000)}; never started: ${cut('neverStarted')}; stopped: ${cut('stopped')}; sum: ${ratio}`;
 }
 
 async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grace = GRACE_MS, out = (text) => process.stdout.write(text)) {
@@ -178,17 +185,16 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
   const derive = maps.includes(LEVEL_SEED) && onCurve(ticks, LONG * ticks);
   const queue = [
     { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
+    // Starts like the live colony (#299). Second, so that it is never the one cut off.
+    { seed: LEVEL_SEED, ticks, from: 'live', gcl: LIVE_GCL, beyond: true },
     { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true, gcl: GCL },
     { seed: RICH_SEED, ticks, level: WIDE_LEVEL, gcl: GCL, rich: true },
-    { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true },
     { seed: DEEP_SEED, ticks, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL },
-    ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks })),
-    ...POOR_SEEDS.map((seed) => ({ seed, ticks, poor: true })),
+    ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks: FIXED_SEEDS.includes(seed) ? ticks : DATE_TICKS })),
     // What moves, from here on short runs.
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, market: MARKET, book: BOOK },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: STOCK_LEVEL, poor: true, market: SALE, sale: true },
     ...LEVELS.map((level) => ({ seed: LEVEL_SEED, ticks: LEVEL_TICKS, level, ...(level >= MARKET_LEVEL && { market: LEVEL_MARKET }) })),
-    ...FIXED_SEEDS.filter((seed) => seed !== LEVEL_SEED).map((seed) => ({ seed, ticks: LEVEL_TICKS, level: WIDE_LEVEL, wide: true })),
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: SPAWNS_LEVEL, wide: true },
     { seed: LEVEL_SEED, ticks: RAIDER_TICKS, level: WIDE_LEVEL, raiders: RAIDERS_FROM },
     { seed: LEVEL_SEED, ticks: RAIDER_TICKS, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL, raiders: RAIDERS_FROM },

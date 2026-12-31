@@ -52,7 +52,7 @@ const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { createRaiders } = require('./raiders.cjs');
 const { neighborsOf } = require('./map.cjs');
-const { bucketOk, onCurve, rowLines, startMeter } = require('./meter.cjs');
+const { bucketOk, lastPerTick, onCurve, rowLines, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
@@ -372,6 +372,7 @@ async function main() {
       decayPerTick: Number((decaySamples ? decay / decaySamples : 0).toFixed(3)),
       // All energy into the colony's controllers during the run, whichever room, and the rooms it owns at the end.
       controllerEnergy: Math.round(energyScored - energyAtStart),
+      ...(curve && lastPerTick(curve)),
       ...(energyAt.length && { energyAt }),
       rooms: owned,
     };
