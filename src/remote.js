@@ -800,7 +800,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, gone: boolean }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -872,6 +872,7 @@ function survey(room) {
         distance,
         rate,
         miners: staffed,
+        gone: miners.length === 0,
         // Its crew is at work and lacks a miner: one is due, or has just died. A source that never had a crew is not.
         due: staffed === 0 && (miners.length > 0 || carry > 0),
         carry,
@@ -1068,11 +1069,11 @@ function nextCreep(remote, capacity) {
   // Built up in the same place as a first reserver is ordered, so no crew of the room itself waits for it.
   const thinning = spare ? reservations.filter((r) => runsOut(remote, r, reserver, EARLY_MARGIN)) : [];
   const wanting = [...startable, ...thinning];
-  const miner = ({ id, room, rate }) => {
+  const miner = ({ id, room, rate, gone }) => {
     const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-    const big = spare && capacity >= BIG_MINER_CAPACITY;
+    const big = spare && capacity >= BIG_MINER_CAPACITY && (gone || capacity >= BIG_MINER_CAPACITY + 200);
     const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
-    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
+    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, HOLD) };
   };
   // With several rooms the first reserver of a neighbor we mine goes before every missing miner and hauler: a rival takes
   // the room while it waits (#322).
