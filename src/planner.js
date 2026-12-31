@@ -184,7 +184,7 @@ function limit(type, room) {
   if (type === STRUCTURE_TERMINAL) return level >= 6 && (market.builds(room.name) || market.sells(room)) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
-  const { extensions, poorExtensions } = strategy.of(room);
+  const { extensions, poorExtensions } = strategy.of(room, remote.crowded());
   return Math.min(CONTROLLER_STRUCTURES[type][level], remote.poorNeighbors(room.name) ? poorExtensions : extensions);
 }
 

@@ -36,6 +36,7 @@ const HELP_BUCKET = 10000;
 const SAVE_BUCKET = 9000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
 const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
+const DYING_TICKS = 300; // a hauler with fewer left is replaced by the next one ordered, in a crowded colony
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -762,7 +763,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, dying: number, income: number }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -816,7 +817,8 @@ function survey(room) {
       if (!distance) continue;
       const mine = able.filter((c) => c.memory.source === id);
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
-      const carry = mine.filter((c) => c.memory.role === 'remoteHauler').reduce((n, c) => n + parts(c, CARRY), 0);
+      const haulers = mine.filter((c) => c.memory.role === 'remoteHauler');
+      const carry = haulers.reduce((n, c) => n + parts(c, CARRY), 0);
       const mined = Math.min(rate, HARVEST_POWER * miners.reduce((n, c) => n + parts(c, WORK), 0));
       sources.push({
         id: /** @type {Id<Source>} */ (id),
@@ -829,6 +831,7 @@ function survey(room) {
           (c) => !(c.ticksToLive <= replaceAhead(distance, c.body.length)) && HARVEST_POWER * parts(c, WORK) >= rate - 1,
         ).length,
         carry,
+        dying: haulers.filter((c) => c.ticksToLive <= DYING_TICKS).reduce((n, c) => n + parts(c, CARRY), 0),
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
       });
     }
@@ -851,6 +854,7 @@ function survey(room) {
     });
   }
   const ordering = open(room) && growing(room);
+  const row = strategy.of(room);
   // After its own fights, so those come first.
   if (ordering && room.controller.level >= GROWN_LEVEL) lend(room, rooms, fights);
   return {
@@ -860,6 +864,8 @@ function survey(room) {
     grown: room.controller.level >= GROWN_LEVEL,
     // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die.
     further: far.size > 0 && orderingFar(ordering),
+    even: crowded() && row.evenHaulers,
+    farReservers: crowded() && row.farReservers,
     scout,
     fights,
     cores,
@@ -985,17 +991,18 @@ function nextCreep(remote, capacity) {
   // One more room at a time, because its bigger creeps have to be paid for before they pay back.
   const starts = capacity >= RESERVE_CAPACITY && !reservations.some((r) => r.starting);
   const startable = starts ? reservations.filter((r) => !r.active && r.allowed) : [];
-  for (const { id, room, distance, rate, miners, carry } of sources) {
+  for (const { id, room, distance, rate, miners, carry, dying } of sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
       const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
       return { role: 'remoteMiner', room, source: id, body: holding(reserved ? RESERVED_MINER_BODY : small, capacity, limited ? 0 : HOLD) };
     }
-    const body = haulerFor(capacity, distance, rate, carry, spare);
+    const body = haulerFor(capacity, distance, rate, carry, spare, remote.even ? dying : undefined);
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
-    // time per energy than another source does.
-    if (!remote.far.has(room) && sources.filter((s) => s.room === room).pop().id === id && startable.some((r) => r.room === room)) {
+    // time per energy than another source does. In a crowded colony the rooms further out too: the CPU for their crews
+    // comes and goes, so the point where every source is staffed was rarely reached (#307).
+    if ((!remote.far.has(room) || remote.farReservers) && sources.filter((s) => s.room === room).pop().id === id && startable.some((r) => r.room === room)) {
       return { role: 'reserver', room, body: reserver };
     }
   }
@@ -1022,18 +1029,23 @@ const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).f
 const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= least);
 
 // The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so in a
-// colony of several rooms a small leftover stays unserved beside a hauler that is there.
+// colony of several rooms a small leftover stays unserved beside a hauler that is there. In a crowded one the need is split
+// evenly over as few as the spawn can pay for, and the next hauler also takes over from those about to die, up to that size.
 /**
  * @param {number} capacity of the home whose spawn builds it
  * @param {number} distance
  * @param {number} rate
  * @param {number} carry CARRY parts the source's haulers have
  * @param {boolean} spare whether a small leftover stays unserved
+ * @param {number} [dying] how many of these parts are about to die: only given where the need is split evenly
  */
-function haulerFor(capacity, distance, rate, carry, spare) {
-  const missing = economy.carryNeeded(distance, rate) - carry;
+function haulerFor(capacity, distance, rate, carry, spare, dying) {
+  const need = economy.carryNeeded(distance, rate);
+  const missing = need - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
-  return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
+  const biggest = Math.min(25, Math.floor(capacity / 100));
+  const size = dying === undefined ? missing : Math.min(Math.ceil(need / Math.ceil(need / biggest)), missing + dying);
+  return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, size) : size);
 }
 
 // What a young home with nothing to order for itself orders for another one, whose spawns are all busy: a hauler for the
@@ -1056,9 +1068,9 @@ function help(room) {
     if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
-    for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
+    for (const { id, room: name, distance, rate, miners, carry, dying } of abroad.sources) {
       if (miners === 0 || (!abroad.further && abroad.far.has(name))) continue;
-      const body = haulerFor(capacity, distance, rate, carry, spare);
+      const body = haulerFor(capacity, distance, rate, carry, spare, abroad.even ? dying : undefined);
       if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
     }
   }

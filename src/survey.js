@@ -1,5 +1,6 @@
 // What the spawn decides on, read from the room.
 const economy = require('economy');
+const remote = require('remote');
 const strategy = require('strategy');
 const upgrader = require('role.upgrader');
 
@@ -86,7 +87,7 @@ function survey(room, spawn) {
   const way = upgraderWay(room, spawn);
   const due = (c) => c.ticksToLive <= Math.min(MOST_AHEAD, 3 * c.body.length + way * Math.ceil(parts(c, WORK) / parts(c, MOVE)));
   const staying = upgraders.filter((c) => !due(c));
-  const { minerWork, upgraderWork: mostWork } = strategy.of(room);
+  const { minerWork, upgraderWork: mostWork } = strategy.of(room, remote.crowded());
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
