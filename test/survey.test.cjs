@@ -9,7 +9,7 @@ require('node:module').Module._initPaths();
 // What stands on each tile, by "x,y".
 const tiles = {};
 Object.assign(globalThis, {
-  Game: { rooms: {}, map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { rooms: {}, map: { describeExits: () => ({}) } }, Memory: {}, CREEP_LIFE_TIME: 1500,
   WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, TERRAIN_MASK_SWAMP: 2, MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
@@ -128,8 +128,34 @@ test('haulers are sized for the way to the spawn until upgraders wait at the con
   assert.ok(distance([{ memory: { role: 'upgrader' }, body: [] }]) > 15);
 });
 
+test('a home miner is due 40 ticks sooner with several rooms of ours', (t) => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('slack');
+  const spread = (on) => t.mock.method(remote, 'slack', () => (on ? 40 : 0));
+  const miners = (ticksToLive) => {
+    const creeps = [{ memory: { role: 'miner', source: 's' }, ticksToLive, body: new Array(5).fill({ type: 'work' }) }];
+    const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps, mySites: [], sources: [{ id: 's', room: r, pos: new RoomPosition(30, 30) }] };
+    r.find = (what) => found[what];
+    return survey(r, found.spawns[0]).sources[0];
+  };
+  spread(false);
+  const due = replaceAhead(miners(1000).distance, 5);
+  assert.deepEqual([miners(due).miners, miners(due + 1).miners], [0, 1]);
+  spread(true);
+  assert.deepEqual([miners(due + 40).miners, miners(due + 41).miners], [0, 1]);
+  // A home without creeps orders as before.
+  const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps: [], mySites: [], sources: [{ id: 's', room: r, pos: new RoomPosition(30, 30) }] };
+  r.find = (what) => found[what];
+  const empty = survey(r, found.spawns[0]).sources[0];
+  assert.deepEqual([empty.miners, empty.carry, empty.missingWork], [0, 0, 5]);
+});
+
 test('a miner with a longer walk is replaced earlier', () => {
   assert.ok(replaceAhead(40, 2) > replaceAhead(10, 2));
+  // With several rooms 40 ticks sooner, but never so much that it is due in the first half of its life.
+  assert.equal(replaceAhead(10, 5, 40), replaceAhead(10, 5) + 40);
+  assert.equal(replaceAhead(146, 5, 40), 750);
+  assert.equal(replaceAhead(200, 5, 40), replaceAhead(200, 5));
 });
 
 // The survey of a room whose spawn is `way` tiles from the drop spot, all of them `terrain`, with these upgraders.

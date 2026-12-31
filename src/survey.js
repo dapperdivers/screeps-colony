@@ -2,6 +2,7 @@
 const economy = require('economy');
 const strategy = require('strategy');
 const upgrader = require('role.upgrader');
+const remote = require('remote');
 
 const HARVEST_PER_WORK = 2;
 const MAX_MINERS = 3; // per source
@@ -36,9 +37,10 @@ function upgraderWay(room, spawn) {
 /**
  * @param {number} distance
  * @param {number} work
+ * @param {number} [slack] ticks sooner, for a busy spawn, as for remote miners
  */
-function replaceAhead(distance, work) {
-  return 3 * (work + 1) + distance * Math.max(1, work);
+function replaceAhead(distance, work, slack = 0) {
+  return remote.sooner(3 * (work + 1) + distance * Math.max(1, work), slack);
 }
 
 // Steps from a source to the spawn, or to the farther of the spawn and the drop spot once upgraders wait there.
@@ -90,7 +92,7 @@ function survey(room, spawn) {
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
-    const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK))));
+    const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK), remote.slack())));
     const container = economy.sourceContainer(source);
     return {
       id: source.id,
