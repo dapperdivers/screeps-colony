@@ -42,7 +42,7 @@ const HELP_BUCKET = 10000;
 // energy, and with CPU to spare that buys nothing.
 const SAVE_BUCKET = 9000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
-const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
+const LEFTOVER = 3; // CARRY parts missing at most that are not worth a creep beside a hauler
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -1070,9 +1070,9 @@ function nextCreep(remote, capacity) {
   const wanting = [...startable, ...thinning];
   const miner = ({ id, room, rate }) => {
     const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-    const big = spare && capacity >= BIG_MINER_CAPACITY;
+    const big = spare && capacity >= BIG_MINER_CAPACITY + 200;
     const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
-    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
+    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, HOLD) };
   };
   // With several rooms the first reserver of a neighbor we mine goes before every missing miner and hauler: a rival takes
   // the room while it waits (#322).
