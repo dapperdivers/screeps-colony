@@ -8,6 +8,7 @@ const strategy = require('strategy');
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 // The same where the creeps' cost comes off the income (shares(), #241). There the upgraders waited for energy (#328).
 const SHARED_SPARE_PILE = 1000;
+const FLOOD_PILE = 2500;
 // And one more behind them, once the first row is full: the container (2,000) is too. With 200 to 1,000 the second row
 // came before the energy did and stood idle (#148).
 const REAR_PILE = 1800;
@@ -144,7 +145,9 @@ function more(colony, capacity, mined, plenty) {
   const brought = mined + (colony.remoteIncome || 0);
   // The cap comes last: it is what the controller takes, not what was mined.
   const spent = Math.min(brought - (colony.carried || 0), colony.upkeep || 0);
-  const income = Math.min(takes, brought - spent);
+  // The container is full and energy rots on the ground: the reduction left too few.
+  const flooded = colony.pile >= FLOOD_PILE;
+  const income = Math.min(takes, flooded ? brought : brought - spent);
   const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
   const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
