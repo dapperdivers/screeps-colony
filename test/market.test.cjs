@@ -275,11 +275,11 @@ test('our mineral pays when that is cheaper than energy, and only while some is 
   const orders = () => [...GOOD(), order('buy', 'U', 5)];
   const w = world(orders(), { deposit: 50000 });
   const known = w.check(3);
-  // 800 units bring 4,000 of the 13,000 credits, the rest comes from energy.
+  // 1,500 units bring 7,500 of the 13,000 credits, the rest comes from energy.
   assert.equal(known.mine, true);
-  assert.deepEqual(known.sell.map((o) => [o.resource, o.amount]), [['U', 800], ['energy', 9000]]);
+  assert.deepEqual(known.sell.map((o) => [o.resource, o.amount]), [['U', 1500], ['energy', 5500]]);
   assert.equal(world(orders(), { deposit: 0 }).check(3).mine, false);
-  // For less than its creep costs it stays in the ground.
+  // For less than its creeps cost it stays in the ground.
   assert.equal(world([...GOOD(), order('buy', 'U', 0.5)], { deposit: 50000 }).check(3).mine, false);
 });
 
@@ -409,9 +409,9 @@ function reference(orders, { income, deposit, home, cost }) {
     const ways = [];
     const alone = sell(need);
     if (alone) ways.push({ mine: false, ...alone });
-    const ours = upTo(mineral, Math.min(800, deposit));
+    const ours = upTo(mineral, Math.min(1500, deposit));
     const rest = ours.length && sell(need - total(ours, (t) => t.amount * t.price));
-    if (rest) ways.push({ mine: true, sell: [...ours, ...rest.sell], energy: 800 + total(ours, (t) => fee(t.amount, t.o)) + rest.energy });
+    if (rest) ways.push({ mine: true, sell: [...ours, ...rest.sell], energy: 1100 + total(ours, (t) => fee(t.amount, t.o)) + rest.energy });
     if (!ways.length) continue;
     const [way] = ways.sort((a, b) => a.energy - b.energy);
     const paid = way.energy + total(buy, (t) => fee(t.amount, t.o));

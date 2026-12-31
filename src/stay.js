@@ -2,7 +2,7 @@
 // does nothing but walk back. Forbidding such paths everywhere (maxRooms: 1) cost 2.4% of the controller energy (#139).
 const remote = require('remote');
 
-const HOME_ROLES = ['miner', 'hauler', 'upgrader', 'builder', 'harvester', 'mineral'];
+const HOME_ROLES = ['miner', 'hauler', 'upgrader', 'builder', 'harvester', 'mineral', 'mineralHauler'];
 
 const onExit = ({ x, y }) => x === 0 || x === 49 || y === 0 || y === 49;
 
