@@ -244,15 +244,16 @@ async function addLeftovers(world, map) {
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too, and with `deep` further still (sim/map.cjs). With `leftovers` another player's
 // buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
-// With `start`, the data of sim/live.cjs, the world is that one, and `src` is only the code of its warm-up.
+// With `start`, the data of sim/live.cjs, the world is that one, and `src` is only the code of its warm-up. `beyond` adds
+// its rooms further out.
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : start ? generateLive(seed, start) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
+    const map = seed === null ? null : start ? generateLive(seed, start, { beyond }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;

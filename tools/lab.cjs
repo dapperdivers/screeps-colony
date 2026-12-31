@@ -3,7 +3,8 @@
 //   npm run lab -- <issue> push <name>   push the current commit as the variant lab/<issue>/<name>
 //   npm run lab -- <issue>               one table of every variant of that issue
 //   npm run lab -- <issue> --wait        the same, once all of them have finished
-//   npm run lab -- <issue> rows <name>   the rows of a variant and of main, map by map (runs with `gcl`)
+//   npm run lab -- <issue> rows <name>   the rows of a variant and of main, map by map (runs with `gcl` or `from`),
+//                                        and what each remote room gave and lacked
 //   npm run lab -- <issue> package <name> [--wait]
 //                                        play a package of changes whole and without each of its parts, then the best
 //                                        for longer (tools/package.cjs). Run it again to go on; with --wait it does so itself
@@ -18,9 +19,9 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { LAB_CURVE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, parseLab } = require('../sim/compare.cjs');
+const { LAB_CURVE_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, parseLab } = require('../sim/compare.cjs');
 const packages = require('./package.cjs');
-const { topRaiders } = require('../sim/meter.cjs');
+const { REMOTE_KEYS, topRaiders } = require('../sim/meter.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
 // Long enough for three starts: a job of the Lab workflow may take 45 minutes. It counts from when the first map job
@@ -170,6 +171,13 @@ const EXTRA_COLUMNS = [
   ['cut ticks', 'cutTicks', (value) => value > 0],
   ['mined/tick', 'minedPerTick', Number.isFinite, true],
   ['carry/mined', 'carryPerMined', Number.isFinite, true],
+  ['mined home', 'minedHome', Number.isFinite, true],
+  ['mined away', 'minedAway', Number.isFinite, true],
+  ['not reserved', 'lapsedTicks', Number.isFinite],
+  ['no miner: closed', 'closedNoMiner', Number.isFinite],
+  ['no miner: not reserved', 'unreservedNoMiner', Number.isFinite],
+  ['no miner: on its way', 'onWayNoMiner', Number.isFinite],
+  ['no miner: none ordered', 'neverOrdered', Number.isFinite],
   ['keeper energy', 'keeperEnergy', Number.isFinite],
   ['keepers killed', 'keepersKilled', Number.isFinite],
   ['lost to keepers', 'keeperLosses', Number.isFinite],
@@ -184,13 +192,13 @@ function lastCell({ lab, numbers = [] }) {
   return mean(variant) === '-' ? '-' : `${mean(variant)} (${mean(main)})`;
 }
 
-// With main's in brackets, as numberCells.
+// With main's in brackets, as numberCells. A side that didn't tell on every map is `-`: a main from before the number.
 function extraCells({ lab, numbers = [] }, columns) {
   const all = lab.maps.map(({ map }) => numbers.find((m) => m && Number(m.map) === Number(map)));
   return columns.map(([, key, , mean]) => {
     const [variant, main] = ['variant', 'main'].map((side) => all.map((m) => m && m[side] && m[side][key]));
-    if (!all.length || ![...variant, ...main].every(Number.isFinite)) return '-';
-    const show = (values) => n(mean ? Number((total(values) / values.length).toFixed(2)) : Math.round(total(values)));
+    if (!all.length || !variant.every(Number.isFinite)) return '-';
+    const show = (values) => (values.every(Number.isFinite) ? n(mean ? Number((total(values) / values.length).toFixed(2)) : Math.round(total(values))) : '-');
     return `${show(variant)} (${show(main)})`;
   });
 }
@@ -272,6 +280,7 @@ function table(rows) {
   const out = done.length ? [line(head), ...body.map(line)] : [];
   if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; the bucket is the lowest of the maps; ticks with the bucket below 5,000, raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map. Core ticks are those in which invaders held a neighbor\'s reservation, a sum like the cores destroyed. Spawn busy is the share of ticks in which the home spawn made a creep, remote hauler parts their share of the body parts it made; both are means. Ticks ours and ticks others are those in which a neighbor was reserved (or owned) by us and by somebody else, and rooms lost how often one went from us to somebody else; all are sums over rooms and maps.');
   if (extra.some(([, key]) => key === 'minedPerTick')) out.push('Mined per tick is the energy all sources lose, carry per mined the CARRY parts of all living haulers per energy mined in a tick; both are means.');
+  if (extra.some(([, key]) => key === 'lapsedTicks')) out.push('Mined home and away is the energy per tick our creeps took from sources, by the colony\'s own count, a mean. Not reserved is the ticks a remote room we mine was without our reservation, and no miner the ticks a source there had no miner beside it, by the first reason that fits: sums over rooms and maps. Per room: npm run lab -- <issue> rows <name>.');
   if (long) out.push('Last 20,000 is the controller energy of the last 20,000 ticks of a longer run, a mean.');
   if (done.some(lowBucket)) out.push('(low bucket): on some map the bucket fell below 5,000 with the variant and never with main. A warning, whatever the score says.');
   if (done.some(noise)) out.push('Several starts: scores are means. error is the standard error of the change, and clear says that the change is more than twice as large.');
@@ -392,6 +401,30 @@ function parseRows(messages) {
   });
 }
 
+// One table per map and side: the numbers of each remote room, from the notices of printRemote in sim/compare.cjs.
+function remoteTable(found) {
+  const head = ['remote room', ...REMOTE_KEYS];
+  const out = [];
+  for (const { map, side, rooms } of [...found].sort((a, b) => a.map - b.map || a.side.localeCompare(b.side))) {
+    const body = Object.entries(rooms).sort().map(([room, numbers]) => [room, ...numbers.map((value) => n(value))]);
+    const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
+    out.push(`map ${map}, ${side}: mined is energy, the others after it are ticks`, ...[head, ...body].map((cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd()), '');
+  }
+  return out.join('\n').trimEnd();
+}
+
+// The notices with the remote rooms of a run's map jobs, one entry per side. A notice that can't be read is left out.
+function parseRemote(messages) {
+  return messages.flatMap((text) => {
+    try {
+      const { map, main, variant } = JSON.parse(text);
+      return Object.entries({ main, variant }).filter(([, rooms]) => rooms).map(([side, rooms]) => ({ map, side, rooms }));
+    } catch {
+      return [];
+    }
+  });
+}
+
 // One table per map and side: the creeps in all and by role, and per home level, energy/capacity and controller energy.
 function rowsTable(found) {
   const out = [];
@@ -409,14 +442,23 @@ function rowsTable(found) {
 function showRows(issue, name) {
   const variant = variants(issue).find((v) => v.name === name);
   if (!variant) throw new Error(`there is no lab/${issue}/${name}`);
-  const read1 = (row) => parseRows((row.jobs || []).flatMap((job) => (job ? messages(job.id, LAB_ROWS_TITLE) : [])));
+  const texts = (row, title) => (row.jobs || []).flatMap((job) => (job ? messages(job.id, title) : []));
+  const read1 = (row) => parseRows(texts(row, LAB_ROWS_TITLE));
+  const remote1 = (row) => parseRemote(texts(row, LAB_REMOTE_TITLE));
   const row = read(variant);
   const found = read1(row);
+  const remote = remote1(row);
   if (row.alone) {
     const main = variants('main').find((v) => `lab/main/${v.name}` === row.main);
-    if (main) found.push(...read1(read(main)).map((entry) => ({ ...entry, side: 'main' })));
+    if (main) {
+      const theirs = read(main);
+      const asMain = (entry) => ({ ...entry, side: 'main' });
+      found.push(...read1(theirs).map(asMain));
+      remote.push(...remote1(theirs).map(asMain));
+    }
   }
-  return found.length ? rowsTable(found) : `no rows for lab/${issue}/${name} (${row.state}): only runs with "gcl" have them`;
+  if (!found.length && !remote.length) return `no rows for lab/${issue}/${name} (${row.state}): only runs with "gcl" or "from" have them, and those that mine remote rooms`;
+  return [found.length && rowsTable(found), remote.length && remoteTable(remote)].filter(Boolean).join('\n\n');
 }
 
 // What `--wait` does next: 'finished' when there is nothing left to wait for, 'wait', or why it gives up. A finished
@@ -759,4 +801,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { TOTAL_MS, WAIT_MS, countJobs, findJobs, packageStep, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRows, playsAlone, rowsTable, settings, status, table, waitState };
+module.exports = { TOTAL_MS, WAIT_MS, countJobs, findJobs, packageStep, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState };

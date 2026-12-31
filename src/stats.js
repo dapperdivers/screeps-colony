@@ -21,6 +21,11 @@ const situation = require('situation');
 //     rooms        per room we own: since (Game.time its row began), hostileTicks (ticks with a hostile creep in it),
 //                  hostileAt (Game.time of the last one; null before the first) and spawnBusy (spawn ticks: with two
 //                  spawns busy it grows by 2 in a tick)
+//     remote       per remote room we mine: since (Game.time its row began, with its first miner; it goes when the room is
+//                  ours or its home has no record of it), home (of its last miner), sources (how many), mined (energy, a
+//                  tick late), lapsed (ticks without our reservation, with or without a miner), and the ticks each source
+//                  had no miner beside it, by the first reason that fits: closed (hostiles, taken, or the room on the way
+//                  is shut), unreserved, onWay (its miner lives or is spawning), none (no miner was ordered)
 //   market      per room we own that has prices (market.js, every 1,000 ticks); missing while none has any
 //     at           Game.time of the read
 //     mineral      of its deposit ('O' and so on; null without one)

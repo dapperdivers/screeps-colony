@@ -274,6 +274,48 @@ function watchKeepers(ours) {
   };
 }
 
+/** What is kept of a row of `Memory.stats.totals.remote`, in the order of `remote` in a RESULT line. */
+const REMOTE_KEYS = ['sources', 'mined', 'lapsed', 'closed', 'unreserved', 'onWay', 'none'];
+
+/**
+ * How much the colony's own totals of energy and remote rooms (src/totals.js) grow. Call `read` with Memory after every
+ * tick; `atStart` is Memory before the first. A row that begins later counts from 0, one with a new `since` started again,
+ * and one that goes keeps what it had. The result is empty for a colony that has no such totals.
+ */
+function watchTotals(atStart) {
+  const seen = new Map(); // room or 'harvested' -> { since, last, sum }
+  let rows = false;
+  const add = (key, since, now, fresh) => {
+    const old = seen.get(key);
+    const from = old && old.since === since ? old.last : now.map((n) => (fresh ? n : 0));
+    seen.set(key, { since, last: now, sum: now.map((n, i) => (old ? old.sum[i] : 0) + n - from[i]) });
+  };
+  const read = ({ stats } = {}, fresh = false) => {
+    const { since, harvested, remote } = stats?.totals || {};
+    if (harvested) add('harvested', since, [harvested.home, harvested.remote], fresh);
+    if (!remote) return;
+    rows = true;
+    for (const [room, row] of Object.entries(remote)) {
+      add(room, row.since, REMOTE_KEYS.slice(1).map((key) => row[key]), fresh);
+      seen.get(room).sources = row.sources;
+    }
+  };
+  read(atStart, true);
+  return {
+    read: (memory) => read(memory),
+    /** @param {number} ticks */
+    result(ticks) {
+      const { sum } = seen.get('harvested') || {};
+      const per = (n) => Number((n / ticks).toFixed(2));
+      const remote = [...seen].filter(([key, row]) => key !== 'harvested' && row.sum.some(Boolean)).sort();
+      return {
+        ...(sum && { minedHome: per(sum[0]), minedAway: per(sum[1]) }),
+        ...(rows && { remote: Object.fromEntries(remote.map(([room, row]) => [room, [row.sources, ...row.sum]])) }),
+      };
+    },
+  };
+}
+
 const HAULS = ['hauler', 'remoteHauler', 'carrier'];
 
 /** The CARRY parts of all creeps that haul. @param {{ name: string, body: { type: string }[] }[]} creeps */
@@ -574,6 +616,11 @@ function watchGrowth(home, atStart) {
   };
 }
 
+/** `roomSources` of a result: how many sources each room of `roomsAt` has in the world, left out without one. */
+function sourcesOf(roomsAt, sources) {
+  return roomsAt ? { roomSources: Object.fromEntries(Object.keys(roomsAt).map((room) => [room, sources.filter((s) => s.room === room).length])) } : {};
+}
+
 /** `reservedAt` of a result: the rooms that never were ours, left out when empty. */
 function reserved({ reservedAt }, homes) {
   const rooms = Object.entries(reservedAt).filter(([room]) => !homes.has(room)).sort();
@@ -716,6 +763,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   const held = watchHeld(neighbors, bot.id);
   const known = Object.keys(atStart.creeps || {});
   const spawn = watchSpawn(home, known);
+  const totals = watchTotals(atStart);
   const startEnergy = Object.fromEntries(mine(first).map((c) => [c.room, energyInto(c.level, c.progress)]));
   const homes = watchHomes(known);
   homes.add(home, startEnergy[home]);
@@ -736,7 +784,8 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   follow(first);
   const energy = watchMined();
   const allSources = () => server.common.storage.db['rooms.objects'].find({ $and: [{ type: 'source' }] });
-  energy.read(await allSources());
+  const sourcesAtStart = await allSources();
+  energy.read(sourcesAtStart);
   // Every room with a controller that isn't ours, from the first tick on: `held` gets some only with a second home.
   const shares = watchHeld([...claimable], bot.id);
   let carry = 0;
@@ -765,6 +814,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
         guards.read(there, await ownCreeps(), await server.world.gameTime);
       }
       remote.read(memory);
+      totals.read(memory);
       if (why) {
         // The energy capacity of our rooms: what their spawns and extensions hold.
         const capacity = {};
@@ -825,9 +875,11 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       ...(guards && { keeperEnergy: energy.mined[keepers] || 0, ...guards.seen }),
       ...shareOf(shares.seen, homes.homes, ticks),
       ...spawn.result(ticks),
+      ...totals.result(ticks),
       ...growth.result(),
+      ...sourcesOf(growth.result().roomsAt, sourcesAtStart),
     }),
   };
 }
 
-module.exports = { carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
+module.exports = { REMOTE_KEYS, watchTotals, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };

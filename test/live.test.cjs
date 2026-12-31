@@ -1,11 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createHash } = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run } = require('./child.cjs');
 const { checkStart, lastPart, readStart, startModules, watchSites } = require('../sim/live.cjs');
 const { generateLive } = require('../sim/map.cjs');
+const { roomsAround } = require('../sim/meter.cjs');
 const { main: compare, parseArgs, parseLab } = require('../sim/compare.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -56,6 +58,47 @@ test('both sides start with the same buildings, creeps, energy and reservations,
   assert.deepEqual([...plain.errors, ...other.errors], []);
 });
 
+test('a home that gets to the next level in the warm-up is set back at once', async () => {
+  const { held, errors } = out(await run([path.join(__dirname, 'live.child.cjs'), SRC, '0', 'rise']));
+  const [first, second] = Object.values(data.homes);
+  // The other home keeps what it has.
+  assert.deepEqual(held, [[first.level, first.progress + 7], [second.level, second.progress]]);
+  assert.deepEqual(errors, []);
+});
+
+// Taken from 71a9c90. Compare plays both sides with the new sim/, so it can't show a map that has changed.
+const MAPS = {
+  1: '78c96a1f3938c53afa12ca5c3bf43242194e34e618ef973b363493e140d2f853',
+  2: '08195469341499ffe5dc59399afb5e890436ce02f27ddf9eb94128da9515ef80',
+  3: 'f02ccb2de71896397c7aa218160cfb98088481db3ce1332b53bcbad869fe367f',
+};
+
+test('without --beyond the maps are tile for tile those from before it', () => {
+  for (const [seed, hash] of Object.entries(MAPS)) assert.equal(createHash('sha256').update(JSON.stringify(generateLive(seed, data))).digest('hex'), hash, `map ${seed}`);
+});
+
+test('--beyond adds rooms with their sources and only the exits of the file, and changes nothing else', () => {
+  for (const seed of ['1', '2', '3']) {
+    const [plain, map] = [generateLive(seed, data), generateLive(seed, data, { beyond: true })];
+    const terrains = Object.fromEntries(Object.entries(map.rooms).map(([room, { terrain }]) => [room, terrain]));
+    const exits = (room) => roomsAround(terrains, room).beside.sort();
+    for (const [room, { sources }] of Object.entries(data.beyond)) {
+      assert.equal(map.rooms[room].objects.filter((o) => o.type === 'source').length, sources, room);
+      assert.equal(map.rooms[room].objects.filter((o) => o.type === 'controller' && !o.taken).length, 1, room);
+    }
+    assert.deepEqual(exits('W1S1'), ['W0S1', 'W1S0', 'W2S1']);
+    assert.deepEqual(exits('W1S0'), ['W1S1'], 'not into W0S0, which it touches');
+    assert.deepEqual(exits('W2S1'), ['W1S1']);
+    for (const [room, old] of Object.entries(plain.rooms)) {
+      const now = map.rooms[room];
+      assert.deepEqual(now.objects, old.objects);
+      const changed = [...now.terrain].flatMap((tile, i) => (tile === old.terrain[i] ? [] : [i % 50]));
+      if (room === 'W0S1') assert.ok(changed.length >= 5 && changed.every((x) => x === 0), 'an opening in its left side');
+      else assert.deepEqual(changed, [], room);
+    }
+  }
+});
+
 test('the map has the rooms of the file, and the seed draws them', () => {
   const map = generateLive('1', data);
   assert.deepEqual(Object.keys(map.rooms).sort(), [data.homes, data.neighbors, data.owned].flatMap(Object.keys).concat(data.empty).sort());
@@ -73,11 +116,18 @@ test('the map has the rooms of the file, and the seed draws them', () => {
 test('--from needs a map and goes with nothing that sets another start', async () => {
   assert.throws(() => checkStart({ from: 'live' }), /--map/);
   assert.throws(() => checkStart({ from: 'dead', map: '1' }), /must be one of live/);
-  for (const key of ['level', 'gcl', 'poor', 'wide', 'stock', 'scenario', 'contest', 'keepers']) assert.throws(() => checkStart({ from: 'live', map: '1', [key]: true }), new RegExp(key));
+  for (const key of ['level', 'poor', 'wide', 'stock', 'scenario', 'contest', 'keepers']) assert.throws(() => checkStart({ from: 'live', map: '1', [key]: true }), new RegExp(key));
   assert.throws(() => parseLab('{"from":"dead"}'), /must be one of/);
   assert.throws(() => parseArgs(['--map', '1'], '{"from":"live","level":5}'), /level/);
   assert.equal(parseArgs(['--map', '1'], '{"from":"live","starts":[0,3]}').from, 'live');
-  const cases = [['--from', 'live'], ['--from', '--map', '1'], ['--map', '1', '--from', 'live', '--level', '5'], ['--map', '1', '--from', 'live', '--scenario', 'raid'], ['--map', '1', '--start-src', 'src']];
+  // A higher global level goes with it, and --beyond only with it.
+  assert.doesNotThrow(() => checkStart({ from: 'live', map: '1', gcl: 3, beyond: true }));
+  const { gcl, beyond } = parseArgs(['--map', '1'], '{"from":"live","gcl":3,"beyond":true}');
+  assert.deepEqual([gcl, beyond], [3, true]);
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--beyond'], null).beyond, true);
+  assert.throws(() => parseArgs(['--map', '1', '--beyond'], null), /--beyond needs --from/);
+  assert.throws(() => parseLab('{"beyond":1}'), /beyond/);
+  const cases = [['--map', '1', '--beyond'], ['--from', 'live'], ['--from', '--map', '1'], ['--map', '1', '--from', 'live', '--level', '5'], ['--map', '1', '--from', 'live', '--scenario', 'raid'], ['--map', '1', '--start-src', 'src']];
   for (const { err, stdout } of await Promise.all(cases.map((args) => run([path.join(ROOT, 'sim', 'run.cjs'), ...args])))) {
     assert.equal(err && err.code, 2);
     assert.doesNotMatch(stdout, /RESULT/);
@@ -117,6 +167,15 @@ test("both sides warm up with the ref's code, also where the variant is played a
   const alone = (await played(t, ['HEAD', '--map', '1'], { from: 'live', alone: true, starts: [0, 3] })).calls.filter((args) => args.includes('--from'));
   assert.equal(alone.length, 2);
   for (const args of alone) assert.notEqual(value(args, '--start-src'), SRC);
+});
+
+test('gcl and beyond reach both sides', async (t) => {
+  const { calls } = await played(t, ['HEAD', '--map', '1'], { from: 'live', gcl: 3, beyond: true });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.deepEqual([args.includes('--beyond'), args[args.indexOf('--gcl') + 1]], [true, '3']);
+  // The raid is a colony from level 1.
+  for (const args of calls.filter((a) => a.includes('--scenario'))) assert.equal(args.includes('--beyond'), false);
 });
 
 test('without from, a run has exactly the arguments of before', async (t) => {

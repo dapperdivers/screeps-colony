@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
+const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
@@ -376,4 +376,21 @@ test('a keeper that is gone was killed, one its lair replaced was not, and ours 
   watch.read([keeper('3', 'KeeperA')], [], 101);
   // KeeperC died of old age.
   assert.deepEqual(watch.seen, { keepersKilled: 1, keeperLosses: 1 });
+});
+
+test('the rows of the remote rooms count from the start of the run, also when one begins, starts again or goes', () => {
+  const row = (since, mined, none = 0) => ({ since, home: 'A', sources: 2, mined, lapsed: 0, closed: 0, unreserved: 0, onWay: 1, none });
+  const memory = (home, remote, rows, since = 1) => ({ stats: { totals: { since, harvested: { home, remote }, remote: rows } } });
+  const totals = watchTotals(memory(100, 1000, { B: row(5, 700, 3) }));
+  totals.read(memory(110, 1020, { B: row(5, 720, 3), C: row(50, 0) }));
+  totals.read(memory(120, 1050, { B: row(5, 730, 4), C: row(50, 20) }));
+  totals.read(memory(120, 1060, { C: row(90, 5) })); // B was claimed, C's row was damaged
+  assert.deepEqual(totals.result(10), { minedHome: 2, minedAway: 6, remote: { B: [2, 30, 0, 0, 0, 0, 1], C: [2, 25, 0, 0, 0, 2, 0] } });
+  // All of the totals started again.
+  totals.read(memory(5, 10, {}, 200));
+  assert.deepEqual([totals.result(10).minedHome, totals.result(10).minedAway], [2.5, 7]);
+  // A colony from before the rows, and another bot.
+  const old = watchTotals({ stats: { totals: { since: 1, harvested: { home: 1, remote: 2 } } } });
+  assert.deepEqual(old.result(10), { minedHome: 0, minedAway: 0 });
+  assert.deepEqual(watchTotals({}).result(10), {});
 });

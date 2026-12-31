@@ -13,8 +13,13 @@ function readStart(name) {
   return require(`./${name}.json`);
 }
 
+// What --beyond is for: only the start has these rooms.
+const checkBeyond = ({ beyond, from }) => {
+  if (beyond && !from) throw new Error('--beyond needs --from');
+};
+
 // What the start sets by itself, or what was made for another map.
-const ALONE = ['level', 'stock', 'market', 'book', 'gcl', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'keepers', 'cores', 'raiders', 'leftovers'];
+const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'keepers', 'cores', 'raiders', 'leftovers'];
 
 /** Throws if `opts` ask for something that doesn't go with a start. @param {Record<string, any>} opts */
 function checkStart({ from, map, ...opts }) {
@@ -41,6 +46,15 @@ async function setHomes(server, { homes }) {
   const { db } = await server.world.load();
   for (const [room, { level, progress }] of Object.entries(homes)) {
     await db['rooms.objects'].update(controllerIn(room), { $set: { level, progress, downgradeTime: null } });
+  }
+}
+
+/** Sets back the homes whose level is not the file's: the planner must not see a higher one, as in warmUp of level.cjs. */
+async function holdHomes(server, { homes }) {
+  const { db } = server.common.storage;
+  for (const [room, home] of Object.entries(homes)) {
+    const { level } = await db['rooms.objects'].findOne(controllerIn(room));
+    if (level !== home.level) await setHomes(server, { homes: { [room]: home } });
   }
 }
 
@@ -74,6 +88,7 @@ async function playStart(server, bot, data, modules) {
   const drop = (o) => db['rooms.objects'].removeWhere({ _id: o._id });
   for (let i = 0; i < data.warmUp; i++) {
     await server.tick();
+    await holdHomes(server, data);
     if ((await db['rooms.objects'].count({ type: 'constructionSite' })) === 0) continue;
     const gameTime = await server.world.gameTime;
     for (const room of homes) {
@@ -160,4 +175,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkStart, lastPart, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkStart, lastPart, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };

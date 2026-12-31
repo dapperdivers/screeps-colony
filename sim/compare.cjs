@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live] [--starts 0,3,7] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live [--beyond]] [--starts 0,3,7] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
@@ -12,7 +12,7 @@
 // With --wide the generated maps have rooms to mine behind the neighbors (sim/map.cjs). The default room stays as it is.
 // With --gcl both sides start with that global control level.
 // With --from live both sides start from a colony like the real one (sim/live.cjs), warmed up by the ref's code on both
-// sides. It needs --map and sets its own map, levels and gcl.
+// sides. It needs --map and sets its own map and levels. --beyond adds its rooms further out.
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
 // neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
 // --split, with it, cuts the free neighbor in two with walls.
@@ -24,7 +24,7 @@
 // With --starts both sides are played once for each start (--late of sim/run.cjs), and compared by their means: one run
 // is off by up to 1.2%. A side passes only if each of its starts does. Not with a siege or a duel.
 // With --keepers, beside --poor --deep, a room of source keepers lies behind the free neighbor (sim/map.cjs).
-// A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `from`, `starts` and `scenario`
+// A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `from`, `beyond`, `starts` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
@@ -45,7 +45,7 @@ const { execFile, execFileSync } = require('child_process');
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
 const { diedFrom, wroteResult } = require('./ending.cjs');
-const { CURVE_STEP, checkStart, readStart } = require('./live.cjs');
+const { CURVE_STEP, checkBeyond, checkStart, readStart } = require('./live.cjs');
 const { parseGcl, parseLevel, parseStock } = require('./level.cjs');
 const { parseBare, parseBook, parseMarket, prices } = require('./market.cjs');
 const { BOTS, download } = require('./versus.cjs');
@@ -55,6 +55,7 @@ const MAX_LATE = 30;
 const MAX_STARTS = 5;
 const { MIN_TICKS: SIEGE_TICKS } = require('./siege.cjs');
 const { annotation } = require('../tools/notice.cjs');
+const { REMOTE_KEYS } = require('./meter.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
@@ -85,7 +86,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from } = lab;
+  const { level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from, beyond } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -116,10 +117,11 @@ function parseLab(text) {
   if (cores !== undefined && !(Number.isInteger(cores) && cores >= 1)) throw new Error(`cores in lab.json must be a whole number from 1 up, got ${JSON.stringify(cores)}`);
   if (raiders !== undefined && !(Number.isInteger(raiders) && raiders >= 1)) throw new Error(`raiders in lab.json must be a whole number from 1 up, got ${JSON.stringify(raiders)}`);
   if (from !== undefined) readStart(from);
+  if (beyond !== undefined && typeof beyond !== 'boolean') throw new Error(`beyond in lab.json must be true or false, got ${JSON.stringify(beyond)}`);
   if (starts !== undefined) checkStarts(starts, 'starts in lab.json');
   if (alone !== undefined && typeof alone !== 'boolean') throw new Error(`alone in lab.json must be true or false, got ${JSON.stringify(alone)}`);
   if (alone && scenario === 'duel') throw new Error('alone in lab.json cannot be combined with the duel: a rival does not play the same twice');
-  return Object.fromEntries(Object.entries({ level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from }).filter(([, value]) => value !== undefined));
+  return Object.fromEntries(Object.entries({ level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from, beyond }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -154,6 +156,8 @@ function parseArgs(argv, labText = null) {
     } else if (a === '--from') {
       opts.from = value(i, '--from');
       i++;
+    } else if (a === '--beyond') {
+      opts.beyond = true;
     } else if (a === '--gcl') {
       opts.gcl = parseGcl(argv[i + 1]);
       i++;
@@ -198,7 +202,7 @@ function parseArgs(argv, labText = null) {
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --deep, --keepers, --poor, --reserved, --lapse, --contest <tick>, --split, --cores <tick>, --raiders <tick>, --level <n>, --stock <compound>, --market <compound>=<price>, --book <n>, --bare, --gcl <n>, --from live, --starts <n,n,...> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --deep, --keepers, --poor, --reserved, --lapse, --contest <tick>, --split, --cores <tick>, --raiders <tick>, --level <n>, --stock <compound>, --market <compound>=<price>, --book <n>, --bare, --gcl <n>, --from live, --beyond, --starts <n,n,...> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -207,6 +211,7 @@ function parseArgs(argv, labText = null) {
   }
   if (opts.ref === null) opts.ref = 'origin/main';
   if (opts.from) checkStart(opts);
+  checkBeyond(opts);
   if (opts.alone && !opts.map) throw new Error('alone in lab.json needs --map');
   if (opts.stock !== undefined) parseStock(opts.stock, opts.level);
   if (opts.market !== undefined) {
@@ -294,11 +299,11 @@ function haulerParts({ spawnParts }) {
   return all > 0 ? Number(((spawnParts.remoteHauler || 0) / all).toFixed(2)) : undefined;
 }
 
-// The mean of each room's [ours, others', lost] over several runs.
-function meanHeld(runs) {
+// The mean of each room's numbers over several runs, by default [ours, others', lost].
+function meanHeld(runs, places = [0, 1, 2]) {
   const rooms = [...new Set(runs.flatMap((held) => Object.keys(held || {})))];
   // A start that claimed another room has another list: what it didn't follow counts as 0.
-  return Object.fromEntries(rooms.sort().map((room) => [room, [0, 1, 2].map((i) => Number((runs.reduce((sum, held) => sum + ((held || {})[room]?.[i] || 0), 0) / runs.length).toFixed(3)))]));
+  return Object.fromEntries(rooms.sort().map((room) => [room, places.map((i) => Number((runs.reduce((sum, held) => sum + ((held || {})[room]?.[i] || 0), 0) / runs.length).toFixed(3)))]));
 }
 
 // [ticks ours, ticks others', times lost] summed over the rooms, or nothing where a run didn't say.
@@ -306,6 +311,14 @@ function heldTotals({ held } = {}) {
   if (!held) return {};
   const [heldOurs, heldOthers, roomsLost] = [0, 1, 2].map((i) => Number(Object.values(held).reduce((sum, room) => sum + room[i], 0).toFixed(3)));
   return { heldOurs, heldOthers, roomsLost };
+}
+
+// The ticks without our reservation and without a miner, by reason, summed over the remote rooms, or nothing where a run
+// didn't say. In the notice as `lapsedTicks`, `closedNoMiner` and so on.
+function remoteTotals({ remote } = {}) {
+  if (!remote) return {};
+  const sum = (key) => Number(Object.values(remote).reduce((all, row) => all + row[REMOTE_KEYS.indexOf(key)], 0).toFixed(3));
+  return { lapsedTicks: sum('lapsed'), closedNoMiner: sum('closed'), unreservedNoMiner: sum('unreserved'), onWayNoMiner: sum('onWay'), neverOrdered: sum('none') };
 }
 
 // The runs of one side from several starts as one result. Its energy is the rounded mean, it passes only if every run
@@ -320,6 +333,7 @@ function merge(runs) {
     else if (key === 'bucketMin') out[key] = Math.min(...values);
     else if (key === 'spawnParts') out[key] = meanParts(values);
     else if (key === 'held') out[key] = meanHeld(values);
+    else if (key === 'remote') out[key] = meanHeld(values, REMOTE_KEYS.map((_, i) => i));
     else if (typeof first === 'number') out[key] = Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
     else if (typeof first !== 'object') out[key] = first;
   }
@@ -374,10 +388,10 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
 
 // `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
 // signal of a run that crashed after it wrote its result, which is worth playing again.
-async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, from, startSrc, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, from, beyond, startSrc, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(bare ? ['--bare'] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : []), ...(from ? ['--from', from, '--start-src', startSrc] : [])],
+    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(bare ? ['--bare'] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : []), ...(from ? ['--from', from, ...(beyond ? ['--beyond'] : []), '--start-src', startSrc] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -443,7 +457,7 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses }, raided) => ({
+  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, minedHome, minedAway, remote }, raided) => ({
     actionsPerTick,
     movesPerTick,
     cpuMean,
@@ -471,6 +485,9 @@ function labNotice({ map, base, head, raid = {}, scenario, bot, starts, runs }) 
     minedPerTick,
     carryPerMined,
     ...(keepersKilled !== undefined && { keeperEnergy, keepersKilled, keeperLosses }),
+    minedHome,
+    minedAway,
+    ...remoteTotals({ remote }),
     ...heldTotals({ held }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
@@ -535,6 +552,14 @@ function rowsNotice(map, side, rows) {
   }
 }
 
+const LAB_REMOTE_TITLE = 'Lab remote'; // `rows <name>` prints it too
+
+// Each remote room's numbers of both sides, the means over the starts: { map, main, variant }, a side being { room: numbers in the order of REMOTE_KEYS }.
+function printRemote(s) {
+  const [main, variant] = [s.base?.remote, s.head?.remote];
+  if (main || variant) console.log(annotation(LAB_REMOTE_TITLE, JSON.stringify({ map: s.map, ...(main && { main }), ...(variant && { variant }) })));
+}
+
 // The first start of a side.
 const firstRun = (s, side) => (s.runs ? s.runs[side][0] : s[side]);
 
@@ -569,6 +594,7 @@ function reportAlone(s, { ref, ticks, jsonOut }) {
   console.log(labNotice({ ...s, base: null, head }));
   printRows(s, [['head', 'variant']]);
   printCurve(s);
+  printRemote(s);
   console.log(head.pass ? '\nOK: the simulator passes' : '\nFAIL: the new code fails the simulator');
   if (jsonOut) {
     // The Lab workflow divides by baseEnergy, so it is 0 and never missing.
@@ -590,10 +616,10 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live] [--starts 0,3,7] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live [--beyond]] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from } = opts;
+  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -632,7 +658,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
           label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
           srcDir,
           jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
-          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab, ...duelled, ...(from && { from, startSrc: baseSrc }),
+          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab, ...duelled, ...(from && { from, beyond, startSrc: baseSrc }),
         })),
       ),
     );
@@ -677,7 +703,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}${beyond ? ' and beyond' : ''}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     const times = starts && starts.length > 1 ? ` x${starts.length}` : '';
     console.log(row('ticks', `${base.ticks}${times}`, `${head.ticks}${times}`, head.ticks - base.ticks));
@@ -708,6 +734,11 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(row('spawn busy', raw(base.spawnBusy), raw(head.spawnBusy), less(head.spawnBusy, base.spawnBusy, 2)));
     const [haulers, headHaulers] = [haulerParts(base), haulerParts(head)];
     console.log(row('remote hauler parts', raw(haulers), raw(headHaulers), less(headHaulers, haulers, 2)));
+    const [away, headAway] = [base, head].map((side) => ({ ...side, ...remoteTotals(side) }));
+    for (const [label, key] of [['mined at home', 'minedHome'], ['mined away', 'minedAway'], ['ticks not reserved', 'lapsedTicks'], ['no miner: closed', 'closedNoMiner'], ['no miner: not reserved', 'unreservedNoMiner'], ['no miner: on its way', 'onWayNoMiner'], ['no miner: none ordered', 'neverOrdered']]) {
+      if (away[key] === undefined && headAway[key] === undefined) continue;
+      console.log(row(label, n(away[key]), n(headAway[key]), key.startsWith('mined') ? less(headAway[key], away[key], 2) : count(headAway[key], away[key])));
+    }
     const [rooms, headRooms] = [heldTotals(base), heldTotals(head)];
     if (rooms.heldOurs !== undefined) {
       for (const [label, key] of [['neighbor ticks ours', 'heldOurs'], ['neighbor ticks others', 'heldOthers'], ['neighbor rooms lost', 'roomsLost']]) {
@@ -740,6 +771,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.log(labNotice(sides[0]));
     printRows(sides[0], [['base', 'main'], ['head', 'variant']]);
     printCurve(sides[0]);
+    printRemote(sides[0]);
   }
   console.log('');
   const failed = sides.filter((s) => !s.v.ok);
@@ -775,6 +807,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       ...(bare && { bare }),
       ...(gcl && { gcl }),
       ...(from && { from }),
+      ...(beyond && { beyond }),
       ...(scenario && { scenario }),
       ...(scenario === 'duel' && { bot, safe }),
       ...(starts && { starts }),
@@ -804,4 +837,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, meanHeld, parseArgs, parseLab, rowsNotice, runPool, verdict, main };
+module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, meanHeld, parseArgs, parseLab, rowsNotice, runPool, verdict, main };
