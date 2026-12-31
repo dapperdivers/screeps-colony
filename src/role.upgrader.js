@@ -123,7 +123,8 @@ function first(colony, capacity) {
 // Whether the homes order upgraders only for what their creeps leave: with several rooms of ours. With one it did not pay
 // (#241). Poor neighbors are not asked for any more: elsewhere too the upgraders waited for energy (#328).
 function shares() {
-  return Object.keys(Game.rooms).filter(remote.owned).length > 1;
+  const ours = Object.keys(Game.rooms).filter(remote.owned);
+  return ours.length > 1 && ours.some(remote.poorNeighbors);
 }
 
 /**
