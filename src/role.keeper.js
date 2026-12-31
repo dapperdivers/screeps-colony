@@ -125,8 +125,19 @@ function avoid(name, record, matrix, { open = [], cost = 20, shut = [] } = {}) {
   for (const at of shut) mark(at, REACH - 1, 255);
 }
 
+// The tiles a keeper crosses from its lair to where it rests: around the rock, which can be a long way.
+/**
+ * @param {string} name
+ * @param {any} lair
+ */
+function wayOf(name, lair) {
+  const from = new RoomPosition(lair.x, lair.y, name);
+  const { path } = PathFinder.search(from, { pos: new RoomPosition(lair.rest.x, lair.rest.y, name), range: 0 }, { plainCost: 2, swampCost: 10, maxRooms: 1 });
+  return [from, ...path, lair.rest];
+}
+
 // The three tiles from which a crew kills the keeper of a lair: at range 3 of where it rests, no nearer to its way, side by
-// side, as near to the lair as they can be, because the clock for the next keeper starts with the first hit.
+// side, and where it comes into reach as early as can be, because the clock for the next keeper starts with the first hit.
 /** @type {Record<string, { rest: string, tiles: { x: number, y: number }[] | null }>} */
 const posts = {};
 /**
@@ -141,11 +152,7 @@ function post(name, record, id, busy = () => false) {
   const rest = `${lair.rest.x},${lair.rest.y}`;
   if (posts[id] && posts[id].rest === rest) return posts[id].tiles;
   const terrain = Game.map.getRoomTerrain(name);
-  const steps = Math.max(1, range(lair, lair.rest));
-  const way = Array.from({ length: steps + 1 }, (_, i) => ({
-    x: Math.round(lair.x + ((lair.rest.x - lair.x) * i) / steps),
-    y: Math.round(lair.y + ((lair.rest.y - lair.y) * i) / steps),
-  }));
+  const way = wayOf(name, lair);
   const others = Object.keys(record.lairs).filter((other) => other !== id).map((other) => record.lairs[other]);
   const good = [];
   for (let x = lair.rest.x - REACH; x <= lair.rest.x + REACH; x++) {
@@ -153,7 +160,9 @@ function post(name, record, id, busy = () => false) {
       const at = { x, y };
       if (range(at, lair.rest) !== REACH || x < 2 || y < 2 || x > 47 || y > 47 || terrain.get(x, y) === TERRAIN_MASK_WALL) continue;
       if (way.some((w) => range(w, at) < REACH) || others.some((other) => inZone(other, at))) continue;
-      good.push({ ...at, cost: range(at, lair) + (terrain.get(x, y) === TERRAIN_MASK_SWAMP ? 1 : 0) + (busy(at) ? 4 : 0) });
+      // How far the keeper has come when it is in reach. It takes 3 ticks for a tile.
+      const met = way.findIndex((w) => range(w, at) <= REACH);
+      good.push({ ...at, cost: 3 * (met < 0 ? way.length : met) + (terrain.get(x, y) === TERRAIN_MASK_SWAMP ? 1 : 0) + (busy(at) ? 4 : 0) });
     }
   }
   /** @type {{ cost: number, tiles: { x: number, y: number }[] } | null} */

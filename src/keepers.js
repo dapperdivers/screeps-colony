@@ -38,7 +38,7 @@ function choose() {
   if (chosen.tick === Game.time && chosen.game === Game) return chosen.pick;
   let best = null;
   for (const [home, rooms] of Object.entries(Memory.remote || {})) {
-    if (!remote.owned(home) || !strategy.of(Game.rooms[home]).keeperExtensions) continue;
+    if (!Object.values(rooms).some((record) => record.mines) || !remote.owned(home) || !strategy.of(Game.rooms[home]).keeperExtensions) continue;
     for (const [room, record] of Object.entries(rooms)) {
       if (!record.mines || record.fort || Game.time < record.leaveUntil) continue;
       const near = nearest(record);
