@@ -88,7 +88,7 @@ test('there are at most 10 notices, and the last one says how many lines are mis
 // level 1, of the deep poor map 2, of the level 6 market and of level 5.
 // #325 added the live-like line without the made-up rooms (1,100) and `decayedAt` on the four lines with `spent` (90 each).
 const raiders = (count) => Array(count).fill('raider');
-const BENCH = [[856], [825], [882], [974], [884], [845], [853], [...raiders(7), 1659], [877], [590], [590], [591], [...raiders(7), 1086], [1389, 134], [1041], [944], [1044], [1030], [869], [1372], [1481], [928], [1255], [390], [390], [390], [390], [1100, 90, 90, 90, 90].reduce((a, b) => a + b)];
+const BENCH = [[856], [825], [882], [974], [884], [845], [853], [...raiders(7), 1659], [877], [590], [590], [591], [...raiders(7), 1086], [1389, 134], [1041], [944], [1044], [1030], [869], [1372], [1481], [928], [1255], [390], [390], [390], [390], [1100 + 4 * 90]];
 const RAIDER = 'raider came: tick 5500, room W1N1, melee 1200/120/24, killed after 132 ticks, room closed 117 ticks, 1 of them after that';
 
 test('the lines of the benchmark fit into ten notices in whatever order the runs end', () => {
