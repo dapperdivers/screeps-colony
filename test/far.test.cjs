@@ -344,3 +344,12 @@ test('the home nearest to the far room orders, and only that one', () => {
   assert.equal(wish(r(1)).room, r(3));
   assert.equal(searches, 1);
 });
+
+test('a room that the third ring mines is still picked, from afar', () => {
+  world();
+  Memory.remote[HOME][r(3)] = nearby('a', { via: r(2), ring: [HOME, r(1), r(2), r(3)], sources: { a: route(40), b: route(40) } });
+  assert.equal(order().room, r(3));
+  assert.deepEqual(Memory.settle.rooms[r(3)].way, [HOME, r(1), r(2), r(3)]);
+  assert.equal(Memory.settle.rooms[r(3)].claimers, 1);
+  assert.equal(Memory.settle.choice.fresh, 2);
+});

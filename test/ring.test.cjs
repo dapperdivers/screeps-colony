@@ -28,6 +28,7 @@ const remote = require('../src/remote.js');
 const ring = require('../src/ring.js');
 const far = require('../src/far.js');
 const totals = require('../src/totals.js');
+const economy = require('../src/economy.js');
 const spawning = require('../src/spawning.js');
 const survey = require('../src/survey.js');
 
@@ -243,4 +244,134 @@ test('a claimer goes on to a room that we reserve ourselves', () => {
   const controller = { reservation: { username: 'me', ticksToEnd: 900 }, pos: new Pos(20, 20, 'C') };
   claimer.run(/** @type {any} */ ({ name: 'c', memory: { role: 'claimer', home: 'HOME', room: 'C' }, owner: { username: 'me' }, room: { name: 'C', controller }, pos: new Pos(20, 21, 'C'), claimController: () => (claimed = true) }));
   assert.equal(claimed, true);
+});
+
+// A creep of ours on a way of two tiles per room, with what it did.
+const PATH = [['HOME', '48104910'], ['A', '00104910'], ['B', '00104910'], ['C', '00100110']];
+function walker(role, at, x = 48, over = {}) {
+  const did = [];
+  const act = (what) => (to) => did.push(to?.roomName ? `${what} ${to.roomName}` : what);
+  const creep = {
+    memory: { role, home: 'HOME', room: 'C', ...over.memory }, room: { name: at, find: () => [] }, pos: new Pos(x, 10, at), fatigue: 0, ticksToLive: 1000, spawning: false,
+    store: { energy: 0, getFreeCapacity: () => 100 }, body: [], getActiveBodyparts: () => 1,
+    move: act('move'), moveTo: act('to'), harvest: act('harvest'), suicide: act('suicide'), transfer: act('transfer'),
+  };
+  return { creep, did };
+}
+
+test('a hostile room in the middle of the way cuts the crew off: the miner keeps mining, the hauler waits', () => {
+  for (const name of ['A', 'B']) {
+    for (const role of ['remoteMiner', 'remoteHauler']) {
+      world({ known: { C: third({ sources: { near: { ...plan(120), path: PATH } } }) } });
+      rooms[name].hostile = 995;
+      const { creep, did } = walker(role, 'C', 10, { memory: { source: 'near' } });
+      creep.pos = Object.assign(new Pos(10, 10, 'C'), { findInRange: () => [] });
+      Game.getObjectById = () => ({ id: 'near', energy: 100, pos: new Pos(11, 10, 'C') });
+      assert.equal(remote.act(creep), true);
+      assert.deepEqual(did, role === 'remoteMiner' ? ['harvest'] : [], `${role} ${name}`);
+    }
+  }
+});
+
+test('a fighter goes to a ring room over the rooms of its way, one after the other', () => {
+  for (const [at, goal] of [['HOME', 'A'], ['A', 'B'], ['B', 'C']]) {
+    world({ known: { C: third() } });
+    const { creep, did } = walker('fighter', at);
+    remote.act(creep);
+    assert.deepEqual(did, [`to ${goal}`], at);
+  }
+});
+
+test('the scout of a ring room walks the way to its controller', () => {
+  world({ known: { C: third({ controller: { ...plan(130), path: PATH } }) } });
+  const { creep, did } = walker('scout', 'HOME');
+  remote.act(creep);
+  assert.deepEqual(did, ['move']);
+});
+
+test('a room that another home knows by itself is not of the ring', () => {
+  world({ known: { C: third() } });
+  Memory.remote.OTHER = { C: record({ sources: { near: plan(200), long: plan(200) }, controller: plan(200) }) };
+  assert.equal(listed(), undefined);
+  // While creeps of the ring's home are still there its record stays, and the other home mines.
+  rooms.C = third();
+  add('remoteMiner', { source: 'near' });
+  assert.ok(listed());
+  assert.deepEqual(remote.survey(Game.rooms.HOME).sources.filter((s) => s.room === 'C'), []);
+});
+
+test('a young home builds no hauler for the ring', () => {
+  const help = () => {
+    world({ known: { C: third() } });
+    add('remoteMiner', { source: 'near' }, new Array(5).fill('work'));
+    Game.rooms.YOUNG = room('YOUNG', { level: 2 });
+    Game.rooms.HOME.find(FIND_MY_SPAWNS)[0].spawning = {};
+  };
+  help();
+  assert.equal(remote.help(Game.rooms.YOUNG), null);
+  help();
+  delete rooms.C.ring; // the same room behind a neighbor gets one
+  assert.equal(remote.help(Game.rooms.YOUNG).room, 'C');
+});
+
+test('what a ring record says of a room does not close the way of the settlers', () => {
+  world({ known: { B: record({ hostile: 995, ring: ['HOME', 'A', 'B'] }) } });
+  const way = { home: 'HOME', way: ['HOME', 'B', 'Z'] };
+  assert.equal(far.open(way), true);
+  delete rooms.B.ring;
+  assert.equal(far.open(way), false);
+});
+
+test('the way of a ring room is searched over all of its rooms', () => {
+  world({ known: { C: third({ seen: undefined, sources: {}, controller: { x: 20, y: 20 } }) } });
+  delete rooms.A;
+  delete rooms.B;
+  rooms.A = record({ made: 1 });
+  rooms.B = record({ via: 'A' });
+  const crossed = [];
+  globalThis.PathFinder = {
+    CostMatrix: class { set() {} },
+    search: (from, goal, { roomCallback }) => {
+      for (const name of ['A', 'B', 'C', 'Z']) if (roomCallback(name) !== false) crossed.push(name);
+      return { path: [], incomplete: true };
+    },
+  };
+  remote.run(Game.rooms.HOME);
+  assert.deepEqual(crossed, ['A', 'B', 'C']);
+});
+
+test('a ring room whose way has changed is listed anew', () => {
+  world({ known: { C: third() } });
+  Memory.scouting.C = seen({ way: ['HOME', 'D', 'B', 'C'] });
+  assert.equal(listed(), undefined);
+});
+
+test('the ring orders its own scout and fighter, nobody else does', () => {
+  world({ known: { C: third({ hostile: 995 }) } });
+  const abroad = () => ({ ...remote.survey(Game.rooms.HOME), third: new Set(['C']) });
+  const fighting = { ...abroad(), fights: [{ room: 'C', body: ['move'] }] };
+  assert.equal(remote.nextRing(fighting, 800).role, 'fighter');
+  assert.equal(remote.nextCreep(fighting, 800), null);
+  const scouting = { ...abroad(), scout: ['C'] };
+  assert.equal(remote.nextRing(scouting, 800).role, 'scout');
+  assert.equal(remote.nextCreep(scouting, 800), null);
+});
+
+test('the routes of a ring room are searched again after 1,500 ticks, not after 500', () => {
+  const searched = (made) => {
+    world({ known: { C: third({ sources: { near: { ...plan(120), made } }, controller: { ...plan(130), made: 990 } }) } });
+    let searches = 0;
+    globalThis.PathFinder = { CostMatrix: class { set() {} }, search: () => (searches++, { path: [], incomplete: true }) };
+    Game.time = 1601;
+    const { dropSpot } = economy;
+    economy.dropSpot = () => new Pos(25, 25, 'HOME');
+    try {
+      remote.run(Game.rooms.HOME);
+    } finally {
+      economy.dropSpot = dropSpot;
+    }
+    return searches;
+  };
+  assert.equal(searched(990), 0);
+  assert.equal(searched(100), 1);
 });
