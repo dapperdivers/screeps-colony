@@ -1,0 +1,302 @@
+const path = require('node:path');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// Screeps modules load each other by bare name.
+process.env.NODE_PATH = path.join(__dirname, '..', 'src');
+require('node:module').Module._initPaths();
+
+class Pos {
+  constructor(x, y, roomName) { Object.assign(this, { x, y, roomName }); }
+  getRangeTo(t) { const p = t.pos || t; return Math.max(Math.abs(p.x - this.x), Math.abs(p.y - this.y)); }
+  inRangeTo(t, n) { return this.getRangeTo(t) <= n; }
+  isNearTo(t) { const p = t.pos || t; return p.roomName === this.roomName && this.getRangeTo(p) <= 1; }
+  getDirectionTo(t) { return `${t.x},${t.y}`; }
+}
+Object.assign(globalThis, {
+  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
+  FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MINERALS: 'minerals', FIND_STRUCTURES: 'allStructures', FIND_CREEPS: 'all', FIND_MY_SPAWNS: 'spawns',
+  FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
+  FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, OBSTACLE_OBJECT_TYPES: ['constructedWall'],
+  HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
+  BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
+  RoomPosition: Pos,
+});
+
+const HOME = 'E1N1';
+const r = (n) => `E${1 + n}N1`;
+const SRC = path.join(__dirname, '..', 'src');
+let settle;
+let claimer;
+let settler;
+let scouting;
+// What a global reset does: every module starts anew.
+function reset() {
+  for (const file of Object.keys(require.cache)) if (file.startsWith(SRC)) delete require.cache[file];
+  [settle, claimer, settler, scouting] = ['settle', 'role.claimer', 'role.settler', 'scouting'].map((name) => require(name));
+}
+
+function owned(name, { level = 4, capacity = 800, spawn = true } = {}) {
+  const spawns = spawn ? [{ pos: new Pos(25, 25, name), isActive: () => true }] : [];
+  const lists = { spawns, structures: [{ structureType: 'tower', store: { energy: 1000 } }], sources: [{ id: `${name}a`, pos: { findPathTo: () => new Array(10) } }] };
+  return (Game.rooms[name] = {
+    name, energyCapacityAvailable: capacity, energyAvailable: capacity, controller: { level, my: true, owner: { username: 'me' }, pos: new Pos(25, 25, name) },
+    find: (what, opts = {}) => (lists[what] || []).filter(opts.filter || (() => true)),
+  });
+}
+const foreign = (name, controller = {}, lists = {}) => ({ name, controller: { pos: new Pos(25, 25, name), ...controller }, find: (what) => lists[what] || [] });
+const route = (distance) => ({ x: 25, y: 25, distance, made: 990, path: [] });
+const nearby = (id, over) => ({ seen: 990, scouts: 0, taken: false, sources: { [id]: route(40) }, controller: route(40), ...over });
+const scouted = (over) => ({ seen: 990, steps: 3, sources: 2, controller: true, x: 25, y: 25, made: 990, way: ['old'], distance: 80, ...over });
+
+// Rooms in a row, HOME in the middle: r(1), r(2) and r(-1) are known to home, the others only to the scouting.
+// Each room on a way is 50 tiles of plains.
+let swamp;
+let searches;
+function world(over = {}, { capacity = 800 } = {}) {
+  reset();
+  swamp = new Set();
+  searches = 0;
+  const row = ['W4N1', 'W3N1', 'W2N1', 'W1N1', 'E0N1', HOME, r(1), r(2), r(3), r(4)];
+  const exits = (name) => Object.assign({}, ...[-1, 1].map((d) => row[row.indexOf(name) + d]).filter(Boolean).map((n, k) => ({ [k]: n })));
+  globalThis.Game = {
+    time: 1001, creeps: {}, rooms: {}, gcl: { level: 2 }, spawns: { a: { owner: { username: 'me' } } }, cpu: { bucket: 10000, limit: 20 }, getObjectById: () => null,
+    map: { describeExits: exits, getRoomLinearDistance: (a, b) => Math.abs(row.indexOf(a) - row.indexOf(b)), getRoomTerrain: (name) => ({ get: () => (swamp.has(name) ? 2 : 0) }) },
+  };
+  globalThis.Memory = {
+    homes: { [r(3)]: { yard: { x: 20, y: 20 } } },
+    remote: { [HOME]: { [r(1)]: nearby('one'), E0N1: nearby('two', { controller: route(50) }) } },
+    scouting: Object.assign({ [r(1)]: scouted({ sources: 1 }), [r(2)]: scouted({ sources: 0 }), [r(3)]: scouted(), E0N1: scouted({ sources: 1 }), W1N1: { seen: 990, owner: 'other', sources: 1, controller: true, made: 990 } }, over),
+  };
+  globalThis.PathFinder = {
+    CostMatrix: class { set() {} },
+    search(from, goals, opts) {
+      searches++;
+      const all = [].concat(goals).map((goal) => {
+        const [a, b] = [row.indexOf(from.roomName), row.indexOf(goal.pos.roomName)];
+        const tiles = [];
+        for (let i = a; ; i += Math.sign(b - a)) {
+          if (opts.roomCallback(row[i]) === false) return { path: tiles, incomplete: true };
+          for (let x = 0; x < 50; x++) tiles.push(new Pos(x, 25, row[i]));
+          if (i === b) return { path: tiles, incomplete: false };
+        }
+      });
+      return all.filter((w) => !w.incomplete).sort((a, b) => a.path.length - b.path.length)[0] || all[0];
+    },
+  };
+  // Both rooms nearby have their miners.
+  for (const source of ['one', 'two']) add('remoteMiner', { home: HOME, source });
+  return owned(HOME, { capacity });
+}
+const add = (role, memory = {}, over = {}) => {
+  const did = [];
+  const name = `${role}-${Object.keys(Game.creeps).length}`;
+  const act = (what) => (arg) => did.push(arg === undefined ? what : `${what} ${typeof arg === 'string' ? arg : ''}`.trim());
+  Game.creeps[name] = { name, memory: { role, ...memory }, ticksToLive: 1400, body: [], fatigue: 0, store: {}, move: act('move'), moveTo: act('moveTo'), suicide: act('suicide'), claimController: act('claim'), did, ...over };
+  return Game.creeps[name];
+};
+const at = (name, x = 25, y = 25) => ({ pos: new Pos(x, y, name), room: Game.rooms[name] || foreign(name) });
+const wish = (home = HOME) => (settle.run(Game.rooms[home]), settle.nextCreep(Game.rooms[home]));
+const next = (ticks = 1) => { Game.time += ticks; for (const name in Game.rooms) if (Game.rooms[name].controller.my) owned(name, { level: Game.rooms[name].controller.level, spawn: Game.rooms[name].find('spawns').length > 0 }); };
+const order = () => { const it = wish(); settle.ordered(HOME, it); return it; };
+
+test('a far room with two sources goes before a room nearby that we mine already', () => {
+  world();
+  const first = wish();
+  assert.deepEqual([first.role, first.room, first.body], ['claimer', r(3), ['claim', 'move']]);
+  settle.ordered(HOME, first);
+  const record = Memory.settle.rooms[r(3)];
+  assert.deepEqual(record.way, [HOME, r(1), r(2), r(3)]);
+  assert.deepEqual([record.home, record.claimers, record.ticks], [HOME, 1, 400]);
+  assert.deepEqual(Memory.settle.choice, { room: r(3), at: 1001, sources: 2, fresh: 2, waited: 0, unseen: 1, seen: 5 });
+  assert.equal(Memory.remote[HOME][r(3)], undefined); // or remote.js would mine it
+});
+
+test('a room nearby with two sources nobody mines is claimed at once, and before a far one', () => {
+  world();
+  Memory.remote[HOME][r(1)] = nearby('one', { sources: { a: route(40), b: route(40) } });
+  assert.equal(wish().room, r(1));
+  // Mined already, it adds nothing of its own.
+  add('remoteMiner', { source: 'a' });
+  add('remoteMiner', { source: 'b' });
+  assert.equal(wish().room, r(3));
+});
+
+test('without a record of the scouting the choice is the one of before, and nothing is kept', () => {
+  world();
+  delete Memory.scouting;
+  assert.deepEqual(wish(), { role: 'claimer', room: r(1), body: ['claim', 'move'] });
+  assert.equal(Memory.settle, undefined);
+});
+
+test('a room of another player, reserved, closed or behind another player is not chosen', () => {
+  const spoil = {
+    'owned': () => (Memory.scouting[r(3)].owner = 'other'),
+    'reserved': () => (Memory.scouting[r(3)].reserved = 'other'),
+    'keepers': () => (Memory.scouting[r(3)].keeper = true),
+    'a core': () => (Memory.scouting[r(3)].core = true),
+    'armed': () => (Memory.scouting[r(3)].armed = true),
+    'one source': () => (Memory.scouting[r(3)].sources = 1),
+    'no controller': () => (Memory.scouting[r(3)].controller = false),
+    'no way': () => delete Memory.scouting[r(3)].way,
+    'an owner on the way': () => (Memory.scouting[r(2)].owner = 'other'),
+    'keepers on the way': () => (Memory.scouting[r(2)].keeper = true),
+  };
+  for (const [name, change] of Object.entries(spoil)) {
+    world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
+    change();
+    assert.equal(wish()?.room, r(1), name);
+  }
+});
+
+test('no claimer goes further than 500 ticks, and it gets more MOVE for swamp where home can pay', () => {
+  world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } }, { capacity: 700 });
+  swamp.add(r(1));
+  assert.deepEqual(wish().body, ['claim', 'move']); // 50 of 200 tiles at 5 ticks: 400, and the crew 150 * 2 + 50 * 9
+});
+
+test('a claimer that dies on the way counts, and after three the next best room is tried', () => {
+  world({ [r(4)]: scouted({ steps: 4 }) });
+  assert.equal(wish(), null); // one way is searched per tick
+  next();
+  for (let i = 0; i < 3; i++) {
+    assert.equal(order().room, r(3));
+    next();
+  }
+  assert.equal(Memory.settle.rooms[r(3)].claimers, 3);
+  assert.equal(order().room, r(4));
+  next(5000);
+  assert.equal(wish().room, r(3));
+});
+
+test('while one claimer lives no other is sent, and one sees a new owner or reservation and leaves the room', () => {
+  for (const change of [{ owner: { username: 'other' } }, { reservation: { username: 'other' } }]) {
+    world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
+    order();
+    const creep = add('claimer', { home: HOME, room: r(3) }, at(r(3)));
+    assert.equal(wish(), null);
+    creep.room = foreign(r(3), change);
+    claimer.run(creep);
+    assert.deepEqual(creep.did, ['suicide']);
+    delete Game.creeps[creep.name];
+    next();
+    scouting.look(creep.room);
+    assert.equal(wish().room, r(1));
+  }
+});
+
+test('the claimer walks a way of its own and claims', () => {
+  world();
+  order();
+  next();
+  const creep = add('claimer', { home: HOME, room: r(3) }, at(HOME, 0, 25));
+  claimer.run(creep);
+  assert.equal(creep.did.length, 1);
+  assert.match(creep.did[0], /^move /);
+  Object.assign(creep, at(r(3), 24, 25), { did: [] });
+  creep.claimController = () => creep.did.push('claim');
+  claimer.run(creep);
+  assert.deepEqual(creep.did, ['claim']);
+});
+
+test('the settlers find their way after the scouting record of the room is gone, and after a global reset', () => {
+  world();
+  order();
+  delete Memory.scouting[r(3)]; // as scouting.run() does once the room is ours
+  owned(r(3), { level: 1, spawn: false });
+  next();
+  settle.run(Game.rooms[r(3)]);
+  assert.equal(Memory.settle.rooms[r(3)].claimers, 0);
+  const crew = wish();
+  assert.deepEqual([crew.role, crew.room, crew.as], ['settler', r(3), 'miner']);
+  settle.ordered(HOME, crew);
+  assert.equal(Memory.settle.rooms[r(3)].crews, 1);
+  reset();
+  next();
+  const creep = add('settler', { home: HOME, room: r(3), settles: r(3), as: 'miner' }, at(HOME, 0, 25));
+  settler.run(creep);
+  assert.match(creep.did[0], /^move /);
+  Object.assign(creep, at(r(3)));
+  settler.run(creep);
+  assert.equal(creep.memory.role, 'miner');
+});
+
+test('no settlers past hostiles, or once the spawn stands, and the record stays while the room is ours', () => {
+  world();
+  order();
+  owned(r(3), { level: 1, spawn: false });
+  next();
+  Memory.scouting[r(2)].armed = true;
+  assert.equal(wish(), null);
+  next(1500);
+  assert.equal(wish()?.role, 'settler');
+  owned(r(3), { level: 1 });
+  next();
+  settle.run(Game.rooms[r(3)]);
+  assert.equal(wish(), null);
+  assert.ok(Memory.settle.rooms[r(3)]);
+  assert.equal(Memory.settle.rooms[r(3)].settling, undefined);
+  // It is settled again when it loses the spawn.
+  owned(r(3), { level: 1, spawn: false });
+  next();
+  settle.run(Game.rooms[r(3)]);
+  assert.equal(wish()?.role, 'settler');
+});
+
+test('three crews without a spawn and the far room rests', () => {
+  world();
+  order();
+  owned(r(3), { level: 1, spawn: false });
+  next();
+  Object.assign(Memory.settle.rooms[r(3)], { crews: 3, crewAt: Game.time - 1500 });
+  assert.equal(wish(), null);
+});
+
+test('settlers of a far room that is lost end themselves, without a record too', () => {
+  world();
+  order();
+  delete Memory.settle;
+  for (const [role, module] of [['settler', settler], ['claimer', claimer]]) {
+    const creep = add(role, { home: HOME, room: r(3), as: 'builder' }, at(r(1)));
+    module.run(creep);
+    assert.deepEqual(creep.did, ['suicide'], role);
+  }
+});
+
+test('a room nobody has seen holds up the claim for 3,000 ticks at most', () => {
+  world();
+  delete Memory.scouting[r(3)];
+  assert.equal(wish(), null); // r(3) and W1N1 stay
+  assert.equal(Memory.settle.since, 1001);
+  Game.time = 4000;
+  owned(HOME);
+  assert.equal(wish(), null);
+  Game.time = 4001;
+  owned(HOME);
+  assert.equal(order().room, r(1));
+  assert.deepEqual([Memory.settle.choice.fresh, Memory.settle.choice.sources, Memory.settle.choice.waited, Memory.settle.choice.unseen], [0, 1, 3000, 1]);
+});
+
+test('with nothing left to see the claim does not wait', () => {
+  world({ [r(3)]: { seen: 990, sources: 0, controller: true, made: 990 }, [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
+  assert.equal(wish().room, r(1));
+});
+
+test('when no claim is allowed, the wait starts afresh and the records of rooms never claimed go', () => {
+  world();
+  wish();
+  Game.gcl.level = 1;
+  next();
+  assert.equal(wish(), null);
+  assert.deepEqual(Memory.settle, { rooms: {} });
+});
+
+test('the home nearest to the far room orders, and only that one', () => {
+  world();
+  Game.gcl.level = 3;
+  owned(r(1));
+  Memory.remote[r(1)] = {};
+  assert.equal(wish(), null);
+  assert.equal(wish(r(1)).room, r(3));
+  assert.equal(searches, 1);
+});
