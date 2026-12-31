@@ -329,5 +329,9 @@ test('the market prices of our rooms are added, and the key is left out while th
   assert.equal('market' in run(undefined), false);
   assert.equal('market' in run({ W1N1: { next: 1 } }), false);
   // A room we lost is not listed, also before forget.js has dropped it.
-  assert.deepEqual(run({ W1N1: { prices }, W2N1: { next: 1 }, W9N9: { prices } }).market, { W1N1: prices });
+  assert.deepEqual(run({ W1N1: { prices }, W2N1: { next: 1 }, W9N9: { prices } }).market, { W1N1: { ...prices, credits: 0, sold: 0 } });
+  Game.market = { credits: 70 };
+  Memory.market.W1N1.sold = 5;
+  stats.run();
+  assert.deepEqual(Memory.stats.market, { W1N1: { ...prices, credits: 70, sold: 5 } });
 });

@@ -5,7 +5,8 @@ const path = require('node:path');
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 Object.assign(globalThis, {
-  WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, HARVEST_POWER: 2, OK: 0,
+  BODYPART_COST: { move: 50, work: 100, carry: 50 },
+  CARRY_CAPACITY: 50, WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', TOUGH: 'tough', RANGED_ATTACK: 'ranged_attack', RESOURCE_ENERGY: 'energy', LOOK_ENERGY: 'energy', BUILD_POWER: 5, HARVEST_POWER: 2, OK: 0,
   ERR_NOT_IN_RANGE: -9, FIND_MY_SPAWNS: 'spawns', FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creeps',
   FIND_MY_STRUCTURES: 'structures', FIND_HOSTILE_CREEPS: 'hostiles', FIND_MY_CONSTRUCTION_SITES: 'sites',
   FIND_HOSTILE_STRUCTURES: 'theirs', FIND_HOSTILE_CONSTRUCTION_SITES: 'theirSites',
