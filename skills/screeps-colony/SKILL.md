@@ -344,15 +344,15 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   level 4, `"gcl": 2`, 40,000 ticks), claiming one while a free neighbor keeps a source gave +3.5% (map 3 +7.1%); keeping
   2 gave +1.6%, and keeping 0 lost 1.2% on a poor `--lapse` map (#133).
 - A third room (#222) is claimed once every room of ours is at level 4 with a spawn, and no fourth at 20 CPU
-  (`remote.crowded()`). From then on homes at level 4 or more order nothing behind their neighbors, unless
-  those of every such home are poor (#238, below). Wide maps, level 5,
+  (`remote.crowded()`). From then on nothing was ordered behind the neighbors of homes at level 4 or more, until #292 (below)
+  gave them the CPU left over. Wide maps, level 5,
   `"gcl": 3`, 40,000 ticks, start 0, energy and lowest bucket on maps 1 / 2 / 3, against two rooms:
 
   | Rule from the third room on | Average | Lowest bucket |
   |---|---|---|
   | none, two rooms only | 1,906,817 | 8,045 / 7,406 / 9,937 |
   | the wait alone | 2,036,699 (+6.8%) | **2,910** / **4,489** / 9,937 |
-  | nothing behind the neighbors (in `src/`) | 2,000,002 (+4.9%) | 8,045 / 7,406 / 9,937 |
+  | nothing behind the neighbors (in `src/` until #292) | 2,000,002 (+4.9%) | 8,045 / 7,406 / 9,937 |
   | the same only under a bucket of 9,500 | 2,019,266 (+5.9%) | 5,305 / 7,406 / 9,937 |
   | no source there over 100 tiles away | 2,028,350 (+6.4%) | **2,699** / 7,406 / 9,937 |
   | 12 extensions from level 4 to 6 | 2,020,013 (+5.9%) | **3,685** / 5,425 / 9,937 |
@@ -360,7 +360,17 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   The numbers of #219 were measured with both claims open at once, over 20,000 ticks: three rooms 959,103 with a lowest bucket
   of **0** / 2,219 / 9,998, two rooms 896,897. Holding back crews and claims by the bucket's trend or above 50 to 65 creeps
   never saved map 1 then (739 to 2,117). The bucket is full when the third room is claimed, so it can't show what is coming.
-- With three rooms at 20 CPU, homes still mine behind their neighbors where every home from level 4 on has
+- With three rooms at 20 CPU one rule spends the bucket (#292, `spends()` in `src/situation.js`): from full on, if 0.28 CPU per
+  living creep is at most 90% of the limit, for 1,500 ticks, and not below 5,000 or over the limit. `--from live --gcl 3 --beyond`,
+  40,000 ticks, start 0, against `main`'s 2,011,158 (52.09 per tick in the last 10,000): +5.7% (54.52), lowest bucket 9,846; a plain
+  limit of 9,500 +4.5% (53.32), 9,805. With two rooms it is off: on the deep wide maps (level 5, 20,000 ticks) it left CPU unused
+  and gave -1.9%, -2.2% and -4.8%, lowest bucket 6,861 against 3,023.
+- What live's second home does when it stands at 750 of 800 (#292, `--from live`, `gcl` 2, 5,000 ticks, one start, a rarely filled
+  extension and a crew lost at tick 0): the last hauler of a home source died, its successor for 800 waited 170 ticks, and every
+  remote order behind it. Map 1 fell from 265,633 to 238,604. So `fit()` cuts home haulers too, also a source's first. Tried on
+  top, average against 261,693: a full-size first hauler still waiting (`g-fit`) 261,626, remote haulers ordered before the old
+  ones die 256,059, grown homes helping each other 259,912; a first hauler for what the spawn holds changed nothing.
+- Until #292, with three rooms at 20 CPU, homes mined behind their neighbors only where every home from level 4 on has
   `poorNeighbors()` **and** a free neighbor source left (#238, `roomy()`; decided once per home and kept). Deep poor maps,
   level 5, `"gcl": 3`, 50,000 ticks, start 0, against `main`, for three rules:
 

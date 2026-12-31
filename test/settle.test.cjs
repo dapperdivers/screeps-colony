@@ -576,7 +576,7 @@ test('home orders its own creeps first, and its harvester with 200 energy and no
   };
   try {
     assert.equal(order({ miners: 0, energyPerTick: 0, carry: 0 }).role, 'harvester');
-    assert.equal(order({ carry: 3 }).role, 'hauler');
+    assert.equal(order({ carry: 2 }).role, 'hauler');
     assert.deepEqual(order({}), { body: order({}).body, role: 'settler', working: false, source: 'near', home: 'HOME', room: 'FAR', settles: 'FAR', as: 'miner' });
     // A wish from another tick, because settle.js failed in this one, orders nothing.
     Game.time++;

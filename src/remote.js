@@ -7,8 +7,8 @@
 // A room that two homes could mine belongs to the one with the shorter route. A young home gets a lead over a grown one that
 // mines rooms behind its neighbors, and so has something else to do.
 // Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
-// The rooms behind the neighbors are reserved last, once every source is staffed. Crews go there only
-// while there is CPU for them (affords()).
+// The rooms behind the neighbors are reserved last, once every source is staffed. Crews go there only while there is CPU for
+// them (affords()).
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
