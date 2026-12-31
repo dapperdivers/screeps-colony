@@ -26,9 +26,6 @@ const PLENTY = 1000; // energy waiting at the controller, with remote income, fo
 // What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
 const SPARE_PARTS = { remoteMiner: [CARRY], upgrader: [WORK], remoteHauler: [CARRY, MOVE], hauler: [CARRY, MOVE] };
 const SHORT_BY = 100;
-// A home hauler comes smaller only with this much CPU saved up. It lets the other creeps be ordered sooner, and more of
-// them cost more CPU: with two rooms on deep wide maps the bucket fell lower than without it (#292).
-const HAULER_BUCKET = 9000;
 
 /** @param {Room} room */
 function run(room) {
@@ -42,8 +39,7 @@ function run(room) {
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
   const seen = survey.survey(room, economy.mainSpawn(room));
   const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
-  const shortHaul = several && !(Game.cpu && Game.cpu.bucket < HAULER_BUCKET);
-  const home = nextCreep({ ...seen, remoteIncome: income, carried, shortHaul, unprotected: seen.towerSite && unprotected(room) }, capacity);
+  const home = nextCreep({ ...seen, remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   // With several rooms upgraders and builders wait for a reservation that runs out too: it is half of what a room gives,
@@ -58,8 +54,7 @@ function run(room) {
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
   // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
-  const order = own || helping;
-  const next = several && (shortHaul || order?.role !== 'hauler') ? fit(order, room.energyAvailable) : order;
+  const next = several ? fit(own || helping, room.energyAvailable) : own || helping;
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
   if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
@@ -116,7 +111,7 @@ function unprotected(room) {
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, shortHaul?: boolean, unprotected?: boolean }} colony
+ * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, several?: boolean, unprotected?: boolean }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -136,7 +131,7 @@ function nextCreep(colony, capacity) {
     const next =
       miner.first(s, supplied, size, budget) ||
       builder.firstTower(colony, capacity, supplied) ||
-      hauler.next(s, budget, split, capacity, colony.shortHaul) ||
+      hauler.next(s, budget, split, capacity, colony.several) ||
       miner.more(s, size) ||
       builder.forTower(colony, capacity);
     if (next) return next;
