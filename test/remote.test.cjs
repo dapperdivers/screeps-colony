@@ -1813,6 +1813,17 @@ test('with several rooms such a home gives its miners 3 CARRY at most, and only 
   assert.deepEqual(miner(0, null), [3, 8]);
 });
 
+test('with one room such a home gives its miners no CARRY for a reserved source either, and 5 WORK at any capacity', () => {
+  for (const capacity of [750, 800, 1300]) {
+    rings(farRecord(), { reserved: 5000 });
+    delete creeps[Object.keys(creeps)[0]]; // the miner at EAST
+    Game.cpu.bucket = 10000;
+    const next = nextAt(capacity);
+    assert.deepEqual([next.role, next.room], ['remoteMiner', 'EAST']);
+    assert.deepEqual(['work', 'carry'].map((type) => next.body.filter((p) => p === type).length), [5, 0]);
+  }
+});
+
 test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
   const controller = claimable().controller;
   const far = farRecord({ sources: { f: { ...plan(), distance: 110 }, g: { ...plan(), distance: 110 } }, controller: { ...controller, distance: 120 } });

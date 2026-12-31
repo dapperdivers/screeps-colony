@@ -541,11 +541,15 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - The simulator stops processing a room with nothing of ours in it, so an invader left there doesn't age. Count closed
   rooms from `hostile` in `Memory.remote`, never from the invader.
 - With several rooms a reserved source's miner is 5 `WORK` with 3 `CARRY` at 800, and 6 `WORK` from 950 on; a grown home
-  that mines behind its neighbors gives 3 `CARRY` for a reserved source and none else (#329). Live-like, `gcl` 2, starts
-  0, 3 and 7, base b1cde1b: 3 `CARRY` in every home +0.6% (error 0.18%). A parked creep of 8 `CARRY` beside each remote
-  miner lost 2.3% to 2.4% (8,000 ticks, one start): don't try it again.
+  that mines behind its neighbors gives 3 `CARRY` for a reserved source and none else (#329). Starts 0, 3 and 7, base
+  b1cde1b: live-like, `gcl` 2, +0.7% (error 0.18%, clear); wide, level 4, `gcl` 2, 0.0% (0.45%), lowest bucket 7,056 (`main` 7,268);
+  grown -0.6% (0.41%, not clear). Not in `src/`: up to 8 `CARRY` in such a home for every source, live-like +0.6%, but wide -1.1%
+  (0.53%, clear); on top of that, 6 `WORK` where a source has no miner, live-like +0.7% and wide -0.7% (0.46%); no second
+  hauler for up to 3 missing `CARRY` +0.5%, both +0.3%. 5 `WORK`, 2 `MOVE`, 4 `CARRY` +0.5% (8,000 ticks,
+  one start, where 3 `CARRY` gave +0.65%). A parked creep of 8 `CARRY` beside each remote miner lost 2.3% to 2.4% (8,000 ticks, one
+  start): don't try it again.
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
-  lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps. Not in a grown home
+  lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps. Not, with one room, in a grown home
   that orders for sources behind its neighbors, where the spawn is the limit (#196): with the rule above +8.6% on the wide
   maps (starts 0, 3 and 7), while none anywhere lost 3.2% on the normal maps, and none while another source lacked a miner
   lost 0.4% on the poor ones. A highway behind a neighbor has no source: counting it cost 1.0% on the normal maps.
