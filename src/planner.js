@@ -3,6 +3,7 @@
 const economy = require('economy');
 const market = require('market');
 const remote = require('remote');
+const strategy = require('strategy');
 
 const MAX_RANGE = 10;
 // Energy waiting at the controller from which extensions start while a container is still being built: the upgraders
@@ -173,12 +174,6 @@ function shield(room, structures) {
   if (bare) room.createConstructionSite(bare.pos.x, bare.pos.y, STRUCTURE_RAMPART);
 }
 
-// Levels 4 to 6 keep the ten extensions of level 3: more cost energy that the controller needs more. Ten more at level 4
-// did not pay back (#45). Over thirty, ten gave 8.8% more at level 5 (40,000 ticks); over forty, 0.1% more at level 6
-// (60,000 ticks from level 6, the forty built for free), at half as many actions again (#73).
-// Where the neighbors offer little, seven are enough from level 3 on: +13.7% on the poor maps, where the income is too
-// small to pay for more soon. Everywhere it lost 4.8% (#99).
-const POOR_EXTENSIONS = 7;
 /** @param {string} type @param {Room} room */
 function limit(type, room) {
   const { level } = room.controller;
@@ -186,8 +181,9 @@ function limit(type, room) {
   // The extractor only when our mineral is to be sold: without that it is 5,000 energy for nothing.
   if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
-  if (type !== STRUCTURE_EXTENSION || level < 3 || level > 6) return CONTROLLER_STRUCTURES[type][level];
-  return remote.poorNeighbors(room.name) ? POOR_EXTENSIONS : CONTROLLER_STRUCTURES[type][3];
+  if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
+  const { extensions, poorExtensions } = strategy.of(room);
+  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.poorNeighbors(room.name) ? poorExtensions : extensions);
 }
 
 // The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from
