@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live [--beyond] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
+// [--leftovers] [--late 0-30] [--from live|grown [--beyond] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --deep, with --wide or --poor, adds a room to mine behind those (sim/map.cjs).
@@ -28,7 +28,8 @@
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
 // --from live, with --map, starts from a colony like the real one (sim/live.cjs, sim/live.json): two homes at levels 5 and 4
-// that hold their neighbors. Not with --level, --scenario or another kind of map. --beyond adds made-up rooms further out. --start-src is the code that plays
+// that hold their neighbors. grown: three homes at levels 6, 5 and 4 on the map of live with --beyond (sim/grown.json).
+// Not with --level, --scenario or another kind of map. --beyond adds made-up rooms further out. --start-src is the code that plays
 // its warm-up, so that two versions of the code get the same start; the default is --src.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).

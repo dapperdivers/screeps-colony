@@ -1,12 +1,12 @@
 {
   "date": "2026-12-31",
-  "source": "main at 75ce4e6 from the live-like start (sim/live.json, gcl 3, with the rooms beyond) at tick 20,000 on map 1: levels, progress, extensions and the neighbors it holds. The other neighbors stay as the warm-up leaves them. `left` and `warmUp` were chosen",
+  "source": "main at 75ce4e6 from the live-like start (sim/live.json, gcl 3, with the rooms beyond) at tick 20,000 on map 1: levels, progress, extensions and the neighbors it holds. The other neighbors stay as the warm-up leaves them. `left` and `warmUp` were chosen. `map` is the start whose map it uses",
   "map": "live",
   "warmUp": 3000,
   "homes": {
-    "W0N1": { "level": 6, "progress": 44493, "extensions": 10 },
-    "W0N0": { "level": 5, "progress": 167000, "extensions": 10 },
-    "W1S0": { "level": 4, "progress": 157600, "extensions": 7 }
+    "W0N1": { "level": 6, "progress": 44493, "extensions": 10, "buildings": { "tower": 2, "container": 3 } },
+    "W0N0": { "level": 5, "progress": 167000, "extensions": 10, "buildings": { "tower": 2, "container": 3 } },
+    "W1S0": { "level": 4, "progress": 157600, "extensions": 7, "buildings": { "tower": 1, "container": 3 } }
   },
   "without": ["storage", "link", "terminal", "lab", "extractor", "factory"],
   "neighbors": {

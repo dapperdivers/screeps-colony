@@ -203,6 +203,16 @@ function extraCells({ lab, numbers = [] }, columns) {
   });
 }
 
+// When the variant has paid for what it built, from the curves of its maps, or null for a run without them (tools/package.cjs
+// does the sums). `-` stands for a main whose curve is not there yet.
+function paysBack(row) {
+  if (!(row.curves || []).some(Boolean)) return null;
+  const { pay } = packages.measured(row) || {};
+  if (!pay) return '-';
+  if (pay.at !== undefined) return pay.at === 0 ? 'never behind' : `tick ${n(pay.at)}`;
+  return `not within the run${pay.projected === undefined ? '' : ` (about tick ${n(pay.projected)})`}`;
+}
+
 // How far apart the runs of one side are: the sample variance.
 const variance = (values) => total(values.map((v) => (v - total(values) / values.length) ** 2)) / (values.length - 1);
 
@@ -262,6 +272,8 @@ function table(rows) {
   head.push(...extra.map(([title]) => title));
   const long = done.some((r) => lastCell(r) !== '-');
   if (long) head.push('last 20,000');
+  const pays = done.some((r) => paysBack(r) !== null);
+  if (pays) head.push('pays back');
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
   const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
@@ -273,7 +285,7 @@ function table(rows) {
       return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
     };
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : [])];
+    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : []), ...(pays ? [paysBack(variant) ?? '-'] : [])];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
@@ -282,6 +294,7 @@ function table(rows) {
   if (extra.some(([, key]) => key === 'minedPerTick')) out.push('Mined per tick is the energy all sources lose, carry per mined the CARRY parts of all living haulers per energy mined in a tick; both are means.');
   if (extra.some(([, key]) => key === 'lapsedTicks')) out.push('Mined home and away is the energy per tick our creeps took from sources, by the colony\'s own count, a mean. Not reserved is the ticks a remote room we mine was without our reservation, and no miner the ticks a source there had no miner beside it, by the first reason that fits: sums over rooms and maps. Per room: npm run lab -- <issue> rows <name>.');
   if (long) out.push('Last 20,000 is the controller energy of the last 20,000 ticks of a longer run, a mean.');
+  if (pays) out.push('Pays back is the tick from which the total of the variant stays at or above main\'s, on the mean of the maps. About tick: if both go on at their last rates.');
   if (done.some(lowBucket)) out.push('(low bucket): on some map the bucket fell below 5,000 with the variant and never with main. A warning, whatever the score says.');
   if (done.some(noise)) out.push('Several starts: scores are means. error is the standard error of the change, and clear says that the change is more than twice as large.');
   if (done.some((r) => r.lab.maps.some((m) => !(m.pass && m.raid)))) out.push('! = the simulator or the raid failed on that map');
@@ -386,7 +399,9 @@ function readAll(issue, only = (/** @type {any} */ _variant) => true) {
 
 function show({ rows, mains }) {
   const numbered = new Map([...mains].map(([branch, row]) => [branch, withNumbers(row)]));
-  return table(rows.map((row) => (row.alone && row.lab ? { ...withNumbers(row), ...join(withNumbers(row), numbered.get(row.main)) } : withNumbers(row))));
+  // Only a start (`from`) has a curve: the others cost no request.
+  const curved = (row) => (row.lab && labFile(row.sha).from ? { curves: curvesOf(row, mains.get(row.main)) } : {});
+  return table(rows.map((row) => ({ ...withNumbers(row), ...curved(row), ...(row.alone && row.lab && join(withNumbers(row), numbered.get(row.main))) })));
 }
 
 // The notices with the rows of a run's map jobs, parsed. A notice that can't be read is left out.
@@ -623,7 +638,7 @@ function packageSource(issue, name) {
   const lab = Object.keys(own).every((key) => ['ticks', 'maps', 'starts'].includes(key)) ? { ...packages.ROUND1, ...own } : own;
   parseLab(JSON.stringify(lab));
   if (lab.scenario) throw new Error('a package is not played as a siege or a duel');
-  if (!lab.from) throw new Error('a package needs "from": "live" in lab.json: other starts have no curve and give buildings away');
+  if (!lab.from) throw new Error('a package needs "from": "live" or "grown" in lab.json: other starts have no curve and give buildings away');
   const code = git('show', `${head}:src/strategy.js`);
   const parts = packages.partsOf(packages.levelsOf(git('show', `${base}:src/strategy.js`)), packages.levelsOf(code), named);
   for (const part of Object.keys(parts)) parseArgs([issue, 'push', packages.nameOf(name, part, 2)]); // or `stop` can't take it
@@ -640,6 +655,9 @@ function pushPackage({ issue, name }, { head, lab, parts, named, code, print }, 
   });
 }
 
+// The curves of a run's maps, each with main's: its own where the run played both sides, else that of main's branch.
+const withMain = (own, theirs) => own.map((curve) => curve && { ...curve, main: curve.main || theirs.find((c) => c && c.map === curve.map)?.variant });
+
 // The curves of a run's map jobs, with main's from its own branch. A finished job never changes, so it is read once.
 const curvesRead = new Map();
 function curvesOf(row, main) {
@@ -651,8 +669,7 @@ function curvesOf(row, main) {
     }
     return curvesRead.get(job.id);
   });
-  const theirs = own(main);
-  return own(row).map((curve) => curve && { ...curve, main: theirs.find((c) => c && c.map === curve.map)?.variant });
+  return withMain(own(row), own(main));
 }
 
 // Everything `package` asks GitHub for, so that a test can answer.
@@ -801,4 +818,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { TOTAL_MS, WAIT_MS, countJobs, findJobs, packageStep, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState };
+module.exports = { TOTAL_MS, WAIT_MS, countJobs, findJobs, packageStep, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState, withMain };

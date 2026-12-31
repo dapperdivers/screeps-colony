@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, playsAlone, remoteTable, settings, status, table, waitState } = require('../tools/lab.cjs');
+const { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, playsAlone, remoteTable, settings, status, table, waitState, withMain } = require('../tools/lab.cjs');
 const { labNotice } = require('../sim/compare.cjs');
 
 const lab = (average, change, extra = {}) => ({
@@ -146,6 +146,32 @@ test('the last 20,000 ticks of a longer run are a column, also while main does n
   assert.match(table([row([4000, 4500])]), /last 20,000\na .*\s5,500 \(4,250\)\n/);
   assert.match(table([row([4000])]), /\s5,500 \(-\)\n/);
   assert.doesNotMatch(table([{ ...row([]), numbers: [numbers(1, 30, 12, 0, 0), numbers(2, 30, 12, 0, 0)] }]), /last 20,000/);
+});
+
+test('pays back is a column where runs have curves, for a main played beside the variant and for one played alone', () => {
+  const side = (rate, from = 0) => ({ energy: Array.from({ length: 20 }, (_, i) => (i + 1) * 1000 * rate - from), built: new Array(20).fill(0) });
+  const curve = (map, variant, main = side(40)) => ({ map, step: 1000, ...(main && { main }), variant });
+  const row = (name, curves) => ({ name, state: 'done', lab: lab(120000, 20), numbers: [numbers(1, 30, 12, 0, 0), numbers(2, 30, 12, 0, 0)], ...(curves && { curves }) });
+  const cell = (variants, main) => table([row('a', variants.map((v, i) => curve(i + 1, v, main)))]).split('\n')[1];
+  assert.match(cell([side(50, 100000), side(50, 100000)]), / tick 10,000$/);
+  assert.match(cell([side(50), side(40)]), / never behind$/);
+  // One map alone is paid back, the mean of both is not.
+  assert.match(cell([side(50, 100000), side(50, 700000)]), / not within the run \(about tick 40,000\)$/);
+  assert.match(cell([side(39), side(40)]), / not within the run$/);
+  // Ahead for a while, and behind again.
+  const falls = side(50);
+  falls.energy[19] = 0;
+  assert.match(cell([falls, falls]), / not within the run$/);
+  // Played alone: main's curve is that of its own branch, and `-` until that is there.
+  const alone = [1, 2].map((map) => curve(map, side(50, 100000), null));
+  const mains = [1, 2].map((map) => curve(map, side(40), null));
+  assert.match(table([row('a', withMain(alone, mains))]).split('\n')[1], / tick 10,000$/);
+  assert.match(table([row('a', withMain(alone, []))]).split('\n')[1], / -$/);
+  // A run that played both sides keeps its own main.
+  assert.deepEqual(withMain([curve(1, side(50))], [])[0].main, side(40));
+  // Beside a run without a curve, and in a table of such runs only.
+  assert.match(table([row('a', [curve(1, side(50)), curve(2, side(50))]), row('b')]), /^b .* -$/m);
+  assert.doesNotMatch(table([row('b')]), /pays back/i);
 });
 
 test('a duel names the bot in the ticks column, and the maps where main lost its spawn too', () => {

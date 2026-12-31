@@ -203,8 +203,8 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     // The same colony when it has grown, and live as it is now.
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'grown', trim: true },
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: TWO_ROOMS, beyond: true, trim: true },
-    { seed: LEVEL_SEED, ticks: PAIR_TICKS, level: WIDE_LEVEL, wide: true, gcl: GCL },
-    { seed: RICH_SEED, ticks: PAIR_TICKS, level: WIDE_LEVEL, gcl: GCL, rich: true },
+    { seed: LEVEL_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, wide: true, gcl: GCL },
+    { seed: RICH_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, gcl: GCL, rich: true },
     { seed: DEEP_SEED, ticks, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL },
     ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks: FIXED_SEEDS.includes(seed) ? ticks : DATE_TICKS })),
     // What moves, from here on short runs.
