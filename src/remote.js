@@ -33,6 +33,7 @@ const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter 
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
 const RING_BUCKET = 9000; // below it even the crews of the third ring that are there get no successors (nextRing)
 const RING_LEAST = 4; // energy per tick a source there has to leave after its crew is paid
+const CLAIM_TICKS = 5000; // that the third ring waits for a claim that is allowed (Memory.settle.since)
 const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
 const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
@@ -1070,8 +1071,13 @@ function nextCreep(remote, capacity) {
 
 // Whether the third ring is mined: only with several rooms of ours, all of them grown, and not more than the CPU can feed. With
 // one room home still has better things to pay for, a young one has most of its crews yet to order, so the full bucket says
-// nothing, and with three no CPU is left.
-const rings = () => spread() && !crowded() && Object.values(Game.rooms).every((room) => !owned(room.name) || room.controller.level >= GROWN_LEVEL);
+// nothing, and with three no CPU is left. Nor while one more room may be claimed: a crew ordered then would hardly have paid for
+// itself when that room comes. If none has come after CLAIM_TICKS, there is probably none to claim.
+function rings() {
+  const ours = Object.values(Game.rooms).filter((room) => owned(room.name));
+  const claims = Game.gcl?.level > ours.length && !(Game.time >= Memory.settle?.since + CLAIM_TICKS);
+  return ours.length > 1 && !crowded() && !claims && ours.every((room) => room.controller.level >= GROWN_LEVEL);
+}
 
 // What to order for the third ring: spawning.js asks last, so nothing else ever waits for it. The source that leaves most
 // per creep comes first, and each gets its whole crew before the next one starts. Its room is reserved right after the

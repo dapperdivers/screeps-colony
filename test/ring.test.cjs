@@ -129,6 +129,16 @@ test('with one room, with three or with a young one there is no ring, and its re
   assert.equal(listed(false), undefined);
 });
 
+test('while one more room may be claimed the ring waits, for 5,000 ticks at most', () => {
+  world({ known: { C: third() } });
+  Game.gcl.level = 3;
+  assert.equal(next(), null);
+  Memory.settle = { since: 1000 };
+  assert.equal(next(), null);
+  Memory.settle.since = Game.time - 5000;
+  assert.equal(next().role, 'remoteMiner');
+});
+
 test('the best source gets its whole crew, then the room its reserver, then the next source starts', () => {
   world({ known: { C: third() } });
   assert.deepEqual([next().role, next().source], ['remoteMiner', 'near']);
