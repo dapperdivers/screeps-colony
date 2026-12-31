@@ -149,7 +149,7 @@ function more(colony, capacity, mined, plenty) {
   const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
   const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
-    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork, colony.mostWork) };
+    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, Math.min(takes - colony.upgraderWork, colony.upkeep === undefined ? Infinity : Math.max(2, Math.ceil(income - colony.upgraderWork))), colony.mostWork) };
     if (colony.upgraders < colony.places) return order;
     // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
     // (#241). Marked, because it waits for the other rooms (spawning.js).
