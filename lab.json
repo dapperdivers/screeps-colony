@@ -1,1 +1,1 @@
-{ "from": "live", "gcl": 2, "ticks": 8000, "maps": [1, 2, 3] }
+{"from":"live","gcl":2,"ticks":8000,"maps":[1,2,3],"pack":[{"name":"net","commit":"ea03d97ac423731700df1d4b50dbcc4952509ddb"},{"name":"netcut","commit":"4928a8d34d50dd57f56d09772281dd2c198ce8d9"},{"name":"netpile","commit":"7673c1937ca52b640b0a2c9fa2d16eb31778f2ba"}]}
