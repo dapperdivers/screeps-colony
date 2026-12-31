@@ -9,6 +9,11 @@ test('score lines go into one notice, other output does not', () => {
   assert.equal(notice('Scores', text), '::notice title=Scores::base RESULT {"rcl":2}%0Atotal controller energy  1  2  1%0AOK: no regression');
 });
 
+test('the means of the live-like lines are let through', () => {
+  const line = 'live-like gcl 3 at tick 4000: mean 15010; map 1 15005, map 2 15010, map 3 15015';
+  assert.equal(notice('Scores', `map 1\n${line}`), `::notice title=Scores::${line}`);
+});
+
 test('the summary line of the benchmark is let through', () => {
   const line = 'benchmark seconds: 9999 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none';
   assert.equal(notice('Scores', `map 1\n${line}`), `::notice title=Scores::${line}`);
@@ -77,22 +82,31 @@ test('there are at most 10 notices, and the last one says how many lines are mis
   assert.equal(note, `${200 - got.lines.length} more lines are missing: GitHub shows only 10 notices.`);
 });
 
-// The bytes of the RESULT lines of the benchmark of 75ce4e6, whose 20,000-tick lines are longer than those of 10,000, and
-// last the two lines of #309: from three grown homes, and from live with two rooms.
-const BENCH = [882, 824, 975, 844, 851, 1244, 855, 1657, 877, 884, 1085, 1040, 944, 591, 592, 592, 1044, 1389, 133, 885, 869, 951, 888, 1045, 1397, 1715, 1404, 1555, 960, 960];
+// The bytes of the RESULT lines of the benchmark of 8dc4237, with those of `raider came:` before the RESULT of their run.
+// Then what #317 changed: the poor line from level 4 is gone, the first live-like line and the deep one are trimmed and the one with two rooms
+// has the levels of both homes, and four short ones came for maps 2 and 3.
+const raiders = (count) => Array(count).fill('raider');
+const BENCH = [[856], [825], [882], [974], [884], [845], [853], [...raiders(7), 1659], [877], [590], [590], [591], [...raiders(7), 1086], [1389, 134], [1041], [944], [953], [1045], [1044], [887], [1030], [869], [889], [1372], [1481], [928], [1255], [890], [390], [390], [390], [390]];
+const RAIDER = 'raider came: tick 5500, room W1N1, melee 1200/120/24, killed after 132 ticks, room closed 117 ticks, 1 of them after that';
 
 test('the lines of the benchmark fit into ten notices in whatever order the runs end', () => {
   const next = random('309');
-  const lines = BENCH.map((bytes, i) => `RESULT {"n":${i},"x":"`.padEnd(bytes - 2, 'a') + '"}');
-  const summary = `benchmark seconds: 10000 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none; sum: 4.7 times the long run`;
+  const runs = BENCH.map((own, i) => own.map((bytes) => (bytes === 'raider' ? RAIDER : `RESULT {"n":${i},"x":"`.padEnd(bytes - 2, 'a') + '"}')));
+  // These come when all runs have ended.
+  const last = [
+    'live-like gcl 3 at tick 4000: mean 291234; map 1 291234, map 2 291234, map 3 291234',
+    'live-like gcl 2 at tick 4000: mean 291234; map 1 291234, map 2 291234, map 3 291234',
+    'benchmark seconds: 10000 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none; sum: 4.7 times the long run',
+  ];
   for (let k = 0; k < 2000; k++) {
-    for (let i = lines.length - 1; i > 0; i--) {
+    for (let i = runs.length - 1; i > 0; i--) {
       const j = Math.floor(next() * (i + 1));
-      [lines[i], lines[j]] = [lines[j], lines[i]];
+      [runs[i], runs[j]] = [runs[j], runs[i]];
     }
-    const got = read(notice('Scores', [...lines, summary].join('\n')));
+    const lines = [...runs.flat(), ...last];
+    const got = read(notice('Scores', lines.join('\n')));
     assert.ok(got.count <= 10, `${got.count} notices`);
-    assert.deepEqual(got.lines, [...lines, summary]);
+    assert.ok(got.lines.length === lines.length && got.lines.every((line, i) => line === lines[i]), `order ${k}: ${got.lines.at(-1)}`);
   }
 });
 
