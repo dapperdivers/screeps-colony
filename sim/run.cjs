@@ -133,7 +133,7 @@ if (args.includes('--from') || args.includes('--start-src') || beyond) {
     from = opt('--from');
     live.checkBeyond({ from, beyond });
     const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => [a.slice(2), true]));
-    live.checkStart({ ...flags, from, map: seed });
+    live.checkStart({ ...flags, from, map: seed, gcl: Number(opt('--gcl', Infinity)) });
   } catch (err) {
     console.error(err.message);
     process.exit(2);
@@ -176,7 +176,7 @@ if (args.includes('--market') || args.includes('--book') || bare) {
     process.exit(2);
   }
 }
-let gcl = null;
+let gcl = live.gclOf(from);
 if (args.includes('--gcl')) {
   try {
     gcl = levels.parseGcl(opt('--gcl'));

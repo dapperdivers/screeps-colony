@@ -71,6 +71,11 @@ const FIXED_SEEDS = ['1', '2', '3'];
 // maps 1 to 3, which Deploy plays as well.
 const RAID_ONLY_SEEDS = ['8', '9', '10'];
 const DATE_TICKS = 10000; // today's map from level 1: its score can't be compared from day to day anyway (#299)
+const PAIR_TICKS = 10000; // the wide and the rich line, half as long since #309, which paid for the two lines below
+const START_TICKS = 10000; // of the two lines that start from three grown homes and from live as it is now, with two rooms (#309)
+const TWO_ROOMS = 2; // the global level of the second of them
+// What these two have no place for in the notices, as with CONTEST_DROP. What is left takes about 900 bytes.
+const START_DROP = ['containers', 'buildings', 'actionsByRole', 'spawnParts', 'scouted', 'reservedAt', 'roomSources', 'roomsAt', 'renewTicks', 'storage', 'storageStart', 'decayPerTick', 'progress', 'noMiner', 'held', 'levelAt'];
 const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
@@ -99,7 +104,7 @@ function deadline(limit, grace) {
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock, out) {
-  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, book, from, beyond, late } = job;
+  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, book, from, beyond, late, trim } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
   const heading = `map ${seed}${from ? ` ${from}` : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
@@ -131,7 +136,7 @@ function runMap(job, start, clock, out) {
         result = JSON.parse(line.slice('RESULT '.length));
         // The rows per remote room would not fit: the lines fill nearly all of the notices a step may have.
         delete result.remote;
-        if (contest) for (const key of CONTEST_DROP) delete result[key];
+        for (const key of contest ? CONTEST_DROP : trim ? START_DROP : []) delete result[key];
         // sim/run.cjs leaves it out for a start at tick 0.
         if (late !== undefined) result.late = late;
         // Its score stays, but it is no pass.
@@ -195,8 +200,11 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
     // Starts like the live colony (#299). Second, so that it is never the one cut off.
     { seed: LEVEL_SEED, ticks, from: 'live', gcl: LIVE_GCL, beyond: true },
-    { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true, gcl: GCL },
-    { seed: RICH_SEED, ticks, level: WIDE_LEVEL, gcl: GCL, rich: true },
+    // The same colony when it has grown, and live as it is now.
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'grown', trim: true },
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: TWO_ROOMS, beyond: true, trim: true },
+    { seed: LEVEL_SEED, ticks: PAIR_TICKS, level: WIDE_LEVEL, wide: true, gcl: GCL },
+    { seed: RICH_SEED, ticks: PAIR_TICKS, level: WIDE_LEVEL, gcl: GCL, rich: true },
     { seed: DEEP_SEED, ticks, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL },
     ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks: FIXED_SEEDS.includes(seed) ? ticks : DATE_TICKS })),
     // What moves, from here on short runs.

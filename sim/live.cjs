@@ -2,10 +2,13 @@
 // Both sides of a comparison get the same start, whatever their planner wants: the base's code plays a warm-up on it, the
 // buildings that the file doesn't allow are never built, and at tick 0 the code under test takes over with Memory left as
 // it is, like a deploy to the real game. From then on every building costs its energy.
+// --from grown: the same map with the rooms of --beyond, some 20,000 ticks later: main's three homes have grown (#309).
+// sim/grown.json says what they have. `map` in it names the start whose map it uses, so that the rooms are tile for tile
+// the same, and `buildings` of a home what must stand after the warm-up besides the spawn and the extensions.
 const C = require('@screeps/common/lib/constants');
 const { finish, setGcl, standing } = require('./level.cjs');
 
-const FROM = ['live'];
+const FROM = ['live', 'grown'];
 
 /** The data of a start. @param {string} name */
 function readStart(name) {
@@ -13,21 +16,35 @@ function readStart(name) {
   return require(`./${name}.json`);
 }
 
-// What --beyond is for: only the start has these rooms.
+/** The data that sim/map.cjs draws a start's map from, and whether its rooms further out are there. */
+const mapOf = (data, beyond = false) => (data.map ? { data: readStart(data.map), beyond: true } : { data, beyond });
+
+/** The global level a start sets by itself, or null where it leaves that to --gcl. @param {string | null} from */
+const gclOf = (from) => {
+  const { map, homes } = from ? readStart(from) : {};
+  return map ? Object.keys(homes).length : null;
+};
+
+// What --beyond is for: only the start has these rooms. One that always has them must not have two spellings.
 const checkBeyond = ({ beyond, from }) => {
   if (beyond && !from) throw new Error('--beyond needs --from');
+  if (beyond && readStart(from).map) throw new Error(`--beyond cannot be combined with --from ${from}: it always has these rooms`);
 };
 
 // What the start sets by itself, or what was made for another map.
 const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'keepers', 'cores', 'raiders', 'leftovers'];
 
 /** Throws if `opts` ask for something that doesn't go with a start. @param {Record<string, any>} opts */
-function checkStart({ from, map, ...opts }) {
-  readStart(from);
+function checkStart({ from, map, gcl, ...opts }) {
+  const homes = Object.keys(readStart(from).homes).length;
   if (!map) throw new Error('--from needs --map');
   const other = ALONE.find((key) => opts[key]);
   if (other) throw new Error(`--from cannot be combined with ${other}: the start sets its own`);
+  if (gcl < homes) throw new Error(`--from ${from} needs --gcl ${homes} or more: it has ${homes} homes`);
 }
+
+// Every column of the strategy table that says how many extensions a home gets, also one that a later version adds.
+const EXTENSIONS = /extensions$/i;
 
 /**
  * The warm-up's modules: the strategy table of the homes' levels asks for as many extensions as the file says, because the
@@ -36,7 +53,7 @@ function checkStart({ from, map, ...opts }) {
  */
 function startModules(modules, { homes }) {
   if (!modules.strategy) throw new Error('--from needs a src/strategy.js to start from');
-  const rows = Object.values(homes).map(({ level, extensions }) => `Object.assign(module.exports.LEVELS[${level}], { extensions: ${extensions}, poorExtensions: ${extensions} });`);
+  const rows = Object.values(homes).map(({ level, extensions }) => `for (const key of Object.keys(module.exports.LEVELS[${level}])) if (${EXTENSIONS}.test(key)) module.exports.LEVELS[${level}][key] = ${extensions};`);
   return { ...modules, strategy: `${modules.strategy}\n${rows.join('\n')}\n` };
 }
 
@@ -58,7 +75,10 @@ async function holdHomes(server, { homes }) {
   }
 }
 
-/** Makes every home the bot's, with a spawn. The first has both already. `spawns` is by room. Before the server starts. */
+/**
+ * Makes every home the bot's, with a spawn. The first has both already. `spawns` is by room; a home without an entry gets
+ * its spawn in the warm-up, where src/recovery.js puts it. Before the server starts.
+ */
 async function prepareStart(server, bot, data, spawns) {
   const { db } = await server.world.load();
   const rooms = Object.keys(data.homes);
@@ -66,6 +86,7 @@ async function prepareStart(server, bot, data, spawns) {
     if (i === 0) continue;
     await db['rooms.objects'].update(controllerIn(room), { $set: { user: bot.id } });
     await db.rooms.update({ _id: room }, { $set: { active: true } });
+    if (!spawns[room]) continue;
     await server.world.addRoomObject(room, 'spawn', spawns[room].x, spawns[room].y, {
       user: bot.id, name: `Spawn-${room}`, store: { energy: C.SPAWN_ENERGY_START }, storeCapacityResource: { energy: C.SPAWN_ENERGY_CAPACITY },
       hits: C.SPAWN_HITS, hitsMax: C.SPAWN_HITS, spawning: null, notifyWhenAttacked: true,
@@ -76,8 +97,18 @@ async function prepareStart(server, bot, data, spawns) {
   await setHomes(server, data);
 }
 
+const FULL_BUCKET = 10000;
+
+/** Throws unless a home has its creeps and as many of each other building as the file says, or more. */
+function checkHome(room, { others, buildings, creeps }) {
+  const missing = Object.entries(buildings).filter(([type, count]) => !((others[type] || 0) >= count));
+  if (missing.length) throw new Error(`--from: after the warm-up ${room} has ${missing.map(([type, count]) => `${others[type] || 0} ${type}, not ${count}`).join(' and ')}`);
+  if (!creeps) throw new Error(`--from: after the warm-up ${room} has no creeps`);
+}
+
 /**
- * Plays the warm-up, sets what the file says and puts the code under test into the bot. Throws if a building is missing.
+ * Plays the warm-up, sets what the file says and puts the code under test into the bot. Throws if a building is missing, and
+ * where the file lists `buildings` also without creeps in that home or a full bucket.
  * @param {Record<string, string>} modules of the code under test
  */
 async function playStart(server, bot, data, modules) {
@@ -85,6 +116,10 @@ async function playStart(server, bot, data, modules) {
   const homes = Object.keys(data.homes);
   const terrain = {};
   for (const room of homes) [{ terrain: terrain[room] }] = await db['rooms.terrain'].find({ room });
+  // A site the start doesn't allow: of a kind it is without, or an extension more than the file's.
+  const refused = (site, room, objects) =>
+    data.without.includes(site.structureType) ||
+    (site.structureType === 'extension' && (standing(objects).buildings.extension || 0) >= data.homes[room].extensions);
   const drop = (o) => db['rooms.objects'].removeWhere({ _id: o._id });
   for (let i = 0; i < data.warmUp; i++) {
     await server.tick();
@@ -94,8 +129,9 @@ async function playStart(server, bot, data, modules) {
     for (const room of homes) {
       const objects = await server.world.roomObjects(room);
       for (const site of objects.filter((o) => o.type === 'constructionSite')) {
-        const built = data.without.includes(site.structureType) ? null : finish(site, { objects, terrain: terrain[room], gameTime });
-        if (!built && !data.without.includes(site.structureType)) continue; // a creep is in the way: the next tick
+        const no = refused(site, room, objects);
+        const built = no ? null : finish(site, { objects, terrain: terrain[room], gameTime });
+        if (!built && !no) continue; // a creep is in the way: the next tick
         await drop(site);
         if (built) objects.splice(objects.indexOf(site), 1, await db['rooms.objects'].insert(built));
       }
@@ -105,11 +141,16 @@ async function playStart(server, bot, data, modules) {
     const objects = await server.world.roomObjects(room);
     // What was not finished would be a free start for the run.
     for (const o of objects) if (o.type === 'constructionSite' || data.without.includes(o.type)) await drop(o);
-    const { extension = 0, spawn = 0 } = standing(objects).buildings;
-    const { extensions } = data.homes[room];
+    const { extension = 0, spawn = 0, ...others } = standing(objects).buildings;
+    const { extensions, buildings } = data.homes[room];
     if (extension !== extensions || spawn !== 1) throw new Error(`--from: after the warm-up ${room} has ${spawn} spawns and ${extension} extensions, not 1 and ${extensions}`);
+    if (buildings) checkHome(room, { others, buildings, creeps: objects.filter((o) => o.type === 'creep' && o.user === bot.id).length });
     // The real homes have had none for long.
     await db['rooms.objects'].update(controllerIn(room), { $set: { safeMode: 0 } });
+  }
+  if (Object.values(data.homes).some((home) => home.buildings)) {
+    const { cpuAvailable } = await db.users.findOne({ _id: bot.id });
+    if (!(cpuAvailable >= FULL_BUCKET)) throw new Error(`--from: after the warm-up the bucket holds ${cpuAvailable}, not ${FULL_BUCKET}`);
   }
   await setHomes(server, data);
   // The time a reservation has left is kept twice: by the game, and in Memory for when the room is out of sight.
@@ -175,4 +216,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkStart, lastPart, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkHome, checkStart, gclOf, lastPart, mapOf, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
