@@ -289,15 +289,19 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   more upgraders gave -3.7% at 20,000 ticks and -1.8% at 40,000. A second container (5,000) with such places gave -0.6% at
   20,000, and -5.9% over 5,000 ticks from level 5. They save only about 0.3 to 1 energy per tick, and map 3 has no surplus.
 - Storage, filler, links, extensions, bigger bodies and roads together at levels 5 and 6 (#267, not in `src/`; the code is on
-  the branch `exp/base-267`, keep it) don't pay. Deep poor maps, level 4, `gcl` 2, 40,000 ticks, start 0, against `main`'s
-  1,630,142 (last 20,000 ticks 882,583): with all income piped from the hub to the upgraders -10.2%; with the far source's
-  link sending straight to them -8.2%; that without storage -5.6%, without extensions -5.2%, without extensions and roads
-  -4.7% (last 20,000 ticks -8.7%), without roads -7.6%, without links -8.6%. With every building free (level 5, 2,000 ticks,
-  `inspect`, energy at the controller plus what the storage gained) the package is +0.3 per tick on map 1 and -0.9 on map 2.
-  It cost about 61,000 on those maps, so it would have to add 1.3 per tick to pay that back within level 5. Creeps cost as
-  much as before: most hauling is on the remote routes. A link takes 3%, so piping 30 per tick costs 0.9. One filler can't
-  serve a spawn 27 steps from the storage (hub at the controller: spawn busy 15%). An upgrader beside a link with one
-  `CARRY` passes too little on. #278 has the table.
+  the branch `exp/base-267`, keep it) don't pay within the run. Deep poor maps, level 4, `gcl` 2, 40,000 ticks, start 0,
+  against `main`'s 1,630,142: with all income piped from the hub to the upgraders -10.2%; with the far source's link sending
+  straight to them (`all2`) -8.2%; that without storage -5.6%, without extensions -5.2%, without links -8.6%, without bodies
+  -8.2%, without extensions and roads -4.7%, without extensions, roads and storage -1.3%, and also without links -1.2% (the
+  best). These are mostly building cost, paid by **both** homes in the run: each `all2` home lost about 68,000 while building,
+  about its whole gap together, and a finished home then ran at about `main`'s rate (+0.1 per tick; +0.4 without extensions
+  and roads, one start and 8,600 ticks, so rough). So the ranking of the parts is mostly a ranking of their prices, and the
+  -15% in the last 20,000 ticks is mostly the second home still building. Creeps cost as much as before: most hauling is on
+  the remote routes. A link takes 3%, so piping 30 per tick costs 0.9. One filler can't serve a spawn 27 steps from the
+  storage (hub at the controller: spawn busy 15%). An upgrader beside a link with one `CARRY` passes too little on. #278 has
+  the table.
+- With two homes, a 40,000-tick run from level 4 ends while the second one is still paying for its buildings: read each home
+  with `npm run lab -- <issue> rows <name>` before you judge a building.
 - More than the 42 per tick of six upgraders on the rich map (20261228, 20,000 ticks; #148, #153, #159): a second row of up
   to four, fed by `transfer` from the first, ordered from 1,800 waiting, only while income covers its `WORK` and only when
   the second room and the neighbors want nothing; none where the neighbors offer little (`remote.poorNeighbors()`). Means
