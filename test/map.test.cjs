@@ -928,3 +928,13 @@ test('a keeper room changes one exit of the free neighbor, has a lair near each 
     assert.equal([...terrain].filter((tile, i) => tile !== '1' && [0, 49].some((edge) => i % 50 === edge || Math.floor(i / 50) === edge)).length, changed.length, seed);
   }
 });
+
+// Taken from fb51165: setting K, which --from live --keepers leaves as it was.
+test('the maps of --poor --deep --keepers are byte for byte as before', () => {
+  const hashes = {
+    1: 'c68856bccda8cee6f16ac6345314ba367b4c05bc20b86e19525901066524e426',
+    2: '705292e7775e5d3b852d4f32e7a20e8a18c7471ddffc10556d2909ea24dd3fdc',
+    3: 'dfeb3197b13f1755677b01866de8c09cd948955247ec7da7d3955a85e9526474',
+  };
+  for (const [seed, hash] of Object.entries(hashes)) assert.equal(createHash('sha256').update(JSON.stringify(generateMap(seed, { poor: true, deep: true, keepers: true }))).digest('hex'), hash, `map ${seed}`);
+});

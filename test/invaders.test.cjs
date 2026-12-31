@@ -144,3 +144,36 @@ test('an invader script that dies from SIGSEGV before its result fails', async (
   await assert.rejects(invaders(60000, 100, 'W0N1', [], env), { message: /^died from SIGSEGV before the result was written/ });
   assert.equal(times(), 1);
 });
+
+// The keeper room of --from live --keepers, its neighbor reserved. With `closed` the exit to W3N1 is walled up.
+const KEEPER_ROOM = `
+const { startColony, stopColony } = require(process.argv[1]);
+const live = require(process.argv[2]);
+const closed = process.argv[4] === 'closed';
+const out = process.stdout;
+(async () => {
+  const { server, bot } = await startColony({ src: process.argv[3], seed: '1', start: live.readStart('live'), keepers: true });
+  const { db } = server.common.storage;
+  await db['rooms.objects'].update({ room: 'W1N1', type: 'controller' }, { $set: { reservation: { user: bot.id, endTime: 5000 } } });
+  // 100,000 in all, over its three sources.
+  await db['rooms.objects'].update({ room: 'W2N1', type: 'source' }, { $set: { invaderHarvested: 33334 } });
+  if (closed) {
+    const [{ _id, terrain }] = await db['rooms.terrain'].find({ room: 'W2N1' });
+    await db['rooms.terrain'].update({ _id }, { $set: { terrain: [...terrain].map((tile, i) => (i % 50 === 0 ? '1' : tile)).join('') } });
+  }
+  for (let i = 0; i < 100; i++) await server.tick();
+  const found = await db['rooms.objects'].find({ type: 'creep', user: '2' });
+  const result = JSON.stringify(found.filter((c) => c.room === 'W2N1').map((c) => [c.x, c.y]));
+  require('fs').writeFileSync(process.env.SIM_RESULT, result);
+  stopColony(server);
+  out.write(result, () => process.exit(0));
+})().catch((e) => { process.stderr.write(e.stack); process.exit(1); });
+`;
+
+test('invaders come into the keeper room beside the live-like start through its second exit, and without it none do', async () => {
+  const args = ['-e', KEEPER_ROOM, path.join(root, 'sim', 'world.cjs'), path.join(root, 'sim', 'live.cjs'), path.join(root, 'src')];
+  const found = await printed(args);
+  assert.ok(found.length >= 1);
+  assert.ok(found.every(([x]) => x === 0), JSON.stringify(found));
+  assert.deepEqual(await printed([...args, 'closed']), []);
+});

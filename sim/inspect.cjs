@@ -360,7 +360,7 @@ async function main(args) {
     if (raidersFrom && cores) throw new Error('--raiders cannot be combined with --cores');
     if (poor && wide) throw new Error('--poor cannot be combined with --wide');
     if (deep && !wide && !poor) throw new Error('--deep needs --wide or --poor');
-    if (keepers && (!poor || !deep || split)) throw new Error('--keepers needs --poor and --deep, and not --split');
+    live.checkKeepers({ keepers, poor, deep, split, from });
     if (reserved && !poor) throw new Error('--reserved needs --poor');
     if (split && !poor) throw new Error('--split needs --poor');
     if (lapse && !poor) throw new Error('--lapse needs --poor');

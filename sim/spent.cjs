@@ -60,6 +60,12 @@ function createSpending(objects, { running = false, user } = {}) {
   const lost = { links: 0, towers: 0, terminals: 0 };
   // Bodies and renewals by role.
   const roles = {};
+  // Bodies and renewals by creep name, and each name's room as Memory had it first: see note.
+  const byName = new Map();
+  const roomOf = new Map();
+  // `decayed` by room.
+  const decayedIn = new Map();
+  const add = (map, key, amount) => map.set(key, (map.get(key) || 0) + amount);
   // What upgraders put into controllers, a boosted one by its energy, and their WORK parts added up over the ticks.
   const upgraders = { energy: 0, work: 0 };
   const sources = new Set(objects.filter((o) => o.type === 'source').map((o) => o._id));
@@ -115,6 +121,7 @@ function createSpending(objects, { running = false, user } = {}) {
       spent[creep.room] = (spent[creep.room] || 0) + cost;
       roles[roleOf(creep)] = (roles[roleOf(creep)] || 0) + cost;
       totals.bodies += cost;
+      add(byName, creep.name, cost);
     };
     for (const o of current) {
       const old = before.get(o._id);
@@ -139,6 +146,7 @@ function createSpending(objects, { running = false, user } = {}) {
     const placeOf = placer(current);
     const decayed = (pile, amount) => {
       totals.decayed += amount;
+      add(decayedIn, pile.room, amount);
       decayedAt[placeOf(pile)] += amount;
     };
     for (const o of current) {
@@ -159,7 +167,19 @@ function createSpending(objects, { running = false, user } = {}) {
     stored: storedIn([...before.values()]) - start,
   });
 
-  return { tick, used, totals, decayedAt, lost, roles, upgraders, freeAtStart };
+  /** Call with `Memory.creeps` after every tick: it says which room a creep works in. @param {Record<string, any>} [creeps] */
+  function note(creeps) {
+    for (const [name, memory] of Object.entries(creeps || {})) if (memory?.room && !roomOf.has(name)) roomOf.set(name, memory.room);
+  }
+
+  /** The bodies and renewals of the creeps that work in `room`, and what decayed there. @param {string} room */
+  function inRoom(room) {
+    let cost = 0;
+    for (const [name, amount] of byName) if (roomOf.get(name) === room) cost += amount;
+    return { cost, decayed: decayedIn.get(room) || 0 };
+  }
+
+  return { tick, note, inRoom, used, totals, decayedAt, lost, roles, upgraders, freeAtStart };
 }
 
 /** The share of the upgraders' WORK that upgraded, or undefined without any. @param {{ energy: number, work: number }} upgraders */
@@ -176,6 +196,12 @@ function spendingResult(spending, ticks) {
   return { spent: perTick(spending.used(), ticks), decayedAt: perTick(spending.decayedAt, ticks), ...(use !== undefined && { upgraderUse: use }), roleCost: perTick(spending.roles, ticks) };
 }
 
+/**
+ * `keeperPerTick` of a run of `ticks` ticks in which `mined` energy was harvested in the keeper room `room`: that, the cost of
+ * the creeps of the room and what decayed there, energy per tick. The cost is gross, like `roleCost`.
+ */
+const keeperResult = (spending, room, mined, ticks) => perTick({ mined, ...spending.inRoom(room) }, ticks);
+
 /** A function that reads the objects of `rooms`, and the event logs of those that had creeps at the last read. */
 function roomReader(server, rooms) {
   const { db, env } = server.common.storage;
@@ -189,4 +215,4 @@ function roomReader(server, rooms) {
   };
 }
 
-module.exports = { BODY_COST, SPAWN_CAPACITY, SPAWN_START, SPAWN_RENEW_RATIO, CREEP_SPAWN_TIME, CREEP_LIFE_TIME, LINK_LOSS_RATIO, TOWER_ENERGY_COST, NEAR, EVENT, bodyCost, energyOf, isPool, roleOf, storedIn, corpseEnergy, createSpending, upgraderUse, spendingResult, roomReader };
+module.exports = { BODY_COST, SPAWN_CAPACITY, SPAWN_START, SPAWN_RENEW_RATIO, CREEP_SPAWN_TIME, CREEP_LIFE_TIME, LINK_LOSS_RATIO, TOWER_ENERGY_COST, NEAR, EVENT, bodyCost, energyOf, isPool, roleOf, storedIn, corpseEnergy, createSpending, upgraderUse, spendingResult, keeperResult, roomReader };

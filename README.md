@@ -247,6 +247,16 @@ every map is the same, tile for tile.
 keepers behind the free neighbor, on a side that is closed without it: three sources of 4,000, a mineral, four lairs and no
 controller. Only that one exit changes. The engine plays the lairs and keepers, once a creep of ours is in the room.
 `RESULT` then has `keeperEnergy` (mined there), `keepersKilled` and `keeperLosses` (ours that died near one).
+
+With `--from live` (beside `--gcl`, `--beyond` and `--market`; `"keepers": true` beside `"from": "live"`) the empty room `W2N1`,
+behind the neighbor `W1N1`, is that keeper room instead. It stands for E56S46, two rooms west of E58S46. A second exit leads
+to a new empty room, `W3N1`, so invaders can come: the engine sends none through an exit to a room somebody owns or reserves.
+Every other room stays as it is. `--from grown` refuses `--keepers`.
+
+With `--keepers`, unless `--no-spent`, `RESULT` also has `keeperPerTick`, energy per tick of the run: `mined` in the keeper
+room, `cost`, the bodies and renewals of every creep whose `memory.room` it is, and `decayed`, what piles there lost (in the
+lab: `keeper mined/tick`, `keeper cost/tick`, `keeper decay/tick`). `cost` is gross: what corpses and free spawn energy give
+back is not taken off, and creeps alive at the end are paid in full, so a short run looks dearer than it is.
 Every `RESULT` has `minedPerTick`, `carryPerMined` (`CARRY` parts of all living haulers per energy mined in a tick) and
 `reservedShare`, the share of the run in which we reserved each room.
 
