@@ -380,6 +380,15 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
   ]);
 });
 
+test('a line has the energy mined at home and away, but not the rows per remote room, which the notices have no place for', async (t) => {
+  const out = t.mock.fn();
+  const { start } = fakeSim({ line: () => 'RESULT {"seed":"1","minedAway":13,"remote":{"W0N2":[1,9,0,0,0,0,0]},"pass":true}\n' });
+  await main(100, ['1'], start, undefined, undefined, out);
+  const results = resultsOf(out).filter((r) => !r.fromLong);
+  assert.ok(results.length > 1);
+  assert.ok(results.every((r) => r.minedAway === 13 && !('remote' in r)));
+});
+
 test('the contest line has a length of its own, whatever ticks are asked for', async () => {
   const { sims, start } = fakeSim();
   await main(100, ['1'], start, undefined, undefined, quiet);

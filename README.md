@@ -255,7 +255,7 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
 - `minedHome` and `minedAway`: energy per tick our creeps took from sources in our rooms and in all others. `remote`: per remote room
   `[sources, mined, lapsed, closed, unreserved, onWay, none]`: energy mined, ticks without our reservation, and the ticks a source had no miner
   beside it, by the first reason that fits. They are how much `Memory.stats.totals` grew (`src/stats.js`), so live counts the same.
-  `compare` and the lab table have the sums, `npm run lab -- <issue> rows <name>` the rooms.
+  The Benchmark's lines leave `remote` out, as its notices are nearly full. `compare` and the lab table have the sums, `npm run lab -- <issue> rows <name>` the rooms.
 - `spawnBusy`: the share of their time in which the home spawns were making a creep, the mean over them, 0 to 1. `spawnParts`: the body parts it
   made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333, two twice that. Both come from the
   creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
