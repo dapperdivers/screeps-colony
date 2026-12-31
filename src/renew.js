@@ -49,7 +49,7 @@ function mayAsk(creep, spawn) {
     // Renewing doesn't heal destroyed parts.
     creep.hits === creep.hitsMax &&
     !(spawn.spawning && spawn.spawning.remainingTime > SOON) &&
-    Game.cpu.bucket >= FULL_BUCKET &&
+    remote.affords(FULL_BUCKET) &&
     // Only where the spawn is the limit. On the poor maps renewing cost energy.
     remote.shortOfTime(room) &&
     !remote.poorNeighbors(room.name) &&

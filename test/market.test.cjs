@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 require('./fakes.cjs');
 Object.assign(globalThis, {
   CONSTRUCTION_COST: { extractor: 5000, terminal: 100000 },
-  ORDER_BUY: 'buy', ORDER_SELL: 'sell', CPU_UNLOCK: 'cpuUnlock', EVENT_UPGRADE_CONTROLLER: 4, FIND_MINERALS: 'minerals',
+  ORDER_BUY: 'buy', ORDER_SELL: 'sell', CPU_UNLOCK: 'cpuUnlock', PIXEL: 'pixel', EVENT_UPGRADE_CONTROLLER: 4, FIND_MINERALS: 'minerals',
   STRUCTURE_LAB: 'lab', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_EXTRACTOR: 'extractor',
   CREEP_LIFE_TIME: 1500, CONTROLLER_MAX_UPGRADE_PER_TICK: 15, LAB_BOOST_MINERAL: 30, ENERGY_DECAY: 1000,
   ERR_NOT_OWNER: -1, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_RESOURCES: -6, ERR_INVALID_TARGET: -7, ERR_FULL: -8, ERR_INVALID_ARGS: -10, ERR_TIRED: -11,
@@ -675,7 +675,7 @@ test('a home at level 4 gets prices every 1,000 ticks from the two buy lists, on
   play([w.room]);
   assert.equal(pricesOf(), undefined); // one resource in a tick
   play([w.room]);
-  const asked = () => w.asked.filter(([, resource]) => resource !== 'cpuUnlock');
+  const asked = () => w.asked.filter(([, resource]) => !['cpuUnlock', 'pixel'].includes(resource));
   assert.deepEqual(asked(), [['buy', 'energy', HOME], ['buy', 'U', HOME]]);
   const first = Game.time;
   assert.deepEqual(pricesOf(), {
@@ -810,6 +810,16 @@ test('the lowest price of a CPU unlock is read once in 1,000 ticks, also after a
   assert.throws(() => play([w.room], 5), /no market 1/);
   play([w.room], 100);
   assert.deepEqual([thrown, Memory.unlock.price], [1, 700]);
+});
+
+test('the lowest price of a pixel is read once in 1,000 ticks beside that of an unlock, and none is made or sold', () => {
+  const w = world([...GOOD(), order('sell', 'pixel', 90, 1), order('sell', 'pixel', 80, 2), order('sell', 'pixel', 1, 0)], { level: 4, income: null, deposit: 700 });
+  const reads = () => w.asked.filter(([, resource]) => resource === 'pixel').length;
+  play([w.room], 100);
+  assert.deepEqual([Memory.pixel.price, Memory.unlock.price, reads(), w.deals], [80, null, 1, []]);
+  w.orders = [];
+  play([w.room], 1000);
+  assert.deepEqual([Memory.pixel.price, reads()], [null, 2]);
 });
 
 // The sale of our mineral by itself (#283). Energy brings 1 credit, digging a unit costs 0.733 energy.

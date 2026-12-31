@@ -71,16 +71,18 @@ function haul(creep) {
 }
 
 /**
- * A hauler, while the source's haulers can't move what is mined there.
+ * A hauler, while the source's haulers can't move what is mined there. With several rooms one may come a CARRY short
+ * (fit() in spawning.js), and that brings no second one.
  * @param {ReturnType<typeof import('survey').survey>['sources'][number]} s
  * @param {number} budget
  * @param {boolean} split whether the need is split evenly
  * @param {number} capacity
+ * @param {boolean} [spare] whether one missing CARRY stays unserved beside a hauler that is there: with several rooms
  */
-function next(s, budget, split, capacity) {
+function next(s, budget, split, capacity, spare = false) {
   const biggest = Math.min(25, Math.floor(capacity / 100)); // CARRY in the biggest hauler
   const need = economy.carryNeeded(s.distance, s.energyPerTick);
-  if (need <= s.carry) return null;
+  if (need <= s.carry || (spare && s.carry > 0 && need - s.carry <= 1)) return null;
   const size = split ? Math.ceil(need / Math.ceil(need / biggest)) : need - s.carry;
   return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
 }

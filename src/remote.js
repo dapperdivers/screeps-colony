@@ -7,8 +7,8 @@
 // A room that two homes could mine belongs to the one with the shorter route. A young home gets a lead over a grown one that
 // mines rooms behind its neighbors, and so has something else to do.
 // Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
-// The rooms behind the neighbors are reserved last, once every source is staffed. With three rooms at 20 CPU a grown home
-// sends nobody there any more, unless the neighbors of all of them are poor and each still has a free source (roomy()).
+// The rooms behind the neighbors are reserved last, once every source is staffed. Crews go there only while there is CPU for
+// them (affords()).
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
@@ -304,14 +304,9 @@ function unguarded(name, record) {
 /** @param {any} record */
 const fightable = (record) => Game.time <= record.hostile + FIGHT_TICKS && Object.values(record.sources || {}).some((s) => s.distance);
 
-// Whether anything is ordered behind the home's neighbors. A grown home leaves those rooms out where the CPU has no room
-// for them: its haulers walk furthest there.
-/**
- * @param {Room} room the home
- * @param {boolean} ordering whether it orders remote creeps at all
- */
-const orderingFar = (room, ordering) =>
-  ordering && situation.read(room).bucket >= FAR_BUCKET && (room.controller.level < GROWN_LEVEL || roomy(room));
+// Whether anything is ordered behind a home's neighbors: only while there is CPU for it, as those crews walk furthest.
+/** @param {boolean} ordering whether the home orders remote creeps at all */
+const orderingFar = (ordering) => ordering && affords(FAR_BUCKET);
 
 // The fighter that a young home can't pay for comes from a grown one (#264), for a room only the young one mines. The
 // creep belongs to the young home, so it is counted there (`fighters`, suits()) and one grown home sends it, not two.
@@ -349,7 +344,7 @@ function reinforce(room, rooms, young, fights) {
     if (!rooms[young.name]?.controller?.path || !passable(rooms, young.name)) return;
     if (record.via) {
       const from = farStart(young, theirs, Object.values(Game.map.describeExits(young.name) || {}));
-      if (!farOpen(young, from, record) || shut(theirs, record) || !orderingFar(young, open(young) && growing(young))) continue;
+      if (!farOpen(young, from, record) || shut(theirs, record) || !orderingFar(open(young) && growing(young))) continue;
     }
     if (fighter.wanted(record, economy.reachableCapacity(young))) continue;
     const body = fighter.wanted(record, economy.reachableCapacity(room));
@@ -433,10 +428,6 @@ function poorNeighbors(home) {
   const near = Object.values(Game.map.describeExits(home) || {});
   return near.length > 0 && farLevel(roomsOf(home), near) < FAR_LEVEL;
 }
-
-// Whether a neighbor still has a source for the home.
-/** @param {string} home */
-const hasFreeNeighbor = (home) => freeSources(roomsOf(home), Object.values(Game.map.describeExits(home) || {})) > 0;
 
 // Whether the extensions should come first, only while safe mode lasts. At level 2 they do once the neighbors are known
 // to offer FEW_SOURCES or more: that income makes a bigger spawn pay more than containers. With less they lost 3% on the
@@ -868,7 +859,7 @@ function survey(room) {
     open: ordering,
     grown: room.controller.level >= GROWN_LEVEL,
     // Whether to order for the rooms behind the neighbors. Creeps that are there already work on until they die.
-    further: far.size > 0 && orderingFar(room, ordering),
+    further: far.size > 0 && orderingFar(ordering),
     scout,
     fights,
     cores,
@@ -926,7 +917,7 @@ function gain(sources, toController) {
 const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
 // The reserver for a reservation that is about to run out. That costs more than a late miner, so it comes first, if anyone
-// mines there. A room given to a young home is held for it until it can do that itself. With several rooms of ours the
+// mines there, also while CPU is short. A room given to a young home is held for it until it can do that itself. With several rooms of ours the
 // home's upgraders and builders wait for it too (spawning.js).
 /**
  * @param {ReturnType<typeof survey>} remote
@@ -939,7 +930,6 @@ function renewal(remote, capacity) {
   const mined = (s) => s.income > 0 || (spread() && s.miners > 0); // with one room a new miner's hauler goes first
   const due = remote.reservations.find(
     (r) =>
-      (remote.further || !remote.far.has(r.room)) &&
       r.active &&
       r.allowed &&
       r.lapsesIn <= 3 * body.length + r.distance + RESERVE_MARGIN &&
@@ -1021,37 +1011,15 @@ function nextCreep(remote, capacity) {
 // room, leaving a small leftover unserved lost energy on the poor maps.
 const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 
-// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js), and grown
-// homes that aren't roomy() mine only their neighbors.
+// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js).
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
-// Whether what a home knows about its neighbors is complete, also that one of them has just become ours.
-/** @param {string} home */
-function surveyed(home) {
-  const rooms = roomsOf(home);
-  return Object.values(Game.map.describeExits(home) || {}).every((name) => rooms[name]?.seen && (rooms[name].taken || !owned(name)));
-}
-
-// Whether the CPU has room for a grown home's creeps behind its neighbors. In a crowded colony only where the neighbors
-// of every grown home offer little: with more of them the bucket fell to 2,910 (#222), and here it stayed full (#238).
-// And each of them needs a free source next door: where a claim had taken a home's last one, the far rooms cost 2.6%.
-// The bucket is still full when the third room is claimed, so it can't tell. The answer is kept while the colony is
-// crowded: it would change with a neighbor's reservation, and crews ordered for a room that closes again are lost.
-/** @param {Room} room */
-function roomy(room) {
-  const kept = Memory.homes?.[room.name];
-  if (!crowded()) {
-    if (kept) delete kept.roomy;
-    return true;
-  }
-  if (kept?.roomy !== undefined) return kept.roomy;
-  const grown = Object.keys(Game.rooms).filter((name) => owned(name) && Game.rooms[name].controller.level >= GROWN_LEVEL);
-  if (!grown.every(surveyed)) return false;
-  Memory.homes = Memory.homes || {};
-  const home = (Memory.homes[room.name] = Memory.homes[room.name] || {});
-  home.roomy = grown.every((name) => poorNeighbors(name) && hasFreeNeighbor(name));
-  return home.roomy;
-}
+// Whether CPU is there for creeps the colony could do without: those behind the neighbors, for another home, or renewed.
+// A crowded colony goes by one rule for all of them (situation.js), as the bucket is still full when its last room is
+// claimed and can't tell what is coming (#222). With fewer rooms that rule left CPU unused and cost 2% to 5% on the deep
+// wide maps (#292), so each use has a limit.
+/** @param {number} least the bucket it takes with fewer rooms */
+const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= least);
 
 // The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so in a
 // colony of several rooms a small leftover stays unserved beside a hauler that is there.
@@ -1079,7 +1047,7 @@ function haulerFor(capacity, distance, rate, carry, spare) {
 function help(room) {
   const capacity = economy.reachableCapacity(room);
   if (room.controller.level >= GROWN_LEVEL || capacity < HELP_CAPACITY || room.energyAvailable < capacity) return null;
-  if (situation.read(room).bucket < HELP_BUCKET || !open(room) || !growing(room)) return null;
+  if (!affords(HELP_BUCKET) || !open(room) || !growing(room)) return null;
   const spare = spread();
   for (const home of Object.keys(Memory.remote)) {
     if (home === room.name || !owned(home)) continue;
@@ -1530,5 +1498,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, savesActions, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };
