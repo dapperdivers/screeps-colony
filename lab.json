@@ -1,1 +1,1 @@
-{"ticks":3000,"maps":[20261228],"level":4,"gcl":2,"contest":1000,"starts":[0,3,5,7,11]}
+{"ticks":3000,"maps":[20261228],"level":4,"gcl":2,"contest":1000,"starts":[0,3,5,7,11],"alone":true,"main":"lab/main/c633d250-5a6ebbdbf9","pack":[{"name":"rold","commit":"685637daddc65ed0ee4c863c94174d716e3476ae"},{"name":"rfirst","commit":"fb9fa8f34ec6b1e9388e0b4179d59146e3d9eb79"}]}
