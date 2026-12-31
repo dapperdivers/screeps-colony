@@ -206,7 +206,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   loose, every crew died within 190 ticks: the first has to step only while all are beside it and rested, and the others `heal` it before it
   is hit, as 9 `HEAL` in reach undo the 100 damage of a tick.
 - A shared pool of remote haulers (#269, on `rt/269-hauler-pool`, not in `src/`): sent to the most energy per tick of the trip, they all waited at the
-  nearest source (43% of their time idle against 22%, 2,000 ticks). See the pull request for its lab result.
+  nearest source (43% of their time idle against 22%, 2,000 ticks). Sent to where most energy waits, with earlier renewal: +0.2% on the deep poor
+  maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7: 1,634,816 against 1,631,203, error 0.27%), and -2.5% from level 1 (one
+  start; -0.2% without ordering 15% less `CARRY`).
 - Roads on remote routes where the spawn is the limit (#218, not in `src/`; the code is on the branch `exp/roads-218`) don't pay:
   wide maps, level 5, 40,000 ticks, start 0, against `main`'s 1,496,411. All that pay back within 45,000 ticks with spawn time
   counted -1.7% (start 3: +0.3%), only while 1,000 waits at the controller -0.6%, every reserved route -1.3%, two roads
