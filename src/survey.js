@@ -2,6 +2,7 @@
 const economy = require('economy');
 const strategy = require('strategy');
 const upgrader = require('role.upgrader');
+const remote = require('remote');
 
 const HARVEST_PER_WORK = 2;
 const MAX_MINERS = 3; // per source
@@ -10,7 +11,8 @@ const MAX_MINERS = 3; // per source
 const MOST_AHEAD = 500;
 
 // Paths don't change without new walls, so keep them until the next global reset.
-/** @type {Record<string, { spawn: number, farther: number }>} */
+/** @typedef {{ steps: number, swamp: number }} Way steps of a way, and how many of them are swamp */
+/** @type {Record<string, { spawn: Way, spot: Way }>} */
 const distances = {};
 /** @type {Record<string, number>} */
 const ways = {};
@@ -32,29 +34,42 @@ function upgraderWay(room, spawn) {
   return ways[key];
 }
 
-// Ticks before a miner dies at which its replacement must be ordered to arrive in time.
 /**
  * @param {number} distance
  * @param {number} work
+ * @param {Way} [swampWay]
  */
-function replaceAhead(distance, work) {
-  return 3 * (work + 1) + distance * Math.max(1, work);
+function replaceAhead(distance, work, swampWay) {
+  const lead = 3 * (work + 1) + (distance + 4 * (swampWay?.swamp || 0)) * Math.max(1, work);
+  return swampWay?.swamp ? Math.min(CREEP_LIFE_TIME / 2, lead) : lead;
 }
 
-// Steps from a source to the spawn, or to the farther of the spawn and the drop spot once upgraders wait there.
+// The ways from a source to the spawn and to the drop spot, searched once per source and global reset.
 /**
  * @param {Room} room
  * @param {StructureSpawn} spawn
  * @param {Source} source
+ */
+function sourceWays(room, spawn, source) {
+  if (!distances[source.id]) {
+    const terrain = room.getTerrain();
+    const way = (pos) => {
+      const path = source.pos.findPathTo(pos, { ignoreCreeps: true });
+      return { steps: path.length, swamp: path.filter((step) => terrain.get(step.x, step.y) & TERRAIN_MASK_SWAMP).length };
+    };
+    distances[source.id] = { spawn: way(spawn.pos), spot: way(economy.dropSpot(room)) };
+  }
+  return distances[source.id];
+}
+
+// Steps from a source to the spawn, or to the farther of the spawn and the drop spot once upgraders wait there.
+/**
+ * @param {{ spawn: Way, spot: Way }} ways
  * @param {boolean} upgrading
  */
-function sourceDistance(room, spawn, source, upgrading) {
-  const known = distances[source.id];
-  if (known) return upgrading ? known.farther : known.spawn;
-  const steps = (pos) => source.pos.findPathTo(pos, { ignoreCreeps: true }).length;
-  const toSpawn = Math.max(1, steps(spawn.pos));
-  distances[source.id] = { spawn: toSpawn, farther: Math.max(toSpawn, steps(economy.dropSpot(room))) };
-  return sourceDistance(room, spawn, source, upgrading);
+function sourceDistance(ways, upgrading) {
+  const toSpawn = Math.max(1, ways.spawn.steps);
+  return upgrading ? Math.max(toSpawn, ways.spot.steps) : toSpawn;
 }
 
 // Energy per tick that keeps a home's living creeps replaced: each body's cost over its lifetime.
@@ -87,10 +102,14 @@ function survey(room, spawn) {
   const due = (c) => c.ticksToLive <= Math.min(MOST_AHEAD, 3 * c.body.length + way * Math.ceil(parts(c, WORK) / parts(c, MOVE)));
   const staying = upgraders.filter((c) => !due(c));
   const { minerWork, upgraderWork: mostWork } = strategy.of(room);
+  // With one room everything stays as it was (#333).
+  const spread = remote.spread();
   const sources = room.find(FIND_SOURCES).map((source) => {
-    const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
+    const ways = sourceWays(room, spawn, source);
+    const distance = sourceDistance(ways, upgraders.length > 0);
+    const swampWay = spread ? ways.spawn : undefined;
     const mine = miners.filter((c) => c.memory.source === source.id);
-    const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK))));
+    const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK), swampWay)));
     const container = economy.sourceContainer(source);
     return {
       id: source.id,
