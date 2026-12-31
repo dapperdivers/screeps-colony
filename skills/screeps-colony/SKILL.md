@@ -433,6 +433,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the
     last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
+- Which start answers which question (#309): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
+  tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
+  "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.
+  Renew `sim/grown.json` when `main` builds other extensions or holds other rooms: levels, progress and `reservedShare` at tick 20,000 of
+  that `"gcl": 3` run, then check `main` from it against that run's last 10,000 ticks (within 3%).
 - Claiming far from home (#295): from the live-like start W1S0 (two sources, four rooms away) is owned 170 to 210 ticks into the run, and the
   slowest settler walks 326 to 390 ticks there, so no limit from 400 up changes anything, and 250 rules the room out. The explorer
   has seen every room by then: the longest wait for it on any start was 446 ticks. Waiting, or going further, although a room with two
