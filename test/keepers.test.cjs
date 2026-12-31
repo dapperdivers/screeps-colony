@@ -56,7 +56,6 @@ let made = 0;
 let record;
 let creeps;
 let found;
-let near = {}; // what is beside the source
 // `spawnsIn`: the ticks until the next keeper comes, or null while one is there.
 function world({ capacity = 1600, level = 5, spawnsIn = null, over = {} } = {}) {
   time += 10000;
@@ -77,7 +76,6 @@ function world({ capacity = 1600, level = 5, spawnsIn = null, over = {} } = {}) 
   };
   globalThis.Memory = { remote: { HOME: { VIA: { seen: time, scouts: 0, sources: {} }, KEEP: record } } };
   const source = { id: 's', pos: new Pos(25, 25, 'KEEP') };
-  source.pos.findInRange = (what) => near[what] || [];
   globalThis.Game = {
     time, creeps, spawns: {}, cpu: { bucket: 10000, limit: 20 },
     rooms: { HOME: home, KEEP: { name: 'KEEP', find: (what) => found[what] || [] } },
@@ -96,10 +94,10 @@ function add(role, x, y, room = 'KEEP', over = {}) {
   const body = Object.entries(PARTS[role]).flatMap(([type, n]) => new Array(n).fill({ type, hits: 100 }));
   const call = (what) => (...args) => (did.push([what, ...args]), 0);
   return (creeps[name] = {
-    name, did, body, hits: 1200, hitsMax: 1200, fatigue: 0, ticksToLive: 1400, pos: new Pos(x, y, room), room: { name: room, createConstructionSite: () => 0 },
+    name, did, body, hits: 1200, hitsMax: 1200, fatigue: 0, ticksToLive: 1400, pos: new Pos(x, y, room), room: { name: room },
     store: { energy: 0, getUsedCapacity() { return this.energy; }, getFreeCapacity() { return 800 - this.energy; } },
     getActiveBodyparts: (type) => PARTS[role][type] || 0,
-    ...Object.fromEntries(['move', 'moveTo', 'heal', 'rangedAttack', 'harvest', 'pickup', 'suicide', 'build', 'repair', 'withdraw'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['move', 'moveTo', 'heal', 'rangedAttack', 'harvest', 'pickup', 'suicide'].map((n) => [n, call(n)])),
     ...over, memory: { role, home: 'HOME', room: 'KEEP', ...(role === 'keeper' ? { crew: 7 } : { source: 's' }), ...over.memory },
   });
 }
@@ -322,34 +320,6 @@ test('a miner and a hauler are off the ground of a lair when its keeper comes', 
       const [[dx, dy]] = moved(creep);
       assert.ok(to[0] ? dx === 1 && dy === 0 : dy !== 0, `${role} ${spawnsIn}`);
     }
-  }
-});
-
-test('the miner builds a container under itself, stands on it and mends it, and haulers empty it', () => {
-  const built = [];
-  const play = (role, x, energy, beside) => {
-    world({ spawnsIn: 200 });
-    near = beside;
-    Game.rooms.KEEP.createConstructionSite = (...args) => built.push(args);
-    const creep = add(role, x, 25, 'KEEP', { room: Game.rooms.KEEP });
-    creep.store.energy = energy;
-    step([creep]);
-    return creep.did.map(([what]) => what);
-  };
-  const site = { structureType: 'container', pos: new Pos(24, 25, 'KEEP') };
-  const box = (hits, energy = 0) => ({ structures: [{ ...site, hits, hitsMax: 250000, store: { energy } }] });
-  try {
-    assert.deepEqual(play('remoteMiner', 24, 100, {}), ['harvest']);
-    assert.deepEqual(built, [[24, 25, 'container']]);
-    assert.deepEqual(play('remoteMiner', 24, 49, { sites: [site] }), ['harvest']);
-    assert.deepEqual(play('remoteMiner', 24, 50, { sites: [site] }), ['build']);
-    assert.deepEqual(play('remoteMiner', 24, 100, box(150000)), ['harvest']);
-    assert.deepEqual(play('remoteMiner', 24, 100, box(149999)), ['repair']);
-    assert.deepEqual(play('remoteMiner', 23, 100, box(250000)), ['harvest', 'moveTo']);
-    assert.deepEqual(play('remoteHauler', 23, 0, box(250000, 500)), ['withdraw']);
-    assert.deepEqual(play('remoteHauler', 23, 0, box(250000, 800)), ['withdraw', 'move']);
-  } finally {
-    near = {};
   }
 });
 

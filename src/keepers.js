@@ -24,7 +24,7 @@ const LEAST = 300; // energy in spawn and extensions below which these haulers h
 const GATHER = 7; // tiles before the entrance
 
 /** @returns {BodyPartConstant[]} */
-const minerBody = () => [...economy.repeat(MOVE, MINER_WORK - 1), ...economy.repeat(WORK, MINER_WORK), CARRY, CARRY, MOVE];
+const minerBody = () => [...economy.repeat(MOVE, MINER_WORK - 1), ...economy.repeat(WORK, MINER_WORK), MOVE];
 
 const at = ({ x, y }) => `${x},${y}`;
 const nearest = (record) =>
@@ -374,33 +374,13 @@ function work(creep, record, { id, plan, route, guards, edge }) {
 function mineAt(creep, id, route) {
   const source = Game.getObjectById(/** @type {Id<Source>} */ (id));
   if (!source) return;
-  const box = boxAt(source);
-  if (box && !creep.pos.isEqualTo(box.pos) && creep.pos.inRangeTo(source.pos, 2)) {
+  if (creep.pos.isNearTo(source)) {
     creep.harvest(source);
-    creep.moveTo(box, { range: 0, reusePath: 3, maxRooms: 1 });
-  } else if (creep.pos.isNearTo(source)) {
-    if (!keepUp(creep, source, box)) creep.harvest(source);
     // Its relief is here.
     const next = (c) => c.memory.role === 'remoteMiner' && c.memory.source === id && c.ticksToLive > creep.ticksToLive;
     if (creep.ticksToLive < LAST && source.pos.findInRange(FIND_MY_CREEPS, 2, { filter: next }).length > 0) totals.suicide(creep);
   } else if (creep.pos.inRangeTo(source.pos, 3) && remote.taken(route)) creep.moveTo(source, { range: 1, reusePath: 3, maxRooms: 1 });
   else remote.follow(creep, route, 1);
-}
-
-// The container beside a source. Without a controller in the room, economy.js can't tell it.
-/** @param {Source} source */
-const boxAt = (source) =>
-  /** @type {StructureContainer | undefined} */ (source.pos.findInRange(FIND_STRUCTURES, 1).find((s) => s.structureType === STRUCTURE_CONTAINER));
-
-// Builds the container the miner stands on, and keeps it up: what lies on the ground beside a source loses 3 energy per
-// tick, a container 0.5. True when that was its work for this tick.
-/** @param {Creep} creep @param {Source} source @param {StructureContainer | undefined} box */
-function keepUp(creep, source, box) {
-  const held = creep.store[RESOURCE_ENERGY];
-  if (box) return held >= MINER_WORK && box.hits < 0.6 * box.hitsMax && creep.repair(box) === OK;
-  const site = source.pos.findInRange(FIND_MY_CONSTRUCTION_SITES, 1)[0];
-  if (!site) creep.room.createConstructionSite(creep.pos.x, creep.pos.y, STRUCTURE_CONTAINER);
-  return Boolean(site) && held >= CARRY_CAPACITY && creep.build(site) === OK;
 }
 
 /** @param {Creep} creep @param {any} plan @param {Mine['route']} route */
@@ -413,13 +393,6 @@ function fetch(creep, plan, route) {
     creep.pickup(pile);
     if (pile.amount >= store.getFreeCapacity()) memory.working = true;
   }
-  const source = Game.getObjectById(/** @type {Id<Source>} */ (memory.source));
-  const box = source ? boxAt(source) : undefined;
-  const held = box ? box.store[RESOURCE_ENERGY] : 0;
-  if (!pile && box && held > 0 && creep.pos.isNearTo(box.pos)) {
-    creep.withdraw(box, RESOURCE_ENERGY);
-    if (held >= store.getFreeCapacity()) memory.working = true;
-  }
   if (memory.working) return remote.follow(creep, route, -1);
   if (pile) return;
   const target = new RoomPosition(plan.x, plan.y, memory.room);
@@ -428,7 +401,6 @@ function fetch(creep, plan, route) {
     .findInRange(FIND_DROPPED_RESOURCES, 1, { filter: (r) => r.resourceType === RESOURCE_ENERGY })
     .sort((a, b) => b.amount - a.amount);
   if (far) creep.moveTo(far, { range: 1, reusePath: 3, maxRooms: 1 });
-  else if (box && !creep.pos.isNearTo(box.pos)) creep.moveTo(box, { range: 1, reusePath: 3, maxRooms: 1 });
 }
 
 // Off the way of the others while it waits.
