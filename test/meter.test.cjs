@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
+const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
@@ -351,4 +351,29 @@ test('with two spawns, spawnBusy is the share of their time', () => {
   spawn.read({}, [creep('d', false)], 2);
   spawn.read({}, [], 0); // both lost
   assert.equal(spawn.result(1000).spawnBusy, 0.38);
+});
+
+test('mined energy is what the sources lose, not what a lapsed reservation takes from them', () => {
+  const mined = watchMined();
+  const source = (_id, room, energy, energyCapacity) => ({ _id, room, energy, energyCapacity });
+  mined.read([source('a', 'W0N1', 3000, 3000), source('b', 'W0N2', 3000, 3000)]);
+  mined.read([source('a', 'W0N1', 2990, 3000), source('b', 'W0N2', 1500, 1500)]);
+  mined.read([source('a', 'W0N1', 3000, 3000), source('b', 'W0N2', 1494, 1500)]);
+  assert.deepEqual([mined.mined, mined.total()], [{ W0N1: 10, W0N2: 6 }, 16]);
+});
+
+test('the CARRY parts count of every role that hauls', () => {
+  const creep = (name, ...types) => ({ name, body: types.map((type) => ({ type })) });
+  const creeps = [creep('a', 'carry', 'carry', 'move'), creep('b', 'carry', 'work'), creep('c', 'carry')];
+  assert.equal(carryOf(creeps, { creeps: { a: { role: 'remoteHauler' }, b: { role: 'builder' }, c: { role: 'hauler' } } }), 3);
+});
+
+test('a keeper that is gone was killed, one its lair replaced was not, and ours are lost only beside one', () => {
+  const watch = watchKeepers('me');
+  const keeper = (_id, name, ageTime = 1500) => ({ _id, name, user: '3', x: 10, y: 10, ageTime });
+  const mine = (_id, x, ageTime = 1500) => ({ _id, name: _id, user: 'me', x, y: 10, ageTime });
+  watch.read([keeper('1', 'KeeperA'), keeper('2', 'KeeperB'), keeper('4', 'KeeperC', 101), mine('a', 12), mine('b', 30), mine('c', 12, 101)], [mine('a'), mine('b'), mine('c')], 100);
+  watch.read([keeper('3', 'KeeperA')], [], 101);
+  // KeeperC died of old age.
+  assert.deepEqual(watch.seen, { keepersKilled: 1, keeperLosses: 1 });
 });

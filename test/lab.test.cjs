@@ -136,6 +136,17 @@ test('storage and decay are means with main in brackets, and older notices witho
   assert.match(table([{ ...row, numbers: [with101(1, 3000, 4), numbers(2, 30, 12, 0, 0)] }]).split('\n')[1], /0 \(3,000\)\s+-\s+-\s+-\s+-\s+-\s+-\s+-(\s+-){3}$/);
 });
 
+test('the last 20,000 ticks of a longer run are a column, also while main does not tell its own', () => {
+  const late = (map, variant, main) => {
+    const m = numbers(map, 30, 12, 0, 0);
+    return { ...m, main: { ...m.main, ...(main && { lastEnergy: main }) }, variant: { ...m.variant, lastEnergy: variant } };
+  };
+  const row = (mains) => ({ name: 'a', state: 'done', lab: lab(120000, 20), numbers: [late(1, 5000, mains[0]), late(2, 6000, mains[1])] });
+  assert.match(table([row([4000, 4500])]), /last 20,000\na .*\s5,500 \(4,250\)\n/);
+  assert.match(table([row([4000])]), /\s5,500 \(-\)\n/);
+  assert.doesNotMatch(table([{ ...row([]), numbers: [numbers(1, 30, 12, 0, 0), numbers(2, 30, 12, 0, 0)] }]), /last 20,000/);
+});
+
 test('a duel names the bot in the ticks column, and the maps where main lost its spawn too', () => {
   const duel = (map, pass) => ({ map, scenario: 'duel', bot: 'hivemind', main: { pass, closedTicks: 5, remoteRaids: 1 }, variant: { closedTicks: 2, remoteRaids: 1 } });
   const out = table([{ name: 'a', lab: lab(200, 1), numbers: [duel(1, false), duel(2, true)] }]);

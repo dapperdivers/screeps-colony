@@ -765,3 +765,26 @@ test('a deep map adds rooms to mine behind the far one, and nothing moves withou
     for (const name of Object.keys(further.rooms).filter((n) => !wide.rooms[n])) assert.ok(sources(further.rooms[name]) >= 1);
   }
 });
+
+test('a keeper room changes one exit of the free neighbor, has a lair near each source, and is not there without the flag', () => {
+  const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  for (const seed of ['1', '2', '3', '4', '5', '6', '7', '8', '20261228']) {
+    const deep = generateMap(seed, { poor: true, deep: true });
+    const map = generateMap(seed, { poor: true, deep: true, keepers: true });
+    assert.deepEqual(Object.keys(map.rooms).filter((name) => !deep.rooms[name]), [map.keepers], seed);
+    const [near, ...others] = Object.keys(deep.rooms).filter((name) => JSON.stringify(deep.rooms[name]) !== JSON.stringify(map.rooms[name]));
+    assert.deepEqual(others, [], seed);
+    assert.deepEqual(map.rooms[near].objects, deep.rooms[near].objects, seed);
+    const changed = [...map.rooms[near].terrain].flatMap((tile, i) => (tile === deep.rooms[near].terrain[i] ? [] : [i]));
+    // All in one row or column at the edge, open now.
+    assert.ok(changed.length >= 4 && [(i) => i % 50, (i) => Math.floor(i / 50)].some((line) => new Set(changed.map(line)).size === 1), seed);
+    assert.ok(changed.every((i) => map.rooms[near].terrain[i] === '0' && [0, 49].some((edge) => i % 50 === edge || Math.floor(i / 50) === edge)), seed);
+
+    const { objects, terrain } = map.rooms[map.keepers];
+    assert.deepEqual(objects.map((o) => o.type).sort(), [...new Array(4).fill('keeperLair'), 'mineral', ...new Array(3).fill('source')], seed);
+    const lairs = objects.filter((o) => o.type === 'keeperLair');
+    for (const own of objects.filter((o) => o.type !== 'keeperLair')) assert.equal(lairs.filter((l) => range(l, own) <= 5).length, 1, seed);
+    assert.ok(lairs.every((l) => terrain[l.y * 50 + l.x] === '1'), seed);
+    assert.equal([...terrain].filter((tile, i) => tile !== '1' && [0, 49].some((edge) => i % 50 === edge || Math.floor(i / 50) === edge)).length, changed.length, seed);
+  }
+});
