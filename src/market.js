@@ -8,10 +8,11 @@
 // getAllOrders copies every order, so a check reads one resource per tick, one read in a tick for the whole colony, and
 // keeps only the orders a lot can use. The last read decides.
 //
-// sale: what our mineral is worth by itself, without a boost (#283): { orders, rate, gain, mine, saved }.
-// orders: who buys it. rate: credits one energy brings after its transfer. gain: energy per tick the sale is worth. mine:
-// whether digging for it pays. saved: credits of our mineral set aside for the reserve. usual: the last day's mean price of
-// our mineral. sold: units of our mineral sold so far.
+// sale: what our mineral is worth by itself, without a boost (#283): { orders, rate, gain, mine, yes, build, saved }.
+// orders: who buys it. rate: credits one energy brings after its transfer. gain: energy per tick that boost and sale are worth. mine:
+// whether digging for it pays. yes, build: as above, for extractor and terminal only. saved: credits of our mineral set
+// aside for the reserve. usual: the last day's mean price of our mineral.
+// sold: units of our mineral sold so far.
 //
 // prices: what the last read saw, for Memory.stats (the keys are listed in stats.js). A check writes them for its room;
 // look() reads them for a home without a check (look: tick of its next one), and adds the usual prices of the last day
@@ -38,11 +39,13 @@ const MINER_COST = 1100; // energy for the two
 // The sale of our mineral. The owner may change these; `on: false` turns it off, and the colony plays as without it.
 const SALE = {
   on: true,
-  payback: 45000, // ticks over which a sale's worth is counted
+  payback: 45000, // ticks within which boost and sale must have paid for what is missing of extractor and terminal
   reserve: 2000, // credits the account keeps, as the energy that would bring them. Only sales of our mineral fill it
   most: 2000, // units in one deal
   lowest: 0.7, // of the last day's mean price: nothing is sold below that
+  homes: 1, // of ours that may have a terminal while one more is built for a sale
 };
+const SALE_LEVEL = 6; // the first with a terminal
 const SALE_UNITS = 10000; // the best orders kept, up to this many units
 const SALE_ORDERS = 25; // and this many: Memory is parsed every tick
 const ENERGY_CAP = 10000; // energy the terminal holds at most
@@ -296,6 +299,13 @@ function saleOf(current, found) {
   return { orders, rate, gain: round(((units / SALE.payback) * sum(paying, (o) => o.amount * worth(o))) / bought), mine: true };
 }
 
+// The sale with the gain of the better of two: the mineral all sold for itself, or the boost with what its lot leaves.
+function worthOf(current, found) {
+  const alone = saleOf(current, null);
+  if (!found || !alone.gain) return alone;
+  return { ...alone, gain: Math.max(alone.gain, round(found.gained + saleOf(current, found).gain)) };
+}
+
 // Starts a check of this room's market, always for this room: other orders may be out of its terminal's reach.
 function begin(room, known) {
   const { deposit, mineralType, left } = depositOf(room);
@@ -323,7 +333,7 @@ function step(room, known) {
   else {
     const found = choose(current);
     settle(room, known, found);
-    if (SALE.on) settleSale(known, saleOf(current, null));
+    if (SALE.on) settleSale(room, known, worthOf(current, found));
     publish(current, known, lotPrices(current.offers));
   }
 }
@@ -422,9 +432,37 @@ function settle(room, known, found) {
   known.buy = best ? best.buy : [];
 }
 
-// The reserve outlives a check.
-function settleSale(known, sale) {
-  known.sale = { ...sale, saved: (known.sale || {}).saved || 0 };
+// Whether extractor and terminal pay: the boost's gain and the sale's together, against what is missing of the two. The
+// lab isn't in it: it follows only when the boost alone pays (settle).
+/** @param {Room} room */
+function settleSale(room, known, sale) {
+  const before = known.sale || {};
+  const missingCost = (terminalOf(room) ? 0 : CONSTRUCTION_COST[STRUCTURE_TERMINAL]) + (extractorStands(room) ? 0 : CONSTRUCTION_COST[STRUCTURE_EXTRACTOR]);
+  const pays = sale.gain > 0 && sale.gain >= missingCost / SALE.payback;
+  const yes = pays ? (before.yes || 0) + 1 : 0;
+  // What is begun is finished, as for a boost.
+  const build = pays ? Boolean(before.build) || (yes >= CHECKS && mayBuild(room)) : Boolean(before.build) && (industrySite(room) || !missingCost);
+  known.sale = { ...sale, yes, build, saved: before.saved || 0 };
+}
+
+/** @param {Room} room */
+const extractorStands = (room) => room.find(FIND_MY_STRUCTURES).some((s) => s.structureType === STRUCTURE_EXTRACTOR);
+
+/** @param {string} except */
+const otherHomes = (except) => Object.values(Game.rooms || {}).filter((r) => r.name !== except && r.controller && r.controller.my);
+
+// Whether something may be built here for a sale: not while enough other homes of ours have a terminal, or build one. Of two
+// that decided at once, the first by name goes on.
+/** @param {Room} room */
+function mayBuild(room) {
+  if (terminalOf(room)) return true;
+  const isTerminal = (s) => s.structureType === STRUCTURE_TERMINAL;
+  const building = (name) => Boolean(((record(name) || {}).sale || {}).build);
+  const others = otherHomes(room.name).filter((r) => {
+    if (terminalOf(r) || r.find(FIND_MY_CONSTRUCTION_SITES).some(isTerminal)) return true;
+    return r.controller.level >= SALE_LEVEL && building(r.name) && (r.name < room.name || !building(room.name));
+  });
+  return others.length < SALE.homes;
 }
 
 /** @param {Room} room */
@@ -649,6 +687,13 @@ const builds = (room) => Boolean(record(room) && record(room).build);
 /** @param {string} room */
 const mines = (room) => builds(room) && Boolean(record(room).mine);
 
+// Whether extractor and terminal are to be built, or stand, for the sale of our mineral.
+/** @param {Room} room */
+function sells(room) {
+  const { sale } = record(room.name) || {};
+  return SALE.on && Boolean(sale && sale.build) && mayBuild(room);
+}
+
 // Whether our mineral is worth digging now, for a boost or for its own price.
 /** @param {string} room */
 function digs(room) {
@@ -664,4 +709,4 @@ function connected(room) {
   return [...sell, ...buy].every((o) => Game.map.hasTerminalConnection(room, o.room));
 }
 
-module.exports = { SALE, CHECK_TICKS, ENERGY_CAP, LOT, run, look, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, digs, connected };
+module.exports = { SALE, CHECK_TICKS, ENERGY_CAP, LOT, run, look, reading, missed, record, terminalOf, energyWanted, mayBring, brought, builds, mines, sells, digs, connected };

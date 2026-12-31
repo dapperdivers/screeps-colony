@@ -179,7 +179,9 @@ function limit(type, room) {
   const { level } = room.controller;
   if (type === STRUCTURE_SPAWN) return remote.shortOfTime(room) ? Math.min(MOST_SPAWNS, CONTROLLER_STRUCTURES[type][level]) : 1;
   // The extractor only when our mineral is to be sold: without that it is 5,000 energy for nothing.
-  if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
+  if (type === STRUCTURE_EXTRACTOR) return level >= 6 && (market.mines(room.name) || market.sells(room)) ? 1 : 0;
+  // Our mineral can be sold without a lab (#283).
+  if (type === STRUCTURE_TERMINAL) return level >= 6 && (market.builds(room.name) || market.sells(room)) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
   const { extensions, poorExtensions } = strategy.of(room);

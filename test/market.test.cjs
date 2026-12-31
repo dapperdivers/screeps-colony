@@ -795,11 +795,40 @@ const buyer = (price, amount = 1e6, room = 'W2N1') => order('buy', 'U', price, a
 const ENERGY = () => order('buy', 'energy', 1);
 const mined = (options) => ({ deposit: 50000, income: 25, ...options });
 
+test('a good price for our mineral builds extractor and terminal after three checks, without a boost; a poor one nothing', () => {
+  const w = world([ENERGY(), buyer(5)], mined());
+  assert.deepEqual([w.check().sale.build, w.check().sale.build, w.check().sale.build], [false, false, true]);
+  assert.deepEqual([w.known().compound, w.known().build, market.builds(HOME), market.sells(w.room), market.digs(HOME)], [null, false, false, true, true]);
+  const poor = world([ENERGY(), buyer(2)], mined());
+  assert.deepEqual([poor.check(3).sale.build, market.sells(poor.room)], [false, false]);
+  const none = world([ENERGY()], mined());
+  assert.deepEqual([none.check(3).sale.build, market.digs(HOME)], [false, false]);
+});
+
 test('a small deposit, or few units wanted, are worth less than the price says', () => {
   const gain = (options, amount) => world([ENERGY(), buyer(5, amount)], mined(options)).check().sale.gain;
   assert.ok(gain() > 2 * gain({ deposit: 10000 }));
   assert.ok(gain() > 2 * gain({}, 300));
   assert.equal(gain({ deposit: 0 }), 0);
+});
+
+test('boost and sale are added, and no unit counts for both', () => {
+  // 15,000 units at 3 are worth 0.76 per tick, and what the boost gains is under 4.4: together they pay.
+  const gh = (price, minerals = [buyer(3)], options = {}) => {
+    const w = world([ENERGY(), ...minerals, order('sell', 'GH', price)], mined({ deposit: 15000, income: 37.5, ...options }));
+    w.check(3);
+    return w.known();
+  };
+  const alone = world([ENERGY(), buyer(3)], mined({ deposit: 15000 })).check();
+  assert.deepEqual([alone.sale.gain, alone.sale.yes], [0.756, 0]);
+  const both = gh(12.5);
+  assert.deepEqual([both.sale.build, both.build], [true, false]); // the lab needs a boost that pays alone
+  // The lot sells all that a digger brings in its life for the compound, so nothing of it is added a second time: the
+  // boost costs 12.5 * 1,300 - 1,500 * 3 + 1,100 energy in 1,500 ticks.
+  assert.equal(both.sale.gain, Math.round(((37.5 - 12850 / 1500) * (10 / 7) - 37.5) * 1000) / 1000);
+  // A boost that gains next to nothing doesn't hide a sale that pays by itself.
+  const poor = gh(15, [buyer(4)], { deposit: 50000 });
+  assert.deepEqual([poor.sale.gain, poor.sale.build], [3.267, true]);
 });
 
 const stock = (U, energy = 1000) => ({ U, energy });
@@ -848,10 +877,19 @@ test('the terminal gets the fee of one deal over what lies there, and the pause 
   assert.equal(w.known().rest, undefined);
 });
 
+test('a buyer out of reach is left out and does not stop the terminal', () => {
+  const w = world([ENERGY(), buyer(9, 1e6, 'W9N9'), buyer(5)], mined());
+  Game.map.hasTerminalConnection = (from, to) => to !== 'W9N9';
+  w.check(3);
+  assert.deepEqual(w.known().sale.orders.map((o) => o.room), ['W2N1']);
+  assert.deepEqual([w.known().sale.build, market.connected(HOME)], [true, true]);
+});
+
 test('a record from before the sale works on', () => {
   const w = world([ENERGY(), buyer(3)], mined({ terminal: stock(500), lab: null }));
   Object.assign(w.known(), { compound: null, build: false, mine: false, yes: 0, sell: [], buy: [], energy: 0, need: 0 });
   assert.equal(market.energyWanted(w.room, w.terminal), 0);
+  assert.equal(market.sells(w.room), false);
   w.check();
   assert.equal(w.deals.length, 1);
 });
@@ -865,7 +903,7 @@ test('with the switch off nothing is built, dug or sold for a sale, and the boos
     return w;
   };
   const off = play(false, [ENERGY(), buyer(5)], { terminal: stock(5000), lab: null });
-  assert.deepEqual([off.deals, off.known().sale, market.digs(HOME)], [[], undefined, false]);
+  assert.deepEqual([off.deals, off.known().sale, market.digs(HOME), market.sells(off.room)], [[], undefined, false, false]);
   // Also one that was on until now: its orders and its reserve are left alone.
   const w = play(true, [ENERGY(), buyer(5)], { terminal: { energy: 0 }, lab: null });
   SALE.on = false;
@@ -873,7 +911,7 @@ test('with the switch off nothing is built, dug or sold for a sale, and the boos
   w.terminal.store.energy = 1000;
   Game.time++;
   market.run(w.room);
-  assert.deepEqual([w.deals.length, market.energyWanted(w.room, w.terminal), market.digs(HOME)], [0, 0, false]);
+  assert.deepEqual([w.deals.length, market.energyWanted(w.room, w.terminal), market.digs(HOME), market.sells(w.room)], [0, 0, false, false]);
   const boost = () => [order('sell', 'GH', 8), ENERGY()];
   const decided = (on) => {
     const { compound, need, energy, build, yes, mine } = play(on, boost(), { income: 50, terminal: { energy: 0 } }).known();
