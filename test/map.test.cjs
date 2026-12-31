@@ -390,7 +390,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     // The long line: map 1 from level 1, three times as long, without --gcl. It takes longest, so it starts first.
     ['60000', '--map', '1'],
     // Starts like the live colony, with the third room.
-    ['20000', '--map', '1', '--from', 'live', '--beyond', '--gcl', '3'],
+    ['10000', '--map', '1', '--from', 'live', '--beyond', '--gcl', '3'],
     // Three grown homes, and live as it is now.
     ['10000', '--map', '1', '--from', 'grown'],
     ['10000', '--map', '1', '--from', 'live', '--beyond', '--gcl', '2'],
@@ -472,7 +472,7 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
   assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
   assert.deepEqual(results.filter((r) => r.sale).map((r) => [r.seed, r.poor, r.level, r.market]), [['1', true, 6, true]]);
-  assert.deepEqual(results.find((r) => r.from && r.gcl === 3), { seed: '1', from: 'live', beyond: true, gcl: 3, ticks: 20000, pass: false, timedOut: true });
+  assert.deepEqual(results.find((r) => r.from && r.gcl === 3), { seed: '1', from: 'live', beyond: true, gcl: 3, ticks: 10000, pass: false, timedOut: true });
 });
 
 test('a long run that never ends gives a timedOut fromLong line without a score, and what is still there gets SIGKILL', async (t) => {
@@ -665,7 +665,7 @@ test('the summary line gives the sum in long runs, unless the long run crashed o
 test('the live-like line has its own heading, and says what it is when it crashes, is stopped or never starts', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 1);
   const live = (args) => args.includes('--from') && args.at(-1) === '3';
-  const missing = (why) => `map 1 live gcl 3\nRESULT {"seed":"1","from":"live","beyond":true,"gcl":3,"ticks":100,"pass":false,"${why}":true}\n`;
+  const missing = (why) => `map 1 live gcl 3\nRESULT {"seed":"1","from":"live","beyond":true,"gcl":3,"ticks":10000,"pass":false,"${why}":true}\n`;
   const printed = async (options, limit) => {
     const out = t.mock.fn();
     await main(100, ['1'], fakeSim(options).start, limit, 10, out);

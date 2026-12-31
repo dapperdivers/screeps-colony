@@ -72,11 +72,12 @@ Map 1 from level 1 for 20,000 ticks is not run again: its line is read off the l
 It passes when the long run does, and is a crashed or `timedOut` line when that one is. Where `<ticks>` is not one the long
 run has an `energyAt` entry for, map 1 is played like the others.
 Then map 1 `--from live --gcl 3 --beyond`, with `"from":"live"` and a `map 1 live gcl 3` heading (#299): it starts like the
-live colony, and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
+live colony, plays 10,000 ticks whatever tick count is given (20,000 until #309), and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
-change in `src/`.
+change in `src/`. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown` (`map 1 grown`), three homes that
+have grown, and map 1 `--from live --gcl 2 --beyond` (`map 1 live gcl 2`), the live colony with its two rooms.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
-and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then poor map 2
+and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Both play 10,000 ticks at most (20,000 until #309). Then poor map 2
 `--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236).
 Then come the maps from level 1. Today's is 10,000 ticks long whatever tick count is given: its score can't be compared
 from day to day anyway.
@@ -307,6 +308,11 @@ and were chosen. A home that would level up during the warm-up is set back. It c
 `RESULT` is the energy that went into construction sites. `main` (9e7a182) gives 49, 52 and 53 energy per tick on maps 1, 2 and 3 over 20,000 ticks;
 the live rows of that evening have 45, and 50 in their last hour.
 
+`--from grown` (`"from": "grown"`) starts on the same maps as `--from live --beyond`, tile for tile, where `main` is some 20,000
+ticks later: three homes at levels 6, 5 and 4 with 800, 800 and 650 capacity, in `sim/grown.json`. It always has the rooms
+beyond and three rooms of global level, so `--beyond` with it is an error, as is a `--gcl` below 3. The warm-up throws when a home
+lacks a building of the file or has no creeps, or the bucket is below 5,000. Use it for what three rooms earn in the long run.
+
 ### Start with a full terminal
 
 ```
@@ -418,7 +424,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
-- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond` needs it.
+- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond` needs it. `--from grown` starts them from three grown homes.
 - `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
@@ -476,6 +482,8 @@ its average is higher: what Deploy asks before it uploads. `better` reads `yes (
 some map the bucket fell below 5,000 with the variant and never with `main`: a warning, not a failure. Lab branches are deleted after two days.
 The last columns show actions per tick and how many of them are moves, CPU, raids and closed ticks (see "CPU, and invaders next door"), the energy the run
 added to the storage (a warm-up's free reserve doesn't count) and what piles lose per tick, with `main`'s in brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
+Runs from a start (`from`) have a column `pays back`: the tick from which the variant's total stays at or above `main`'s, on the
+mean of the maps, `never behind`, or `not within the run`, with the tick at which it would if both went on at their last rates.
 `spawn busy` and `remote hauler parts` are means over the maps, too.
 
 ### Test a whole package

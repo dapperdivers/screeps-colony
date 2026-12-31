@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { checkHome, checkStart, gclOf, lastPart, mapOf, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, readStart, startModules, watchSites } = require('../sim/live.cjs');
 const { generateLive } = require('../sim/map.cjs');
 const { roomsAround } = require('../sim/meter.cjs');
 const { main: compare, parseArgs, parseLab } = require('../sim/compare.cjs');
@@ -85,11 +85,13 @@ test('the grown start has three homes with what its file says, also where the pl
   assert.deepEqual(errors, []);
 });
 
-test('a home of the start without one of its buildings or without creeps is refused', () => {
+test('a start is refused where a home lacks a building or creeps, or the bucket is low', () => {
   const buildings = { tower: 1, container: 3 };
   assert.doesNotThrow(() => checkHome('W1S0', { others: { tower: 1, container: 4 }, buildings, creeps: 5 }));
   assert.throws(() => checkHome('W1S0', { others: { container: 2 }, buildings, creeps: 5 }), /W1S0 has 0 tower, not 1 and 2 container, not 3/);
   assert.throws(() => checkHome('W1S0', { others: { tower: 1, container: 3 }, buildings, creeps: 0 }), /no creeps/);
+  assert.doesNotThrow(() => checkBucket(grown.bucket, grown.bucket));
+  assert.throws(() => checkBucket(grown.bucket - 1, grown.bucket), /holds 4999, not 5000/);
 });
 
 test('a home that gets to the next level in the warm-up is set back at once', async () => {

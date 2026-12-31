@@ -97,7 +97,12 @@ async function prepareStart(server, bot, data, spawns) {
   await setHomes(server, data);
 }
 
-const FULL_BUCKET = 10000;
+// With three rooms src/situation.js spends the bucket on purpose, from full down to 5,000, and saves again: it is full at
+// the end of a warm-up only by chance. Below that the start would hand a shortage of CPU to the run.
+/** @param {number} held @param {number} [least] */
+function checkBucket(held, least = 0) {
+  if (!(held >= least)) throw new Error(`--from: after the warm-up the bucket holds ${held}, not ${least} or more`);
+}
 
 /** Throws unless a home has its creeps and as many of each other building as the file says, or more. */
 function checkHome(room, { others, buildings, creeps }) {
@@ -108,7 +113,7 @@ function checkHome(room, { others, buildings, creeps }) {
 
 /**
  * Plays the warm-up, sets what the file says and puts the code under test into the bot. Throws if a building is missing, and
- * where the file lists `buildings` also without creeps in that home or a full bucket.
+ * where the file lists `buildings` also without creeps in that home, or with less in the bucket than the file's `bucket`.
  * @param {Record<string, string>} modules of the code under test
  */
 async function playStart(server, bot, data, modules) {
@@ -148,10 +153,7 @@ async function playStart(server, bot, data, modules) {
     // The real homes have had none for long.
     await db['rooms.objects'].update(controllerIn(room), { $set: { safeMode: 0 } });
   }
-  if (Object.values(data.homes).some((home) => home.buildings)) {
-    const { cpuAvailable } = await db.users.findOne({ _id: bot.id });
-    if (!(cpuAvailable >= FULL_BUCKET)) throw new Error(`--from: after the warm-up the bucket holds ${cpuAvailable}, not ${FULL_BUCKET}`);
-  }
+  if (data.bucket) checkBucket((await db.users.findOne({ _id: bot.id })).cpuAvailable, data.bucket);
   await setHomes(server, data);
   // The time a reservation has left is kept twice: by the game, and in Memory for when the room is out of sight.
   const now = await server.world.gameTime;
@@ -216,4 +218,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkHome, checkStart, gclOf, lastPart, mapOf, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
