@@ -129,6 +129,8 @@ function saveInOrder(driver, usersQueue, users) {
 class InProcessServer extends ScreepsServer {
   // Runs after every tick if it is set. sim/invaders.cjs sets it.
   afterTick = null;
+  // The width of the world in rooms, at which distances wrap, where it is not that of the map (FAR in sim/market.cjs).
+  worldSize = null;
 
   async connect() {
     fs.mkdirSync(this.opts.logdir, { recursive: true });
@@ -157,6 +159,8 @@ class InProcessServer extends ScreepsServer {
     rememberPaths();
 
     await driver.connect('main');
+    // The driver reads it from the names of the rooms, and again when the runner and the processor connect in start().
+    if (this.worldSize) driver.getWorldSize = () => this.worldSize;
     this.usersQueue = await driver.queue.create('users');
     this.roomsQueue = await driver.queue.create('rooms');
     saveInOrder(driver, this.usersQueue, () => common.storage.db.users.find({}));

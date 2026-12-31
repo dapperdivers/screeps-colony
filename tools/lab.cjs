@@ -66,7 +66,7 @@ const PER_1000 = {
   normal: 0.63, // without one job of 27 minutes, map 1 of b4b320b5: the same map took 6 to 16 in the others
 };
 // What changes nothing about the time, or is in the name of a setting.
-const TIMED = ['ticks', 'maps', 'starts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'market', 'bare', 'reserved', 'lapse', 'split'];
+const TIMED = ['ticks', 'maps', 'starts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'market', 'bare', 'reserved', 'lapse', 'split'];
 
 const USAGE = 'usage: npm run lab -- <issue> [push <name> | push <name>=<commit> ... | rows <name> | package <name> [--wait] | stop <name> ... | clean | --wait], or npm run lab -- queue';
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -322,6 +322,7 @@ function table(rows) {
   if (pays) head.push('pays back');
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
+  const own = ({ numbers = [] }) => (numbers.some((m) => m && m.warmUp) ? ' own warm-up' : '');
   const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
   const body = done.map((variant) => {
     const { name, lab } = variant;
@@ -331,7 +332,7 @@ function table(rows) {
       return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
     };
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid !== false ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : []), ...(pays ? [paysBack(variant) ?? '-'] : [])];
+    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}${own(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : []), ...(pays ? [paysBack(variant) ?? '-'] : [])];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
@@ -757,7 +758,7 @@ function cannotPack(items) {
     if (lab.scenario) return `${name} is a ${lab.scenario}: push it alone`;
     if (base !== first.base) return `${first.name} and ${name} start from different commits of main (${first.base.slice(0, 8)} and ${base.slice(0, 8)}): take main in, or push them apart`;
     if (String(ids) !== String(first.ids)) return `${first.name} and ${name} have different simulators (${SIM_PATHS.filter((_, i) => ids[i] !== first.ids[i]).join(', ')}): push them apart`;
-    if (JSON.stringify([settings(lab), playsAlone(lab)]) !== JSON.stringify([settings(first.lab), playsAlone(first.lab)])) return `${first.name} and ${name} have different settings in lab.json: push them apart`;
+    if (JSON.stringify([settings(lab), playsAlone(lab), lab.warmUp]) !== JSON.stringify([settings(first.lab), playsAlone(first.lab), first.lab.warmUp])) return `${first.name} and ${name} have different settings in lab.json: push them apart`;
   }
   return null;
 }
@@ -774,9 +775,9 @@ function planStop(issue, names, branches) {
 }
 
 // Sorted, so that the same settings hash the same: the defaults of the Lab workflow filled in, without `alone` and what
-// is left at its default.
+// is left at its default. Nor `warmUp`: main plays its own warm-up either way, so both share its run.
 function settings(lab) {
-  const { alone: _alone, main: _main, package: _package, parts: _parts, pack: _pack, ...rest } = lab;
+  const { alone: _alone, main: _main, package: _package, parts: _parts, pack: _pack, warmUp: _warmUp, ...rest } = lab;
   const all = { ...rest, ticks: rest.ticks ?? 20000, maps: [...new Set(rest.maps ?? [1, 2, 3])].sort((a, b) => a - b) };
   if (all.starts) all.starts = [...all.starts].sort((a, b) => a - b);
   if (String(all.starts) === '0') delete all.starts;
@@ -931,7 +932,7 @@ function packageSource(issue, name) {
   const parts = packages.partsOf(packages.levelsOf(git('show', `${base}:src/strategy.js`)), packages.levelsOf(code), named);
   for (const part of Object.keys(parts)) parseArgs([issue, 'push', packages.nameOf(name, part, 2)]); // or `stop` can't take it
   const ids = ['src', ...SIM_PATHS].map((file) => git('ls-tree', head, '--', file));
-  return { head, lab, parts, named, code, print: packages.fingerprint(base, ids, settings(lab), parts) };
+  return { head, lab, parts, named, code, print: packages.fingerprint(base, ids, { ...settings(lab), ...(lab.warmUp && { warmUp: lab.warmUp }) }, parts) };
 }
 
 function pushPackage({ issue, name }, { head, lab, parts, named, code, print }, { part, round }) {

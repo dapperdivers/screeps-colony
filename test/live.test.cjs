@@ -1,11 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('child_process');
 const { createHash } = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { FAR } = require('../sim/market.cjs');
+const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
 const { roomsAround } = require('../sim/meter.cjs');
 const { main: compare, parseArgs, parseLab } = require('../sim/compare.cjs');
@@ -225,6 +228,69 @@ test("both sides warm up with the ref's code, also where the variant is played a
   const alone = (await played(t, ['HEAD', '--map', '1'], { from: 'live', alone: true, starts: [0, 3] })).calls.filter((args) => args.includes('--from'));
   assert.equal(alone.length, 2);
   for (const args of alone) assert.notEqual(value(args, '--start-src'), SRC);
+});
+
+test('"warmUp": "own" hands each side its own code for the warm-up, and says so', async (t) => {
+  const value = (args, name) => args[args.indexOf(name) + 1];
+  const { calls, lines } = await played(t, ['HEAD', '--map', '1'], { from: 'live', warmUp: 'own' });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.equal(value(args, '--start-src'), value(args, '--src'));
+  assert.notEqual(value(runs[0], '--src'), value(runs[1], '--src'));
+  assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from live, each side after its own warm-up')));
+  assert.ok(lines.some((l) => l.includes('title=Lab numbers') && l.includes('"warmUp":"own"')));
+  t.mock.reset();
+  // Several variants in one job: each its own.
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  const pack = ['a', 'b'].map((name) => ({ name, commit }));
+  const packed = (await played(t, ['HEAD', '--map', '1'], { from: 'live', warmUp: 'own', pack })).calls.filter((args) => args.includes('--from'));
+  assert.equal(new Set(packed.map((args) => value(args, '--start-src'))).size, 3);
+  for (const args of packed) assert.equal(value(args, '--start-src'), value(args, '--src'));
+});
+
+test('warmUp takes only "own", and needs from', () => {
+  for (const bad of ['"base"', 'true', 'false', '""', 'null']) assert.throws(() => parseLab(`{"from":"live","warmUp":${bad}}`), /warmUp/, bad);
+  assert.throws(() => parseArgs(['--map', '1'], '{"warmUp":"own"}'), /needs "from"/);
+  assert.equal(parseArgs(['--map', '1'], '{"from":"grown","warmUp":"own"}').warmUp, 'own');
+});
+
+test('the live start goes with a market, by the level of its first home, and with nothing else that sets a start', async () => {
+  const market = 'GH=20.563,mineral=0.292';
+  assert.equal(parseArgs(['--map', '1'], JSON.stringify({ from: 'live', market })).market, market);
+  assert.equal(marketLevel('live'), 5);
+  assert.equal(marketLevel(null, 7), 7);
+  assert.throws(() => checkStart({ from: 'grown', map: '1', market }), /market/);
+  for (const key of ['level', 'stock', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'keepers', 'cores', 'raiders', 'leftovers']) {
+    for (const from of ['live', 'grown']) assert.throws(() => checkStart({ from, map: '1', market: from === 'live' && market, [key]: true }), new RegExp(key), `${from} ${key}`);
+  }
+  const bad = [['--market', 'GH=0'], ['--market', 'GH=1', '--book', '10'], ['--market', 'GH=1', '--bare']];
+  for (const { err, stdout } of await Promise.all(bad.map((args) => run([path.join(ROOT, 'sim', 'run.cjs'), '--map', '1', '--from', 'live', ...args])))) {
+    assert.equal(err && err.code, 2);
+    assert.doesNotMatch(stdout, /RESULT/);
+  }
+});
+
+test("the fees of the live start's market are those of #48, for both homes, and nothing is written into Memory", async () => {
+  const out = JSON.parse((await run([path.join(__dirname, 'market.child.cjs')])).stdout.split('\n').find((l) => l.startsWith('OUT ')).slice(4));
+  assert.deepEqual(out.errors, []);
+  for (const home of ['W0N1', 'W0N0']) {
+    assert.ok(Math.abs(out.fees[home].goods - 0.33) < 0.003, `${home} ${out.fees[home].goods}`);
+    assert.ok(Math.abs(out.fees[home].mineral - 0.717) < 0.003, `${home} ${out.fees[home].mineral}`);
+  }
+  assert.equal(out.onlyTheMap, true, 'the far rooms are not in the world');
+  assert.deepEqual(out.terminals, [FAR.goods, FAR.mineral].sort());
+  assert.deepEqual(out.orders, { 'market-GH': FAR.goods, 'market-energy': FAR.goods, 'market-mineral': FAR.mineral });
+  assert.deepEqual(out.market, { W0N1: { income: 12, next: 777 } });
+});
+
+test('the levels of the other homes of the start are noted, and a home claimed later is not one of them', () => {
+  const growth = watchGrowth('A', [{ room: 'A', level: 5 }, { room: 'B', level: 4 }]);
+  growth.read([{ room: 'A', level: 5 }, { room: 'B', level: 4 }], 10);
+  assert.deepEqual(growth.others, {});
+  growth.read([{ room: 'A', level: 6 }, { room: 'B', level: 5 }, { room: 'C', level: 1 }], 20);
+  growth.read([{ room: 'A', level: 6 }, { room: 'B', level: 6 }, { room: 'C', level: 2 }], 30);
+  assert.deepEqual(growth.others, { B: { 5: 20, 6: 30 } });
+  assert.deepEqual(growth.result(), { levelAt: { 6: 20 }, roomsAt: { C: 20 } });
 });
 
 test('gcl and beyond reach both sides', async (t) => {

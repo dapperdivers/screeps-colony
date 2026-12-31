@@ -597,18 +597,22 @@ function watchOrders(src) {
  * When things happened: the tick at which `home` reached each level, and the tick at which each further room was
  * claimed. Call `read` with the controllers the colony owns, in all rooms, and the ticks of the run so far. What the run
  * starts with, in `atStart`, is not listed, and a level or room lost and won again keeps its first tick.
+ * `others` has the levels each other home of the start reached, by room, and only those that reached one.
  */
 function watchGrowth(home, atStart) {
   const startLevel = atStart.find((c) => c.room === home)?.level || 0;
   const had = new Set(atStart.map((c) => c.room));
   const levelAt = {};
   const roomsAt = {};
+  const others = {};
   return {
+    others,
     read(controllers, tick) {
       for (const { room, level } of controllers) {
         if (room === home) {
           for (let l = startLevel + 1; l <= level; l++) levelAt[l] ??= tick;
         } else if (!had.has(room)) roomsAt[room] ??= tick;
+        else for (let l = atStart.find((c) => c.room === room).level + 1; l <= level; l++) (others[room] ??= {})[l] ??= tick;
       }
     },
     // An empty one is left out: the Benchmark's notices have little room.
@@ -755,8 +759,9 @@ function watchSpawn(home, known) {
  * controllers are read every 10th tick, in all rooms, for `levelAt` and `roomsAt`. With `byRole` the result also has
  * `actionsByRole`. With more than one home the result has `homes`, `reservedAt`, and `held` also for the rooms behind
  * `home` and those around the other homes. `keepers` is the room of source keepers, if there is one. With `rows`, `rows()` has a row every 860 ticks.
+ * With `homeLevels` an entry of `homes` has `levelAt` too, where that home had been ours from the start and reached a level.
  */
-async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false, orders = null, keepers = null } = {}) {
+async function startMeter(bot, server, home, { neighbors = [], every = 10, byRole = false, rows = false, homeLevels = false, orders = null, keepers = null } = {}) {
   // Loaded here, because the server sets it up.
   const { config } = require('@screeps/driver');
   const atStart = JSON.parse((await bot.memory) || '{}');
@@ -879,7 +884,9 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       ...(why && { closedWhy: why.why, closedRaiders: why.raiders() }),
       ...(neighbors.length && { held: Object.fromEntries(Object.entries(held.seen).filter(([room]) => !homes.homes.has(room)).sort()) }),
       ...(homes.homes.size > 1 && {
-        homes: homes.result(colonyEnergy),
+        homes: homeLevels
+          ? Object.fromEntries(Object.entries(homes.result(colonyEnergy)).map(([room, entry]) => [room, { ...entry, ...(growth.others[room] && { levelAt: growth.others[room] }) }]))
+          : homes.result(colonyEnergy),
         ...reserved(held, homes.homes),
       }),
       lateMinerTicks,
