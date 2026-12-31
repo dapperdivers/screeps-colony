@@ -64,6 +64,7 @@ const SMALL_MINER_BODY = [WORK, WORK, MOVE];
 // CARRY parts at most with which a miner keeps energy off the ground until a hauler comes. None where the spawn is the
 // limit: in a grown home that orders for sources in the rooms behind its neighbors.
 const HOLD = 8;
+const BUFFER = 8; // CARRY of a creep parked beside a remote miner: what lies on the ground loses 1 per tick
 const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
 // One CLAIM holds a reservation level. Two build up a reserve, so one creep is enough for twice its life.
@@ -99,7 +100,7 @@ const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much mor
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
 
-const ROLES = ['scout', 'remoteMiner', 'remoteHauler', 'reserver', 'fighter', 'attacker'];
+const ROLES = ['scout', 'remoteMiner', 'remoteBuffer', 'remoteHauler', 'reserver', 'fighter', 'attacker'];
 const INVADER = 'Invader'; // the name of the game's own player, whose cores take reservations
 
 // Routes from Memory, unpacked. Only a cache: they are rebuilt after a global reset.
@@ -800,7 +801,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, buffers: number }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -875,6 +876,7 @@ function survey(room) {
         // Its crew is at work and lacks a miner: one is due, or has just died. A source that never had a crew is not.
         due: staffed === 0 && (miners.length > 0 || carry > 0),
         carry,
+        buffers: mine.filter((c) => c.memory.role === 'remoteBuffer').length,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
       });
     }
@@ -1086,6 +1088,7 @@ function nextCreep(remote, capacity) {
     if (miners === 0) return miner(source);
     const body = haulerFor(capacity, distance, rate, carry, spare);
     if (body) return { role: 'remoteHauler', room, source: id, body };
+    if (capacity >= (BUFFER + 1) * 50 && rate > ENERGY_PER_TICK && source.buffers === 0) return { role: 'remoteBuffer', room, source: id, body: [...economy.repeat(CARRY, BUFFER), MOVE] };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
     // time per energy than another source does.
     if (!remote.far.has(room) && sources.filter((s) => s.room === room).pop().id === id && wanting.some((r) => r.room === room)) {
@@ -1096,6 +1099,8 @@ function nextCreep(remote, capacity) {
   for (const { room } of sources) {
     if (wanting.some((r) => r.room === room)) return { role: 'reserver', room, body: reserver };
   }
+  const bare = spare && capacity >= (BUFFER + 1) * 50 && sources.find((s) => s.rate > ENERGY_PER_TICK && s.buffers === 0 && s.miners > 0);
+  if (bare) return { role: 'remoteBuffer', room: bare.room, source: bare.id, body: [...economy.repeat(CARRY, BUFFER), MOVE] };
   const given = wanting.find((r) => r.given);
   return given ? { role: 'reserver', room: given.room, body: reserver } : null;
 }
@@ -1327,12 +1332,20 @@ function act(creep) {
             filter: (c) => c.memory.role === 'remoteHauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
           });
           if (hauler) creep.transfer(hauler, RESOURCE_ENERGY);
+          else if (creep.store.getFreeCapacity(RESOURCE_ENERGY) < 2 * HARVEST_POWER * creep.getActiveBodyparts(WORK)) {
+            const [buffer] = creep.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.memory.role === 'remoteBuffer' && c.store.getFreeCapacity() > 0 });
+            if (buffer) creep.transfer(buffer, RESOURCE_ENERGY);
+          }
         }
       }
     } else if (target && creep.room.name === room && creep.pos.inRangeTo(target.pos, 3) && taken(route) && !worked(target)) {
       // Another tile at the source may be free.
       creep.moveTo(target, { range: 1, reusePath: 3, maxRooms: 1 });
     } else follow(creep, route, 1);
+    return true;
+  }
+  if (role === 'remoteBuffer') {
+    park(creep, route, plan);
     return true;
   }
   if (creep.memory.working) {
@@ -1342,6 +1355,36 @@ function act(creep) {
   }
   collect(creep, route, plan, atHome);
   return true;
+}
+
+// Stands beside the miner, off the route, and passes on what it holds.
+/** @param {Creep} creep @param {any} route @param {any} plan */
+function park(creep, route, plan) {
+  const target = new RoomPosition(plan.x, plan.y, creep.memory.room);
+  if (creep.room.name !== creep.memory.room || !creep.pos.inRangeTo(target, 4)) return follow(creep, route, 1);
+  const [miner] = target.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.memory.role === 'remoteMiner' });
+  if (!miner) return;
+  const onRoute = (x, y) => route.tiles.some((t) => t.roomName === creep.room.name && t.x === x && t.y === y);
+  if (!creep.pos.isNearTo(miner) || onRoute(creep.pos.x, creep.pos.y)) {
+    const terrain = creep.room.getTerrain();
+    const free = [];
+    for (let x = miner.pos.x - 1; x <= miner.pos.x + 1; x++) {
+      for (let y = miner.pos.y - 1; y <= miner.pos.y + 1; y++) {
+        if (x < 2 || y < 2 || x > 47 || y > 47 || onRoute(x, y) || terrain.get(x, y) === TERRAIN_MASK_WALL) continue;
+        const pos = new RoomPosition(x, y, creep.room.name);
+        if (pos.lookFor(LOOK_CREEPS).length === 0) free.push(pos);
+      }
+    }
+    const to = creep.pos.findClosestByRange(free);
+    if (to) creep.moveTo(to, { reusePath: 3, maxRooms: 1 });
+  }
+  const [pile] = economy.pilesBeside(creep.pos);
+  if (pile && creep.store.getFreeCapacity() > 0) creep.pickup(pile);
+  if (creep.store[RESOURCE_ENERGY] === 0) return;
+  const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
+    filter: (c) => c.memory.role === 'remoteHauler' && c.memory.source === creep.memory.source && !c.memory.working && c.store.getFreeCapacity() > 0,
+  });
+  if (hauler) creep.transfer(hauler, RESOURCE_ENERGY);
 }
 
 // Whether a miner beside a hauler keeps its energy, as at home: until its store can't take two more harvests, or the source is empty.
@@ -1485,6 +1528,12 @@ function collect(creep, route, plan, atHome) {
   if (creep.store[RESOURCE_ENERGY] > 0 && creep.ticksToLive < plan.distance + 20) {
     creep.memory.working = true;
     return follow(creep, route, -1);
+  }
+  if (creep.room.name === creep.memory.room) {
+    const target = new RoomPosition(plan.x, plan.y, creep.room.name);
+    const [buffer] = target.findInRange(FIND_MY_CREEPS, 2, { filter: (c) => c.memory.role === 'remoteBuffer' && c.store[RESOURCE_ENERGY] >= 50 });
+    if (buffer && creep.pos.isNearTo(buffer)) return;
+    if (buffer && creep.pos.inRangeTo(target, 4)) return void creep.moveTo(buffer, { range: 1, reusePath: 3, maxRooms: 1 });
   }
   // Only in its own room: on the way through a neighbor it would empty the pile of the miner there and turn around.
   const [pile] = creep.room.name === creep.memory.room ? economy.pilesBeside(creep.pos) : [];
