@@ -551,9 +551,55 @@ test('behind the neighbors the reserve is built up only while there is CPU for t
 test('home\'s harvester, first miner and first hauler go before a reservation that is due', () => {
   const near = { id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4 };
   for (const [over, role] of [[{ miners: 0, energyPerTick: 0, carry: 0 }, 'harvester'], [{ miners: 0 }, 'miner'], [{ carry: 1 }, 'hauler']]) {
-    world(claimable({ reserved: 1050 }));
-    crewFor('EAST', 's');
-    assert.deepEqual(orderedBy(1, { colony: { sources: [{ ...near, ...over }] } }), [role]);
+    for (const reserved of [1050, 990]) {
+      world(claimable({ reserved }));
+      crewFor('EAST', 's');
+      assert.deepEqual(orderedBy(1, { colony: { sources: [{ ...near, ...over }] } }), [role]);
+    }
+  }
+});
+
+test('rooms that lapsed get one reserver each before the next upgrader, also several at once', () => {
+  world(claimable({ reserved: 990 }), { exits: { 1: 'NORTH', 3: 'EAST' } });
+  rooms.NORTH = claimable({ reserved: 900, sources: { n: plan() } });
+  crewFor('EAST', 's', ['remoteMiner']); // no hauler, so nothing comes in
+  crewFor('NORTH', 'n');
+  assert.deepEqual(orderedBy(3), ['reserver EAST', 'reserver NORTH', 'upgrader']);
+});
+
+test('a lapsed room is due only with several rooms, for 1,500 ticks, where a miner of ours lives and nobody else holds it', () => {
+  const due = (over = {}, { ours = ['HOME', 'OTHER'], miner = true, capacity = 800 } = {}) => {
+    world(claimable({ reserved: 990, ...over }), { time: 2000 });
+    own(...ours);
+    if (miner) add('remoteMiner');
+    return remote.renewal(remote.survey(home(capacity)), capacity)?.room;
+  };
+  assert.equal(due({ reserved: 501 }), 'EAST');
+  assert.equal(due({ reserved: 500 }), undefined);
+  assert.equal(due({ reserved: undefined }), undefined);
+  assert.equal(due({}, { ours: ['HOME'] }), undefined);
+  assert.equal(due({}, { miner: false }), undefined);
+  assert.equal(due({ taken: true, claimed: false }), undefined);
+  assert.equal(due({ core: { hits: 1 } }), undefined);
+  assert.equal(due({ reservers: 3, reserverAt: 1990 }), undefined); // given up
+});
+
+test('a home below 650 never waits for a lapsed room', () => {
+  for (const [capacity, room] of [[600, undefined], [650, 'EAST']]) {
+    world(claimable({ reserved: 990 }));
+    own('HOME', 'OTHER');
+    add('remoteMiner');
+    assert.equal(remote.renewal(remote.survey(home(capacity)), capacity)?.room, room);
+  }
+});
+
+test('a lapsed room behind the neighbors is due only while there is CPU for the rooms there', () => {
+  for (const [bucket, room] of [[4999, undefined], [5000, 'FAR']]) {
+    rings({ ...farRecord(), reserved: 990, controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } });
+    own('HOME', 'OTHER');
+    staffFar();
+    Game.cpu.bucket = bucket;
+    assert.equal(remote.renewal(remote.survey(at4(800)), 800)?.room, room);
   }
 });
 
