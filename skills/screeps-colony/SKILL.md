@@ -420,6 +420,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the
     last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
+- Claiming far from home (#295): from the live-like start W1S0 (two sources, four rooms away) is owned 170 to 210 ticks into the run, and the
+  slowest settler walks 326 to 390 ticks there, so no limit from 400 up changes anything, and 250 rules the room out. The explorer
+  has seen every room by then: the longest wait for it on any start was 446 ticks. Waiting, or going further, although a room with two
+  sources is nearby only came later there (wide map 3: tick 570 against 150), so that room is still claimed at once.
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
