@@ -1,1 +1,1 @@
-{"from":"live","gcl":2,"ticks":8000,"maps":[1,2,3],"alone":true}
+{"from":"live","gcl":2,"ticks":8000,"maps":[1,2,3],"alone":true,"main":"lab/main/b1cde1bd-b0d5acb852","pack":[{"name":"buflate","commit":"3766a961a4de89ff36b690f880203b8c0e2143e0"},{"name":"bufearly","commit":"3b8692c99d2b814bd083ae53c5f9e53a93e936d6"},{"name":"hold3","commit":"015af227541e20f3fa9c366a2da69ae32a8a12c9"}]}
