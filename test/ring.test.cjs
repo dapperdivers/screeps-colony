@@ -111,11 +111,14 @@ test('never through a room that is owned, reserved or hostile, wherever it is on
   }
 });
 
-test('one room, three rooms or a young home have no ring, and its record goes once its creeps are gone', () => {
+test('with one room, with three or with a young one there is no ring, and its record goes once its creeps are gone', () => {
   world({ known: { C: third() } });
   assert.equal(next().role, 'remoteMiner');
-  Game.rooms.HOME.controller.level = 3;
-  assert.equal(next(), null);
+  for (const young of ['HOME', 'OTHER']) {
+    world({ known: { C: third() } });
+    Game.rooms[young].controller.level = 3;
+    assert.equal(next(), null, young);
+  }
   for (const ours of [['HOME'], ['HOME', 'OTHER', 'THIRD']]) {
     world({ known: { C: third() }, ours });
     assert.equal(next(), null);

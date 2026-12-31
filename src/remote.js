@@ -502,7 +502,7 @@ function run(room) {
       if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
     }
   }
-  ring.list(room.name, rooms, rings(room));
+  ring.list(room.name, rooms, rings());
   const losses = totals.losses();
   for (const name in rooms) {
     if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
@@ -908,7 +908,7 @@ function survey(room) {
     far,
     third,
     // Whether to order for the third ring at all, once nothing else is wanted (nextRing).
-    rings: ordering && rings(room),
+    rings: ordering && rings(),
   };
 }
 
@@ -1068,10 +1068,10 @@ function nextCreep(remote, capacity) {
   return given ? { role: 'reserver', room: given.room, body: reserver } : null;
 }
 
-// Whether a home mines the third ring: only with several rooms of ours and not more than the CPU can feed. With one room the
-// home still has better things to pay for, and with three no CPU is left.
-/** @param {Room} room */
-const rings = (room) => room.controller.level >= GROWN_LEVEL && spread() && !crowded();
+// Whether the third ring is mined: only with several rooms of ours, all of them grown, and not more than the CPU can feed. With
+// one room home still has better things to pay for, a young one has most of its crews yet to order, so the full bucket says
+// nothing, and with three no CPU is left.
+const rings = () => spread() && !crowded() && Object.values(Game.rooms).every((room) => !owned(room.name) || room.controller.level >= GROWN_LEVEL);
 
 // What to order for the third ring: spawning.js asks last, so nothing else ever waits for it. The source that leaves most
 // per creep comes first, and each gets its whole crew before the next one starts. Its room is reserved right after the
