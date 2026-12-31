@@ -418,6 +418,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   maps of `main`, but in one later duel of the same `src/` (map 1) for 941 of 2,446 ticks. On the wide `gcl` 2 maps
   (starts 0, 3 and 7) the count alone and pairs were both exactly `main`. A second fighter in a wave: wide `gcl` 2, one
   start, -0.2% with closed ticks 6,861 to 4,604.
+- A raider that kills a lone creep with one blow leaves the room dark before the hit is in the event log (#281). A creep
+  lost there (`totals.losses()`) closes it. In the lab (8 `ATTACK` raider, 10,000 ticks) that never happened, as a miner or
+  hauler is always hit first, so every variant scored exactly as `main`: only the unit tests exercise the rule.
 - Which raiders no body beats (#255; the duel's report names the three most frequent as `hits/damage/heal`, and counts
   more armed creeps than anybody goes to as "too many"). `main` on ddc7713, seven Hivemind runs of maps 1 to 3 with
   `"safe": 5000`, 104,910 closed ticks: never hurt us 18,241, no body wins 9,735, taken 9,054, count used up 2,821, no way
