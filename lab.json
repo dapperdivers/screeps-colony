@@ -1,1 +1,1 @@
-{"ticks":40000,"maps":[1,2,3],"level":5,"gcl":2,"poor":true,"deep":true,"keepers":true}
+{"ticks":40000,"maps":[1,2,3],"level":5,"gcl":2,"poor":true,"deep":true,"keepers":true,"pack":[{"name":"know","commit":"4400172341e176aaa8c211683137cb1e1f381275"},{"name":"krnine","commit":"7b4c943d3579f1b002cd2f1124a7e959f61b0ecf"},{"name":"kthree","commit":"a7d16011c655bce2c12636a8629840f028d75ffd"}]}
