@@ -229,6 +229,7 @@ const EXTRA_COLUMNS = [
   ['lost to keepers', 'keeperLosses', Number.isFinite],
   ['creep cost/tick', 'creepCost', Number.isFinite, true],
   ['upgrader use', 'upgraderUse', Number.isFinite, true],
+  ['decayed abroad/tick', 'decayAbroad', Number.isFinite, true],
 ];
 
 // The energy of the last 20,000 ticks of a longer run, the mean over its maps, with main's in brackets. `-` stands for a

@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const { diedFrom } = require('./ending.cjs');
+const { FROM_OUTSIDE, diedFrom, wroteResult } = require('./ending.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const TICKS = 1500; // same as `npm run sim`
@@ -136,12 +136,16 @@ async function downloadNpm({ npm, integrity, src }, dir) {
 
 const download = (bot, dir) => (bot.npm ? downloadNpm(bot, dir) : downloadGit(bot, dir));
 
-// Returns null if the side did not finish.
+// Returns null if the side did not finish. A crash after the result was written, so in the shutdown, loses nothing.
 async function play(name, src, { ticks, map }, out) {
   try {
     await run(process.execPath, [path.join(__dirname, 'score.cjs'), src, String(ticks), map, out], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
     return JSON.parse(fs.readFileSync(out, 'utf8'));
   } catch (err) {
+    if (err.signal && !FROM_OUTSIDE.includes(err.signal) && wroteResult(out)) {
+      console.error(`${name}: ${diedFrom(err.signal, out)}; its result counts`);
+      return JSON.parse(fs.readFileSync(out, 'utf8'));
+    }
     console.error(`${name} did not finish: ${err.signal ? `${diedFrom(err.signal, out)}\n` : ''}${err.message}`);
     return null;
   }

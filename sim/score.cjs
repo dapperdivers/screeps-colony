@@ -54,7 +54,8 @@ class ErrorLog {
   }
 }
 
-async function score(src, ticks, seed) {
+// With `out`, the result is written there before the server stops: a crash in the shutdown then loses nothing.
+async function score(src, ticks, seed, out) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = new ErrorLog();
@@ -94,7 +95,7 @@ async function score(src, ticks, seed) {
       if (tick % 10 === 0 || tick === ticks) cpuMax = Math.max(cpuMax, (await bot.lastUsedCpu) || 0);
     }
     const { rcl, progress, energy, rooms, creeps } = history[history.length - 1];
-    return {
+    const result = {
       seed,
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
@@ -108,6 +109,8 @@ async function score(src, ticks, seed) {
       errorKinds: errors.list(),
       history,
     };
+    if (out) fs.writeFileSync(out, JSON.stringify(result));
+    return result;
   } finally {
     server.removeAllListeners();
     server.stop();
@@ -118,11 +121,8 @@ async function score(src, ticks, seed) {
 if (require.main === module) {
   const [src, ticks, seed, out] = process.argv.slice(2);
   const { error } = globalThis.console; // the server replaces the console
-  score(path.resolve(src), Number(ticks), seed).then(
-    (result) => {
-      fs.writeFileSync(out, JSON.stringify(result));
-      process.exit(0);
-    },
+  score(path.resolve(src), Number(ticks), seed, out).then(
+    () => process.exit(0),
     (err) => {
       error(err);
       process.exit(1);

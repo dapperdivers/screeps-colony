@@ -10,6 +10,8 @@ const CREEP_SPAWN_TIME = 3;
 const CREEP_LIFE_TIME = 1500;
 const LINK_LOSS_RATIO = 0.03;
 const TOWER_ENERGY_COST = 10;
+const NEAR = 3; // tiles from a controller of ours: the drop spot is 2 from it, and haulers also drop beside it
+const SOURCE_NEAR = 2; // tiles from a source: where miners leave what no hauler has picked up
 const EVENT = { attack: 1, destroyed: 2, attackController: 3, build: 4, harvest: 5, heal: 6, repair: 7, reserve: 8, upgrade: 9, exit: 10, power: 11, transfer: 12 };
 
 const bodyCost = (parts) => parts.reduce((sum, type) => sum + BODY_COST[type], 0);
@@ -18,6 +20,7 @@ const isEnergyDrop = (o) => o.type === 'energy' && o.resourceType === 'energy';
 const energyOf = (o) => (isEnergyDrop(o) ? o.energy : o.store && o.store.energy) || 0;
 const isPool = (o) => o && (o.type === 'spawn' || o.type === 'extension');
 const at = (o) => `${o.room},${o.x},${o.y}`;
+const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 // The names are `<role>-<tick>`.
 const roleOf = (creep) => String(creep.name).split('-')[0];
 const partsOf = (creep) => creep.body.map((p) => p.type);
@@ -43,12 +46,12 @@ function renewalCost(old, creep) {
 /**
  * Follows where the energy goes. `objects` are the room objects before the first tick; then call `tick` with the objects
  * and the event log entries after each tick. With `running`, the colony already has creeps and stores: `stored` is then
- * what it holds more than at the start. With `user`, only that user's creeps cost and give back energy, and only they
- * work. `lose` is called for every pile that decayed.
+ * what it holds more than at the start. With `user`, only that user's creeps cost and give back energy, only they work,
+ * and only that user's rooms count as ours in `decayedAt` (without it, any owned room).
  * @param {any[]} objects
- * @param {{ running?: boolean, user?: string, lose?: (pile: any, amount: number) => void }} [options]
+ * @param {{ running?: boolean, user?: string }} [options]
  */
-function createSpending(objects, { running = false, user, lose = () => {} } = {}) {
+function createSpending(objects, { running = false, user } = {}) {
   const start = running ? storedIn(objects) : 0;
   const freeAtStart = running ? 0 : SPAWN_START;
   let before = new Map(objects.map((o) => [o._id, o]));
@@ -61,6 +64,23 @@ function createSpending(objects, { running = false, user, lose = () => {} } = {}
   const upgraders = { energy: 0, work: 0 };
   const sources = new Set(objects.filter((o) => o.type === 'source').map((o) => o._id));
   const ours = (o) => !o || user === undefined || o.user === user;
+  // `decayed` by where the pile lay: see placer.
+  const decayedAt = { spot: 0, owned: 0, abroad: 0, elsewhere: 0 };
+
+  /**
+   * Says where a pile lies, the first that fits: near the controller of a room we own now, elsewhere in such a room, near
+   * a source in a room we don't own (reserved or not, so that a pile doesn't move when a reservation lapses), or elsewhere.
+   * @param {any[]} current
+   */
+  function placer(current) {
+    const owned = new Map(current.filter((o) => o.type === 'controller' && o.user && ours(o)).map((o) => [o.room, o]));
+    const wells = current.filter((o) => o.type === 'source');
+    return (pile) => {
+      const controller = owned.get(pile.room);
+      if (controller) return range(pile, controller) <= NEAR ? 'spot' : 'owned';
+      return wells.some((o) => o.room === pile.room && range(pile, o) <= SOURCE_NEAR) ? 'abroad' : 'elsewhere';
+    };
+  }
 
   function tick(current, events) {
     const now = new Map(current.map((o) => [o._id, o]));
@@ -116,9 +136,10 @@ function createSpending(objects, { running = false, user, lose = () => {} } = {}
     // A pile loses ceil(amount / 1000) a tick, which is ceil(left / 999) from what is left. A pile made by an
     // expiring tombstone or ruin does not decay in that tick.
     const expired = new Set([...before.values()].filter((o) => (o.type === 'tombstone' || o.type === 'ruin') && !now.has(o._id)).map(at));
+    const placeOf = placer(current);
     const decayed = (pile, amount) => {
       totals.decayed += amount;
-      lose(pile, amount);
+      decayedAt[placeOf(pile)] += amount;
     };
     for (const o of current) {
       if (isEnergyDrop(o) && !(expired.has(at(o)) && !before.has(o._id))) decayed(o, Math.ceil(o.energy / 999));
@@ -138,7 +159,7 @@ function createSpending(objects, { running = false, user, lose = () => {} } = {}
     stored: storedIn([...before.values()]) - start,
   });
 
-  return { tick, used, totals, lost, roles, upgraders, freeAtStart };
+  return { tick, used, totals, decayedAt, lost, roles, upgraders, freeAtStart };
 }
 
 /** The share of the upgraders' WORK that upgraded, or undefined without any. @param {{ energy: number, work: number }} upgraders */
@@ -147,12 +168,12 @@ const upgraderUse = ({ energy, work }) => (work ? Number((energy / work).toFixed
 const perTick = (values, ticks) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number((value / ticks).toFixed(2))]));
 
 /**
- * `spent`, `upgraderUse` and `roleCost` of a run of `ticks` ticks: energy per tick. `roleCost` has the bodies and
+ * `spent`, `decayedAt` (the parts of `spent.decayed`), `upgraderUse` and `roleCost` of a run of `ticks` ticks: energy per tick. `roleCost` has the bodies and
  * renewals of each role, before the free energy of the spawns and what dead creeps gave back, which `spent.creeps` is less.
  */
 function spendingResult(spending, ticks) {
   const use = upgraderUse(spending.upgraders);
-  return { spent: perTick(spending.used(), ticks), ...(use !== undefined && { upgraderUse: use }), roleCost: perTick(spending.roles, ticks) };
+  return { spent: perTick(spending.used(), ticks), decayedAt: perTick(spending.decayedAt, ticks), ...(use !== undefined && { upgraderUse: use }), roleCost: perTick(spending.roles, ticks) };
 }
 
 /** A function that reads the objects of `rooms`, and the event logs of those that had creeps at the last read. */
@@ -168,4 +189,4 @@ function roomReader(server, rooms) {
   };
 }
 
-module.exports = { BODY_COST, SPAWN_CAPACITY, SPAWN_START, SPAWN_RENEW_RATIO, CREEP_SPAWN_TIME, CREEP_LIFE_TIME, LINK_LOSS_RATIO, TOWER_ENERGY_COST, EVENT, bodyCost, energyOf, isPool, roleOf, storedIn, corpseEnergy, createSpending, upgraderUse, spendingResult, roomReader };
+module.exports = { BODY_COST, SPAWN_CAPACITY, SPAWN_START, SPAWN_RENEW_RATIO, CREEP_SPAWN_TIME, CREEP_LIFE_TIME, LINK_LOSS_RATIO, TOWER_ENERGY_COST, NEAR, EVENT, bodyCost, energyOf, isPool, roleOf, storedIn, corpseEnergy, createSpending, upgraderUse, spendingResult, roomReader };
