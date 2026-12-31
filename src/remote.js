@@ -65,7 +65,7 @@ const SMALL_MINER_BODY = [WORK, WORK, MOVE];
 // a grown home that orders for sources in the rooms behind its neighbors: none with one room, and with several only
 // BUSY_HOLD, for a reserved source (#329).
 const HOLD = 8;
-const BUSY_HOLD = 3;
+const BUSY_HOLD = 0;
 const MINER_TICKS_PER_TILE = 2; // with 2 WORK on 1 MOVE, 3 on 2, or 5 on 3
 const MIN_HAULER = 5; // CARRY parts at least in a hauler for a reserved source: each creep costs CPU, however small
 // One CLAIM holds a reservation level. Two build up a reserve, so one creep is enough for twice its life.
