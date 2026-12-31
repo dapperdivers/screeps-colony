@@ -2,6 +2,7 @@
 const economy = require('economy');
 const strategy = require('strategy');
 const upgrader = require('role.upgrader');
+const remote = require('remote');
 
 const HARVEST_PER_WORK = 2;
 const MAX_MINERS = 3; // per source
@@ -87,6 +88,8 @@ function survey(room, spawn) {
   const due = (c) => c.ticksToLive <= Math.min(MOST_AHEAD, 3 * c.body.length + way * Math.ceil(parts(c, WORK) / parts(c, MOVE)));
   const staying = upgraders.filter((c) => !due(c));
   const { minerWork, upgraderWork: mostWork } = strategy.of(room);
+  // With one room everything stays as it was (#333).
+  const spread = remote.spread();
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
@@ -99,7 +102,7 @@ function survey(room, spawn) {
       // Miners due for replacement don't count here, so a source with one open tile can still order the next one.
       miners: lasting.length,
       maxMiners: Math.min(MAX_MINERS, economy.openAround(room, source.pos).length),
-      minerWork,
+      minerWork: spread ? minerWork : economy.MINER_WORK,
       missingWork: Math.max(0, economy.MINER_WORK - work(lasting)),
       // Capped, because a miner and its replacement overlap for a while.
       energyPerTick: HARVEST_PER_WORK * Math.min(economy.MINER_WORK, work(mine)),

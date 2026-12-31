@@ -119,7 +119,8 @@ function buildUnderneath(creep, site) {
 function first(s, supplied, capacity, budget) {
   if (s.miners > 0) return null;
   const energy = supplied ? capacity : Math.max(200, budget); // the first one can be small too
-  return { role: 'miner', source: s.id, body: minerBody(energy, undefined, s.minerWork) };
+  // While the home isn't supplied, no WORK to spare: it has to be there soon.
+  return { role: 'miner', source: s.id, body: minerBody(energy, undefined, supplied ? s.minerWork : economy.MINER_WORK) };
 }
 
 /**
