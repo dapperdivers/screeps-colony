@@ -127,11 +127,16 @@ test('the crew is ordered one by one, then the miner and the haulers, and nothin
 test('the next crew is ordered in time to relieve the old one', () => {
   const home = world();
   const crew = [1, 2, 3].map(() => add('keeper', 5, 25));
-  // 108 ticks in the spawn, 80 to walk, 15 to gather and 100 to earn it.
-  crew[1].ticksToLive = 304;
-  assert.equal(survey(home).urgent, null);
-  crew[1].ticksToLive = 303;
-  assert.equal(survey(home).urgent.crew, time);
+  const live = (...ticks) => {
+    crew.forEach((c, i) => (c.ticksToLive = ticks[i]));
+    return survey(home).urgent;
+  };
+  // 36 ticks each in the spawn, 80 to walk, 15 to gather and 40 for what the spawn has begun.
+  assert.equal(live(244, 244, 244), null);
+  assert.equal(live(243, 243, 243).crew, time);
+  // This one took home 100 ticks for each creep.
+  assert.equal(live(436, 536, 636), null);
+  assert.equal(live(435, 535, 635).crew, time);
 });
 
 test('without a keeper room in reach, or the energy for a crew, nothing is ordered and no extension added', () => {
