@@ -235,6 +235,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   A room whose reservation ended less than 1,500 ticks ago comes back before upgraders and before other rooms: with every reserver of the second home killed at
   once, 1,260 room-ticks without a reservation instead of 1,590 (6,000 ticks, maps 1 to 3 summed, means of three starts), the energy within the error. Read such a gap from `held`:
   `lapsed` in the totals also counts a reservation that one `CLAIM` holds at 1 tick.
+- **Play a change to the order of remote creeps beside a rival from five starts, not one** (map 20261228, level 4, `gcl` 2,
+  `--contest 1000`, 3,000 ticks, starts 0, 3, 5, 7, 11; one start alone swung from -30% to +60%). The first reserver of a mined
+  neighbor goes before missing miners and haulers (#322): +25.3% (error 11.5%), and 0% to -0.1% without a rival (live-like
+  `gcl` 2 and 3, wide). From the first miner on, or before the upgrader too: +28.6% each, within the error of that. Only once a
+  rival was seen: exactly `main`, too late.
 - A shared pool of remote haulers (#269, on `rt/269-hauler-pool`, not in `src/`): sent to the most energy per tick of the trip, they all waited at the
   nearest source (43% of their time idle against 22%, 2,000 ticks). Sent to where most energy waits, with earlier renewal: +0.2% on the deep poor
   maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7: 1,634,816 against 1,631,203, error 0.27%), and -2.5% from level 1 (one
