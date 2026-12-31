@@ -108,6 +108,17 @@ jobs:
                     + ", \($r.sources | if type == "object" then length else 0 end) sources"
                     + (if ($r.reserved | type) == "number" and $r.reserved > $tick then ", reserved" else "" end)
                 else empty end'
+              # What our mineral and our energy would sell for (src/market.js). Only numbers and fixed resource names get through.
+              memory stats.market "$shard" | jq -r --argjson tick "$tick" '
+                def n: (numbers // 0) | . * 1000 | round / 1000;
+                def side: if type == "object" then "\(.price | n) credits for \(.amount | n) units, fee \(.fee | n) energy per unit, \(.perEnergy | n) credits per energy" else "no buyer" end;
+                def day: if type == "object" then "\(.price | n) (\(.volume | n) traded)" else "unknown" end;
+                if type == "object" then
+                  to_entries[] | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .key as $home | .value | objects
+                  | (.mineral as $m | if (["H", "O", "U", "L", "K", "Z", "X"] | index([$m])) then $m else "none" end) as $m
+                  | "\($home) market, \($tick - (.at | n)) ticks ago: mineral \($m) (\(.left | n) left): \(.sell | side); energy: \(.energy | side); last day: mineral \(.day | objects | .mineral | day), energy \(.day | objects | .energy | day); offers: "
+                    + ([.offers | objects | to_entries[] | select(.key | IN("GH", "GH2O", "XGH2O")) | "\(.key) \(.value | n)"] | join(", "))
+                else empty end'
             } >> detail.txt || true
             # Who holds the rooms around each home: the game's invaders or a player. Names of players stay out of this
             # public issue. Room names run E0, E1, ... to the east and W0, W1, ... to the west, the same for S and N.
