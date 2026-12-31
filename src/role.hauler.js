@@ -1,6 +1,7 @@
 // The hauler carries what is mined at its source. When to order one, and how big.
 const economy = require('economy');
 const boost = require('boost');
+const remote = require('remote');
 const { claim, take, pickUpNearest } = require('energy');
 const { deliver, headToLoad, headToUnload, loadAt, awaitLoad, skipsSpawn, stock } = require('delivery');
 
@@ -11,6 +12,7 @@ function collect(creep) {
   if (!source) return pickUpNearest(creep);
   const from = loadAt(source);
   if (from) {
+    if (waitsForLoad(creep, source, from)) return;
     if (take(creep, from) !== OK) return;
     // A load that fills it: off to where it goes, in the same tick.
     let held = 'store' in from ? from.store[RESOURCE_ENERGY] : from.amount;
@@ -21,6 +23,21 @@ function collect(creep) {
   }
   if (creep.store[RESOURCE_ENERGY] > 0) creep.memory.working = true; // nothing left here: deliver what we have
   else awaitLoad(creep, source);
+}
+
+// Whether a hauler beside the source's container waits until that fills it. Each withdraw costs the same CPU, however little
+// it brings, and energy in there doesn't decay. A pile is taken at once, and so is all there is once the source is empty
+// or nobody mines it.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ * @param {Resource | StructureContainer} from
+ */
+function waitsForLoad(creep, source, from) {
+  if (!('store' in from) || !creep.pos.isNearTo(from.pos) || !remote.savesActions(creep.room.name)) return false;
+  if (from.store[RESOURCE_ENERGY] >= creep.store.getFreeCapacity() || source.energy === 0) return false;
+  if (creep.ticksToLive < 50) return false;
+  return source.pos.findInRange(FIND_MY_CREEPS, 1, { filter: (c) => c.memory.role === 'miner' }).length > 0;
 }
 
 // What one of pile and container doesn't fill, the other one does in the same tick.

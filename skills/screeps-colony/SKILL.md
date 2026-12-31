@@ -406,6 +406,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   maps 1 and 2, `gcl` 2, starts 0, 3 and 7, lowest bucket 6,640 to 7,867 and 5,704 to 8,018, energy -0.1% (error 0.50%).
   With one room it is off: the normal maps lost 0.3% (one start). The same for `handOver()` to a hauler did not ship:
   on top of it +0.5% (error 0.52%), and map 1's bucket 6,686.
+- Fewer actions for the same work (#291; deep poor maps, level 5, `gcl` 2, 40,000 ticks, start 0, `main` 1,644,425 and 40.7
+  actions per tick). Shipped, with several rooms: haulers and miners wait for a full load (-0.3%, 39.5 actions). Not in `src/`:
+  - Two `CARRY` per `MOVE` in remote haulers: 10% fewer steps, but the way back takes twice as long, so 12.5% more energy in
+    haulers: -2.1%, 38.4 actions; with full loads -3.5% and 35.6. Home haulers too: -7.4% and 34.1.
+  - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the
+    last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
+  - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for

@@ -1503,14 +1503,15 @@ test('a room reserved again gets the new end', () => {
 const HOLD = 8;
 
 test('the miner harvests and, in the same tick, hands what it holds to an empty remote hauler beside it', () => {
-  const run = (energy, others) => {
+  const run = (energy, others, { ours = ['HOME'], free = 400, left = 100 } = {}) => {
     world();
+    own(...ours);
     const did = [];
     const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ getActiveBodyparts: fit, memory: { role, working }, store: { getFreeCapacity: () => free } });
     const near = others.map(hauler);
-    Game.getObjectById = () => ({ id: 's', pos: { x: 9, y: 10 } });
+    Game.getObjectById = () => ({ id: 's', energy: left, pos: { x: 9, y: 10 } });
     remote.act({
-      getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy }, body: body(['work', 3], ['move', 2]),
+      getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy, getFreeCapacity: () => free }, body: body(['work', 3], ['move', 2]),
       pos: { isNearTo: () => true, findInRange: (what, range, { filter }) => (range === 1 ? near.filter(filter) : []) },
       harvest: () => did.push('harvest'),
       transfer: (to) => did.push(`transfer ${near.indexOf(to)}`),
@@ -1521,6 +1522,11 @@ test('the miner harvests and, in the same tick, hands what it holds to an empty 
   assert.deepEqual(run(50, [{ working: true }, { free: 0 }, { role: 'remoteMiner' }, {}]), ['harvest', 'transfer 3']);
   assert.deepEqual(run(50, [{ working: true }, { free: 0 }]), ['harvest']);
   assert.deepEqual(run(0, [{}]), ['harvest']);
+  // With several rooms it waits until two more harvests don't fit, or the source is empty (fit() says 1 WORK).
+  const several = (over) => run(50, [{}], { ours: ['HOME', 'YOUNG'], ...over });
+  assert.deepEqual(several({ free: 4 }), ['harvest']);
+  assert.deepEqual(several({ free: 3 }), ['harvest', 'transfer 0']);
+  assert.deepEqual(several({ left: 0 }), ['harvest', 'transfer 0']);
 });
 
 test('a hauler that finds no pile walks up to the miner that holds energy', () => {
@@ -2206,6 +2212,23 @@ test('with two rooms a source with a hauler gets no second one for 1 or 2 missin
     rooms.EAST.sources.s.distance = distance;
     assert.equal(next(5600).body.filter((p) => p === 'carry').length, carry);
   }
+});
+
+test('with several rooms a hauler leaves a pile lying until it fills it, while a miner adds to it', () => {
+  const at = ({ amount = 60, left = 100, miner = true, ours = ['HOME', 'YOUNG'], ...over } = {}) => {
+    world();
+    own(...ours);
+    const mining = { memory: { role: 'remoteMiner' } };
+    const pos = { x: 9, y: 10, findInRange: (what, range, { filter }) => (miner ? [mining].filter(filter) : []) };
+    Game.getObjectById = () => ({ id: 's', energy: left, pos });
+    return act('remoteHauler', [7, 10, 'EAST'], { piles: [{ amount }], ...over });
+  };
+  assert.deepEqual(at(), [true]);
+  assert.deepEqual(at({ amount: 100 }), ['pickup', 'step 6,10', true]);
+  assert.deepEqual(at({ left: 0 }), ['pickup', true]);
+  assert.deepEqual(at({ miner: false }), ['pickup', true]);
+  assert.deepEqual(at({ ours: ['HOME'] }), ['pickup', true]);
+  assert.deepEqual(at({ energy: 50, working: false, ticksToLive: 79 }), ['step 6,10', true]); // too old to wait
 });
 
 // HOME, grown and with a busy spawn, mines EAST. YOUNG has a full spawn and nothing to do.

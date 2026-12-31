@@ -127,6 +127,7 @@ function atSource(role, x, { container, site, pile, taken = false, energy = 0, h
     memory: { role, source: 'source', working: false },
     pos: { ...position(x, 10), findClosestByPath: () => null, isNearTo: (t) => position(x, 10).isNearTo(t.pos || t), inRangeTo: () => true, lookFor: () => [], findInRange: (_, n, { filter }) => beside.filter(filter) },
     room: {
+      name: 'W0N0',
       energyAvailable: hungry ? 100 : spawnLost === true ? 0 : 300,
       energyCapacityAvailable: spawnLost === true ? 0 : 300,
       find: (what) => (what === 'spawns' && !spawnLost ? [{}] : []),
