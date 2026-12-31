@@ -517,8 +517,20 @@ test('an order that can be paid, is short of more than the limit or cannot be cu
   }
 });
 
-test('the first miner, hauler and harvester are never cut, and neither is a reserver', () => {
-  for (const role of ['miner', 'hauler', 'harvester', 'builder', 'reserver', 'fighter']) {
+// The last hauler of a source died, and its successor for a full spawn waited 170 ticks at 750 of 800 with every remote
+// order behind it (#292).
+test('a home hauler, also the first of its source, is cut by a pair, and the CARRY it lacks brings no second one', () => {
+  const pairs = (n) => [...Array(n).fill('carry'), ...Array(n).fill('move')];
+  assert.deepEqual(fitted('hauler', pairs(8), 750).body, pairs(7));
+  const seen = (carry) => colony({ sources: [source({ carry, energyPerTick: 10 })] });
+  const need = economy.carryNeeded(source({}).distance, 10);
+  assert.equal(nextCreep({ ...seen(need - 1), several: true }, 800)?.role === 'hauler', false);
+  assert.equal(nextCreep(seen(need - 1), 800).role, 'hauler'); // with one room it does
+  assert.equal(nextCreep({ ...seen(need - 2), several: true }, 800).role, 'hauler');
+});
+
+test('the first miner and the harvester are never cut, and neither is a reserver', () => {
+  for (const role of ['miner', 'harvester', 'builder', 'reserver', 'fighter']) {
     const order = { role, body: ['work', 'work', 'carry', 'carry', 'move', 'move'] };
     assert.equal(fitted(role, order.body, 350).body, order.body, role);
   }
