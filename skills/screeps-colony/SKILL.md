@@ -325,6 +325,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   +1.8%. A share of 0.75 instead gave +2.2% on the deep poor maps. Without the neighbor condition the lowest bucket of
   wide map 1 was 8,166 (`main` 8,685). With each home judged by its own neighbors: deep poor +1.8%, wide +1.5%. The same
   reduction in the second row's check: no gain (one start).
+- Since #328 the creeps' cost comes off with any several rooms, one more upgrader waits for 1,000, a source with a full
+  container gets the `CARRY` it lacks and one more, and home miners are due 40 ticks sooner. Live-like start, `gcl` 2,
+  20,000 ticks, starts 0, 3 and 7, over `main`: all four +2.1% (error 0.27%); alone: cost comes off +0.9%, with 1,000 +1.0%,
+  full container +0.7%, miners +0.7%; all but the 1,000 +2.0%, so that one is within the noise. Cutting the last upgrader
+  to the missing `WORK` lost (-0.2%, 8,000 ticks, one start).
 - A home's own share of the neighbors (free sources without the rooms another home of ours takes, `ceded()`), not in
   `src/` (#245). Deep poor maps, level 5, `gcl` 2, starts 0, 3 and 7, over 2445727: seven extensions by it +0.3% (error
   1.00%; it was +2.1% on 4a5df29, before #243), the same and no second row by it +0.6% (0.75%), from starts 11, 17 and 23
