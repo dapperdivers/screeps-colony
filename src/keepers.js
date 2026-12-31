@@ -8,7 +8,7 @@ const remote = require('remote');
 const strategy = require('strategy');
 const totals = require('totals');
 
-const MINES = 2; // sources mined, the nearest: a crew of level 5 clears no more, and one spawn has no time for a third
+const MINES = 3; // sources mined, the nearest: a crew of level 5 clears no more, and one spawn has no time for a third
 const MOST_TILES = 130; // to a source that is mined
 const RATE = 9; // energy per tick that haulers are ordered for: a source of 4,000 is free for about 216 of 300 ticks
 const MINER_WORK = 10; // empties it in 200 of them
