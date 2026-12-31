@@ -9,11 +9,15 @@
 // Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
 // The rooms behind the neighbors are reserved last, once every source is staffed. Crews go there only while there is CPU for
 // them (affords()).
+// While even more CPU is spare, a grown home also mines a room of the third ring (ring.js). Its record has `ring`, the rooms on
+// the way there, home and itself included; `via` is the last one before it.
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
 const situation = require('situation');
+const ring = require('ring');
+const scouting = require('scouting');
 const strategy = require('strategy');
 const totals = require('totals');
 
@@ -27,6 +31,9 @@ const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
+const RING_BUCKET = 9000; // below it even the crews of the third ring that are there get no successors (nextRing)
+const RING_LEAST = 4; // energy per tick a source there has to leave after its crew is paid
+const CLAIM_TICKS = 5000; // that the third ring waits for a claim that is allowed (Memory.settle.since)
 const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
 const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
@@ -79,6 +86,7 @@ const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
+const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much more
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
 
@@ -130,7 +138,10 @@ const lost = (name, record) => Boolean(record.taken) && record.claimed !== false
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {any} record
  */
-const shut = (rooms, record) => Boolean(record.via) && !walkable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
+const shut = (rooms, record) =>
+  record.ring
+    ? !scouting.clear(rooms, record.ring)
+    : Boolean(record.via) && !walkable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
 
 /**
  * @param {Record<string, any>} rooms
@@ -160,7 +171,7 @@ const noWay = (record) => Boolean(record.way) && record.way.via === record.via &
  * @param {Record<string, any>} rooms Memory.remote of the home
  * @param {any} record
  */
-const unseen = (rooms, record) => !record.seen && !(record.scouts >= MAX_SCOUTS) && !shut(rooms, record) && !noWay(record);
+const unseen = (rooms, record) => !record.ring && !record.seen && !(record.scouts >= MAX_SCOUTS) && !shut(rooms, record) && !noWay(record);
 
 // Steps to the nearest source of a room, once the way to each has been searched. Kept as it was then: new buildings
 // change a route a little, and the room must not go back and forth between two homes.
@@ -191,6 +202,10 @@ function minerOf(home, name, lead) {
     if (!record || reach(record) === undefined) return false;
     return other === home || (owned(other) && open(Game.rooms[other]) && Game.rooms[other].find(FIND_MY_SPAWNS).length > 0);
   });
+  // One of the third ring belongs to any home that knows it by itself.
+  if (homes.some((other) => !Memory.remote[other][name].ring)) {
+    homes.splice(0, homes.length, ...homes.filter((other) => !Memory.remote[other][name].ring));
+  }
   if (homes.length < 2) return homes[0];
   // A room we hold stays with a home that can go on reserving it.
   const able = homes.filter(reserves);
@@ -214,7 +229,8 @@ function minerOf(home, name, lead) {
   return best;
 }
 
-// Whether a home mines a room behind its neighbors, other than that one.
+// Whether a home mines a room behind its neighbors, other than that one. The third ring doesn't count: it is only for spare
+// time and CPU.
 /**
  * @param {string} home
  * @param {string} name
@@ -223,7 +239,7 @@ function minesBehind(home, name) {
   const rooms = (Memory.remote || {})[home] || {};
   return Object.entries(rooms).some(
     ([other, record]) =>
-      other !== name && record.via && mineable(record) && !shut(rooms, record) && reach(record) !== undefined && minerOf(home, other, 0) === home,
+      other !== name && record.via && !record.ring && mineable(record) && !shut(rooms, record) && reach(record) !== undefined && minerOf(home, other, 0) === home,
   );
 }
 
@@ -480,12 +496,14 @@ function run(room) {
     for (const name of Object.values(Game.map.describeExits(via) || {})) {
       if (name === room.name || near.includes(name)) continue;
       if (!rooms[name] && room.controller.level < listFrom) continue;
+      if (rooms[name]?.ring) continue; // until its creeps are gone
       const record = (rooms[name] = rooms[name] || { scouts: 0, via });
       if (!farOpen(room, listFrom, record)) continue;
       // Another neighbor borders it too: the way goes there once an owner has closed the one it had.
       if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
     }
   }
+  ring.list(room.name, rooms, rings());
   const losses = totals.losses();
   for (const name in rooms) {
     if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
@@ -507,28 +525,35 @@ function run(room) {
       return findWay(room, rooms, name);
     }
   }
-  const old = (plan) => !plan.made || Game.time >= plan.made + ROUTE_AGE;
   for (const name in rooms) {
-    if (stranded(rooms, name) && old(rooms[name].controller)) {
+    const old = (plan) => !plan.made || Game.time >= plan.made + (rooms[name].ring ? RING_ROUTE_AGE : ROUTE_AGE);
+    // The scout of a room of the third ring walks the way to its controller.
+    const unknown = rooms[name].ring && !rooms[name].seen && !shut(rooms, rooms[name]);
+    if ((unknown || stranded(rooms, name)) && old(rooms[name].controller)) {
       const spawn = economy.mainSpawn(room);
       if (!spawn) continue;
       lastSearch = Game.time;
-      return search(room, name, rooms[name].controller, spawn.pos, rooms[name].via);
+      return search(room, name, rooms[name].controller, spawn.pos, wayOf(rooms[name]));
     }
     if (closed(rooms, rooms[name])) continue;
-    const { sources, controller, via } = rooms[name];
+    const { sources, controller } = rooms[name];
+    const way = wayOf(rooms[name]);
     const source = Object.values(sources).find(old);
     if (source) {
       lastSearch = Game.time;
-      return search(room, name, source, economy.dropSpot(room), via);
+      return search(room, name, source, economy.dropSpot(room), way);
     }
     const spawn = economy.reachableCapacity(room) >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
     if (spawn) {
       lastSearch = Game.time;
-      return search(room, name, controller, spawn.pos, via);
+      return search(room, name, controller, spawn.pos, way);
     }
   }
 }
+
+// The rooms between home and a room.
+/** @param {any} record @returns {string[]} */
+const wayOf = (record) => (record.ring ? record.ring.slice(1, -1) : record.via ? [record.via] : []);
 
 // A room of ours that lost its spawn, and no way to its controller is known here: it was the home that claimed this one,
 // so none was ever searched. Its settlers need one (settle.js).
@@ -551,7 +576,7 @@ function stranded(rooms, name) {
  */
 function wantsWay(home, rooms, name) {
   const record = rooms[name];
-  if (!record.via || shut(rooms, record) || !needsScout(record)) return false;
+  if (!record.via || record.ring || shut(rooms, record) || !needsScout(record)) return false;
   const { way } = record;
   if (!way || way.via !== record.via) return true;
   if (Game.time < way.made + (way.path ? ROUTE_AGE : RECHECK_TICKS)) return false;
@@ -571,7 +596,7 @@ function findWay(home, rooms, name) {
   // Nothing was found the last time, a while ago: every neighbor gets a new try.
   if (noWay(record)) delete record.failed;
   record.way = { x: 25, y: 25, via: record.via };
-  search(home, name, record.way, economy.mainSpawn(home).pos, record.via, 24);
+  search(home, name, record.way, economy.mainSpawn(home).pos, [record.via], 24);
   if (record.way.path) {
     delete record.failed;
     return;
@@ -697,17 +722,17 @@ const isMe = (username) => {
  * @param {string} target
  * @param {any} plan
  * @param {RoomPosition} from
- * @param {string} [via] the neighbor the way may cross
+ * @param {string[]} [via] the rooms the way may cross
  * @param {number} [range] how close to the target it has to end
  */
-function search(room, target, plan, from, via, range = 1) {
+function search(room, target, plan, from, via = [], range = 1) {
   plan.made = Game.time;
   const goal = { pos: new RoomPosition(plan.x, plan.y, target), range };
   const { path, cost, incomplete } = PathFinder.search(from, goal, {
     plainCost: 1,
     swampCost: 5,
-    maxOps: via ? 12000 : 6000,
-    roomCallback: (name) => (name === room.name || name === target || name === via ? costs(room, name) : false),
+    maxOps: 6000 * (1 + via.length),
+    roomCallback: (name) => (name === room.name || name === target || via.includes(name) ? costs(room, name) : false),
   });
   if (incomplete || path.length === 0) return;
   // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
@@ -780,9 +805,14 @@ function survey(room) {
   const retake = [];
   /** @type {Set<string>} */
   const far = new Set();
+  /** @type {Set<string>} */
+  const third = new Set();
   for (const name in rooms) {
     const record = rooms[name];
-    if (record.via) {
+    if (record.ring) {
+      if (shut(rooms, record)) continue;
+      third.add(name);
+    } else if (record.via) {
       if (!farOpen(room, farFrom, record) || shut(rooms, record)) continue;
       far.add(name);
     }
@@ -801,12 +831,12 @@ function survey(room) {
       const sent = body && creeps.some((c) => c.memory.role === 'fighter' && fighter.standsIn(c, record, body));
       if (body && !sent) fights.push({ room: name, body, ...(ours && { ours }) });
     }
-    if (kept && Object.values(record.sources || {}).some((s) => s.distance)) {
+    if (kept && !record.ring && Object.values(record.sources || {}).some((s) => s.distance)) {
       const body = attacker.wanted(rooms, name, creeps, economy.reachableCapacity(room));
       if (body) cores.push({ room: name, body });
       if (retakes(room, name, record, creeps)) retake.push(name);
     }
-    const way = !record.via || Boolean(record.way?.via === record.via && record.way.path);
+    const way = record.ring ? Boolean(record.controller.path) : !record.via || Boolean(record.way?.via === record.via && record.way.path);
     if (way && needsScout(record) && !creeps.some((c) => c.memory.role === 'scout' && c.memory.room === name)) scout.push(name);
     if ((theirs && !kept) || !mineable(record)) continue;
     // One that is about to end itself is as good as gone: its successor is ordered at once.
@@ -877,6 +907,9 @@ function survey(room) {
     sources: sources.sort((a, b) => a.distance - b.distance),
     reservations,
     far,
+    third,
+    // Whether to order for the third ring at all, once nothing else is wanted (nextRing).
+    rings: ordering && rings(),
   };
 }
 
@@ -906,17 +939,22 @@ function retakes(room, name, record, creeps) {
  * @param {number} toController
  */
 function gain(sources, toController) {
-  const cost = (body) => body.reduce((n, part) => n + BODYPART_COST[part], 0);
-  const pair = BODYPART_COST[CARRY] + BODYPART_COST[MOVE];
   let total = -cost(RESERVER_BODY) / Math.max(1, CREEP_CLAIM_LIFE_TIME - toController);
   for (const { distance } of sources) {
-    if (!distance) continue;
-    const pairs = economy.carryNeeded(distance, RESERVED_PER_TICK) - economy.carryNeeded(distance, ENERGY_PER_TICK);
-    const miner = cost(RESERVED_MINER_BODY) - cost(MINER_BODY);
-    total += RESERVED_PER_TICK - ENERGY_PER_TICK - (pairs * pair) / CREEP_LIFE_TIME;
-    total -= miner / Math.max(1, CREEP_LIFE_TIME - MINER_TICKS_PER_TILE * distance);
+    if (distance) total += left(distance, RESERVED_PER_TICK) - left(distance, ENERGY_PER_TICK);
   }
   return total;
+}
+
+/** @param {BodyPartConstant[]} body */
+const cost = (body) => body.reduce((n, part) => n + BODYPART_COST[part], 0);
+
+// What a source leaves of its energy per tick after paying for its miner and its haulers.
+/** @param {number} distance @param {number} rate */
+function left(distance, rate) {
+  const haulers = economy.carryNeeded(distance, rate) * cost([CARRY, MOVE]);
+  const miner = cost(rate > ENERGY_PER_TICK ? RESERVED_MINER_BODY : MINER_BODY);
+  return rate - haulers / CREEP_LIFE_TIME - miner / Math.max(1, CREEP_LIFE_TIME - MINER_TICKS_PER_TILE * distance);
 }
 
 // Ticks before a remote miner dies at which the next one is ordered, so it arrives in time.
@@ -954,7 +992,7 @@ function renewal(remote, capacity) {
   const due = remote.reservations.find((r) => runsOut(remote, r, body, RESERVE_MARGIN));
   // Then a room that has lapsed: as a new one it would wait for the crews of its sources and for every other room that is
   // starting. Not for a home that can't pay for a reserver: its upgraders would wait for ever (#304).
-  const lapsed = (r) => r.lapsed && r.allowed && (remote.further || !remote.far.has(r.room));
+  const lapsed = (r) => r.lapsed && r.allowed && !remote.third?.has(r.room) && (remote.further || !remote.far.has(r.room));
   const next = due || (spread() && capacity >= RESERVE_CAPACITY && remote.reservations.find(lapsed));
   return next ? { role: 'reserver', room: next.room, body } : null;
 }
@@ -969,7 +1007,7 @@ function renewal(remote, capacity) {
  */
 function nextCreep(remote, capacity) {
   if (!remote.open) return null;
-  const wanted = ({ room }) => remote.further || !remote.far.has(room);
+  const wanted = ({ room }) => !remote.third?.has(room) && (remote.further || !remote.far.has(room));
   const scout = remote.scout.filter((room) => wanted({ room }));
   // A room of ours is fought for also behind a neighbor while nothing else is ordered that far.
   const fights = remote.fights.filter((f) => f.ours || f.home || wanted(f));
@@ -1031,6 +1069,65 @@ function nextCreep(remote, capacity) {
   return given ? { role: 'reserver', room: given.room, body: reserver } : null;
 }
 
+// Whether the third ring is mined: only with several rooms of ours, all of them grown, and not more than the CPU can feed. With
+// one room home still has better things to pay for, a young one has most of its crews yet to order, so the full bucket says
+// nothing, and with three no CPU is left. Nor while one more room may be claimed: a crew ordered then would hardly have paid for
+// itself when that room comes. If none has come after CLAIM_TICKS, there is probably none to claim.
+function rings() {
+  const ours = Object.values(Game.rooms).filter((room) => owned(room.name));
+  const claims = Game.gcl?.level > ours.length && !(Game.time >= Memory.settle?.since + CLAIM_TICKS);
+  return ours.length > 1 && !crowded() && !claims && ours.every((room) => room.controller.level >= GROWN_LEVEL);
+}
+
+// What to order for the third ring: spawning.js asks last, so nothing else ever waits for it. The source that leaves most
+// per creep comes first, and each gets its whole crew before the next one starts. Its room is reserved right after the
+// first. A new crew starts only while CPU is spent on purpose, one that is there is kept as long as the bucket stays full.
+/**
+ * @param {ReturnType<typeof survey>} remote
+ * @param {number} capacity
+ * @returns {{ role: string, body: BodyPartConstant[], room: string, source?: Id<Source> } | null}
+ */
+function nextRing(remote, capacity) {
+  if (!remote.rings || remote.third.size === 0) return null;
+  const inside = ({ room }) => remote.third.has(room);
+  const keeps = () => situation.sustains(RING_BUCKET) || situation.spends();
+  const fight = remote.fights.find(inside);
+  if (fight) return keeps() ? { role: 'fighter', ...fight } : null;
+  const scout = remote.scout.find((room) => inside({ room }));
+  if (scout) return situation.spends() ? { role: 'scout', room: scout, body: [MOVE] } : null;
+  const reservations = remote.reservations.filter(inside);
+  const reserver = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
+  const all = remote.sources.filter(inside);
+  // Per tick, and per creep that it takes at a time.
+  const worth = ({ room, distance }) => {
+    const reservation = capacity >= RESERVE_CAPACITY && reservations.find((r) => r.room === room && r.allowed);
+    const rate = reservation ? RESERVED_PER_TICK : ENERGY_PER_TICK;
+    const share = reservation ? 1 / all.filter((s) => s.room === room).length : 0;
+    const life = CREEP_CLAIM_LIFE_TIME - (reservation ? reservation.distance : 0);
+    const net = left(distance, rate) - (share * cost(RESERVER_BODY)) / Math.max(1, life);
+    const haulers = Math.ceil(economy.carryNeeded(distance, rate) / Math.max(1, Math.min(25, Math.floor(capacity / cost([CARRY, MOVE])))));
+    return { net, each: net / (1 + haulers + share) };
+  };
+  const started = (s) => Number(s.miners > 0 || s.carry > 0);
+  const sources = all
+    .map((s) => ({ ...s, ...worth(s) }))
+    .filter((s) => started(s) || s.net >= RING_LEAST)
+    .sort((a, b) => started(b) - started(a) || b.each - a.each);
+  for (const s of sources) {
+    const role = s.miners === 0 ? 'remoteMiner' : 'remoteHauler';
+    const body =
+      s.miners === 0
+        ? holding(s.rate > ENERGY_PER_TICK ? RESERVED_MINER_BODY : MINER_BODY, capacity, HOLD)
+        : haulerFor(capacity, s.distance, s.rate, s.carry, true);
+    if (body) return (started(s) ? keeps() : situation.spends()) ? { role, room: s.room, source: s.id, body } : null;
+    const due = (r) => (r.active ? runsOut(remote, r, reserver, EARLY_MARGIN) : r.allowed && !r.starting);
+    if (capacity >= RESERVE_CAPACITY && reservations.some((r) => r.room === s.room && due(r))) {
+      return keeps() ? { role: 'reserver', room: s.room, body: reserver } : null;
+    }
+  }
+  return null;
+}
+
 // Whether the colony owns more than one room. Only then is CPU short enough to leave energy lying for it: with one
 // room, leaving a small leftover unserved lost energy on the poor maps.
 const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
@@ -1090,7 +1187,7 @@ function help(room) {
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
     for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
-      if (miners === 0 || (!abroad.further && abroad.far.has(name))) continue;
+      if (miners === 0 || abroad.third.has(name) || (!abroad.further && abroad.far.has(name))) continue;
       const body = haulerFor(capacity, distance, rate, carry, spare);
       if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
     }
@@ -1156,7 +1253,9 @@ function act(creep) {
     if (creep.room.name === room) totals.suicide(creep);
     // To a room behind a neighbor along a route of its own. The game's path may cross a room with towers, and where a
     // neighbor is split by walls it leads back through home, from where the scout would be sent the same way again.
-    else if (record.via) scout(creep, rooms);
+    else if (record.ring) {
+      if (record.controller.path) follow(creep, routeOf(home, `${room} controller`, record.controller), 1);
+    } else if (record.via) scout(creep, rooms);
     else creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 50 });
     return true;
   }
@@ -1174,7 +1273,7 @@ function act(creep) {
   const atHome = creep.room.name === home;
   if (owned(room) && handOver(creep, route)) return true;
   // Beyond a neighbor with hostiles in it, the way home is the dangerous one: the miner keeps mining, the others wait.
-  const cutOff = mineable(record) && creep.room.name === room && Boolean(rooms[record.via]?.hostile);
+  const cutOff = mineable(record) && creep.room.name === room && (record.ring ? shut(rooms, record) : Boolean(rooms[record.via]?.hostile));
   if (cutOff && role !== 'remoteMiner') {
     // On an exit tile the game would move it out of the room.
     if (nearExit(creep.pos)) follow(creep, route, 1);
@@ -1531,5 +1630,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };

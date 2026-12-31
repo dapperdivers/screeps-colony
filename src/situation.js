@@ -211,4 +211,9 @@ function spends() {
   return false;
 }
 
-module.exports = { THREAT_RANGE, fits, spends, armed, danger, read, posture, assess, current };
+// Whether a crew that spending has started is kept complete: only while the bucket is nearly full and the living creeps fit
+// into the CPU. spends() starts from fewer creeps than a colony has with that crew, so by it alone the crew would come and go.
+/** @param {number} least the bucket it takes */
+const sustains = (least) => Game.cpu.bucket >= least && Object.keys(Game.creeps).length * CREEP_CPU <= Game.cpu.limit;
+
+module.exports = { THREAT_RANGE, fits, spends, sustains, armed, danger, read, posture, assess, current };
