@@ -38,7 +38,8 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1560 --scenario wipe-creeps-late --map 1` | Level 6, every creep in every room lost at tick 60; passes with the controller fed again within 1,500 ticks. Read `controllerEnergy`, `recoveredAt`, `creeps` and `energyLeft` (at home at the loss). CI plays maps 1 and 3 | GitHub Actions, or about a minute per map in the sandbox |
 | `node sim/run.cjs 3800 --scenario wipe-second --map 1` | Level 4, `gcl` 2, wide: the second room loses spawn, extensions and creeps 200 ticks after its spawn stood; passes with a spawn there again within 2,000 (`room`, `lostAt`, `spawnAt`). CI plays it on map 1 | GitHub Actions |
 | `node sim/run.cjs 4000 --map 1 --wide --level 4 --gcl 2` | CI plays it in `npm test` (notice `two-rooms`): passes, claims a second room, `bucketMin` 5,000 or more. 4,000 ticks don't show a slow drain: the 20,000-tick two-room lab stays the rule. With `--gcl`, `RESULT` has `actionsByRole`; `inspect` prints every role by action | GitHub Actions |
-| `npm run lab -- <issue> push <name>`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions, about 7 minutes however many variants |
+| `npm run lab -- queue` | What runs and waits in the whole repository, with the simulators of each lab job: decides how many variants a round can have | Sandbox, half a minute |
+| `npm run lab -- <issue> push <name>`, or `push a=<commit> b=<commit> ...`, then `npm run lab -- <issue> --wait` | Measures the current commit as a variant, or several commits in one job (three beside `main` from one start, up to four alone), 20,000 ticks on maps 1, 2 and 3 plus the raid, and prints every variant of the issue in one table | GitHub Actions; `push` says how long a job may take |
 | Compare workflow | 20,000 ticks against `main` on the default room and on map 1 (neighbor rooms), on every pull request; also 10,000 from the live-like start, for reading only (no verdict; one start swings 1 to 3%) | GitHub Actions |
 | Benchmark workflow | `npm run bench`, after every merge, by what matters: the long line; map 1 as the live colony starts (`"from":"live"`, `--gcl 3 --beyond`, 10,000 ticks, 20,000 until #309, `lastPerTick`; `sim/live.json` moves it too, #299); map 1 from three grown homes (`"from":"grown"`, 10,000 ticks: read `lastPerTick`; `sim/grown.json` moves it too) and live as it is now, with two rooms (`"from":"live","gcl":2`, 10,000), both with shorter lines (#309); the GCL runs on wide map 1 and map 20261228 (`"rich":true`), 10,000 ticks each (20,000 until #309), 20,000 on the deep poor map 2 from level 5, then of `main` on seeds 2, 3 (20,000) and today's date (10,000 since #299; map 1 is read off the long line, `"fromLong":true`); then, 5,000 ticks each, map 1 from level 6 with `--market GH=9.15 --book 100` (`"market":true`), poor map 1 from level 6 with `--market mineral=3.36` (`"sale":true`: read `mineralSold`), from levels 5 and 8 (8 with `--market GH=9.15,XGH2O=18.57`, so `"market":true`) and wide map 1 from level 7; then 10,000 ticks on map 1 from level 4 with `--raiders 1000` (`"raiders":1000`) and on deep poor map 1 from level 5 with `--gcl 2 --raiders 1000` (#264); then three runs of 3,000 ticks on map 20261228 from level 4 with `--gcl 2 --contest 1000` from starts 0, 3 and 7 (`"contest":1000`, `"late"`, a rival at both homes, #266; read the mean, and from #305 on don't compare it with older contest scores); then 8,000 ticks on poor map 1 from level 4 with `--gcl 2`, and 5,000 ticks on map 1 from level 4 with `--cores 500`; last the raid (2,000 ticks) on each seed, then on maps 8, 9 and 10 (#235; the raid average stays maps 1 to 3). Gone with #299: wide map 1 with one room from level 4, wide maps 2 and 3, poor map 1 with one room, map 1 from level 7 that isn't wide. Changed with #244: poor map 2 from level 1 is gone (poor averages from before it have two maps), and the `reserved` and `contest` lines went from 20,000 to 10,000 ticks, so their lower scores from that commit on are no loss. After 50 minutes it stops: a run missing or stopped has `"pass":false,"timedOut":true` (#201), so never count its score as a full one. Raid lines have `"scenario":"raid"`, level lines `"level":<n>` (the market line has one too, and the level 7 and 8 lines have `"market":true`), wide lines `"wide":true`, the GCL runs `"gcl":2`, poor lines `"poor":true`, the rival line `"contest":1000`, the rich line `"rich":true`, the cores line `"cores":true`, the two raiders lines `"raiders":1000` (the second also `"deep":true`), and the long line `"long":true`, the live-like line `"from":"live"`: leave all of these out of an average. The `benchmark seconds` notice line has the time taken, the limit, the runs not played and the sum in long runs | GitHub Actions |
 | Versus workflow | 20,000 ticks against every rival bot on maps 1, 2 and 3, every two hours when `main` has changed, not after every merge; 100,000 ticks on map 1 every night | GitHub Actions |
@@ -118,16 +119,21 @@ on the pull request. Measure them at once:
 ```
 git checkout -b try-a origin/main      # one local branch per idea, each a normal commit
 # ...change src/, commit...
-npm run lab -- <issue> push a          # pushes HEAD as lab/<issue>/a and starts the Lab workflow
-# ...the next idea, commit...
-npm run lab -- <issue> push b
+git checkout -b try-b origin/main      # ...and the next one, from the same commit of main
+npm run lab -- queue                   # how many jobs wait: push six variants, or two?
+npm run lab -- <issue> push a=try-a b=try-b   # the whole round at once: up to three share a job with main
 npm run lab -- <issue> --wait          # one table when all have finished, best first
 ```
 
 - Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
   raid on each map. `better: yes` means it would pass Deploy's check.
-- Variants run side by side, but we share 20 runners: push the ideas you need, and `stop <name>` one that nobody needs any
-  more (`clean` stops what still runs, too).
+- **One command per round, not one branch per idea.** We share 20 runners, and a job has four cores: four runs in it take about 1.6 times
+  as long as one. `push` spreads the variants over as few jobs as fit, says how many minutes one may take, and refuses more than 40 with
+  what would fit. So never split starts by hand: `"starts": [0, 3, 7]` in one push, unless it says so. All commits of a push need the
+  same base, `sim/`, `tools/` and `lab.json`; a base from before #313 can't share a job (`take main in first`).
+- Minutes a map job may take at worst (install and raids included), 20,000 ticks, by simulators in it (1 / 2 / 3 / 4 / 6): live-like, `gcl` 3 or more 20 / 22 / 26 / 29 / 47; three grown homes 21 / 23 / 27 / 30 / 49; live-like, `gcl` 2 17 / 19 / 22 / 24 / 39; wide and deep 18 / 20 / 23 / 26 / 41; wide 17 / 19 / 22 / 24 / 39; normal, from level 1 17 / 19 / 22 / 25 / 39; poor with keepers 15 / 16 / 19 / 21 / 32; poor, deep or not 13 / 14 / 16 / 18 / 27; level 4 with a rival or raiders 13 / 14 / 16 / 18 / 28.
+  An unknown setting counts as the slowest.
+- `stop <name> ...` ends variants nobody needs any more; it wants the names of all that share the job. `clean` stops what still runs, too.
 - From two starts on, `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings
   share; the variant is played alone (`"alone": true`, added by `push`; `false` plays both in one job). The table shows no
   change until `main`'s run has finished. With one start, and in duels, a job plays both sides.
@@ -148,9 +154,6 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   | normal, 0201301 and 1cb9eab | 1.2%, 2.6% | |
 
   So a gain has to be about 0.7% on the normal maps to be `clear`, and about 2.3% on the poor maps.
-  A job of one map takes 4 to 8 minutes with one start, and with three 6 to 10 alone (#203) or 9 to 17 playing both sides. With two rooms (`"level": 4, "gcl": 2`)
-  three starts take 13 to 22, so all five should fit into the job's 45 minutes (about 35, estimated, not measured). Jobs
-  may also queue for a runner.
   Run `--wait` in the background: it waits up to 60 minutes from the first map job's start and three hours in all, longer
   than a foreground command may.
 - `{ "ticks": 10000, "scenario": "siege" }` in `lab.json` plays the siege: use it instead of the sandbox for defense issues.
