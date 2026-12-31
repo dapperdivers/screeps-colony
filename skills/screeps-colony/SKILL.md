@@ -101,7 +101,8 @@ Plan and split work by file: two changes to different files don't collide.
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
 | What the rooms up to 4 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
-| A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
+| One more room: which one, when; who goes there; one that is far from home (`Memory.settle`) | `settle.js`; `role.claimer.js`, `role.settler.js`; `far.js` |
+| Walking without a route in `Memory.remote` (explorer, claimer and settlers of a far room) | `walk.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | What each controller level builds and how big its creeps get: a variant changes a row | `strategy.js` |
 | Which of two spawns: the main one, those that are on, those that may order | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`; `remote.orderingSpawns` and `shortOfTime` |
@@ -431,6 +432,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the
     last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
+- Claiming far from home (#295): from the live-like start W1S0 (two sources, four rooms away) is owned 170 to 210 ticks into the run, and the
+  slowest settler walks 326 to 390 ticks there, so no limit from 400 up changes anything, and 250 rules the room out. The explorer
+  has seen every room by then: the longest wait for it on any start was 446 ticks. Waiting, or going further, although a room with two
+  sources is nearby only came later there (wide map 3: tick 570 against 150), so that room is still claimed at once.
+- That claim needs #302's one CPU rule for all homes: without it the lowest bucket of the live-like start over 40,000 ticks was
+  2,886, with it 6,084 (maps 1 to 3, starts 0, 3 and 7; +31.4% over `main` alone, start 0).
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for

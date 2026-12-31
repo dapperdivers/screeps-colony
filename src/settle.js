@@ -1,8 +1,15 @@
 // Takes one more room when the game allows it: home sends a claimer, then settlers until a spawn stands there. From then
 // on the new room is a home like any other. What is known about a room is its record in Memory.remote[home], as in
 // remote.js. Of a claimed room it also keeps `settling`, so a home that lost its spawn isn't taken for a new one.
+// Rooms further away come from the scouting (far.js, with records of their own): one with two sources goes before a room
+// nearby with one, which we mine already, so that it would add only what lies around it (#295). Memory.settle also keeps
+//   since      the first tick the claim in progress was allowed: it waits for the explorer from then on
+//   choice     what was last chosen, and from how much: room, at (the tick), sources, fresh (those we didn't mine), waited
+//              (ticks), unseen (rooms the explorer could still get to) and seen (those it knew)
 const economy = require('economy');
+const far = require('far');
 const remote = require('remote');
+const scouting = require('scouting');
 const situation = require('situation');
 const claimer = require('role.claimer');
 const settler = require('role.settler');
@@ -13,6 +20,7 @@ const MIN_SOURCES = 2; // a room with this many is claimed whatever else there i
 const KEEP_SOURCES = 1; // what the other free neighbors must still offer before a room with one source is claimed
 const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is left alone for RECHECK_TICKS
 const RECHECK_TICKS = 5000;
+const SCOUT_TICKS = 3000; // that a claim waits for rooms the explorer may still find
 const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
 
 // What each home wants, only for the tick it was worked out in.
@@ -21,22 +29,26 @@ const wishes = {};
 
 /** @param {Room} room */
 function run(room) {
+  tendFar(room);
   wishes[room.name] = { tick: Game.time, next: choose(room) };
+}
+
+// The same for a far room of ours without a spawn, whichever home knows it. One whose home is gone, or whose way was
+// closed, gets a new one from the nearest home.
+/** @param {Room} room */
+function tendFar({ name, controller }) {
+  const record = far.records()[name];
+  if (!record) return;
+  tend(name, record);
+  if (!record.settling) return;
+  const homes = Object.keys(Game.rooms).filter((h) => remote.owned(h) && Game.rooms[h].controller.level >= MIN_LEVEL && economy.mainSpawn(Game.rooms[h]));
+  far.measure(name, homes, controller.pos);
 }
 
 /** @param {Room} room */
 function choose(room) {
   const rooms = (Memory.remote && Memory.remote[room.name]) || {};
-  for (const name in rooms) {
-    if (!remote.owned(name)) continue;
-    const record = rooms[name];
-    record.claimers = 0;
-    if (Game.rooms[name].find(FIND_MY_SPAWNS).length > 0) {
-      delete record.settling;
-      delete record.crews;
-      delete record.crewAt;
-    } else if (!record.settling && deserted(name)) record.settling = true;
-  }
+  for (const name in rooms) if (remote.owned(name)) tend(name, rooms[name]);
   if (room.controller.level < MIN_LEVEL || room.find(FIND_MY_SPAWNS).length === 0) return null;
   if (situation.assess(room).name !== 'grow' || situation.read(room).bucket < MIN_BUCKET) return null;
   const creeps = Object.values(Game.creeps);
@@ -46,6 +58,8 @@ function choose(room) {
     (name) => rooms[name].settling && remote.owned(name) && rooms[name].controller?.distance && !resting(rooms[name]),
   );
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
+  const beyond = Object.entries(far.records()).find(([name, r]) => r.home === room.name && r.settling && remote.owned(name) && !resting(r));
+  if (beyond) return far.open(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
@@ -53,8 +67,18 @@ function choose(room) {
   if (Game.gcl.level <= mine.length || !grown || remote.crowded()) {
     // The room after this one is waited for afresh.
     for (const record of Object.values(rooms)) delete record.waitedFrom;
+    reset();
     return null;
   }
+  const [name, record] = Memory.scouting ? decide(room.name, rooms) : [nearby(rooms)];
+  if (!name) return null;
+  const next = claimer.next(name, capacity);
+  return next && Memory.scouting ? { ...next, choice: known(name, record) } : next;
+}
+
+// The best room among those home knows by itself, or none while a better one may still turn up there.
+/** @param {Record<string, any>} rooms Memory.remote of the home */
+function nearby(rooms) {
   const held = holding(rooms);
   // A room nobody has seen yet may be nearer.
   if (Object.values(rooms).some((record) => remote.unseen(rooms, record))) return null;
@@ -64,7 +88,82 @@ function choose(room) {
   if (!best) return null;
   // The claim is for good, so a better room that is only out of reach for now is waited for.
   if (count(rooms[best]) < MIN_SOURCES && held) return null;
-  return claimer.next(best, capacity);
+  return best;
+}
+
+// The room this home claims now, with its record if it is far. All homes decide alike, and the one that is nearest to the
+// room orders.
+/**
+ * @param {string} home
+ * @param {Record<string, any>} rooms its Memory.remote
+ * @returns {[string?, any?]}
+ */
+function decide(home, rooms) {
+  Memory.settle = Memory.settle || {};
+  Memory.settle.since = Memory.settle.since || Game.time;
+  // One that is under attack orders nothing (choose), so it must not hold up the others.
+  const homes = Object.keys(Game.rooms).filter((name) => remote.owned(name) && economy.mainSpawn(Game.rooms[name]) && situation.assess(Game.rooms[name]).name === 'grow');
+  const best = homes.map((name) => [name, nearby(Memory.remote?.[name] || {})]).find(([name, to]) => to && count(Memory.remote[name][to]) >= MIN_SOURCES);
+  // The shorter way, and nothing to wait for. Also one we mine already, as before.
+  if (best) return best[0] === home ? [best[1]] : [];
+  const mayFind = Game.time < Memory.settle.since + SCOUT_TICKS;
+  // A room next door that no scout has reached yet may be as good.
+  if (mayFind && homes.some((name) => Object.values(Memory.remote?.[name] || {}).some((r) => remote.unseen(Memory.remote[name], r)))) return [];
+  const names = far.candidates(MIN_SOURCES).filter((name) => !givenUp(far.records()[name] || {}));
+  const measured = names.map((name) => far.measure(name, homes, Memory.scouting[name]));
+  if (measured.includes(false) && mayFind) return [];
+  const minerals = (name) => Memory.scouting[name].mineral || '';
+  const [name] = names
+    .filter(far.reachable)
+    .sort((a, b) => far.records()[a].ticks - far.records()[b].ticks || minerals(a).localeCompare(minerals(b)));
+  if (name) return far.records()[name].home === home ? [name, far.records()[name]] : [];
+  if (mayFind && unseen().length > 0) return [];
+  // Nothing better than what home knows by itself, and the owner can read that in `choice`.
+  return [nearby(rooms) || undefined];
+}
+
+// Rooms nobody has ever seen that the explorer can still get to.
+const unseen = () => scouting.targets().filter((name) => !Memory.scouting?.[name]?.seen);
+
+// Sources of a room nearby that no miner of ours works at.
+/** @param {string} name @param {string} home */
+function fresh(name, home) {
+  const mined = new Set(Object.values(Game.creeps).filter((c) => c.memory.role === 'remoteMiner').map((c) => c.memory.source));
+  return Object.keys(Memory.remote[home][name].sources || {}).filter((id) => !mined.has(/** @type {any} */ (id))).length;
+}
+
+/** @param {string} name @param {any} record of a far room */
+function known(name, record) {
+  const home = record ? record.home : Object.keys(Memory.remote).find((h) => Memory.remote[h][name]);
+  const sources = record ? Memory.scouting[name].sources : count(Memory.remote[home][name]);
+  return {
+    room: name,
+    at: Game.time,
+    sources,
+    fresh: record ? sources : fresh(name, home),
+    waited: Game.time - Memory.settle.since,
+    unseen: unseen().length,
+    seen: Object.values(Memory.scouting).filter((r) => r.seen).length,
+  };
+}
+
+// No claim is allowed now: the next one waits afresh, and only the records of rooms of ours and of those given up are kept.
+function reset() {
+  if (!Memory.settle) return;
+  delete Memory.settle.since;
+  const records = far.records();
+  for (const name in records) if (!remote.owned(name) && !givenUp(records[name])) delete records[name];
+}
+
+// Once per tick for a room of ours that this home knows: whether it needs settlers.
+/** @param {string} name @param {any} record */
+function tend(name, record) {
+  record.claimers = 0;
+  if (Game.rooms[name].find(FIND_MY_SPAWNS).length > 0) {
+    delete record.settling;
+    delete record.crews;
+    delete record.crewAt;
+  } else if (!record.settling && deserted(name)) record.settling = true;
 }
 
 // Whether a room of ours without a spawn needs settlers again. A young one at once: what is left of its creeps may be too
@@ -156,10 +255,11 @@ function nextCreep(room) {
 // Called when a creep has been ordered.
 /**
  * @param {string} home
- * @param {{ role: string, room: string }} next
+ * @param {{ role: string, room: string, choice?: any }} next
  */
 function ordered(home, next) {
-  const record = Memory.remote[home][next.room];
+  const record = far.of(home, next.room) || Memory.remote[home][next.room];
+  if (next.choice) Memory.settle.choice = next.choice;
   if (next.role === 'settler') {
     if (Game.time < record.crewAt + CREEP_LIFE_TIME) return;
     // Nothing is ordered while the room rests, so after MAX_CREWS this is the first of a new round.

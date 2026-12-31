@@ -2,6 +2,7 @@
 // spawn. Each source gets a crew of all three, because builders alone leave most of what they mine at the source.
 // `as` in its memory is the role it takes on arrival, `settles` the room, so home can count it.
 const economy = require('economy');
+const far = require('far');
 const remote = require('remote');
 const totals = require('totals');
 
@@ -25,6 +26,10 @@ function run(creep) {
     if (lost) delete creep.memory.settles;
     return;
   }
+  const record = far.of(home, room);
+  if (record) return far.travel(creep, record, lost ? -1 : 1);
+  // The record of a far room went with the room.
+  if (!Memory.remote?.[home]?.[room]) return void totals.suicide(creep);
   remote.travel(creep, lost || remote.shutTo(home, room) ? -1 : 1);
 }
 
@@ -35,13 +40,14 @@ const job = ({ role, as }) => ({ settler: as, remoteMiner: 'miner', remoteHauler
 // The next one the crews miss, source by source, nearest to the spawn site first.
 /**
  * @param {string} room
- * @param {any} record
+ * @param {any} record in Memory.remote of the home, or of a far room (far.js)
  * @param {Creep[]} creeps
  * @param {number} capacity
  */
 function next(room, record, creeps, capacity) {
+  const walk = record.ticks ?? TICKS_PER_TILE * record.controller.distance;
   // One that dies before the next one arrives doesn't count.
-  const lasting = creeps.filter((c) => !(c.ticksToLive <= 3 * c.body.length + TICKS_PER_TILE * record.controller.distance));
+  const lasting = creeps.filter((c) => !(c.ticksToLive <= 3 * c.body.length + walk));
   const order = (as, body, source) =>
     body.reduce((n, part) => n + BODYPART_COST[part], 0) <= capacity ? { role: 'settler', room, settles: room, as, body, source } : null;
   const sources = distances(room);
