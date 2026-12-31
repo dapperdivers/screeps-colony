@@ -1,1 +1,1 @@
-{"from":"live","gcl":2,"ticks":20000,"maps":[1,2,3],"swamp":true}
+{"from":"live","gcl":2,"ticks":20000,"maps":[1,2,3],"swamp":true,"pack":[{"name":"one2add","commit":"fdbc7527f83e5a8d02865551fc165b533b5c662c"},{"name":"one2larger","commit":"b1c3820f13fd66ab3fd9ebdceec60147dd9863dc"}]}
