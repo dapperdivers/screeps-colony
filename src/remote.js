@@ -54,8 +54,8 @@ const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
 /** @type {BodyPartConstant[]} */
 const BIG_MINER_BODY = [WORK, ...RESERVED_MINER_BODY];
 const BIG_MINER_CAPACITY = 750;
-// With several rooms the next miner is ordered this many ticks sooner (replaceAhead, also the one of home miners in
-// survey.js): the order waits for a spawn and for energy, and the walk for traffic.
+// With several rooms the next miner is ordered this many ticks sooner (replaceAhead): the order waits for a spawn and
+// for energy, and the walk for traffic.
 const SLACK = 40;
 const MAX_SLACK = 60;
 // Below 400 capacity: 4 of the 5 energy per tick of an unreserved source.
@@ -975,17 +975,12 @@ function left(distance, rate) {
  * @param {number} size
  * @param {number} [slack] ticks sooner, for traffic and a busy spawn
  */
-const replaceAhead = (distance, size = MINER_BODY.length, slack = 0) => sooner(3 * size + MINER_TICKS_PER_TILE * distance, slack);
-
 // `slack` is at most MAX_SLACK, and never so much that a miner counts as due in the first half of its life: one that is
 // due is missing, and would be ordered without end.
-/**
- * @param {number} ahead ticks before its death at which the next miner is ordered anyway
- * @param {number} slack
- */
-function sooner(ahead, slack) {
+const replaceAhead = (distance, size = MINER_BODY.length, slack = 0) => {
+  const ahead = 3 * size + MINER_TICKS_PER_TILE * distance;
   return ahead + Math.max(0, Math.min(slack, MAX_SLACK, CREEP_LIFE_TIME / 2 - ahead));
-}
+};
 
 // One room plays without.
 const slack = () => (spread() ? SLACK : 0);
@@ -1657,5 +1652,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, sooner, slack, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };
