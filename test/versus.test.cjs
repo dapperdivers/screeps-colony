@@ -19,7 +19,9 @@ function tempDir(t) {
 }
 
 async function node(...args) {
-  const { err, stdout, stderr } = await run(args);
+  // sim/score.cjs writes its result to its last argument. run() finds the file of sim/run.cjs itself.
+  const result = path.basename(args[0]) === 'score.cjs' ? args.at(-1) : undefined;
+  const { err, stdout, stderr } = await run(args, { result });
   if (err) throw new Error(stderr || err.message);
   return stdout;
 }

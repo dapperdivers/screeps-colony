@@ -28,7 +28,9 @@ async function main() {
     const all = (await db.rooms.find({})).map((r) => r._id).sort();
     const orders = Object.fromEntries((await db['market.orders'].find({})).map((o) => [o._id, o.roomName]));
     const terminals = (await db['rooms.objects'].find({ type: 'terminal' })).map((o) => o.room).sort();
-    console.log(`OUT ${JSON.stringify({ fees, market, orders, terminals, onlyTheMap: String(all) === String([...rooms].sort()), errors })}`);
+    const result = JSON.stringify({ fees, market, orders, terminals, onlyTheMap: String(all) === String([...rooms].sort()), errors });
+    fs.writeFileSync(process.env.SIM_RESULT, result);
+    console.log(`OUT ${result}`);
   } finally {
     stopColony(server);
     fs.rmSync(src, { recursive: true, force: true });

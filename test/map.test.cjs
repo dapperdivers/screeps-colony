@@ -397,14 +397,10 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['10000', '--map', '1', '--from', 'live', '--beyond', '--gcl', '2'],
     ['10000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
     ['10000', '--map', '20261228', '--level', '4', '--gcl', '2'],
-    ['10000', '--map', '2', '--level', '5', '--poor', '--deep', '--gcl', '2'],
     // The live-like lines on two more maps, for a mean of three.
     ...['3', '2'].flatMap((gcl) => ['2', '3'].map((seed) => ['4000', '--map', seed, '--from', 'live', '--beyond', '--gcl', gcl])),
-    // Map 1 from level 1 is read off the long line.
-    ['20000', '--map', '2'],
-    ['5000', '--map', '1', '--level', '6', '--market', 'GH=9.15', '--book', '100'],
+    // Map 1 from level 1 is read off the long line, and Deploy plays maps 2 and 3 that way.
     ['5000', '--map', '1', '--level', '6', '--market', 'mineral=3.36', '--poor'],
-    ['5000', '--map', '1', '--level', '5'],
     ['5000', '--map', '1', '--level', '8', '--market', 'GH=9.15,XGH2O=18.57'],
     ['5000', '--map', '1', '--level', '7', '--wide'],
     ['10000', '--map', '1', '--level', '4', '--raiders', '1000'],

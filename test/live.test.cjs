@@ -5,7 +5,7 @@ const { createHash } = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { run } = require('./child.cjs');
+const { run, runScript } = require('./child.cjs');
 const { checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
@@ -50,7 +50,7 @@ const out = ({ stdout }) => JSON.parse(stdout.split('\n').find((l) => l.startsWi
 
 test('both sides start with the same buildings, creeps, energy and reservations, and what comes on top costs its energy', async (t) => {
   const child = path.join(__dirname, 'live.child.cjs');
-  const [plain, other] = (await Promise.all([run([child, SRC]), run([child, greedy(t), '1500'])])).map(out);
+  const [plain, other] = (await Promise.all([runScript([child, SRC]), runScript([child, greedy(t), '1500'])])).map(out);
   assert.deepEqual(other.start, plain.start);
   const things = (room, type) => plain.start[room].map((o) => JSON.parse(o)).filter((o) => o.type === type);
   for (const [room, { level, progress }] of Object.entries(data.homes)) {
@@ -73,7 +73,7 @@ test('the grown start has three homes with what its file says, also where the pl
   const dir = copied(t);
   // The planner's own idea of a row, past the columns that the warm-up pins.
   fs.appendFileSync(path.join(dir, 'strategy.js'), '\nconst own = module.exports.of;\nmodule.exports.of = (room) => Object.fromEntries(Object.entries(own(room)).map(([key, value]) => [key, /extensions$/i.test(key) ? 26 : value]));\n');
-  const { start, errors } = out(await run([path.join(__dirname, 'live.child.cjs'), dir, '0', 'grown']));
+  const { start, errors } = out(await runScript([path.join(__dirname, 'live.child.cjs'), dir, '0', 'grown']));
   const things = (room, type) => start[room].map((o) => JSON.parse(o)).filter((o) => o.type === type);
   for (const [room, { level, progress, extensions, buildings }] of Object.entries(grown.homes)) {
     assert.deepEqual([things(room, 'controller')[0].level, things(room, 'controller')[0].progress], [level, progress], room);
@@ -98,7 +98,7 @@ test('a start is refused where a home lacks a building or creeps, or the bucket 
 });
 
 test('a home that gets to the next level in the warm-up is set back at once', async () => {
-  const { held, errors } = out(await run([path.join(__dirname, 'live.child.cjs'), SRC, '0', 'rise']));
+  const { held, errors } = out(await runScript([path.join(__dirname, 'live.child.cjs'), SRC, '0', 'rise']));
   const [first, second] = Object.values(data.homes);
   // The other home keeps what it has.
   assert.deepEqual(held, [[first.level, first.progress + 7], [second.level, second.progress]]);
@@ -271,7 +271,7 @@ test('the live start goes with a market, by the level of its first home, and wit
 });
 
 test("the fees of the live start's market are those of #48, for both homes, and nothing is written into Memory", async () => {
-  const out = JSON.parse((await run([path.join(__dirname, 'market.child.cjs')])).stdout.split('\n').find((l) => l.startsWith('OUT ')).slice(4));
+  const out = JSON.parse((await runScript([path.join(__dirname, 'market.child.cjs')])).stdout.split('\n').find((l) => l.startsWith('OUT ')).slice(4));
   assert.deepEqual(out.errors, []);
   for (const home of ['W0N1', 'W0N0']) {
     assert.ok(Math.abs(out.fees[home].goods - 0.33) < 0.003, `${home} ${out.fees[home].goods}`);

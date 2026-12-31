@@ -1,7 +1,7 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { run: child } = require('./child.cjs');
+const { runScript } = require('./child.cjs');
 
 // Screeps modules load each other by bare name.
 process.env.NODE_PATH = path.join(__dirname, '..', 'src');
@@ -147,13 +147,15 @@ const { ROOM, startColony } = require('./sim/world.cjs');
   for (let i = 1; i < 1500; i++) await server.tick();
   const end = JSON.parse(await bot.memory);
   const { rcl, progress } = end.stats.rooms[ROOM];
-  log(JSON.stringify({ home: ROOM, before, first, end, result: { rcl, progress, creeps: end.stats.creeps, errors } }));
+  const result = JSON.stringify({ home: ROOM, before, first, end, result: { rcl, progress, creeps: end.stats.creeps, errors } });
+  require('fs').writeFileSync(process.env.SIM_RESULT, result);
+  log(result);
   process.exit(0);
 })();`;
 
 const simulate = async (leftovers) => {
   const options = { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 };
-  const { err, stdout, stderr } = await child(['-e', colony(leftovers)], options);
+  const { err, stdout, stderr } = await runScript(['-e', colony(leftovers)], options);
   if (err || stderr) throw err || new Error(stderr);
   return JSON.parse(stdout);
 };
