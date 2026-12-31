@@ -384,6 +384,19 @@ function readLook() {
   else publish(current, record(current.home), {});
 }
 
+// The lowest price a CPU unlock is offered at, in credits, for the owner: the colony never buys one. Null when nobody sells
+// any. The same for every room, so one record. One read every CHECK_TICKS, and not in a tick with another read.
+function readUnlock() {
+  if (Game.time < (Memory.unlock ? Memory.unlock.next : 0) || readAt === Game.time) return;
+  if ((check && check.time >= Game.time - 1) || (Game.cpu && Game.cpu.bucket < LOW_BUCKET)) return;
+  const { price = null } = Memory.unlock || {};
+  Memory.unlock = { next: Game.time + CHECK_TICKS, price }; // first, so that a read that throws isn't repeated every tick
+  readAt = Game.time;
+  const offers = Game.market.getAllOrders({ type: ORDER_SELL, resourceType: CPU_UNLOCK }) || [];
+  const prices = offers.filter((o) => o.amount > 0).map((o) => o.price);
+  Memory.unlock.price = prices.length ? Math.min(...prices) : null;
+}
+
 // The last full day (UTC) of a resource's history, or null. The list may come in any order, and the server gives no list
 // at all when it has none.
 /** @param {ResourceConstant | null} resource */
@@ -415,6 +428,8 @@ function look() {
     // Beside the prices, which begin without a day at every read.
     known.usual = prices.day.mineral ? prices.day.mineral.price : null;
   }
+  // Last, so that one that throws costs no other price.
+  if (Object.keys(Game.rooms).some((name) => (record(name) || {}).prices)) readUnlock();
 }
 
 // What the check found goes into the record, with what stands and is being built now. `found` decides about buildings,

@@ -113,11 +113,11 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
 }
 
 // A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container, or the site of one, at 9,10.
-function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000, rooms = 2 } = {}) {
+function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000, rooms = 2, bucket = 8999 } = {}) {
   const did = [];
   const source = { id: 'source', energy: left, pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
   const owned = Object.fromEntries(Array.from({ length: rooms }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
-  globalThis.Game = { getObjectById: () => source, rooms: owned, time: ++tick, map: { describeExits: () => ({}) } };
+  globalThis.Game = { getObjectById: () => source, rooms: owned, cpu: { bucket }, time: ++tick, map: { describeExits: () => ({}) } };
   const holder = { id: 'holder' };
   const placed = (o) => o && { ...o, pos: { ...o.pos, lookFor: () => (taken ? [holder] : []) } };
   economy.sourceContainer = () => placed(container);
@@ -128,6 +128,7 @@ function atSource(role, x, { container, site, pile, taken = false, energy = 0, h
     memory: { role, source: 'source', working: false },
     pos: { ...position(x, 10), findClosestByPath: () => null, isNearTo: (t) => position(x, 10).isNearTo(t.pos || t), inRangeTo: () => true, lookFor: () => [], findInRange: (_, n, { filter }) => beside.filter(filter) },
     room: {
+      name: 'W0N0',
       energyAvailable: hungry ? 100 : spawnLost === true ? 0 : 300,
       energyCapacityAvailable: spawnLost === true ? 0 : 300,
       find: (what) => (what === 'spawns' && !spawnLost ? [{}] : []),

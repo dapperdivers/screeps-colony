@@ -14,6 +14,7 @@ const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
 const situation = require('situation');
+const strategy = require('strategy');
 const totals = require('totals');
 
 const MIN_CAPACITY = 300; // energy capacity at which the home room can afford remote creeps
@@ -30,6 +31,9 @@ const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#2
 const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
 const HELP_BUCKET = 10000;
+// Below this bucket haulers and miners wait for full loads (savesActions). Waiting leaves piles to decay, so it costs
+// energy, and with CPU to spare that buys nothing.
+const SAVE_BUCKET = 9000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
 const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
@@ -1196,7 +1200,7 @@ function act(creep) {
       if (replaced(creep, target, record)) totals.suicide(creep);
       else {
         creep.harvest(target);
-        if (creep.store[RESOURCE_ENERGY] > 0) {
+        if (creep.store[RESOURCE_ENERGY] > 0 && !fills(creep, target)) {
           const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
             filter: (c) => c.memory.role === 'remoteHauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
           });
@@ -1216,6 +1220,13 @@ function act(creep) {
   }
   collect(creep, route, plan, atHome);
   return true;
+}
+
+// Whether a miner beside a hauler keeps its energy, as at home: until its store can't take two more harvests, or the source is empty.
+/** @param {Creep} creep @param {Source} source */
+function fills(creep, source) {
+  if (source.energy === 0 || creep.store.getFreeCapacity(RESOURCE_ENERGY) < 2 * HARVEST_POWER * creep.getActiveBodyparts(WORK)) return false;
+  return savesActions(creep.memory.home);
 }
 
 // Whether somebody stands on the last tile of a route.
@@ -1356,6 +1367,7 @@ function collect(creep, route, plan, atHome) {
   // Only in its own room: on the way through a neighbor it would empty the pile of the miner there and turn around.
   const [pile] = creep.room.name === creep.memory.room ? economy.pilesBeside(creep.pos) : [];
   if (pile) {
+    if (pile.amount < creep.store.getFreeCapacity() && waitsForLoad(creep)) return;
     creep.pickup(pile);
     if (pile.amount < creep.store.getFreeCapacity()) return;
     creep.memory.working = true;
@@ -1374,6 +1386,21 @@ function collect(creep, route, plan, atHome) {
   if (miner && !creep.pos.isNearTo(miner)) return void creep.moveTo(miner, { range: 1, reusePath: 3, maxRooms: 1 });
   makeWay(creep);
 }
+
+// Whether a hauler beside a pile that doesn't fill it leaves it lying: each pickup costs the same CPU, however little it
+// brings. Not without a miner that adds to it.
+/** @param {Creep} creep */
+function waitsForLoad(creep) {
+  if (!savesActions(creep.memory.home)) return false;
+  const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+  return Boolean(source) && source.energy > 0 && worked(source);
+}
+
+// Whether a home's haulers and miners wait for full loads (strategy.js). Only while CPU is short: the bucket is below
+// SAVE_BUCKET. With one room of ours it is not.
+/** @param {string} home */
+const savesActions = (home) =>
+  Game.cpu.bucket < SAVE_BUCKET && Boolean(Game.rooms[home]?.controller) && spread() && strategy.of(Game.rooms[home]).fullLoads;
 
 // A hauler with nothing to fetch may stand on somebody's way, and just inside an exit that locks the room: the new
 // miner comes no further than the exit tile. So within 2 tiles of an exit it swaps tiles with a creep beside it whose
@@ -1503,5 +1530,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, savesActions, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };

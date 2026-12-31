@@ -51,8 +51,16 @@ test('without a spawn miners build no container, even when extensions are left a
 
 test('a miner hands its energy to a waiting hauler beside it, so it never lies on the ground', () => {
   const hauler = (working, role = 'hauler') => ({ id: role, memory: { role, working }, store: { getFreeCapacity: () => 50 } });
-  const at = (beside, energy) => atSource('miner', 9, { container: box(0), taken: true, energy, beside });
+  const at = (beside, energy, rooms = 1, bucket) => atSource('miner', 9, { container: box(0), taken: true, energy, beside, rooms, bucket });
   assert.deepEqual(at([hauler(false)], 4), [['transfer', 'hauler'], ['harvest', 'source']]);
+  // With several rooms it all goes through the container, from which the hauler takes a full load.
+  assert.deepEqual(at([hauler(false)], 4, 2), [['harvest', 'source']]);
+  // With a bucket at the limit it hands over as with one room.
+  assert.deepEqual(at([hauler(false)], 4, 2, 9000), [['transfer', 'hauler'], ['harvest', 'source']]);
+  // Without a container it hands over what two more ticks of mining would not leave room for.
+  const bare = (energy) => atSource('miner', 11, { energy, beside: [hauler(false)] });
+  assert.deepEqual(bare(42), [['harvest', 'source']]);
+  assert.deepEqual(bare(43), [['transfer', 'hauler'], ['harvest', 'source']]);
   for (const nothing of [at([hauler(true)], 4), at([hauler(false, 'builder')], 4), at([hauler(false)], 0)]) {
     assert.deepEqual(nothing, [['harvest', 'source']]);
   }

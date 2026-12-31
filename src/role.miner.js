@@ -83,6 +83,12 @@ function mend(creep, source) {
 /** @param {Creep} creep */
 function handOver(creep) {
   if (!creep.store[RESOURCE_ENERGY]) return false;
+  // What it can't hold falls into its container anyway, and the hauler takes a full load from there in one go. Without a
+  // container it keeps its energy until two more ticks of it don't fit.
+  if (remote.savesActions(creep.room.name)) {
+    const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+    if (source && (economy.sourceContainer(source) || holdsMore(creep, source))) return false;
+  }
   const [hauler] = creep.pos.findInRange(FIND_MY_CREEPS, 1, {
     filter: (c) => c.memory.role === 'hauler' && !c.memory.working && c.store.getFreeCapacity() > 0,
   });

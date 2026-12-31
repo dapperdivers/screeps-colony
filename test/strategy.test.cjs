@@ -12,5 +12,6 @@ test('every level has a row, and a room reads the one of its own level', () => {
   assert.deepEqual(rows.map((r) => r.poorExtensions), [0, 5, 7, 7, 7, 7, 50, 60]);
   assert.deepEqual(rows.map((r) => r.minerWork), new Array(8).fill(5));
   assert.deepEqual(rows.map((r) => r.upgraderWork), new Array(8).fill(8));
+  assert.deepEqual(rows.map((r) => r.fullLoads), new Array(8).fill(true));
   assert.deepEqual(strategy.of(/** @type {any} */ ({})), strategy.LEVELS[1]);
 });
