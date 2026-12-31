@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { checkStart, lastPart, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, readStart, startModules, watchSites } = require('../sim/live.cjs');
 const { generateLive } = require('../sim/map.cjs');
 const { roomsAround } = require('../sim/meter.cjs');
 const { main: compare, parseArgs, parseLab } = require('../sim/compare.cjs');
@@ -15,11 +15,19 @@ const SRC = path.join(ROOT, 'src');
 const data = readStart('live');
 const cleared = (t, dir) => t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-// Code that wants one more extension and a storage, where main wants neither.
-function greedy(t) {
+const grown = readStart('grown');
+
+// A copy of src/ to change.
+function copied(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
   cleared(t, dir);
   for (const file of fs.readdirSync(SRC)) if (file.endsWith('.js')) fs.copyFileSync(path.join(SRC, file), path.join(dir, file));
+  return dir;
+}
+
+// Code that wants one more extension and a storage, where main wants neither.
+function greedy(t) {
+  const dir = copied(t);
   fs.appendFileSync(path.join(dir, 'strategy.js'), '\nObject.assign(LEVELS[5], { extensions: 11, poorExtensions: 11 });\n');
   fs.appendFileSync(path.join(dir, 'main.js'), `
 const loop = module.exports.loop;
@@ -58,6 +66,34 @@ test('both sides start with the same buildings, creeps, energy and reservations,
   assert.deepEqual([...plain.errors, ...other.errors], []);
 });
 
+test('the grown start has three homes with what its file says, also where the planner wants more extensions than the table', async (t) => {
+  const dir = copied(t);
+  // The planner's own idea of a row, past the columns that the warm-up pins.
+  fs.appendFileSync(path.join(dir, 'strategy.js'), '\nconst own = module.exports.of;\nmodule.exports.of = (room) => Object.fromEntries(Object.entries(own(room)).map(([key, value]) => [key, /extensions$/i.test(key) ? 26 : value]));\n');
+  const { start, errors } = out(await run([path.join(__dirname, 'live.child.cjs'), dir, '0', 'grown']));
+  const things = (room, type) => start[room].map((o) => JSON.parse(o)).filter((o) => o.type === type);
+  for (const [room, { level, progress, extensions, buildings }] of Object.entries(grown.homes)) {
+    assert.deepEqual([things(room, 'controller')[0].level, things(room, 'controller')[0].progress], [level, progress], room);
+    assert.equal(things(room, 'extension').length, extensions, room);
+    // W1S0 has no spawn on the map: the colony's own code puts it there.
+    assert.equal(things(room, 'spawn').length, 1, room);
+    for (const [type, count] of Object.entries(buildings)) assert.ok(things(room, type).length >= count, `${room} ${type}`);
+    assert.equal(things(room, 'constructionSite').length, 0, room);
+    assert.ok(things(room, 'creep').length > 0, room);
+  }
+  for (const [room, { left }] of Object.entries(grown.neighbors)) assert.equal(things(room, 'controller')[0].left, left, room);
+  assert.deepEqual(errors, []);
+});
+
+test('a start is refused where a home lacks a building or creeps, or the bucket is low', () => {
+  const buildings = { tower: 1, container: 3 };
+  assert.doesNotThrow(() => checkHome('W1S0', { others: { tower: 1, container: 4 }, buildings, creeps: 5 }));
+  assert.throws(() => checkHome('W1S0', { others: { container: 2 }, buildings, creeps: 5 }), /W1S0 has 0 tower, not 1 and 2 container, not 3/);
+  assert.throws(() => checkHome('W1S0', { others: { tower: 1, container: 3 }, buildings, creeps: 0 }), /no creeps/);
+  assert.doesNotThrow(() => checkBucket(grown.bucket, grown.bucket));
+  assert.throws(() => checkBucket(grown.bucket - 1, grown.bucket), /holds 4999, not 5000/);
+});
+
 test('a home that gets to the next level in the warm-up is set back at once', async () => {
   const { held, errors } = out(await run([path.join(__dirname, 'live.child.cjs'), SRC, '0', 'rise']));
   const [first, second] = Object.values(data.homes);
@@ -75,6 +111,21 @@ const MAPS = {
 
 test('without --beyond the maps are tile for tile those from before it', () => {
   for (const [seed, hash] of Object.entries(MAPS)) assert.equal(createHash('sha256').update(JSON.stringify(generateLive(seed, data))).digest('hex'), hash, `map ${seed}`);
+});
+
+// Taken from 75ce4e6: the maps of --from live --beyond.
+const BEYOND = {
+  1: '8a4315814ddf558b1daa3412ea8543614b4134e524479d687d1522479b7f8b1d',
+  2: '438198e3d7d226cd004cfedae65bdb374bbefea4219b7cc528f4d9476b2b9152',
+  3: 'd2ce1faf9f56ebeb71c7ea08dec79c2bb72316289bad947ff6cb57060f94dc59',
+};
+
+test('the grown start has the maps of --from live --beyond, tile for tile', () => {
+  for (const [start, options] of [[grown, false], [data, true]]) {
+    const drawn = mapOf(start, options);
+    for (const [seed, hash] of Object.entries(BEYOND)) assert.equal(createHash('sha256').update(JSON.stringify(generateLive(seed, drawn.data, { beyond: drawn.beyond }))).digest('hex'), hash, `map ${seed}`);
+  }
+  assert.deepEqual(mapOf(data), { data, beyond: false });
 });
 
 test('--beyond adds rooms with their sources and only the exits of the file, and changes nothing else', () => {
@@ -115,7 +166,7 @@ test('the map has the rooms of the file, and the seed draws them', () => {
 
 test('--from needs a map and goes with nothing that sets another start', async () => {
   assert.throws(() => checkStart({ from: 'live' }), /--map/);
-  assert.throws(() => checkStart({ from: 'dead', map: '1' }), /must be one of live/);
+  assert.throws(() => checkStart({ from: 'dead', map: '1' }), /must be one of live, grown/);
   for (const key of ['level', 'poor', 'wide', 'stock', 'scenario', 'contest', 'keepers']) assert.throws(() => checkStart({ from: 'live', map: '1', [key]: true }), new RegExp(key));
   assert.throws(() => parseLab('{"from":"dead"}'), /must be one of/);
   assert.throws(() => parseArgs(['--map', '1'], '{"from":"live","level":5}'), /level/);
@@ -127,7 +178,14 @@ test('--from needs a map and goes with nothing that sets another start', async (
   assert.equal(parseArgs(['--map', '1', '--from', 'live', '--beyond'], null).beyond, true);
   assert.throws(() => parseArgs(['--map', '1', '--beyond'], null), /--beyond needs --from/);
   assert.throws(() => parseLab('{"beyond":1}'), /beyond/);
-  const cases = [['--map', '1', '--beyond'], ['--from', 'live'], ['--from', '--map', '1'], ['--map', '1', '--from', 'live', '--level', '5'], ['--map', '1', '--from', 'live', '--scenario', 'raid'], ['--map', '1', '--start-src', 'src']];
+  // The grown start always has these rooms and its three homes.
+  assert.equal(parseArgs(['--map', '1'], '{"from":"grown"}').from, 'grown');
+  assert.throws(() => parseArgs(['--map', '1'], '{"from":"grown","beyond":true}'), /--beyond cannot be combined with --from grown/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"from":"grown","gcl":2}'), /needs --gcl 3 or more/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"from":"grown","wide":true}'), /wide/);
+  assert.equal(parseArgs(['--map', '1', '--from', 'grown', '--gcl', '3'], null).gcl, 3);
+  assert.deepEqual([gclOf('grown'), gclOf('live'), gclOf(null)], [3, null, null]);
+  const cases = [['--map', '1', '--beyond'], ['--from', 'live'], ['--from', '--map', '1'], ['--map', '1', '--from', 'live', '--level', '5'], ['--map', '1', '--from', 'live', '--scenario', 'raid'], ['--map', '1', '--start-src', 'src'], ['--map', '1', '--from', 'grown', '--beyond'], ['--map', '1', '--from', 'grown', '--gcl', '2']];
   for (const { err, stdout } of await Promise.all(cases.map((args) => run([path.join(ROOT, 'sim', 'run.cjs'), ...args])))) {
     assert.equal(err && err.code, 2);
     assert.doesNotMatch(stdout, /RESULT/);
@@ -178,6 +236,13 @@ test('gcl and beyond reach both sides', async (t) => {
   for (const args of calls.filter((a) => a.includes('--scenario'))) assert.equal(args.includes('--beyond'), false);
 });
 
+test('the grown start reaches both sides, without --beyond or --gcl', async (t) => {
+  const { calls } = await played(t, ['HEAD', '--map', '1'], { from: 'grown' });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.deepEqual([args[args.indexOf('--from') + 1], args.includes('--beyond'), args.includes('--gcl')], ['grown', false, false]);
+});
+
 test('without from, a run has exactly the arguments of before', async (t) => {
   const { calls, lines } = await played(t, ['HEAD', '--map', '1', '--level', '5', '--gcl', '2', '--poor', '--ticks', '2000']);
   for (const args of calls) {
@@ -193,6 +258,18 @@ test('the warm-up asks for the extensions of the file, and code without a strate
   new Function('module', strategy)(module);
   for (const { level, extensions } of Object.values(data.homes)) assert.equal(module.exports.LEVELS[level].poorExtensions, extensions);
   assert.throws(() => startModules({}, data), /strategy/);
+});
+
+test('the warm-up pins every column of extensions, also one that a later version of the table adds', () => {
+  const { strategy } = startModules({ strategy: 'module.exports = { LEVELS: { 4: { extensions: 1, crowdedExtensions: 26, crowdedPoorExtensions: 20, minerWork: 5 }, 5: { extensions: 2 }, 6: { extensions: 3, crowdedExtensions: 26 } } };' }, grown);
+  const module = { exports: {} };
+  new Function('module', strategy)(module);
+  const of = Object.fromEntries(Object.values(grown.homes).map(({ level, extensions }) => [level, extensions]));
+  assert.deepEqual(module.exports.LEVELS, {
+    4: { extensions: of[4], crowdedExtensions: of[4], crowdedPoorExtensions: of[4], minerWork: 5 },
+    5: { extensions: of[5] },
+    6: { extensions: of[6], crowdedExtensions: of[6] },
+  });
 });
 
 test('energy into sites counts what they gain and the rest of one that became a building, but not of one that is gone', async () => {

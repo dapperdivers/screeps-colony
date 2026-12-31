@@ -7,10 +7,12 @@
 // (`"long"`, #191). The map 1 run of the asked length is not played: its line is read off the long one (`"fromLong"`),
 // unless that has no `energyAt` entry for those ticks.
 // Then one that starts like the live colony, with LIVE_GCL and the rooms beyond (`"from":"live"`, sim/live.json, #299),
-// second so that it is never the one cut off. Then the runs as long as asked for: one wide run of LEVEL_SEED from
+// second so that it is never the one cut off, one from three grown homes (sim/grown.json: the steady income of three
+// rooms) and one from live as it is now, with TWO_ROOMS. These three are START_TICKS long whatever ticks are asked for
+// (#309), and the lines of the last two are trimmed by START_DROP. Then the runs with a second room: one wide run of LEVEL_SEED from
 // WIDE_LEVEL with GCL, to judge a second room, one of RICH_SEED the same way, where the spawn is what limits (#169;
 // `"rich"`: the same map every day, whose neighbors offer more than the colony can use), the deep poor map of DEEP_SEED
-// from DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1, today's map only DATE_TICKS long whatever ticks
+// from DEEP_LEVEL with GCL (`"deep"`, #236). The wide and the rich one play PAIR_TICKS at most (#309). Then the maps from level 1, today's map only DATE_TICKS long whatever ticks
 // are asked for. The short runs follow, by what they show, as the last ones are lost when the time runs out (#207, #244).
 // First those that move, LEVEL_TICKS long: one from STOCK_LEVEL that has to buy a boost at MARKET with a book of BOOK
 // (`"market"`, sim/market.cjs), one of LEVEL_SEED poor from there whose mineral a neighbor buys at SALE (`"sale"`, #283),
@@ -71,6 +73,11 @@ const FIXED_SEEDS = ['1', '2', '3'];
 // maps 1 to 3, which Deploy plays as well.
 const RAID_ONLY_SEEDS = ['8', '9', '10'];
 const DATE_TICKS = 10000; // today's map from level 1: its score can't be compared from day to day anyway (#299)
+const PAIR_TICKS = 10000; // of the wide and the rich line at most: 20,000 until #309, which needed the time for two more lines
+const START_TICKS = 10000; // of the lines that start like the live colony or from grown homes (#309; the first had 20,000)
+const TWO_ROOMS = 2; // the global level of live as it is now
+// What the grown line and the one with TWO_ROOMS have no place for in the notices, as with CONTEST_DROP: about 900 bytes are left.
+const START_DROP = ['containers', 'buildings', 'actionsByRole', 'spawnParts', 'scouted', 'reservedAt', 'roomSources', 'roomsAt', 'renewTicks', 'storage', 'storageStart', 'decayPerTick', 'progress', 'noMiner', 'held', 'levelAt'];
 const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
@@ -99,7 +106,7 @@ function deadline(limit, grace) {
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock, out) {
-  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, book, from, beyond, late } = job;
+  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, book, from, beyond, late, trim } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
   const heading = `map ${seed}${from ? ` ${from}` : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
@@ -131,7 +138,7 @@ function runMap(job, start, clock, out) {
         result = JSON.parse(line.slice('RESULT '.length));
         // The rows per remote room would not fit: the lines fill nearly all of the notices a step may have.
         delete result.remote;
-        if (contest) for (const key of CONTEST_DROP) delete result[key];
+        for (const key of contest ? CONTEST_DROP : trim ? START_DROP : []) delete result[key];
         // sim/run.cjs leaves it out for a start at tick 0.
         if (late !== undefined) result.late = late;
         // Its score stays, but it is no pass.
@@ -194,9 +201,12 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
   const queue = [
     { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
     // Starts like the live colony (#299). Second, so that it is never the one cut off.
-    { seed: LEVEL_SEED, ticks, from: 'live', gcl: LIVE_GCL, beyond: true },
-    { seed: LEVEL_SEED, ticks, level: WIDE_LEVEL, wide: true, gcl: GCL },
-    { seed: RICH_SEED, ticks, level: WIDE_LEVEL, gcl: GCL, rich: true },
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true },
+    // The same colony when it has grown, and live as it is now.
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'grown', trim: true },
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: TWO_ROOMS, beyond: true, trim: true },
+    { seed: LEVEL_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, wide: true, gcl: GCL },
+    { seed: RICH_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, gcl: GCL, rich: true },
     { seed: DEEP_SEED, ticks, level: DEEP_LEVEL, poor: true, deep: true, gcl: GCL },
     ...maps.filter((seed) => !(derive && seed === LEVEL_SEED)).map((seed) => ({ seed, ticks: FIXED_SEEDS.includes(seed) ? ticks : DATE_TICKS })),
     // What moves, from here on short runs.
