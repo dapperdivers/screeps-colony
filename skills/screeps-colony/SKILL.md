@@ -99,6 +99,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Reading the room for the spawn | `survey.js` |
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
+| What the rooms up to 4 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
 | A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | What each controller level builds and how big its creeps get: a variant changes a row | `strategy.js` |

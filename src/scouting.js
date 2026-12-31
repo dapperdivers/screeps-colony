@@ -19,6 +19,9 @@ const EVERY = 10; // ticks between two looks at the rooms we can see
 /** @type {{ tick: number, map?: any, depth: Map<string, number> }} */
 let known = { tick: -1, depth: new Map() };
 
+/** Whether the colony may know the rooms around it yet. */
+const started = () => Game.gcl?.level >= MIN_GCL;
+
 /** @param {Room | undefined} room */
 const ours = (room) => Boolean(room && room.controller && room.controller.my);
 
@@ -82,7 +85,7 @@ const me = () => {
 // Writes down a room we can see. Nothing for our own, or one out of range.
 /** @param {Room} room */
 function look(room) {
-  if (Game.gcl.level < MIN_GCL || ours(room) || !inRange().has(room.name)) return;
+  if (!started() || ours(room) || !inRange().has(room.name)) return;
   Memory.scouting = Memory.scouting || {};
   const old = Memory.scouting[room.name] || {};
   const { controller } = room;
@@ -147,7 +150,7 @@ function wanted(name) {
 // The rooms to look at: those never seen first, each group nearest to `from` first, in steps between rooms.
 /** @param {string} [from] a room, or the homes */
 function targets(from) {
-  if (Game.gcl.level < MIN_GCL) return [];
+  if (!started()) return [];
   const depth = inRange();
   const seen = (name) => Number(Boolean(Memory.scouting?.[name]?.seen));
   const away = (name) => (from ? Game.map.getRoomLinearDistance(from, name) : 0);
@@ -168,7 +171,7 @@ function tried(name) {
 
 // Once per tick.
 function run() {
-  if (Game.gcl.level < MIN_GCL) return;
+  if (!started()) return;
   const from = homes();
   // Without a home the range is empty: the record stays until there is one again.
   if (from.length === 0) return;
@@ -182,4 +185,4 @@ function run() {
   measure(from);
 }
 
-module.exports = { run, look, targets, tried, roomsFor, RANGE, MIN_GCL };
+module.exports = { run, look, started, targets, tried, roomsFor };

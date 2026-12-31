@@ -15,7 +15,7 @@ const ways = {};
 
 /** @param {Room} room */
 function next(room) {
-  if (Game.gcl.level < scouting.MIN_GCL || Game.cpu.bucket < MIN_BUCKET) return null;
+  if (!scouting.started() || Game.cpu.bucket < MIN_BUCKET) return null;
   if (Object.values(Game.creeps).some((c) => c.memory.role === 'explorer')) return null;
   if (situation.assess(room).name !== 'grow' || scouting.targets(room.name).length === 0) return null;
   return { role: 'explorer', body: /** @type {BodyPartConstant[]} */ ([MOVE]) };
