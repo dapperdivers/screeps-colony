@@ -602,20 +602,66 @@ test('extensions beyond the limit stay when the colony is no longer short of CPU
   assert.equal(r.created.filter((c) => c.type === 'extension').length, 0);
 });
 
-test('the crowded numbers count only in three rooms whose creeps need the CPU, and then stay while there are three', () => {
+// Three owned rooms or fewer, their spawns as busy as said, read as totals.js counts it.
+function crowdedRooms(run) {
   nextTo({ a: {}, b: {} }, () => {
-    const owned = (n) => Object.fromEntries(['W35N35', 'W1N1', 'W2N2'].slice(0, n).map((name) => [name, { controller: { my: true } }]));
-    const ask = (rooms, creeps) => {
-      Object.assign(Game, { cpu: { limit: 20 }, rooms: owned(rooms), creeps: Object.fromEntries(Array.from({ length: creeps }, (_, i) => [i, {}])) });
+    const names = ['W35N35', 'W1N1', 'W2N2'];
+    const busy = {};
+    const ask = ({ rooms = 3, creeps = 65, share = 0, shares, levels = [4, 4, 4], ticks = 1500 }) => {
+      const owned = names.slice(0, rooms);
+      Object.assign(Game, {
+        time: (Game.time || 0) + ticks,
+        cpu: { limit: 20 },
+        rooms: Object.fromEntries(owned.map((name, i) => [name, { controller: { my: true, level: levels[i] }, find: () => [{}] }])),
+        creeps: Object.fromEntries(Array.from({ length: creeps }, (_, i) => [i, {}])),
+      });
+      owned.forEach((name, i) => (busy[name] = (busy[name] || 0) + Math.round((shares ? shares[i] : share) * ticks)));
+      Memory.stats = { totals: { rooms: Object.fromEntries(owned.map((name) => [name, { since: 1, spawnBusy: busy[name] }])) } };
       return [4, 5].map(placedAt);
     };
-    assert.deepEqual(ask(3, 64), [10, 10]); // 17.9 of 18 CPU
-    assert.deepEqual(ask(2, 90), [10, 10]);
+    run(ask);
+  });
+}
+
+test('the crowded numbers count only in three rooms whose creeps need the CPU, and then stay while there are three', () => {
+  crowdedRooms((ask) => {
+    assert.deepEqual(ask({ creeps: 64 }), [10, 10]); // the first reading
+    assert.deepEqual(ask({ creeps: 64 }), [10, 10]); // 17.9 of 18 CPU
+    assert.deepEqual(ask({ rooms: 2, creeps: 90 }), [10, 10]);
     assert.ok(!Memory.cramped);
-    assert.deepEqual(ask(3, 65), [20, 26]);
-    assert.deepEqual(ask(3, 40), [20, 26]); // bigger creeps are fewer
-    assert.deepEqual(ask(2, 40), [10, 10]);
+    assert.ok(!('spawnLoad' in Memory));
+    ask({}); // the first reading again
+    assert.deepEqual(ask({}), [20, 26]);
+    assert.ok(!('spawnLoad' in Memory));
+    assert.deepEqual(ask({ creeps: 40 }), [20, 26]); // bigger creeps are fewer
+    assert.deepEqual(ask({ share: 1 }), [20, 26]); // the spawns get busy
+    assert.deepEqual(ask({ rooms: 2, creeps: 40 }), [10, 10]);
     assert.ok(!('cramped' in Memory));
-    assert.deepEqual(ask(3, 40), [10, 10]);
+    assert.deepEqual(ask({ creeps: 40 }), [10, 10]);
+  });
+});
+
+test('a crowded colony short of CPU keeps the usual numbers while its spawns are busy', () => {
+  crowdedRooms((ask) => {
+    assert.deepEqual(ask({ share: 0.8 }), [10, 10]); // no reading yet
+    assert.deepEqual(ask({ share: 0.8 }), [10, 10]);
+    assert.deepEqual(ask({ share: 0.3, ticks: 50 }), [10, 10]); // the window isn't over
+    assert.deepEqual(ask({ share: 0.3, ticks: 1450 }), [20, 26]);
+  });
+});
+
+test('the spawns are judged by the mean over the homes from level 4 on', () => {
+  crowdedRooms((ask) => {
+    ask({});
+    assert.deepEqual(ask({ shares: [0.8, 0.62, 0], levels: [5, 4, 3] }), [10, 10]); // 0.71
+    assert.deepEqual(ask({ shares: [0.8, 0.58, 1], levels: [5, 4, 3] }), [20, 26]); // 0.69
+  });
+});
+
+test('a reading after a long gap counts as the first', () => {
+  crowdedRooms((ask) => {
+    ask({});
+    assert.deepEqual(ask({ ticks: 3000 }), [10, 10]);
+    assert.deepEqual(ask({}), [20, 26]);
   });
 });

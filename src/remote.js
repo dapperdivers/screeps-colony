@@ -36,6 +36,8 @@ const RING_LEAST = 4; // energy per tick a source there has to leave after its c
 const CLAIM_TICKS = 5000; // that the third ring waits for a claim that is allowed (Memory.settle.since)
 const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
 const SMALL_ROOMS = 3;
+const SPAWN_BUSY = 0.7; // the share of their time the spawns may be busy, as a mean, for a crowded colony to be cramped()
+const SPAWN_WINDOW = 1500; // ticks that share is taken over
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
 const HELP_BUCKET = 10000;
 // Below this bucket haulers and miners wait for full loads (savesActions). Waiting leaves piles to decay, so it costs
@@ -1136,15 +1138,47 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
 // Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js). Three rooms
-// alone don't say so: with 40 to 50 creeps nothing waits for the CPU. Decided once and kept while crowded, as the bigger
-// creeps bring the number down themselves (#307). In Memory, so a new upload keeps it.
+// alone don't say so: with 40 to 50 creeps nothing waits for the CPU. Nor does a high number of creeps while the spawns
+// are busy: a bigger creep takes as much spawn time per part, so the CPU it saves finds no crews. Decided once and kept
+// while crowded, as the bigger creeps bring the number down and the extensions make no spawn less busy.
 function cramped() {
   if (!crowded()) delete Memory.cramped;
-  else if (!situation.fits()) Memory.cramped = true;
+  else if (!Memory.cramped) {
+    const shares = spawnShares(); // read before the CPU is asked about, so that there is one when it gets short
+    if (!situation.fits() && idle(shares)) Memory.cramped = true;
+  }
+  // Only the decision needs the reading.
+  if (!crowded() || Memory.cramped) delete Memory.spawnLoad;
   return Boolean(Memory.cramped);
 }
 
-// Whether CPU is there for creeps the colony could do without: those behind the neighbors, for another home, or renewed.
+// Whether the spawns of the grown homes have time to spare. Without a reading nothing says so.
+/** @param {number[]} shares */
+const idle = (shares) => shares.length > 0 && shares.reduce((sum, share) => sum + share, 0) / shares.length <= SPAWN_BUSY;
+
+// The share of the time the spawns of each home from GROWN_LEVEL on were busy, between the last two readings of the busy
+// ticks that totals.js counts, at least SPAWN_WINDOW apart. None before the second one, nor after a long gap.
+/** @returns {number[]} */
+function spawnShares() {
+  const last = Memory.spawnLoad;
+  const passed = last ? Game.time - last.time : 0;
+  if (last && passed < SPAWN_WINDOW) return last.shares;
+  const rows = Memory.stats?.totals?.rooms || {};
+  const busy = {};
+  const shares = [];
+  for (const name in rows) {
+    const { since, spawnBusy } = rows[name];
+    busy[name] = { since, spawnBusy };
+    const old = last?.busy[name];
+    const room = Game.rooms[name];
+    if (!old || old.since !== since || passed >= 2 * SPAWN_WINDOW || !(room?.controller.level >= GROWN_LEVEL)) continue;
+    const spawns = room.find(FIND_MY_SPAWNS).length;
+    if (spawns > 0) shares.push((spawnBusy - old.spawnBusy) / (passed * spawns));
+  }
+  Memory.spawnLoad = { time: Game.time, busy, shares };
+  return shares;
+}
+
 // A crowded colony goes by one rule for all of them (situation.js), as the bucket is still full when its last room is
 // claimed and can't tell what is coming (#222). With fewer rooms that rule left CPU unused and cost 2% to 5% on the deep
 // wide maps (#292), so each use has a limit.
