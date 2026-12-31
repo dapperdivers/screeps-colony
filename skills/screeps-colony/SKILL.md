@@ -224,6 +224,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
     crew has to fight them itself (on that branch, not measured).
 - With several rooms a reservation about to run out goes before the home's next upgrader or builder (`remote.renewal`, #280): 1,640,588 against
   1,631,203 on the deep poor maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7), no loss; the simulator lets none lapse with `main` either.
+- With several rooms every reservation is also built up to 400 ticks early, where a room's first reserver goes (#304, `EARLY_MARGIN`). `--contest 1000`, map 20261228,
+  3,000 ticks, starts 0, 3 and 7: +50.1%, no room lost, where `main` loses one from each start. Ordered after everything else it came too late: exactly `main`'s score. Before
+  missing miners +55.4%, with upgraders waiting too +53.9%, 1,100 ticks +57.2%: within or near the error, and all of them within 0.7% of `main` without a rival.
+  A room whose reservation ended less than 1,500 ticks ago comes back before upgraders and before other rooms: with every reserver of the second home killed at
+  once, 1,260 room-ticks without a reservation instead of 1,590 (6,000 ticks, maps 1 to 3 summed, means of three starts), the energy within the error. Read such a gap from `held`:
+  `lapsed` in the totals also counts a reservation that one `CLAIM` holds at 1 tick.
 - A shared pool of remote haulers (#269, on `rt/269-hauler-pool`, not in `src/`): sent to the most energy per tick of the trip, they all waited at the
   nearest source (43% of their time idle against 22%, 2,000 ticks). Sent to where most energy waits, with earlier renewal: +0.2% on the deep poor
   maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7: 1,634,816 against 1,631,203, error 0.27%), and -2.5% from level 1 (one
