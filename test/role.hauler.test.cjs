@@ -102,3 +102,38 @@ test('with several rooms a hauler beside the container waits for a full load whi
   for (const over of [{ bucket: 9000 }, { bucket: 10000 }, { left: 0 }, { rooms: 1 }, { miner: false }, { ticksToLive: 49 }]) assert.deepEqual(at(over), ['withdraw'], JSON.stringify(over));
   assert.deepEqual(at({ near: false }), ['withdraw', 'moveTo']);
 });
+
+// The hauler a source 10 tiles away with 10 energy per tick gets: it needs 5 CARRY.
+const ordered = (carry, full, spare = true) => {
+  const source = { id: 's', distance: 10, energyPerTick: 10, carry, full };
+  const order = require('role.hauler').next(/** @type {any} */ (source), 800, false, 800, spare);
+  return order && order.body.filter((part) => part === CARRY).length;
+};
+
+test('with several rooms a source whose container is full gets the CARRY it lacks and one more', (t) => {
+  const economy = require('economy');
+  t.mock.method(economy, 'carryNeeded', () => 5);
+  t.mock.method(economy, 'haulerBody', (budget, size) => new Array(size).fill(CARRY));
+  assert.equal(ordered(4, false), null);
+  assert.equal(ordered(4, true), 2);
+  assert.equal(ordered(5, true), 2);
+  assert.equal(ordered(1, true), 5);
+  // One room plays without, and a source without a hauler is ordered for as before.
+  assert.equal(ordered(5, true, false), null);
+  assert.equal(ordered(0, true), 5);
+});
+
+test('a container that stays full brings no hauler without end, one that is still spawning counted', (t) => {
+  const economy = require('economy');
+  t.mock.method(economy, 'carryNeeded', () => 5);
+  t.mock.method(economy, 'haulerBody', (budget, size) => new Array(size).fill(CARRY));
+  // Every order joins the source's CARRY at once, as the survey counts a creep in the spawn.
+  let carry = 3;
+  const sizes = [];
+  for (let i = 0; i < 10 && ordered(carry, true) !== null; i++) {
+    sizes.push(ordered(carry, true));
+    carry += sizes[sizes.length - 1];
+  }
+  assert.deepEqual(sizes, [3]);
+  assert.equal(carry, 6);
+});
