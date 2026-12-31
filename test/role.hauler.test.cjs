@@ -78,13 +78,13 @@ test('two haulers at one pile in one tick do not both count on it', () => {
 test('with several rooms a hauler beside the container waits for a full load while a miner adds to it', () => {
   const economy = require('economy');
   const roles = require('roles');
-  const at = ({ stored = 20, left = 100, rooms = 2, near = true, miner = true, ticksToLive = 1000 } = {}) => {
+  const at = ({ stored = 20, left = 100, rooms = 2, near = true, miner = true, ticksToLive = 1000, bucket = 9499 } = {}) => {
     const did = [];
     const container = { id: 'container', ...box(stored), pos: { x: 9, y: 10 } };
     const mining = { memory: { role: 'miner' } };
     const source = { id: 'source', energy: left, pos: { findInRange: (what, range, { filter }) => (what === 'creeps' && miner ? [mining].filter(filter) : []) } };
     const owned = Array.from({ length: rooms }, (_, i) => [`W${i}N0`, { controller: { my: true, level: 5 } }]);
-    globalThis.Game = { getObjectById: () => source, rooms: Object.fromEntries(owned), time: 1, map: { describeExits: () => ({}) } };
+    globalThis.Game = { getObjectById: () => source, rooms: Object.fromEntries(owned), cpu: { bucket }, time: 1, map: { describeExits: () => ({}) } };
     const { sourceContainer } = economy;
     economy.sourceContainer = () => container;
     try {
@@ -99,6 +99,6 @@ test('with several rooms a hauler beside the container waits for a full load whi
     return did;
   };
   assert.deepEqual(at(), []);
-  for (const over of [{ left: 0 }, { rooms: 1 }, { miner: false }, { ticksToLive: 49 }]) assert.deepEqual(at(over), ['withdraw'], JSON.stringify(over));
+  for (const over of [{ bucket: 9500 }, { bucket: 10000 }, { left: 0 }, { rooms: 1 }, { miner: false }, { ticksToLive: 49 }]) assert.deepEqual(at(over), ['withdraw'], JSON.stringify(over));
   assert.deepEqual(at({ near: false }), ['withdraw', 'moveTo']);
 });

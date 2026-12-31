@@ -1503,8 +1503,9 @@ test('a room reserved again gets the new end', () => {
 const HOLD = 8;
 
 test('the miner harvests and, in the same tick, hands what it holds to an empty remote hauler beside it', () => {
-  const run = (energy, others, { ours = ['HOME'], free = 400, left = 100 } = {}) => {
+  const run = (energy, others, { ours = ['HOME'], free = 400, left = 100, bucket = 9499 } = {}) => {
     world();
+    Game.cpu.bucket = bucket;
     own(...ours);
     const did = [];
     const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ getActiveBodyparts: fit, memory: { role, working }, store: { getFreeCapacity: () => free } });
@@ -1525,6 +1526,7 @@ test('the miner harvests and, in the same tick, hands what it holds to an empty 
   // With several rooms it waits until two more harvests don't fit, or the source is empty (fit() says 1 WORK).
   const several = (over) => run(50, [{}], { ours: ['HOME', 'YOUNG'], ...over });
   assert.deepEqual(several({ free: 4 }), ['harvest']);
+  assert.deepEqual(several({ free: 4, bucket: 9500 }), ['harvest', 'transfer 0']); // CPU to spare
   assert.deepEqual(several({ free: 3 }), ['harvest', 'transfer 0']);
   assert.deepEqual(several({ left: 0 }), ['harvest', 'transfer 0']);
 });
@@ -2215,8 +2217,9 @@ test('with two rooms a source with a hauler gets no second one for 1 or 2 missin
 });
 
 test('with several rooms a hauler leaves a pile lying until it fills it, while a miner adds to it', () => {
-  const at = ({ amount = 60, left = 100, miner = true, ours = ['HOME', 'YOUNG'], ...over } = {}) => {
+  const at = ({ amount = 60, left = 100, miner = true, ours = ['HOME', 'YOUNG'], bucket = 9499, ...over } = {}) => {
     world();
+    Game.cpu.bucket = bucket;
     own(...ours);
     const mining = { memory: { role: 'remoteMiner' } };
     const pos = { x: 9, y: 10, findInRange: (what, range, { filter }) => (miner ? [mining].filter(filter) : []) };
@@ -2224,6 +2227,7 @@ test('with several rooms a hauler leaves a pile lying until it fills it, while a
     return act('remoteHauler', [7, 10, 'EAST'], { piles: [{ amount }], ...over });
   };
   assert.deepEqual(at(), [true]);
+  assert.deepEqual(at({ bucket: 9500 }), ['pickup', true]);
   assert.deepEqual(at({ amount: 100 }), ['pickup', 'step 6,10', true]);
   assert.deepEqual(at({ left: 0 }), ['pickup', true]);
   assert.deepEqual(at({ miner: false }), ['pickup', true]);

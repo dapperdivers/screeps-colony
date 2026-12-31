@@ -25,7 +25,7 @@ function collect(creep) {
   else awaitLoad(creep, source);
 }
 
-// Whether a hauler beside the source's container waits until that fills it. Each withdraw costs the same CPU, however little
+// Whether a hauler beside the source's container waits until that fills it, while CPU is short (remote.savesActions). Each withdraw costs the same CPU, however little
 // it brings, and energy in there doesn't decay. A pile is taken at once, and so is all there is once the source is empty
 // or nobody mines it.
 /**
