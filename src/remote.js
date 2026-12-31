@@ -487,7 +487,16 @@ function run(room) {
       if (record.via && record.via !== via && lost(record.via, rooms[record.via]) && !lost(via, rooms[via])) reroute(record, via);
     }
   }
-  for (const name in rooms) if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
+  const losses = totals.losses();
+  for (const name in rooms) {
+    if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
+    else if (losses.some((loss) => loss.stood === name)) vanished(rooms[name]);
+  }
+  // A reserver that died on its way, in a room that is closed for it, is no try of the room it was for.
+  for (const { stood, home, room: target, role } of losses) {
+    if (role !== 'reserver' || home !== room.name || target === stood || !rooms[stood]?.hostile) continue;
+    if (rooms[target]?.reservers > 0) rooms[target].reservers--;
+  }
   // The planner has its own heavy tick.
   if (lastSearch === Game.time || Game.time % 50 === 0) return;
   // The ways of the scouts come first: none is ordered without one.
@@ -598,6 +607,21 @@ function reroute(record, via) {
   }
 }
 
+// A player's raider may kill our only creep in a room with one blow: then the room is dark before the hit can be seen.
+// So a creep gone there closes a room that was open with such a creep in it (#281). A lone one is marked as having hurt
+// us. Of two nobody can tell which it was, so neither is, and any armed one closes the room for a creep's life.
+/** @param {any} record of a room we can't see, where a creep of ours was just lost */
+function vanished(record) {
+  const { threat } = record;
+  if (!threat || record.hostile || record.seen !== Game.time - 1) return;
+  record.hostile = Game.time;
+  if (record.armed !== 1) record.wary = Game.time + CREEP_LIFE_TIME;
+  else {
+    threat.hurt = true;
+    record.hurtBy = { ...record.hurtBy, [threat.id]: Game.time + CREEP_LIFE_TIME };
+  }
+}
+
 // Writes down what can be seen in a remote room.
 /**
  * @param {Room} room
@@ -628,19 +652,23 @@ function look(room, record) {
   const claims = (c) => c.owner.username !== INVADER && c.getActiveBodyparts(CLAIM);
   if ((foreign && !controller.owner && foreign.username !== INVADER) || hostiles.some(claims)) record.rival = Game.time;
   const threats = hostiles.filter((c) => fighter.threatens(c, record));
+  if (record.wary <= Game.time) delete record.wary;
   if (threats.length > 0) {
     const before = record.threat;
     record.threat = fighter.assess(room, hostiles, record);
+    record.armed = threats.length; // `threat` doesn't say how many there are
     // A player's creeps that have hurt nobody don't close a neighbor: our creeps work on, and the first hit brings a
     // fighter (#262). Not a room of ours, nor one behind a neighbor, a crowd, or an invader beside them.
-    const quiet = !record.via && !controller?.my && record.threat && !threats.some((c) => fighter.foe(c, record));
+    const quiet = !record.via && !controller?.my && !record.wary && record.threat && !threats.some((c) => fighter.foe(c, record));
     if (quiet) delete record.hostile;
     else record.hostile = Game.time;
     // The first of a pair is dead. The other one takes another kind of fighter.
     if (before && before.melee && record.threat && !record.threat.melee) delete record.fighters;
   } else if (record.hostile || record.threat !== undefined) {
     delete record.threat;
+    delete record.armed;
     delete record.fighters;
+    record.reservers = 0; // those lost to what is gone now are no reason to wait (#281)
     // With a fighter there the room is safe at once.
     const guarded = record.hostile && room.find(FIND_MY_CREEPS).some((c) => c.memory.role === 'fighter');
     if (guarded || Game.time > record.hostile + AVOID_TICKS) delete record.hostile;

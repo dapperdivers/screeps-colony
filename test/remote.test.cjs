@@ -17,7 +17,7 @@ class Pos {
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
-  FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
+  FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, EVENT_HARVEST: 5, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_CREEPS: 'creeps', LOOK_CREEPS: 'creep', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, HARVEST_POWER: 2, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
@@ -27,6 +27,7 @@ Object.assign(globalThis, {
 const economy = require('economy');
 const survey = require('survey');
 const remote = require('remote');
+const totals = require('totals');
 const spawning = require('spawning');
 
 // A home room whose neighbor to the east has one source, 60 steps away.
@@ -2742,4 +2743,125 @@ test("what is wrong with the young home's record leaves the grown home's own ord
     console.log = log;
   }
   assert.match(logged[0], /broken/);
+});
+
+// A creep that vanishes counts as hit (#281). A tick ends with our creeps where they stand, and the next one starts
+// without `dead` and with the rooms dark, as totals.js sees it in main.js. `act` happens before the end of the first.
+function lose(dead, { act, run = () => remote.run(home()) } = {}) {
+  Game.cpu.getUsed = () => 1;
+  for (const [name, c] of Object.entries(creeps)) Object.assign(c, { name, id: name, suicide: () => 0 });
+  Memory.creeps = Object.fromEntries(Object.entries(creeps).map(([name, c]) => [name, c.memory]));
+  totals.begin();
+  if (act) act();
+  totals.end();
+  Game.time++;
+  for (const c of dead) delete creeps[c.name ?? Object.keys(creeps).find((name) => creeps[name] === c)];
+  Game.rooms = {};
+  totals.begin();
+  run();
+}
+const inEast = (role, over = {}) => add(role, { room: { name: 'EAST' }, ...over });
+const loneReserver = () => {
+  world(claimable());
+  staff(13);
+  return inEast('reserver');
+};
+
+test('one blow on a lone reserver closes the room, marks the raider and no second reserver is ordered', () => {
+  for (const type of ['attack', 'ranged_attack']) {
+    const reserver = loneReserver();
+    remote.ordered('HOME', { role: 'reserver', room: 'EAST' });
+    meet([{ ...foreign('move', type, 'move'), id: 'a' }]);
+    assert.equal(rooms.EAST.hostile, undefined);
+    lose([reserver]);
+    assert.equal(rooms.EAST.hostile, Game.time);
+    assert.equal(rooms.EAST.threat.hurt, true);
+    assert.ok(rooms.EAST.hurtBy.a > Game.time);
+    assert.equal(next(800).role, 'fighter');
+    add('fighter', { body: next(800).body.map((part) => ({ type: part, hits: 100 })) });
+    assert.equal(next(800), null);
+  }
+});
+
+test('a creep that dies of age, ends itself or walks out closes nothing', () => {
+  for (const [ticksToLive, act] of [[1, null], [1400, (c) => totals.suicide(c)], [1400, null]]) {
+    const reserver = loneReserver();
+    reserver.ticksToLive = ticksToLive;
+    meet([raiderAs('a')]);
+    const walks = ticksToLive > 1 && !act;
+    lose(walks ? [] : [reserver], { act: act && (() => act(reserver)) });
+    assert.equal(rooms.EAST.hostile, undefined);
+    assert.equal(rooms.EAST.hurtBy, undefined);
+  }
+});
+
+test('a creep lost in a dark room without an armed creep on record closes nothing', () => {
+  const reserver = loneReserver();
+  meet([]);
+  lose([reserver]);
+  assert.equal(rooms.EAST.hostile, undefined);
+});
+
+test('of two armed creeps neither is marked, and they keep the room closed for as long as a creep lives', () => {
+  const reserver = loneReserver();
+  const pair = [{ ...foreign('move', 'ranged_attack'), id: 'a' }, { ...foreign('move', 'ranged_attack'), id: 'b' }];
+  meet(pair);
+  assert.equal(rooms.EAST.hostile, undefined);
+  lose([reserver]);
+  const lostAt = Game.time;
+  assert.equal(rooms.EAST.hostile, lostAt);
+  assert.equal(rooms.EAST.threat.hurt, false);
+  assert.equal(rooms.EAST.hurtBy, undefined);
+  assert.notEqual(next(800)?.role, 'fighter');
+  Game.time += 201; // a scout looks again
+  meet(pair);
+  assert.equal(rooms.EAST.hostile, Game.time);
+  assert.equal(rooms.EAST.hurtBy, undefined);
+  Game.time = lostAt + 1500;
+  rooms.EAST.sources.s.made = rooms.EAST.controller.made = Game.time; // no route is searched again
+  meet(pair);
+  assert.equal(rooms.EAST.hostile, undefined);
+  assert.equal(rooms.EAST.wary, undefined);
+});
+
+test('every home with a record of the room closes it', () => {
+  const reserver = loneReserver();
+  Memory.remote.OTHER = { EAST: claimable() };
+  const both = () => {
+    remote.run(home());
+    remote.run({ ...home(), name: 'OTHER' });
+  };
+  visible({ hostiles: [raiderAs('a')] });
+  both();
+  lose([reserver], { run: both });
+  assert.equal(Memory.remote.HOME.EAST.hostile, Game.time);
+  assert.equal(Memory.remote.OTHER.EAST.hostile, Game.time);
+});
+
+test('a reserver that dies in the neighbor closes it and is no try of the room behind it', () => {
+  rings(farRecord({ reservers: 1 }));
+  const reserver = inEast('reserver', { memory: { role: 'reserver', home: 'HOME', room: 'FAR' } });
+  remote.ordered('HOME', { role: 'reserver', room: 'FAR' });
+  visible({ hostiles: [raiderAs('a')] });
+  remote.run(at4(800));
+  lose([reserver], { run: () => remote.run(at4(800)) });
+  assert.equal(rooms.EAST.hostile, Game.time);
+  assert.equal(rooms.FAR.reservers, 1);
+  assert.ok(!remote.survey(at4(800)).far.has('FAR'));
+});
+
+test('after three lost reservers, a look at the empty room allows the next one', () => {
+  world(claimable({ reservers: 3, reserverAt: 990, hostile: 700, threat: { id: 'a', hurt: true } }));
+  staff(13);
+  meet([]);
+  assert.equal(rooms.EAST.reservers, 0);
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('miners in a clear room do not start the three tries again', () => {
+  world(claimable({ reservers: 3, reserverAt: 990 }));
+  staff(13);
+  meet([]);
+  assert.equal(rooms.EAST.reservers, 3);
+  assert.equal(next(800), null);
 });
