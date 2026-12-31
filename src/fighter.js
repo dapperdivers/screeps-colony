@@ -262,7 +262,8 @@ function act(creep, rooms) {
   const flees = record.hostile && !worth(record);
   const room = flees ? memory.home : memory.room;
   // As a scout does: from home to a room behind a neighbor by way of that one.
-  const goal = !flees && record.via && creep.room.name === memory.home ? record.via : room;
+  const next = record.ring ? record.ring[record.ring.indexOf(creep.room.name) + 1] : creep.room.name === memory.home && record.via;
+  const goal = (!flees && next) || room;
   if (creep.room.name !== room || flees) return void creep.moveTo(new RoomPosition(25, 25, goal), { range: 20, reusePath: 20 });
   // It also finishes one that has just lost its last weapon.
   const [last] = creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy });

@@ -50,6 +50,23 @@ function passable(name) {
   return Boolean(record && record.seen) && !closed(record) && !keeperName(name);
 }
 
+// Whether the way of a room of the third ring (ring.js) is open: nobody else owns or reserves a room between its ends, and
+// nothing armed was seen there a short while ago. What the home knows of a room counts, else the last look.
+/**
+ * @param {Record<string, any>} rooms Memory.remote of the home
+ * @param {string[]} way both ends included
+ */
+function clear(rooms, way) {
+  return way.slice(1, -1).every((name) => {
+    const near = rooms[name];
+    if (ours(Game.rooms[name])) return !near?.hostile;
+    if (near?.seen) return !near.taken && !near.hostile;
+    const seen = Memory.scouting?.[name];
+    if (!seen?.seen || seen.owner || seen.reserved || seen.keeper || seen.core) return false;
+    return !seen.armed || Game.time > seen.seen + CREEP_LIFE_TIME;
+  });
+}
+
 // 'normal', 'novice', 'respawn' or 'closed'. Without the data for it the engine throws: then the room counts as open.
 /** @param {string} name */
 function status(name) {
@@ -249,4 +266,4 @@ function run() {
   measure(from);
 }
 
-module.exports = { run, look, started, targets, tried, roomsFor, maySearch, closed };
+module.exports = { run, look, started, targets, tried, roomsFor, maySearch, closed, clear };

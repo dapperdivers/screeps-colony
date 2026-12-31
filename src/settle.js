@@ -47,7 +47,7 @@ function tendFar({ name, controller }) {
 
 /** @param {Room} room */
 function choose(room) {
-  const rooms = (Memory.remote && Memory.remote[room.name]) || {};
+  const rooms = around(room.name);
   for (const name in rooms) if (remote.owned(name)) tend(name, rooms[name]);
   if (room.controller.level < MIN_LEVEL || room.find(FIND_MY_SPAWNS).length === 0) return null;
   if (situation.assess(room).name !== 'grow' || situation.read(room).bucket < MIN_BUCKET) return null;
@@ -103,12 +103,12 @@ function decide(home, rooms) {
   Memory.settle.since = Memory.settle.since || Game.time;
   // One that is under attack orders nothing (choose), so it must not hold up the others.
   const homes = Object.keys(Game.rooms).filter((name) => remote.owned(name) && economy.mainSpawn(Game.rooms[name]) && situation.assess(Game.rooms[name]).name === 'grow');
-  const best = homes.map((name) => [name, nearby(Memory.remote?.[name] || {})]).find(([name, to]) => to && count(Memory.remote[name][to]) >= MIN_SOURCES);
+  const best = homes.map((name) => [name, nearby(around(name))]).find(([name, to]) => to && count(Memory.remote[name][to]) >= MIN_SOURCES);
   // The shorter way, and nothing to wait for. Also one we mine already, as before.
   if (best) return best[0] === home ? [best[1]] : [];
   const mayFind = Game.time < Memory.settle.since + SCOUT_TICKS;
   // A room next door that no scout has reached yet may be as good.
-  if (mayFind && homes.some((name) => Object.values(Memory.remote?.[name] || {}).some((r) => remote.unseen(Memory.remote[name], r)))) return [];
+  if (mayFind && homes.some((name) => Object.values(around(name)).some((r) => remote.unseen(around(name), r)))) return [];
   const names = far.candidates(MIN_SOURCES).filter((name) => !givenUp(far.records()[name] || {}));
   const measured = names.map((name) => far.measure(name, homes, Memory.scouting[name]));
   if (measured.includes(false) && mayFind) return [];
@@ -122,6 +122,11 @@ function decide(home, rooms) {
   return [nearby(rooms) || undefined];
 }
 
+// The rooms a home knows by itself. Not those of the third ring (ring.js), which are mined only while CPU is spare: they are
+// claimed from afar (far.js), as if nobody mined them.
+/** @param {string} home @returns {Record<string, any>} */
+const around = (home) => Object.fromEntries(Object.entries(Memory.remote?.[home] || {}).filter(([, record]) => !record.ring));
+
 // Rooms nobody has ever seen that the explorer can still get to.
 const unseen = () => scouting.targets().filter((name) => !Memory.scouting?.[name]?.seen);
 
@@ -134,7 +139,7 @@ function fresh(name, home) {
 
 /** @param {string} name @param {any} record of a far room */
 function known(name, record) {
-  const home = record ? record.home : Object.keys(Memory.remote).find((h) => Memory.remote[h][name]);
+  const home = record ? record.home : Object.keys(Memory.remote).find((h) => around(h)[name]);
   const sources = record ? Memory.scouting[name].sources : count(Memory.remote[home][name]);
   return {
     room: name,

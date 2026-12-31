@@ -15,8 +15,8 @@ function run(creep) {
   // Done, or somebody else was faster: it is of no more use, and while it lives no other one is sent.
   if (remote.owned(room) || (there && controller.owner)) return void totals.suicide(creep);
   const record = far.of(home, room);
-  // Somebody reserved a far room since the last look: it is left to them.
-  if (record && there && controller.reservation) {
+  // Somebody else reserved a far room since the last look: it is left to them.
+  if (record && there && controller.reservation && controller.reservation.username !== creep.owner?.username) {
     scouting.look(creep.room);
     return void totals.suicide(creep);
   }
