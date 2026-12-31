@@ -20,9 +20,9 @@ const LEVELS = {
   1: { extensions: 0, poorExtensions: 0, minerWork: 5, upgraderWork: 8, fullLoads: true },
   2: { extensions: 5, poorExtensions: 5, minerWork: 5, upgraderWork: 8, fullLoads: true },
   3: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
-  4: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
-  5: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
-  6: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
+  4: { extensions: 10, poorExtensions: 7, minerWork: 6, upgraderWork: 8, fullLoads: true },
+  5: { extensions: 10, poorExtensions: 7, minerWork: 6, upgraderWork: 8, fullLoads: true },
+  6: { extensions: 10, poorExtensions: 7, minerWork: 6, upgraderWork: 8, fullLoads: true },
   7: { extensions: 50, poorExtensions: 50, minerWork: 5, upgraderWork: 8, fullLoads: true },
   8: { extensions: 60, poorExtensions: 60, minerWork: 5, upgraderWork: 8, fullLoads: true },
 };
