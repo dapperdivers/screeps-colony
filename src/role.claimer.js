@@ -1,12 +1,11 @@
 // The claimer walks to a room and claims its controller. When to send one is in settle.js.
-const economy = require('economy');
 const far = require('far');
 const remote = require('remote');
 const scouting = require('scouting');
 const totals = require('totals');
 
 /** @type {BodyPartConstant[]} */
-const BODY = [CLAIM, MOVE]; // 650 energy, more MOVE only for a long way over swamp (far.js)
+const BODY = [CLAIM, MOVE]; // 650 energy
 
 /** @param {Creep} creep */
 function run(creep) {
@@ -29,15 +28,10 @@ function run(creep) {
   remote.travel(creep, remote.closedTo(home, room) ? -1 : 1);
 }
 
-/**
- * @param {string} room
- * @param {number} capacity
- * @param {number} [moves] MOVE parts
- */
-function next(room, capacity, moves = 1) {
-  const body = [...BODY, ...economy.repeat(MOVE, moves - 1)];
-  const cost = body.reduce((n, part) => n + BODYPART_COST[part], 0);
-  return capacity >= cost ? { role: 'claimer', room, body } : null;
+/** @param {string} room @param {number} capacity */
+function next(room, capacity) {
+  const cost = BODY.reduce((n, part) => n + BODYPART_COST[part], 0);
+  return capacity >= cost ? { role: 'claimer', room, body: BODY } : null;
 }
 
 module.exports = { run, next };

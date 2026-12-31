@@ -51,17 +51,15 @@ const scouted = (over) => ({ seen: 990, steps: 3, sources: 2, controller: true, 
 
 // Rooms in a row, HOME in the middle: r(1), r(2) and r(-1) are known to home, the others only to the scouting.
 // Each room on a way is 50 tiles of plains.
-let swamp;
 let searches;
 function world(over = {}, { capacity = 800 } = {}) {
   reset();
-  swamp = new Set();
   searches = 0;
   const row = ['W4N1', 'W3N1', 'W2N1', 'W1N1', 'E0N1', HOME, r(1), r(2), r(3), r(4)];
   const exits = (name) => Object.assign({}, ...[-1, 1].map((d) => row[row.indexOf(name) + d]).filter(Boolean).map((n, k) => ({ [k]: n })));
   globalThis.Game = {
     time: 1001, creeps: {}, rooms: {}, gcl: { level: 2 }, spawns: { a: { owner: { username: 'me' } } }, cpu: { bucket: 10000, limit: 20 }, getObjectById: () => null,
-    map: { describeExits: exits, getRoomLinearDistance: (a, b) => Math.abs(row.indexOf(a) - row.indexOf(b)), getRoomTerrain: (name) => ({ get: () => (swamp.has(name) ? 2 : 0) }) },
+    map: { describeExits: exits, getRoomLinearDistance: (a, b) => Math.abs(row.indexOf(a) - row.indexOf(b)), getRoomTerrain: () => ({ get: () => 0 }) },
   };
   globalThis.Memory = {
     homes: { [r(3)]: { yard: { x: 20, y: 20 } } },
@@ -149,10 +147,15 @@ test('a room of another player, reserved, closed or behind another player is not
   }
 });
 
-test('no claimer goes further than 500 ticks, and it gets more MOVE for swamp where home can pay', () => {
-  world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } }, { capacity: 700 });
-  swamp.add(r(1));
-  assert.deepEqual(wish().body, ['claim', 'move']); // 50 of 200 tiles at 5 ticks: 400, and the crew 150 * 2 + 50 * 9
+// The way to r(3) is 200 tiles: the settlers' miner takes 2 ticks for each and 7 more for each of swamp.
+test('a far room is taken while the slowest settler walks 500 ticks at most, so the claimer keeps one MOVE', () => {
+  for (const [tiles, walk, room] of [[14, 498, r(3)], [15, 505, r(1)]]) {
+    world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
+    Game.map.getRoomTerrain = (name) => ({ get: (x) => (name === r(1) && x < tiles ? 2 : 0) });
+    const next = wish();
+    assert.equal(Memory.settle.rooms[r(3)].ticks, walk);
+    assert.deepEqual([next.room, next.body], [room, ['claim', 'move']]);
+  }
 });
 
 test('a claimer that dies on the way counts, and after three the next best room is tried', () => {

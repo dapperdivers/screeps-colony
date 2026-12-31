@@ -72,7 +72,7 @@ function choose(room) {
   }
   const [name, record] = Memory.scouting ? decide(room.name, rooms) : [nearby(rooms)];
   if (!name) return null;
-  const next = claimer.next(name, capacity, record?.moves);
+  const next = claimer.next(name, capacity);
   return next && Memory.scouting ? { ...next, choice: known(name, record) } : next;
 }
 

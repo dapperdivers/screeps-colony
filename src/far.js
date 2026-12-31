@@ -3,7 +3,6 @@
 // Memory.remote must not hold it (remote.js would mine it), so Memory.settle.rooms keeps a record of its own by name:
 //   home       the one that sends the creeps; way: the rooms from there to it, both included; x, y its controller
 //   made       when a way was last searched; without `way` none was ever found
-//   moves      the MOVE parts of its claimer; missing if none that home can pay for lives long enough
 //   ticks      the walk of the slowest settler
 //   claimers, claimerAt, crews, crewAt, settling: as settle.js keeps them for the rooms nearby
 // It is kept while the room is ours, as a room may lose its spawn and be settled again.
@@ -13,9 +12,9 @@ const scouting = require('scouting');
 const totals = require('totals');
 const walk = require('walk');
 
-const CLAIM_LIMIT = 500; // ticks a claimer may walk of the 600 it lives
-const CREW_LIMIT = 500; // ticks the slowest settler may walk
-const MOST_MOVES = 5; // with them a claimer crosses swamp at full speed
+// Ticks the slowest settler may walk. It takes 2 per plain and 9 per swamp tile and a claimer of one CLAIM and one MOVE 1
+// and 5, so no way within this limit takes the claimer more than 277 of the 600 ticks it lives.
+const CREW_LIMIT = 500;
 const AGAIN = 500; // ticks before a way that is closed, or wasn't found, is searched again
 const SLOWEST = { weight: 5, moves: 3 }; // the settlers' miner (role.settler.js)
 
@@ -48,15 +47,6 @@ function candidates(least) {
  */
 const ticks = ({ plain, swamp }, { weight, moves }) => plain * Math.ceil(weight / moves) + swamp * Math.ceil((5 * weight) / moves);
 
-/** @param {string} home @param {{ plain: number, swamp: number }} tiles */
-function movesFor(home, tiles) {
-  const spare = economy.reachableCapacity(Game.rooms[home]) - BODYPART_COST[CLAIM];
-  for (let moves = 1; moves <= MOST_MOVES && moves * BODYPART_COST[MOVE] <= spare; moves++) {
-    if (ticks(tiles, { weight: 1, moves }) <= CLAIM_LIMIT) return moves;
-  }
-  return undefined;
-}
-
 // Whether the way to a room is still open: nobody owns a room on it, and nothing armed was seen there a short while ago.
 /** @param {any} record */
 function open({ home, way }) {
@@ -78,7 +68,7 @@ function open({ home, way }) {
  */
 function measure(name, homes, at) {
   const old = records()[name];
-  const good = old && old.moves && homes.includes(old.home) && open(old);
+  const good = old && homes.includes(old.home) && open(old);
   if (good || (old && Game.time < old.made + AGAIN)) return true;
   if (homes.length === 0) return true;
   if (!scouting.maySearch()) return false;
@@ -100,7 +90,6 @@ function measure(name, homes, at) {
   const tiles = { plain: 0, swamp: 0 };
   for (const { x, y, roomName } of path) tiles[Game.map.getRoomTerrain(roomName).get(x, y) & TERRAIN_MASK_SWAMP ? 'swamp' : 'plain']++;
   record.ticks = ticks(tiles, SLOWEST);
-  record.moves = movesFor(record.home, tiles);
   return true;
 }
 
@@ -108,7 +97,7 @@ function measure(name, homes, at) {
 /** @param {string} name */
 function reachable(name) {
   const record = records()[name];
-  return Boolean(record && record.moves && record.ticks <= CREW_LIMIT && open(record));
+  return Boolean(record && record.ticks <= CREW_LIMIT && open(record));
 }
 
 // One step to the room, or back home, of a creep from there. The first look into each room is written down: the last one
