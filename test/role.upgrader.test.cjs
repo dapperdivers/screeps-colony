@@ -164,7 +164,7 @@ test('there is no second row where the neighbors offer little', (t) => {
 });
 
 // Whether a home with that much upgrader WORK orders another. `upkeep` is set where the creeps' cost comes off (#241).
-function another(upgraderWork, { mined = 20, pile = 500, ...over } = {}) {
+function another(upgraderWork, { mined = 20, pile = 1000, ...over } = {}) {
   const colony = { places: 6, upgraders: 1, upgraderWork, pile, level: 5, way: 10, ...over };
   return upgrader.more(/** @type {any} */ (colony), 800, mined, false);
 }
@@ -188,7 +188,7 @@ test('without the creeps\' cost a home orders up to all that is mined, with it o
 
 test('where the creeps\' cost comes off, one more upgrader also waits for more energy', () => {
   assert.deepEqual([orders(5, { pile: 200 }), orders(5, { pile: 199 })], [true, false]);
-  assert.deepEqual([orders(5, { upkeep: 0, pile: 500 }), orders(5, { upkeep: 0, pile: 499 })], [true, false]);
+  assert.deepEqual([orders(5, { upkeep: 0, pile: 1000 }), orders(5, { upkeep: 0, pile: 999 })], [true, false]);
 });
 
 test('what carriers bring is paid for, so it counts in full', () => {
