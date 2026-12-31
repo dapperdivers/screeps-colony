@@ -380,7 +380,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     // Three grown homes, and live as it is now.
     ['10000', '--map', '1', '--from', 'grown'],
     ['10000', '--map', '1', '--from', 'live', '--beyond', '--gcl', '2'],
-    ['10000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
+    ['8000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
     ['10000', '--map', '20261228', '--level', '4', '--gcl', '2'],
     // The live-like lines on two more maps, for a mean of three.
     ...['3', '2'].flatMap((gcl) => ['2', '3'].map((seed) => ['4000', '--map', seed, '--from', 'live', '--beyond', '--gcl', gcl])),
@@ -506,7 +506,7 @@ test('map 1 is played when the long run can have no energyAt entry for its ticks
     assert.equal(await main(ticks, ['1'], start, undefined, undefined, quiet), 0);
     assert.equal(sims.filter((sim) => sim.args.join(' ') === `${ticks} --map 1`).length, 1);
     // The run with a second room plays as many, 10,000 at most.
-    assert.ok(sims.some((sim) => sim.args.join(' ') === `${Math.min(ticks, 10000)} --map 1 --level 4 --wide --gcl 2`));
+    assert.ok(sims.some((sim) => sim.args.join(' ') === `${Math.min(ticks, 8000)} --map 1 --level 4 --wide --gcl 2`));
   }
 });
 

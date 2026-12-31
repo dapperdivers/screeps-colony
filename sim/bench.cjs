@@ -13,8 +13,8 @@
 // MORE_TICKS long, after the wide and the rich line, with lines of only LIVE_KEEP: one map alone swings by 3.6%, so
 // when all three of a global level have ended, a line `live-like gcl <n>` has their mean at tick MORE_TICKS (#317). Then the runs with a second room: one wide run of LEVEL_SEED from
 // WIDE_LEVEL with GCL, to judge a second room, and one of RICH_SEED the same way, where the spawn is what limits (#169;
-// `"rich"`: the same map every day, whose neighbors offer more than the colony can use). These two play PAIR_TICKS at
-// most (#309, #317). Then today's map from level 1, DATE_TICKS long whatever ticks are asked for: the other fixed maps
+// `"rich"`: the same map every day, whose neighbors offer more than the colony can use). These two play at most WIDE_TICKS
+// and PAIR_TICKS (#309, #317, #321). Then today's map from level 1, DATE_TICKS long whatever ticks are asked for: the other fixed maps
 // are not played from level 1 since #321, as Deploy plays maps 1 to 3 that way after every merge to src/. The short runs
 // follow, by what they show, as the last ones are lost when the time runs out (#207, #244).
 // First those that move, LEVEL_TICKS long: one of LEVEL_SEED poor from STOCK_LEVEL whose mineral a neighbor buys at SALE
@@ -68,7 +68,8 @@ const FIXED_SEEDS = ['1', '2', '3'];
 // maps 1 to 3, which Deploy plays as well.
 const RAID_ONLY_SEEDS = ['8', '9', '10'];
 const DATE_TICKS = 5000; // today's map from level 1: its score can't be compared from day to day anyway (#299, #321)
-const PAIR_TICKS = 10000; // of the wide and the rich line at most: 20,000 until #309 and #317, which needed the time for more lines
+const WIDE_TICKS = 8000; // of the wide line at most: 10,000 until #321, as the benchmark was still above 3.95 long runs
+const PAIR_TICKS = 10000; // of the rich line at most: 20,000 until #309
 const START_TICKS = 10000; // of the lines that start like the live colony or from grown homes (#309; the first had 20,000)
 const TWO_ROOMS = 2; // the global level of live as it is now
 // What the grown line and the one with TWO_ROOMS have no place for in the notices, as with CONTEST_DROP: about 900 bytes are left.
@@ -236,7 +237,7 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     // The same colony when it has grown, and live as it is now.
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'grown', trim: true },
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: TWO_ROOMS, beyond: true, trim: true },
-    { seed: LEVEL_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, wide: true, gcl: GCL },
+    { seed: LEVEL_SEED, ticks: Math.min(ticks, WIDE_TICKS), level: WIDE_LEVEL, wide: true, gcl: GCL },
     { seed: RICH_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, gcl: GCL, rich: true },
     // The live-like lines on two more maps, so that a mean can judge them.
     ...[LIVE_GCL, TWO_ROOMS].flatMap((gcl) => MORE_SEEDS.map((seed) => ({ seed, ticks: MORE_TICKS, from: 'live', gcl, beyond: true, brief: true }))),

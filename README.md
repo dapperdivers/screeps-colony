@@ -83,7 +83,7 @@ and none where one of the three crashed or was cut off. These numbers have the l
 The homes reach levels 6 and 5 only after that tick, so what a change does there shows in the two lines of map 1.
 `levelAt` in an entry of `homes` has the ticks at which that home of the start reached its next levels.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
-and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Both play 10,000 ticks at most (20,000 until #309).
+and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). The wide one plays 8,000 ticks at most (10,000 until #321), the rich one 10,000 (20,000 until #309).
 Then comes today's map from level 1, 5,000 ticks long whatever tick count is given (10,000 until #321): its score can't be
 compared from day to day anyway.
 Then come the short runs, by what they show, those that hardly ever move last, so that they are the ones lost when the
