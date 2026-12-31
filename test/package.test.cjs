@@ -98,6 +98,9 @@ test('the table says what each part is worth, in the total and at the end', () =
   const line = (start) => text.split('\n').find((l) => l.startsWith(start)).split(/ {2,}/);
   assert.deepEqual(line('base '), ['base', '760,000', '800,000', '-5.0%', '43.0', '40.0', '8.0', '33,333 (projected)', 'still building']);
   assert.deepEqual(line('without links'), ['without links', '820,000', '800,000', '+2.5%', '41.0', '40.0', '0.0', '0', '-60,000', '+2.00']);
+  const paid = (options) => packageTable({ name: 'base', parts: [], rows: [row('base', 39, options)] });
+  assert.match(paid({ built: 8 }), / not yet +still building/);
+  assert.match(paid({}), / never/);
   assert.match(text, /base-minus-storage: running/);
   assert.equal(measured(running('base')), null);
 });

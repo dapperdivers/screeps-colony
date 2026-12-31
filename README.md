@@ -288,7 +288,8 @@ capacity, no storage and no links, five reserved neighbors, and rooms that lie a
 The base's code plays a warm-up of `warmUp` ticks for both sides (`--start-src`), and at tick 0 the code under test takes over,
 `Memory` left as it is, like a deploy. To renew the start, change the file; the ticks a reservation has left are not in #48
 and were chosen. It can't be combined with `--level`, `--gcl`, another kind of map, enemies or `--scenario`. `built` in
-`RESULT` is the energy that went into construction sites.
+`RESULT` is the energy that went into construction sites. `main` (9e7a182) gives 49, 52 and 53 energy per tick on maps 1, 2 and 3 over 20,000 ticks;
+the live rows of that evening have 45, and 50 in their last hour.
 
 ### Start with a full terminal
 

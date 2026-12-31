@@ -10,7 +10,9 @@ const { createHash } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 const { lastPart } = require('../sim/live.cjs');
 
-const ROUND1 = { from: 'live', ticks: 20000 }; // what a package without a lab.json of its own is tried with
+// What a package without a lab.json of its own is tried with. At 20,000 ticks the parts of #267 are worth or not as at
+// 40,000 (#278), while 10,000 are too few to see what the filler is worth.
+const ROUND1 = { from: 'live', ticks: 20000 };
 const ROUND2 = { ticks: 40000, starts: [0, 3, 7] };
 const FINALISTS = 2;
 const HOLD_WAITING = 10; // jobs of the repository that wait, from which the runs without a part are held back
@@ -210,7 +212,7 @@ function packageTable({ name, parts, rows }) {
       if (!row || !own) continue;
       const { main, pay } = own;
       const change = main && main.total > 0 ? `${signed((100 * (own.total - main.total)) / main.total, rate)}%` : '-';
-      const paid = !pay ? '-' : pay.at !== undefined ? n(pay.at) : pay.projected !== undefined ? `${n(pay.projected)} (projected)` : 'never';
+      const paid = !pay ? '-' : pay.at !== undefined ? n(pay.at) : pay.projected !== undefined ? `${n(pay.projected)} (projected)` : own.building ? 'not yet' : 'never';
       const worth = part && whole ? [signed(whole.total - own.total), signed(whole.last.energy - own.last.energy, (v) => v.toFixed(2))] : ['', ''];
       const marks = [own.building ? 'still building' : '', row.lab.maps.some((m) => !(m.pass && m.raid)) ? 'a map failed' : ''].filter(Boolean).join(', ');
       body.push([part ? `without ${part}` : name, n(own.total), main ? n(main.total) : '-', change, rate(own.last.energy), main ? rate(main.last.energy) : '-', rate(own.last.built), paid, ...worth, marks]);
@@ -229,7 +231,7 @@ function packageTable({ name, parts, rows }) {
     out.push('');
   }
   if (out.length) {
-    out.push('Energy into the controllers, means over the maps. last/tick is that of the last part of the run (half of it, 20,000 ticks at most): judge by it. built is what went into construction sites then; still building: more than main, so the total says nothing yet. payback is the tick from which the variant stays at or above main. A part is worth the whole less the whole without it.');
+    out.push('Energy into the controllers, means over the maps. last/tick is that of the last part of the run (half of it, 20,000 ticks at most): judge by it. built is what went into construction sites then; still building: more than main, so the total says nothing yet. payback is the tick from which the variant stays at or above main; not yet: behind, and still building. A part is worth the whole less the whole without it.');
   }
   return out.join('\n');
 }
