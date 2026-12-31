@@ -10,6 +10,17 @@ The owner sets these. Knights never edit this file.
 4. **Go live:** run on the official server. Live since 2026-12-27 in a novice area on shard3. Merges that score at
    least as much as the live version upload themselves (Deploy), and issue #48 shows how the colony is doing there, hour by hour.
 
+## The main goal: more rooms, sooner
+
+The owner decided on 2026-12-30: grow in a way that speeds up the longer we play. A room's income ends where its sources
+end, so what compounds is rooms: each adds income, and income brings the global level that allows the next one.
+
+- Judge a change by **control points per day of the whole colony**, all rooms together.
+- **CPU is the ceiling:** 20 per tick, and the rules stop at three rooms. So the second number is CPU per room. A change
+  that saves CPU counts as growth, also when it brings no energy itself, as long as it costs little.
+- Taking one room to level 8 is no goal of its own. A level is worth what it adds to the two numbers above.
+- When two goals below compete, the one that brings the next room sooner goes first.
+
 ## Now
 
 5. **Beat every rival:** out-score every bot in the Versus workflow at 20,000 ticks on maps 1, 2 and 3 by at least 25%.
@@ -32,7 +43,8 @@ The owner sets these. Knights never edit this file.
     a level (#62). The live colony gets there in days, with whatever plan it has then.
     Level 6 deserves an early look: it brings minerals (the extractor), the terminal that moves resources between
     rooms and trades on the market, and labs. Know what the colony will do with them before it arrives.
-12. **Trade:** from level 6, earn credits by selling what we mine. Report credits beside controller energy.
+12. **Trade, on the side:** from level 6, sell what we mine when it brings more than it costs. Credits are for growth: a CPU
+    unlock or a boost when they pay. Report credits beside controller energy.
 
 Goals 5 to 9, 11 and 12 can run side by side. Take the one where the next change gains most, but don't leave any of them
 without progress for more than four cycles.
@@ -53,7 +65,7 @@ Then try it on the live colony with limits set in advance: how long, how much en
 The owner decided on 2026-12-28: for now, growth wins when it competes with safety. This stands until he changes it, and
 it goes before the four-cycle rule above.
 
-- Pick the change that adds most energy or reaches the next controller level sooner. Goals 7, 9 and 10 may wait.
+- Pick the change that adds most control points per day or leaves CPU for another room. Goals 7, 9 and 10 may wait.
 - Losing some creeps or a mined room to invaders is an acceptable price when the colony still ends up with more energy.
 - Take a defense issue when the loss it prevents costs more energy than other work would gain, by a number from the lab,
   or when the live colony is being hurt.
