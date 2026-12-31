@@ -36,7 +36,10 @@ function list(home, rooms, open) {
   if (!open) return;
   for (const [name, seen] of Object.entries(Memory.scouting || {})) {
     if (rooms[name] || !joins(home, name, seen) || known(name) || !scouting.clear(rooms, seen.way)) continue;
-    rooms[name] = { scouts: 0, via: seen.way[seen.way.length - 2], ring: [...seen.way], controller: { x: seen.x, y: seen.y } };
+    // Code from before the ring takes the record for one behind a neighbor, and throws if it doesn't know that one.
+    const via = seen.way[seen.way.length - 2];
+    if (!rooms[via]) continue;
+    rooms[name] = { scouts: 0, via, ring: [...seen.way], controller: { x: seen.x, y: seen.y } };
   }
 }
 

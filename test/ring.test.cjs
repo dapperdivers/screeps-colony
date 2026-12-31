@@ -78,6 +78,9 @@ test('without a record, or with none or a broken way, nothing changes', () => {
     assert.equal(listed(), undefined);
   }
   world();
+  delete rooms.B; // the room before it is not known to the home yet
+  assert.equal(listed(), undefined);
+  world();
   delete Memory.scouting;
   assert.equal(listed(), undefined);
 });
