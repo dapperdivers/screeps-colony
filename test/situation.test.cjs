@@ -244,11 +244,11 @@ test('CPU is spent from a full bucket on, for a while, and again only when it is
   assert.equal(spends(2504, 9999, 40), false);
 });
 
-test('the forecast closes it before the bucket does, and it opens only with room for more creeps', () => {
+test('it opens only while the forecast for the living creeps fits into the CPU, and creeps ordered since do not close it', () => {
   globalThis.Memory = {};
-  assert.equal(spends(1000, 10000, 65), false); // 18.2 of 20
-  assert.equal(spends(1001, 10000, 64), true);
-  assert.equal(spends(1002, 9000, 71), true);
-  assert.equal(spends(1003, 9000, 72), false); // 20.2
-  assert.equal(spends(1004, 10000, 72, 30), true); // more CPU
+  assert.equal(spends(1000, 10000, 72), false); // 20.2 of 20
+  assert.equal(spends(1001, 10000, 71), true);
+  assert.equal(spends(1002, 9000, 80), true);
+  assert.equal(spends(2501, 10000, 80), false);
+  assert.equal(spends(2502, 10000, 80, 30), true); // more CPU
 });

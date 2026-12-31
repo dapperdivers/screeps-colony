@@ -6,12 +6,11 @@ const economy = require('economy');
 const THREAT_RANGE = 8; // how close to the spawn an armed hostile counts as a danger
 const SPARE_PILE = 200; // as in role.upgrader.js: less than this at the controller is short of energy
 const PLENTY = 1000; // as in spawning.js: this much waiting there is more than is being used
-// The bucket is spent on purpose (spends): from full, for a while, as long as the forecast fits into the CPU we get.
+// The bucket is spent on purpose (spends): from full, if the forecast fits into the CPU we get, for a while or until it is low.
 const SPEND_FROM = 10000;
 const SPEND_UNTIL = 5000;
 const SPEND_TICKS = 1500; // a creep's life: the bucket shows only then what the crews ordered cost
 const CREEP_CPU = 0.28; // per living creep: 0.1 for itself and 0.2 for each of its 0.9 actions
-const SPEND_ROOM = 0.9; // share of the CPU the forecast may take when spending starts: the crews ordered need the rest
 const WAIT = 5; // ticks without a reason before the posture goes down to a less safe one
 
 /**
@@ -191,14 +190,15 @@ function current(room) {
   return done && done.tick === Game.time ? done.posture : undefined;
 }
 
-// Whether CPU is there for creeps the colony could do without. Judged by the living creeps and the bucket, never by
+// Whether CPU is there for creeps the colony could do without: crews behind the neighbors, haulers for another home, renewed
+// ones. Closing on the forecast too left the bucket unspent and cost 2% to 5% on the deep wide maps (#292). Judged by the living creeps and the bucket, never by
 // Game.cpu.getUsed(), which is real time in the simulator and never the same twice. In Memory, so a new upload keeps it.
 function spends() {
   const { bucket, limit } = Game.cpu;
   const forecast = Object.keys(Game.creeps).length * CREEP_CPU;
-  if (bucket >= SPEND_UNTIL && !(forecast > limit)) {
+  if (bucket >= SPEND_UNTIL) {
     if (Game.time < Memory.spending + SPEND_TICKS) return true;
-    if (bucket >= SPEND_FROM && !(forecast > limit * SPEND_ROOM)) {
+    if (bucket >= SPEND_FROM && !(forecast > limit)) {
       Memory.spending = Game.time;
       return true;
     }
