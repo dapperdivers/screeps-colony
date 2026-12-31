@@ -393,6 +393,12 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
   return duelResult(played);
 }
 
+/** A RESULT line without `remote`. @param {string} line */
+function withoutRemote(line) {
+  const { remote, ...rest } = JSON.parse(line.slice('RESULT '.length));
+  return `RESULT ${JSON.stringify(rest)}`;
+}
+
 // `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
 // signal of a run that crashed after it wrote its result, which is worth playing again.
 async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, from, beyond, startSrc, live, ticks: own }, ticks, spawn) {
@@ -410,7 +416,7 @@ async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book
     return { result: null, ...(crashed && { crash: sim.signal }) };
   }
   // The rows per remote room of the start beyond would make the line too long for a notice.
-  console.log(`${label} ${live ? resultLine.replace(/,"remote":\{[^{}]*\}/, '') : resultLine}`);
+  console.log(`${label} ${live ? withoutRemote(resultLine) : resultLine}`);
   // The arrivals of --raiders have no place in the RESULT line. tools/notice.cjs keeps these.
   const arrivals = sim.stdout.split('\n').filter((l) => l.startsWith('raider came: ')).map((l) => l.replace('raider came: ', () => `raider came: ${label}: `));
   arrivals.forEach((line) => console.log(line));

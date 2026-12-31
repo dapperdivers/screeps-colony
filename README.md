@@ -88,9 +88,12 @@ with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); and map 1 `--wide
 `--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
 and map 1 `--poor --deep --level 5 --gcl 2` with the same raiders and ticks (`map 1 level 5 poor deep raiders gcl 2`, #264), where
 a young second room can't pay for a fighter. Two lines have `"raiders":1000`: `"deep":true` tells them apart.
-Then map 20261228 `--level 4 --gcl 2 --contest 1000`, 12,000 ticks whatever tick count is given, where a rival comes for
-the neighbors of both homes (#266): `"contest":1000` with `"gcl":2`, `rivalFrom` in its `RESULT` line and a
-`map 20261228 level 4 contest 1000 gcl 2` heading (no `"rich"`).
+Then map 20261228 `--level 4 --gcl 2 --contest 1000`, where a rival comes for the neighbors of both homes (#266): three
+lines, `--late 0`, `3` and `7`, 3,000 ticks each whatever tick count is given, with `"contest":1000`, `"gcl":2`, `"late"`
+(also 0), `rivalFrom` and a `map 20261228 level 4 contest 1000 late 3 gcl 2` heading (no `"rich"`). Who holds a room after
+the rival's first tick is close to chance, so read the mean of the three. To leave room in the notices, these lines lack
+the lists about buildings, homes and rooms and the storage figures (`CONTEST_DROP` in `sim/bench.cjs`). From #305 on the
+contest score can't be compared with older ones, which were one run of 12,000 ticks.
 Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks, and 5,000 ticks on map 1 from level 4 with `--cores 500`
 (`"cores":true`, `map 1 level 4 cores`).
 Last the raid (2,000 ticks, whatever tick count is given), one more `RESULT` line per map with `"scenario":"raid"` and a
@@ -404,6 +407,12 @@ is played once more, after all the others, if that can be over 38 minutes after 
 counts, and the output says what happened. A signal from outside (SIGTERM, SIGINT, SIGKILL) and a duel are not played
 again, and neither is the raid that the Lab and Deploy workflows start themselves. With `--json`, the top level is the default room and map 1 is in a
 `map1` object.
+
+A plain comparison of 10,000 ticks or more, as the Compare workflow's, also plays both sides for 10,000 ticks from the
+live-like start (`--map 1 --from live --gcl 3 --beyond`), and prints a third table: total controller energy, energy per tick
+of the last 5,000 ticks, actions per tick and the lowest bucket. It is for reading only: it changes neither the verdict, the
+exit code nor the `--json` file, and a side that does not finish is only named. One start swings by 1 to 3%. `--map`, a
+`lab.json` or an option that sets a start or a map leaves it out.
 
 - `[ref]` is any commit-ish; it may come before or after the options. The default is `origin/main`.
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
