@@ -496,6 +496,67 @@ test('a second home with three reservations about to end renews all of them befo
   assert.deepEqual(orderedBy(4), ['reserver EAST', 'reserver NORTH', 'reserver SOUTH', 'upgrader']);
 });
 
+test('with several rooms a reservation gets its next reserver with 400 ticks to spare, with one room with 100', () => {
+  // 6 ticks to spawn and 70 to walk come on top.
+  for (const [ours, most] of [[['HOME', 'OTHER'], 476], [['HOME'], 176]]) {
+    for (const [left, role] of [[most, 'reserver'], [most + 1, undefined]]) {
+      world(claimable({ reserved: 1000 + left }));
+      own(...ours);
+      staff(25, 5);
+      assert.equal(next(800)?.role, role, `${ours}, ${left} left`);
+    }
+  }
+  // One that is on its way counts with its whole life.
+  world(claimable({ reserved: 1300 }));
+  own('HOME', 'OTHER');
+  staff(25, 5);
+  add('reserver', { ticksToLive: undefined });
+  assert.equal(next(800), null);
+});
+
+test('the reserve is built up after the crews of the room itself and before those further away', () => {
+  world(claimable({ reserved: 1300 }));
+  rooms.WEST = claimable({ controller: undefined, sources: { w: { ...plan(), distance: 80 } } });
+  own('HOME', 'OTHER');
+  assert.deepEqual([next(800).role, next(800).room], ['remoteMiner', 'EAST']);
+  add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
+  assert.deepEqual([next(800).role, next(800).room], ['remoteHauler', 'EAST']);
+  add('remoteHauler', { body: body(['carry', 25], ['move', 25]) });
+  assert.deepEqual([next(800).role, next(800).room], ['reserver', 'EAST']);
+  // About to run out it doesn't wait for them.
+  rooms.EAST.reserved = 1100;
+  delete creeps[Object.keys(creeps)[1]];
+  assert.deepEqual([next(800).role, next(800).room], ['reserver', 'EAST']);
+});
+
+test('upgraders wait for a reservation about to run out, not for the reserve', () => {
+  for (const [reserved, first] of [[1170, 'reserver EAST'], [1300, 'upgrader']]) {
+    world(claimable({ reserved }));
+    crewFor('EAST', 's');
+    assert.deepEqual(orderedBy(1), [first]);
+  }
+});
+
+test('behind the neighbors the reserve is built up only while there is CPU for the rooms there', () => {
+  for (const [bucket, role] of [[4999, undefined], [5000, 'reserver']]) {
+    rings({ ...farRecord(), reserved: 1300, controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } });
+    own('HOME', 'OTHER');
+    staffFar();
+    Object.values(creeps).find((c) => c.memory.role === 'remoteMiner' && c.memory.room === 'FAR').body = body(['work', 5], ['move', 3]);
+    Game.cpu.bucket = bucket;
+    assert.equal(nextAt(800)?.role, role);
+  }
+});
+
+test('home\'s harvester, first miner and first hauler go before a reservation that is due', () => {
+  const near = { id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4 };
+  for (const [over, role] of [[{ miners: 0, energyPerTick: 0, carry: 0 }, 'harvester'], [{ miners: 0 }, 'miner'], [{ carry: 1 }, 'hauler']]) {
+    world(claimable({ reserved: 1050 }));
+    crewFor('EAST', 's');
+    assert.deepEqual(orderedBy(1, { colony: { sources: [{ ...near, ...over }] } }), [role]);
+  }
+});
+
 test('with one room of ours the upgrader still goes before the reservation', () => {
   world(reservedRoom('s'));
   crewFor('EAST', 's');

@@ -58,6 +58,9 @@ const BIG_RESERVER_BODY = [CLAIM, CLAIM, MOVE, MOVE];
 const RESERVE_CAPACITY = 650; // what a reserver costs, and the bigger miner for a reserved source
 const BIG_RESERVER_CAPACITY = 1300;
 const RESERVE_MARGIN = 100; // ticks a reservation should have left when the next reserver arrives
+// With several rooms of ours a reservation is built up to this wherever the spawn has time for it, so that one reserver that
+// dies or comes late doesn't cost the room (#304).
+const EARLY_MARGIN = 400;
 // Once a rival was seen, every reservation is built up to this: one that runs out is theirs.
 const RIVAL_MARGIN = 1100;
 const RIVAL_WAITING = 2; // reservers on their way at most: the third one lost gives the room up (MAX_RESERVERS)
@@ -916,6 +919,20 @@ function gain(sources, toController) {
  */
 const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
+// Whether a reservation of ours that somebody uses would have fewer than `margin` ticks left when a reserver ordered now
+// arrives.
+/**
+ * @param {ReturnType<typeof survey>} remote
+ * @param {ReturnType<typeof survey>['reservations'][number]} reservation
+ * @param {BodyPartConstant[]} body the reserver's
+ * @param {number} margin
+ */
+function runsOut(remote, { room, distance, lapsesIn, active, allowed, given }, body, margin) {
+  if (!active || !allowed || lapsesIn > 3 * body.length + distance + margin) return false;
+  const mined = (s) => s.income > 0 || (spread() && s.miners > 0); // with one room a new miner's hauler goes first
+  return given || remote.sources.some((s) => s.room === room && mined(s));
+}
+
 // The reserver for a reservation that is about to run out. That costs more than a late miner, so it comes first, if anyone
 // mines there, also while CPU is short. A room given to a young home is held for it until it can do that itself. With several rooms of ours the
 // home's upgraders and builders wait for it too (spawning.js).
@@ -927,14 +944,7 @@ const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TI
 function renewal(remote, capacity) {
   if (!remote.open) return null;
   const body = capacity >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
-  const mined = (s) => s.income > 0 || (spread() && s.miners > 0); // with one room a new miner's hauler goes first
-  const due = remote.reservations.find(
-    (r) =>
-      r.active &&
-      r.allowed &&
-      r.lapsesIn <= 3 * body.length + r.distance + RESERVE_MARGIN &&
-      (r.given || remote.sources.some((s) => s.room === r.room && mined(s))),
-  );
+  const due = remote.reservations.find((r) => runsOut(remote, r, body, RESERVE_MARGIN));
   return due ? { role: 'reserver', room: due.room, body } : null;
 }
 
@@ -985,6 +995,9 @@ function nextCreep(remote, capacity) {
   // One more room at a time, because its bigger creeps have to be paid for before they pay back.
   const starts = capacity >= RESERVE_CAPACITY && !reservations.some((r) => r.starting);
   const startable = starts ? reservations.filter((r) => !r.active && r.allowed) : [];
+  // Built up in the same place as a first reserver is ordered, so no crew of the room itself waits for it.
+  const thinning = spare ? reservations.filter((r) => runsOut(remote, r, reserver, EARLY_MARGIN)) : [];
+  const wanting = [...startable, ...thinning];
   for (const { id, room, distance, rate, miners, carry } of sources) {
     const reserved = rate > ENERGY_PER_TICK;
     if (miners === 0) {
@@ -995,15 +1008,15 @@ function nextCreep(remote, capacity) {
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
     // time per energy than another source does.
-    if (!remote.far.has(room) && sources.filter((s) => s.room === room).pop().id === id && startable.some((r) => r.room === room)) {
+    if (!remote.far.has(room) && sources.filter((s) => s.room === room).pop().id === id && wanting.some((r) => r.room === room)) {
       return { role: 'reserver', room, body: reserver };
     }
   }
   // Everything is staffed: the rooms behind the neighbors, where nobody races us, and then those of a young home.
   for (const { room } of sources) {
-    if (startable.some((r) => r.room === room)) return { role: 'reserver', room, body: reserver };
+    if (wanting.some((r) => r.room === room)) return { role: 'reserver', room, body: reserver };
   }
-  const given = startable.find((r) => r.given);
+  const given = wanting.find((r) => r.given);
   return given ? { role: 'reserver', room: given.room, body: reserver } : null;
 }
 
