@@ -391,7 +391,49 @@ function generateArena(seed) {
   return { homes, rooms };
 }
 
+// The place of a room in the world, east and south counting up.
+const placeOf = (name) => {
+  const [, we, x, ns, y] = /^([WE])(\d+)([NS])(\d+)$/.exec(name);
+  return [we === 'W' ? -x - 1 : Number(x), ns === 'N' ? -y - 1 : Number(y)];
+};
+
+// A world with the rooms of sim/live.json: two homes beside each other, their neighbors, rooms that another player owns
+// and empty ones for the invaders. The file says which rooms there are, the seed draws their terrain. Rooms of the file
+// that touch have an exit to each other. `homes` in the result has each home with its spawn.
+function generateLive(seed, { homes, neighbors, owned, empty }) {
+  const rng = random(`${seed}/live`);
+  const mineralRng = random(`${seed}/live/minerals`);
+  const names = [...Object.keys(homes), ...Object.keys(neighbors), ...Object.keys(owned), ...empty];
+  const exits = Object.fromEntries(names.map((name) => [name, []]));
+  for (const [i, a] of names.entries()) {
+    for (const b of names.slice(i + 1)) {
+      const [dx, dy] = placeOf(b).map((v, k) => v - placeOf(a)[k]);
+      if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
+      const side = dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top';
+      const from = between(rng, 5, 33);
+      const exit = { from, to: from + between(rng, 4, 11) };
+      exits[a].push({ side, ...exit });
+      exits[b].push({ side: SIDES[side].opposite, ...exit });
+    }
+  }
+  const rooms = {};
+  const spawns = [];
+  for (const name of names) {
+    const { sources = 0 } = homes[name] || neighbors[name] || owned[name] || {};
+    const wanted = [...new Array(sources).fill('source'), ...(sources ? ['controller'] : [])];
+    const room = buildRoom(rng, exits[name], wanted, name in homes);
+    if (sources) addMineral(mineralRng, room, exits[name]);
+    if (name in owned) room.objects.find((o) => o.type === 'controller').taken = true;
+    if (name in homes) {
+      const [{ x, y }] = room.objects.splice(0, 1);
+      spawns.push({ room: name, spawn: { x, y } });
+    }
+    rooms[name] = room;
+  }
+  return { spawn: spawns[0].spawn, homes: spawns, rooms };
+}
+
 /** Those of a map's rooms that border the home room. @param {string[]} rooms */
 const neighborsOf = (rooms) => rooms.filter((name) => Object.values(SIDES).some(({ room }) => room === name));
 
-module.exports = { HOME, generateArena, generateMap, neighborsOf };
+module.exports = { HOME, generateArena, generateLive, generateMap, neighborsOf };
