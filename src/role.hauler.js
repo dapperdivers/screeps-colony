@@ -5,6 +5,9 @@ const remote = require('remote');
 const { claim, take, pickUpNearest } = require('energy');
 const { deliver, headToLoad, headToUnload, loadAt, awaitLoad, skipsSpawn, stock } = require('delivery');
 
+const BACKLOG_CARRY = 1; // CARRY a source with a full container gets on top of what it needs
+const SMALL_CARRY = 2; // CARRY of the smallest hauler ordered for a full container
+
 // Fill up from what the miner left at this hauler's source.
 /** @param {Creep} creep */
 function collect(creep) {
@@ -72,7 +75,9 @@ function haul(creep) {
 
 /**
  * A hauler, while the source's haulers can't move what is mined there. With several rooms one may come a CARRY short
- * (fit() in spawning.js), and that brings no second one.
+ * (fit() in spawning.js), and that brings no second one. Once the container is full, the shortfall lies on the ground:
+ * then the source gets what it lacks and one CARRY more for the backlog. That target doesn't grow, however long the
+ * container stays full, so the orders end (#328).
  * @param {ReturnType<typeof import('survey').survey>['sources'][number]} s
  * @param {number} budget
  * @param {boolean} split whether the need is split evenly
@@ -81,9 +86,13 @@ function haul(creep) {
  */
 function next(s, budget, split, capacity, spare = false) {
   const biggest = Math.min(25, Math.floor(capacity / 100)); // CARRY in the biggest hauler
-  const need = economy.carryNeeded(s.distance, s.energyPerTick);
-  if (need <= s.carry || (spare && s.carry > 0 && need - s.carry <= 1)) return null;
-  const size = split ? Math.ceil(need / Math.ceil(need / biggest)) : need - s.carry;
+  const clearing = spare && s.full && s.carry > 0;
+  const need = economy.carryNeeded(s.distance, s.energyPerTick) + (clearing ? BACKLOG_CARRY : 0);
+  const lacking = need - s.carry;
+  if (lacking <= 0 || (spare && !clearing && s.carry > 0 && lacking <= 1)) return null;
+  // Little is missing from a full source: a small hauler, not another share of the whole need.
+  if (clearing && lacking <= SMALL_CARRY) return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, SMALL_CARRY) };
+  const size = split ? Math.ceil(need / Math.ceil(need / biggest)) : lacking;
   return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
 }
 
