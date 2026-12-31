@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkHome, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -59,6 +59,11 @@ test('both sides start with the same buildings, creeps, energy and reservations,
     for (const type of ['storage', 'link', 'constructionSite']) assert.equal(things(room, type).length, 0, `${room} ${type}`);
     assert.deepEqual([things(room, 'controller')[0].level, things(room, 'controller')[0].progress], [level, progress]);
     assert.ok(things(room, 'creep').length > 0);
+    // The containers beside a source are as old as live's, the others keep what the warm-up left.
+    const near = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 1;
+    const old = things(room, 'container').filter((c) => things(room, 'source').some((s) => near(c, s)));
+    assert.ok(old.length > 0, room);
+    for (const c of old) assert.equal(c.hits, 152500, room);
   }
   for (const [room, { left }] of Object.entries(data.neighbors)) assert.equal(things(room, 'controller')[0].left, left, room);
   // Only the other code asks for a storage: it plays from tick 0 on, and nothing is finished for free any more.
@@ -89,7 +94,10 @@ test('the grown start has three homes with what its file says, also where the pl
     for (const [type, count] of Object.entries(buildings)) assert.ok(things(room, type).length >= count, `${room} ${type}`);
     assert.equal(things(room, 'constructionSite').length, 0, room);
     assert.ok(things(room, 'creep').length > 0, room);
+    // Its own file has no `containerHits`, though it takes the map of the start that has: none is aged to it.
+    assert.ok(things(room, 'container').every((c) => c.hits !== 152500), room);
   }
+  assert.equal(grown.containerHits, undefined);
   for (const [room, { left }] of Object.entries(grown.neighbors)) assert.equal(things(room, 'controller')[0].left, left, room);
   assert.deepEqual(errors, []);
 });
@@ -155,6 +163,50 @@ test('--beyond adds rooms with their sources and only the exits of the file, and
       const changed = [...now.terrain].flatMap((tile, i) => (tile === old.terrain[i] ? [] : [i % 50]));
       if (room === 'W0S1') assert.ok(changed.length >= 5 && changed.every((x) => x === 0), 'an opening in its left side');
       else assert.deepEqual(changed, [], room);
+    }
+  }
+});
+
+test('swamp rings the home sources and leaves the spawn, the walls and every other room alone', () => {
+  const far = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  for (const seed of ['1', '2', '3']) {
+    const [plain, map] = [generateLive(seed, data), generateLive(seed, data, { swamp: true })];
+    assert.deepEqual(map.homes, plain.homes);
+    for (const [room, old] of Object.entries(plain.rooms)) {
+      const now = map.rooms[room];
+      assert.deepEqual(now.objects, old.objects, room);
+      const spawn = map.homes.find((h) => h.room === room)?.spawn;
+      if (!spawn) {
+        assert.equal(now.terrain, old.terrain, room);
+        continue;
+      }
+      const sources = now.objects.filter((o) => o.type === 'source');
+      let swamped = 0;
+      for (let i = 0; i < 2500; i++) {
+        const at = { x: i % 50, y: Math.floor(i / 50) };
+        const ring = sources.some((s) => far(s, at) >= 3 && far(s, at) <= 6) && far(spawn, at) >= 5;
+        assert.equal(now.terrain[i], ring && old.terrain[i] === '0' ? '2' : old.terrain[i], `${seed} ${room} ${at.x},${at.y}`);
+        if (now.terrain[i] !== old.terrain[i]) swamped++;
+      }
+      assert.ok(swamped > 0, room);
+    }
+  }
+});
+
+test('--swamp goes with --from live only, and lab.json takes true or false', async () => {
+  assert.doesNotThrow(() => checkSwamp({ swamp: true, from: 'live' }));
+  assert.doesNotThrow(() => checkSwamp({ from: 'grown' }));
+  for (const from of [null, undefined, 'grown']) assert.throws(() => checkSwamp({ swamp: true, from }), /--swamp needs --from live/);
+  assert.equal(parseArgs(['--map', '1'], '{"from":"live","swamp":true}').swamp, true);
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--swamp'], null).swamp, true);
+  assert.throws(() => parseArgs(['--map', '1', '--swamp'], null), /--swamp needs --from live/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"from":"grown","swamp":true}'), /--swamp needs/);
+  assert.throws(() => parseLab('{"from":"live","swamp":1}'), /swamp in lab.json must be true or false/);
+  const cases = [['--map', '1', '--swamp'], ['--map', '1', '--from', 'grown', '--swamp']];
+  for (const tool of ['run.cjs', 'inspect.cjs']) {
+    for (const { err } of await Promise.all(cases.map((args) => run([path.join(ROOT, 'sim', tool), ...args])))) {
+      assert.equal(err && err.code, 2, tool);
+      assert.match(err.stderr || err.message, /--swamp needs --from live/, tool);
     }
   }
 });
@@ -313,6 +365,14 @@ test('the grown start reaches both sides, without --beyond or --gcl', async (t) 
   const runs = calls.filter((args) => args.includes('--from'));
   assert.equal(runs.length, 2);
   for (const args of runs) assert.deepEqual([args[args.indexOf('--from') + 1], args.includes('--beyond'), args.includes('--gcl')], ['grown', false, false]);
+});
+
+test('swamp reaches both sides, and the heading says so', async (t) => {
+  const { calls, lines } = await played(t, ['HEAD', '--map', '1'], { from: 'live', swamp: true });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.ok(args.includes('--swamp'));
+  assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from live, swamp')));
 });
 
 test('without from, a run has exactly the arguments of before', async (t) => {
