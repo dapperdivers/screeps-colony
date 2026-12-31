@@ -445,6 +445,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   sources is nearby only came later there (wide map 3: tick 570 against 150), so that room is still claimed at once.
 - That claim needs #302's one CPU rule for all homes: without it the lowest bucket of the live-like start over 40,000 ticks was
   2,886, with it 6,084 (maps 1 to 3, starts 0, 3 and 7; +31.4% over `main` alone, start 0).
+- The third ring (#300, `--from live --beyond`, `gcl` 2; three steps, reserved, sources that leave 4 per tick or more): W1S1 costs about 11 creeps and 9 actions
+  per tick. 2,000 ticks with the crew already there +2.9% (maps 1 to 3: +1.7%, +2.8%, +4.3%), lowest bucket 9,969; from an empty ring -3.0%, so a crew
+  first costs about 3,400. Only one source fits. Not measured: four steps, no reservation, 26 extensions, `spends()` alone.
+- That ring opened too early in two cases: beside a young second home (deep wide map 3 -4.1% in 2,000 ticks), and right before a claim (-1.9% in 700). A full
+  bucket says nothing there, so ask for the state of the rooms too (`rings()`).
 - A two-source room that a core or the invaders' reservation holds is waited for, `RECHECK_TICKS` in a row at most (#168):
   before, a one-source room was claimed for good.
 - A reserved source gives 10 per tick instead of 5. One `CLAIM` (650 energy with its `MOVE`) holds a reservation level for
