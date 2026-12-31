@@ -33,7 +33,7 @@ const SMALL_ROOMS = 3;
 const HELP_BUCKET = 10000;
 // Below this bucket haulers and miners wait for full loads (savesActions). Waiting leaves piles to decay, so it costs
 // energy, and with CPU to spare that buys nothing.
-const SAVE_BUCKET = 9500;
+const SAVE_BUCKET = 9000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
 const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved

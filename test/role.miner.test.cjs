@@ -56,7 +56,7 @@ test('a miner hands its energy to a waiting hauler beside it, so it never lies o
   // With several rooms it all goes through the container, from which the hauler takes a full load.
   assert.deepEqual(at([hauler(false)], 4, 2), [['harvest', 'source']]);
   // With a bucket at the limit it hands over as with one room.
-  assert.deepEqual(at([hauler(false)], 4, 2, 9500), [['transfer', 'hauler'], ['harvest', 'source']]);
+  assert.deepEqual(at([hauler(false)], 4, 2, 9000), [['transfer', 'hauler'], ['harvest', 'source']]);
   // Without a container it hands over what two more ticks of mining would not leave room for.
   const bare = (energy) => atSource('miner', 11, { energy, beside: [hauler(false)] });
   assert.deepEqual(bare(42), [['harvest', 'source']]);

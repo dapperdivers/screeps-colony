@@ -78,7 +78,7 @@ test('two haulers at one pile in one tick do not both count on it', () => {
 test('with several rooms a hauler beside the container waits for a full load while a miner adds to it', () => {
   const economy = require('economy');
   const roles = require('roles');
-  const at = ({ stored = 20, left = 100, rooms = 2, near = true, miner = true, ticksToLive = 1000, bucket = 9499 } = {}) => {
+  const at = ({ stored = 20, left = 100, rooms = 2, near = true, miner = true, ticksToLive = 1000, bucket = 8999 } = {}) => {
     const did = [];
     const container = { id: 'container', ...box(stored), pos: { x: 9, y: 10 } };
     const mining = { memory: { role: 'miner' } };
@@ -99,6 +99,6 @@ test('with several rooms a hauler beside the container waits for a full load whi
     return did;
   };
   assert.deepEqual(at(), []);
-  for (const over of [{ bucket: 9500 }, { bucket: 10000 }, { left: 0 }, { rooms: 1 }, { miner: false }, { ticksToLive: 49 }]) assert.deepEqual(at(over), ['withdraw'], JSON.stringify(over));
+  for (const over of [{ bucket: 9000 }, { bucket: 10000 }, { left: 0 }, { rooms: 1 }, { miner: false }, { ticksToLive: 49 }]) assert.deepEqual(at(over), ['withdraw'], JSON.stringify(over));
   assert.deepEqual(at({ near: false }), ['withdraw', 'moveTo']);
 });

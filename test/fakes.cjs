@@ -113,7 +113,7 @@ function loaded(role, x, { energy = 300, capacity = 300, hostiles = 0, container
 }
 
 // A miner or hauler at (x, 10), with its source at 10,10 and perhaps a container, or the site of one, at 9,10.
-function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000, rooms = 2, bucket = 9499 } = {}) {
+function atSource(role, x, { container, site, pile, taken = false, energy = 0, hungry = false, free = [], beside = [], spawnLost = false, parts = {}, left = 3000, rooms = 2, bucket = 8999 } = {}) {
   const did = [];
   const source = { id: 'source', energy: left, pos: { ...position(10, 10), findInRange: (what) => (what === 'creeps' ? [] : pile ? [pile] : []) } };
   const owned = Object.fromEntries(Array.from({ length: rooms }, (_, i) => [`W${i}N0`, { controller: { my: true } }]));
