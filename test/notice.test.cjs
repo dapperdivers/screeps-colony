@@ -95,8 +95,8 @@ test('the lines of the benchmark fit into ten notices in whatever order the runs
   const runs = BENCH.map((own, i) => own.map((bytes) => (bytes === 'raider' ? RAIDER : `RESULT {"n":${i},"x":"`.padEnd(bytes - 2, 'a') + '"}')));
   // These come when all runs have ended.
   const last = [
-    'live-like gcl 3 at tick 4000: mean 291234; map 1 291234, map 2 291234, map 3 291234',
-    'live-like gcl 2 at tick 4000: mean 291234; map 1 291234, map 2 291234, map 3 291234',
+    'live-like gcl 3 at tick 4000 without the made-up rooms: mean 291234; map 1 291234, map 2 291234, map 3 291234',
+    'live-like gcl 2 at tick 4000 without the made-up rooms: mean 291234; map 1 291234, map 2 291234, map 3 291234',
     'benchmark seconds: 10000 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none; sum: 4.7 times the long run',
   ];
   for (let k = 0; k < 2000; k++) {

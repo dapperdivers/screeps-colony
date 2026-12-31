@@ -52,6 +52,7 @@ for (const [written, when] of [['{}', 'after the result was written, so in the s
     assert.ok(stderr.includes(`the duel did not finish: died from SIGSEGV ${when}`), stderr);
   });
 
+  if (written !== null) continue; // a score run with its result counts: test/versus.test.cjs
   test(`a score run that dies ${when} says so and fails`, async (t) => {
     const error = t.mock.method(console, 'error', () => {});
     const before = process.env.NODE_OPTIONS;

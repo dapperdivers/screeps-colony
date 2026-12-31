@@ -169,6 +169,30 @@ test('both sides get the same map and ticks, and losing is not a failure', async
   assert.equal(await main(['tooangel'], { ...deps, playSide: async () => null }), 1);
 });
 
+// sim/score.cjs dies from SIGSEGV where `patch` says, as the engine sometimes does in its shutdown.
+for (const [when, patch, code, said] of [
+  ['in the shutdown, after its result was written, counts', 'InProcessServer.prototype.stop', 0, /our colony: died from SIGSEGV after the result was written, so in the shutdown; its result counts/],
+  ['before its result was written fails', 'InProcessServer.prototype.tick', 1, /our colony did not finish: died from SIGSEGV before the result was written/],
+]) {
+  test(`a score run that dies ${when}`, async (t) => {
+    const log = t.mock.method(console, 'log', () => {});
+    const error = t.mock.method(console, 'error', () => {});
+    const dir = tempDir(t);
+    fs.writeFileSync(path.join(dir, 'main.js'), 'module.exports.loop = () => {};');
+    const preload = path.join(dir, 'crash.cjs');
+    fs.writeFileSync(preload, `if (require('path').basename(process.argv[1] || '') === 'score.cjs') {
+  const { InProcessServer } = require(${JSON.stringify(path.join(SIM, 'server.cjs'))});
+  ${patch} = () => process.kill(process.pid, 'SIGSEGV');
+}`);
+    const before = process.env.NODE_OPTIONS;
+    t.after(() => { if (before === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = before; });
+    process.env.NODE_OPTIONS = `--require ${JSON.stringify(preload)}`;
+    assert.equal(await main(['tooangel', '--ticks', '20'], { fetchBot: async () => dir }), code);
+    assert.match(error.mock.calls.map((c) => c.arguments[0]).join('\n'), said);
+    assert.equal(log.mock.callCount() > 0, code === 0);
+  });
+}
+
 test('the rooms line reaches the notice', () => {
   const text = report('tooangel', side(1, 50), side(2, 100)).join('\n');
   assert.match(notice('Versus', text), /%0Arooms owned +\d/);

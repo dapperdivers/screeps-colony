@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { playStart, readStart, siteMeter, snapshot } = require('../sim/live.cjs');
 const { standing } = require('../sim/level.cjs');
+const { createSpending, spendingResult, roomReader } = require('../sim/spent.cjs');
 const { loadModules, startColony, stopColony } = require('../sim/world.cjs');
 
 const { console } = globalThis;
@@ -37,14 +38,22 @@ async function main(dir, ticks, mode) {
     await playStart(server, bot, start, loadModules(dir));
     Object.assign(out, { start: await snapshot(server, bot, rooms), sites: 0, built: 0, extensions: 10 });
     const built = siteMeter(server, bot);
+    // Where the energy of these ticks goes, with both homes (#325).
+    const read = roomReader(server, rooms);
+    const spending = createSpending((await read()).objects, { running: true, user: bot.id });
+    let ran = 0;
     for (let i = 1; i <= ticks && out.extensions === 10; i++) {
       await server.tick();
+      const { objects: all, events } = await read();
+      spending.tick(all, events);
+      ran++;
       out.built = await built();
       const objects = await server.world.roomObjects('W0N1');
       out.sites = Math.max(out.sites, objects.filter((o) => o.type === 'constructionSite').length);
       out.storageSite ||= objects.some((o) => o.structureType === 'storage');
       out.extensions = standing(objects).buildings.extension;
     }
+    if (ran) out.decay = { total: spending.used().decayed, at: spending.decayedAt, perTick: spendingResult(spending, ran) };
     out.storage = Boolean(standing(await server.world.roomObjects('W0N1')).buildings.storage);
     const result = JSON.stringify({ ...out, errors });
     fs.writeFileSync(process.env.SIM_RESULT, result);

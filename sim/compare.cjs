@@ -53,7 +53,7 @@ const { execFile, execFileSync } = require('child_process');
 
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
-const { diedFrom, wroteResult } = require('./ending.cjs');
+const { FROM_OUTSIDE, diedFrom, wroteResult } = require('./ending.cjs');
 const { CURVE_STEP, checkBeyond, checkStart, marketLevel, readStart } = require('./live.cjs');
 const { parseGcl, parseLevel, parseStock } = require('./level.cjs');
 const { parseBare, parseBook, parseMarket, prices } = require('./market.cjs');
@@ -75,7 +75,6 @@ const RETRY_BY = 38 * 60 * 1000; // a run is played again only if it can be over
 const STOP_AFTER = RETRY_BY; // in the lab: a job killed at minute 45 would publish nothing at all
 const MAX_PACK = 4; // variants in one job
 const RETRY_MARGIN = 1.2; // times what the crashed run took
-const FROM_OUTSIDE = ['SIGTERM', 'SIGINT', 'SIGKILL']; // somebody ended the run: that is no crash
 const LAB_FILE = path.join(ROOT, 'lab.json');
 const LAB_TITLE = 'Lab numbers'; // tools/lab.cjs finds the notice of a single map by it
 const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
@@ -361,7 +360,7 @@ function merge(runs) {
     if (key === 'cpuMax') out[key] = Math.max(...values);
     else if (key === 'bucketMin') out[key] = Math.min(...values);
     else if (key === 'spawnParts') out[key] = meanParts(values);
-    else if (key === 'spent' || key === 'roleCost') out[key] = meanParts(values);
+    else if (key === 'spent' || key === 'decayedAt' || key === 'roleCost') out[key] = meanParts(values);
     else if (key === 'held') out[key] = meanHeld(values);
     else if (key === 'remote') out[key] = meanHeld(values, REMOTE_KEYS.map((_, i) => i));
     else if (typeof first === 'number') out[key] = Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
@@ -509,7 +508,7 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
 function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, warmUp }) {
-  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, minedHome, minedAway, remote, spent, upgraderUse, roleCost }, raided) => ({
+  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, minedHome, minedAway, remote, spent, decayedAt, upgraderUse, roleCost }, raided) => ({
     actionsPerTick,
     movesPerTick,
     cpuMean,
@@ -542,6 +541,7 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, w
     ...remoteTotals({ remote }),
     ...heldTotals({ held }),
     ...(spent && { spent, creepCost: spent.creeps }),
+    ...(decayedAt && { decayedAt, decayAbroad: decayedAt.abroad }),
     upgraderUse,
     ...(roleCost && { roleCost }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),

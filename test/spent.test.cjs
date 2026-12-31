@@ -55,6 +55,47 @@ test('upgraderUse counts a boosted upgrader by its energy, not its points, and n
   assert.equal(spendingResult(createSpending([]), 1).upgraderUse, undefined);
 });
 
+test('the parts of decayed are by where the pile lay, each pile in the first that fits, and add up to it', () => {
+  const controller = (room, user) => ({ _id: `c${room}`, type: 'controller', room, x: 30, y: 30, ...(user && { user }) });
+  const source = (room) => ({ _id: `s${room}`, type: 'source', room, x: 10, y: 10 });
+  const drop = (_id, room, x, y, energy) => ({ _id, type: 'energy', resourceType: 'energy', room, x, y, energy });
+  // W0N1 and W0N2 are ours, W0N3 is only reserved by us, W0N4 is another player's.
+  const rooms = [
+    controller('W0N1', 'me'), controller('W0N2', 'me'), { ...controller('W0N3'), reservation: { user: 'me', endTime: 9 } }, controller('W0N4', 'them'),
+    source('W0N1'), source('W0N3'), source('W0N4'),
+  ];
+  // Each pile loses a different power of two, so the sums say which went where.
+  const piles = [
+    drop('a', 'W0N1', 33, 27, 999), // 3 from the controller of a home
+    drop('b', 'W0N2', 30, 33, 1998), // of the second home too
+    drop('c', 'W0N1', 34, 30, 3996), // 4 away
+    drop('d', 'W0N1', 11, 11, 7992), // at a source of ours, so ours
+    drop('e', 'W0N3', 12, 8, 15984), // 2 from a source abroad
+    drop('f', 'W0N4', 10, 12, 31968), // in another player's room
+    drop('g', 'W0N3', 13, 10, 63936), // 3 from the source
+    drop('h', 'W0N3', 30, 30, 127872), // at a controller that isn't ours
+  ];
+  const spending = createSpending([...rooms, ...piles], { running: true, user: 'me' });
+  spending.tick([...rooms, ...piles], []);
+  assert.deepEqual(spending.decayedAt, { spot: 1 + 2, owned: 4 + 8, abroad: 16 + 32, elsewhere: 64 + 128 });
+  assert.equal(Object.values(spending.decayedAt).reduce((a, b) => a + b, 0), spending.used().decayed);
+  assert.deepEqual(spendingResult(spending, 2).decayedAt, { spot: 1.5, owned: 6, abroad: 24, elsewhere: 96 });
+  // The reservation lapses: the pile stays where it was. The room is claimed: now its piles are ours.
+  const lapsed = rooms.map((o) => (o._id === 'cW0N3' ? controller('W0N3') : o));
+  spending.tick([...lapsed, piles[4]], []);
+  assert.equal(spending.decayedAt.abroad, 48 + 16);
+  spending.tick([...lapsed.filter((o) => o._id !== 'cW0N3'), controller('W0N3', 'me'), piles[7]], []);
+  assert.equal(spending.decayedAt.spot, 3 + 128);
+});
+
+test('the lab table has the energy that decayed abroad, and - for a main from before it', () => {
+  const lab = { ticks: 1000, maps: [{ map: 1, main: 10, variant: 10, pass: true }], main: 10, average: 10, change: 0, healthy: true, better: false };
+  const row = { name: 'new', state: 'done', lab, numbers: [{ map: '1', main: {}, variant: { decayAbroad: 3.25 } }] };
+  const lines = table([row]).split('\n');
+  assert.match(lines[0], /decayed abroad\/tick$/);
+  assert.match(lines[1], /3\.25 \(-\)$/);
+});
+
 test('the lab table shows - for a result from before the creeps cost and upgraderUse', () => {
   const lab = { ticks: 1000, maps: [{ map: 1, main: 10, variant: 10, pass: true }], main: 10, average: 10, change: 0, healthy: true, better: false };
   const row = (name, more) => ({ name, state: 'done', lab, numbers: [{ map: '1', main: { ...more }, variant: { ...more } }] });

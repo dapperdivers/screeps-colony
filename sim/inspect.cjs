@@ -9,7 +9,7 @@ const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { createRaiders } = require('./raiders.cjs');
 const { neighborsOf } = require('./map.cjs');
-const { BODY_COST, SPAWN_CAPACITY, SPAWN_START, EVENT, bodyCost, energyOf, isPool, roleOf, corpseEnergy, createSpending, spendingResult, roomReader } = require('./spent.cjs');
+const { BODY_COST, SPAWN_CAPACITY, SPAWN_START, NEAR, EVENT, bodyCost, energyOf, isPool, roleOf, corpseEnergy, createSpending, spendingResult, roomReader } = require('./spent.cjs');
 const { energyInto, rowLines, watchActions, watchRows } = require('./meter.cjs');
 const { fillStock, parseStock, wantStock, parseGcl, parseLevel, setGcl, setLevel, warmUp } = require('./level.cjs');
 const { ROOM, addRival, contestRooms, loadModules, startColony, stopColony } = require('./world.cjs');
@@ -20,7 +20,6 @@ const console = globalThis.console;
 const ACTIONS = [EVENT.attack, EVENT.attackController, EVENT.build, EVENT.harvest, EVENT.heal, EVENT.repair, EVENT.reserve, EVENT.upgrade, EVENT.transfer];
 
 const at = (o) => `${o.room},${o.x},${o.y}`;
-const NEAR = 3; // tiles from the home controller: the drop spot is 2 from it, and haulers also drop beside it
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 /**
  * Follows a run. `objects` are the room objects before the first tick; then call `tick` with the objects and the
@@ -28,15 +27,16 @@ const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
  * holds more than at the start.
  */
 function createTracker(objects, running = false, user = undefined) {
-  // `decayed` by where the pile lay: at the drop spot, in the rest of the home room, in the other rooms.
-  const decay = { decaySpot: 0, decayHome: 0, decayAway: 0 };
   // Ticks of upgraders near the home controller, and those of them without energy.
   const upgraders = { near: 0, dry: 0 };
   const controller = objects.find((o) => o.type === 'controller' && o.room === ROOM);
   const atController = (o) => Boolean(controller) && o.room === ROOM && range(o, controller) <= NEAR;
-  const spending = createSpending(objects, { running, user, lose: (pile, amount) => {
-    decay[atController(pile) ? 'decaySpot' : pile.room === ROOM ? 'decayHome' : 'decayAway'] += amount;
-  } });
+  const spending = createSpending(objects, { running, user });
+  // `decayed` by where the pile lay (sim/spent.cjs).
+  const decay = () => {
+    const { spot, owned, abroad, elsewhere } = spending.decayedAt;
+    return { decaySpot: spot, decayOwned: owned, decayAbroad: abroad, decayElsewhere: elsewhere };
+  };
   const { totals } = spending;
   let before = new Map(objects.map((o) => [o._id, o]));
   const sources = new Map(); // id -> { source, harvested }
@@ -108,7 +108,7 @@ function createTracker(objects, running = false, user = undefined) {
       ...spentSoFar(),
       busy,
       upgradeWork,
-      ...decay,
+      ...decay(),
       ...upgraders,
       level: owned ? owned.level : 0,
       capacity: home.filter(isPool).reduce((sum, o) => sum + o.storeCapacityResource.energy, 0),
@@ -134,7 +134,7 @@ function createTracker(objects, running = false, user = undefined) {
       repaired: totals.repaired,
       lost: { ...spending.lost },
       ...spendingResult(spending, ticks || 1),
-      decay: { ...decay },
+      decay: decay(),
       upgraders: { ...upgraders },
       imbalance,
       sources: [...sources.values()]
@@ -153,7 +153,7 @@ function createTracker(objects, running = false, user = undefined) {
 // What adds up over a run, in the order of the columns.
 const FLOWS = ['mined', 'controller', 'creeps', 'buildings', 'decayed', 'stored'];
 // The parts of `decayed`: columns of their own, after the flows.
-const DECAY = ['decaySpot', 'decayHome', 'decayAway'];
+const DECAY = ['decaySpot', 'decayOwned', 'decayAbroad', 'decayElsewhere'];
 
 /**
  * The window between two snapshots of one tracker; without `from`, from the start of the run. It is their difference,
@@ -174,9 +174,9 @@ function between(from, to) {
   };
 }
 
-const WIDTHS = [6, 5, 8, 7, 7, 8, 8, 8, 8, 8, 8, 8, 10, 9, 7, 10, 5];
+const WIDTHS = [6, 5, 8, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 10, 9, 7, 10, 5];
 const columns = (values) => values.map((value, i) => String(value).padStart(WIDTHS[i])).join(' ');
-const WINDOW_HEADER = `${columns(['tick', 'level', 'capacity', 'mined/t', 'ctrl/t', 'creeps/t', 'build/t', 'decay/t', 'stored/t', 'spot/t', 'home/t', 'away/t', 'spawn busy', 'upg WORK', 'upg dry', 'extensions', 'sites'])}  creeps`;
+const WINDOW_HEADER = `${columns(['tick', 'level', 'capacity', 'mined/t', 'ctrl/t', 'creeps/t', 'build/t', 'decay/t', 'stored/t', 'spot/t', 'ours/t', 'abroad/t', 'else/t', 'spawn busy', 'upg WORK', 'upg dry', 'extensions', 'sites'])}  creeps`;
 
 function windowLine(w) {
   const roles = Object.entries(w.roles).map(([role, n]) => `${role} ${n}`).join(', ');
@@ -230,7 +230,7 @@ function report(summary, terrain, errors = []) {
     `    = bodies ${bodies} - free ${free}${recovered ? ` - from corpses ${recovered}` : ''}`,
     `${row('buildings', used.buildings)} = built ${summary.built} + repaired ${summary.repaired}`,
     // On one line each, here and for the upgraders below: the report has no lines to spare.
-    `${row('decayed', used.decayed)} = drop spot ${summary.decay.decaySpot} + rest of ${ROOM} ${summary.decay.decayHome} + other rooms ${summary.decay.decayAway}`,
+    `${row('decayed', used.decayed)} = drop spots ${summary.decay.decaySpot} + rest of our rooms ${summary.decay.decayOwned} + sources abroad ${summary.decay.decayAbroad} + elsewhere ${summary.decay.decayElsewhere}`,
     row(running ? 'stored more' : 'still stored', used.stored),
     `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})${Object.values(summary.lost).some(Boolean) ? `; not in it, lost on the way: links ${summary.lost.links}, towers firing and healing ${summary.lost.towers}, terminals (sent, sold and fees, less bought) ${summary.lost.terminals}` : ''}`,
     'Creeps, share of ticks   working  moving  neither',
