@@ -1,11 +1,11 @@
 ---
 # Uploads the colony to the official Screeps server, but only a version that
 # scores at least as much as the one playing there now (owner decisions
-# 2026-12-27 and 2026-12-28). The `live` tag
-# marks that version.
+# 2026-12-27 and 2026-12-28), and is not clearly worse at level 5
+# (2026-12-30). The `live` tag marks that version.
 #
-# The checks and the upload are separate jobs on purpose. The first runs code
-# from this repository and has no secret. The second has the token and runs only
+# The checks and the upload are separate jobs on purpose. The checks run code
+# from this repository and have no secret. The upload has the token and runs only
 # the shell below: knights cannot edit workflow files, so nothing they merge
 # can read the token. Never call a script from this repository in `upload`.
 #
@@ -88,10 +88,57 @@ jobs:
           echo "$verdict"
           echo "deploy=$(jq -r .deploy <<< "$verdict")" >> "$GITHUB_OUTPUT"
           echo "::notice title=Scores::$(jq -r '"live \(.live), new \(.new), healthy on every map: \(.healthy), deploy: \(.deploy)"' <<< "$verdict")"
+  level:
+    # The check above starts at level 1 and ends near level 4, so what a change does at level 5 looks like a tie there.
+    # This one plays maps like the live colony's from level 5 with a second room. It only stops what is clearly worse:
+    # one start on these maps is off by up to 2.7% on average. What the planner wants at level 5 stands for free at the
+    # start (sim/level.cjs), so this does not show whether new buildings are worth their price.
+    name: Not worse at level 5
+    if: ${{ !inputs.skip_checks }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deps
+        with:
+          path: node_modules
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Compare with the live version at level 5
+        run: |
+          base=HEAD
+          if git rev-parse --verify --quiet refs/tags/live > /dev/null; then base=refs/tags/live; fi
+          for map in 1 2 3; do
+            code=0
+            npm run compare -- "$base" --ticks 20000 --map "$map" --level 5 --gcl 2 --poor --deep --json "level-$map.json" || code=$?
+            if [ "$code" -gt 1 ]; then exit "$code"; fi
+          done
+          # Healthy on every map, and at most 3% worse on average.
+          verdict=$(jq -s '
+            { live: (map(.baseEnergy) | add / length | round),
+              new: (map(.headEnergy) | add / length | round),
+              healthy: all(.[]; .head.pass) }
+            | .ok = (.healthy and .new >= .live * 0.97)' level-*.json)
+          echo "$verdict"
+          echo "::notice title=Scores at level 5::$(jq -r '"live \(.live), new \(.new), healthy on every map: \(.healthy), not clearly worse: \(.ok)"' <<< "$verdict")"
+          jq -e .ok <<< "$verdict" > /dev/null || { echo "::error title=Deploy::Not uploaded: unhealthy or clearly worse than the live version at level 5."; exit 1; }
   upload:
     name: Upload to Screeps
-    needs: check
-    if: needs.check.outputs.deploy == 'true'
+    needs: [check, level]
+    # `level` is skipped together with the checks of `check`, when somebody rolls back by hand.
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.check.outputs.deploy == 'true'
+      && (needs.level.result == 'success' || (inputs.skip_checks && needs.level.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
