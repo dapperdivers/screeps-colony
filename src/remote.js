@@ -15,6 +15,7 @@ const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
+const keeper = require('role.keeper');
 const situation = require('situation');
 const ring = require('ring');
 const scouting = require('scouting');
@@ -667,9 +668,10 @@ function look(room, record) {
   record.seen = Game.time;
   record.scouts = 0;
   // Behind a neighbor a room without a controller is a highway or has source keepers, who are armed and never leave:
-  // nothing is mined, fought or scouted there again.
-  if (record.via && !controller) {
+  // nothing is mined, fought or scouted there from here. What a keeper room offers is written down for keepers.js.
+  if (!controller && (record.via || keeper.guarded(room))) {
     record.sources = {};
+    keeper.look(room, record);
     return;
   }
   const safe = attacker.look(room, record);
@@ -735,15 +737,21 @@ const isMe = (username) => {
  * @param {RoomPosition} from
  * @param {string[]} [via] the rooms the way may cross
  * @param {number} [range] how close to the target it has to end
+ * @param {(matrix: CostMatrix) => void} [adapt] changes the costs of the target room
  */
-function search(room, target, plan, from, via = [], range = 1) {
+function search(room, target, plan, from, via = [], range = 1, adapt = undefined) {
   plan.made = Game.time;
   const goal = { pos: new RoomPosition(plan.x, plan.y, target), range };
   const { path, cost, incomplete } = PathFinder.search(from, goal, {
     plainCost: 1,
     swampCost: 5,
     maxOps: 6000 * (1 + via.length),
-    roomCallback: (name) => (name === room.name || name === target || via.includes(name) ? costs(room, name) : false),
+    roomCallback: (name) => {
+      if (name !== room.name && name !== target && !via.includes(name)) return false;
+      const matrix = costs(room, name);
+      if (adapt && name === target) adapt(matrix);
+      return matrix;
+    },
   });
   if (incomplete || path.length === 0) return;
   // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
@@ -754,6 +762,19 @@ function search(room, target, plan, from, via = [], range = 1) {
     if (!part || part[0] !== roomName) plan.path.push((part = [roomName, '']));
     part[1] += String(x).padStart(2, '0') + String(y).padStart(2, '0');
   }
+}
+
+// The way from home's drop spot to a source in a keeper room, while this tick has a search left (keepers.js).
+/**
+ * @param {Room} home
+ * @param {string} name
+ * @param {any} plan
+ * @param {(matrix: CostMatrix) => void} adapt
+ */
+function searchAround(home, name, plan, adapt) {
+  if (lastSearch === Game.time || Game.time % 50 === 0) return;
+  lastSearch = Game.time;
+  search(home, name, plan, economy.dropSpot(home), roomsOf(home.name)[name].via, 1, adapt);
 }
 
 // Keeps routes off buildings and away from the tiles where miners and upgraders stand.
@@ -1657,4 +1678,5 @@ function ahead(tiles, roomName, at, way) {
 
 module.exports = {
   ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROUTE_AGE, follow, orderingFar, parts, routeOf, searchAround, taken,
 };

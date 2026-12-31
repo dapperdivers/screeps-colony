@@ -1,6 +1,7 @@
 // Decides which creep to build next, and how big. The order is here; what a role wants is in its role.<name>.js.
 const economy = require('economy');
 const remote = require('remote');
+const keepers = require('keepers');
 const renew = require('renew');
 const settle = require('settle');
 const survey = require('survey');
@@ -36,7 +37,8 @@ function run(room) {
   const capacity = economy.reachableCapacity(room);
   const abroad = remote.survey(room);
   const carried = carrier.income(room);
-  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
+  const guarded = keepers.survey(room, abroad);
+  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried + guarded.income;
   const seen = survey.survey(room, economy.mainSpawn(room));
   const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
   const home = nextCreep({ ...seen, remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
@@ -49,7 +51,7 @@ function run(room) {
   const settling = first || held ? null : settle.nextCreep(room);
   // One explorer costs 50 energy, and behind the remote creeps a spawn that is always busy would never order it.
   const looking = first || held || settling ? null : explorer.next(room);
-  const away = first || looking ? null : held || settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
+  const away = first || looking ? null : held || settling || guarded.urgent || remote.nextCreep(abroad, capacity) || guarded.next || carrier.next(room);
   const own = looking || away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
@@ -68,6 +70,8 @@ function run(room) {
     sent && { home: sent.home || room.name, room: sent.room },
     // A fighter lent to a young home: it walks our way there first (remote.act).
     away && away.home && { from: room.name },
+    // Those of one crew find each other by it.
+    away && away.crew && { crew: away.crew },
     helping && { home: helping.home, room: helping.room },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );
