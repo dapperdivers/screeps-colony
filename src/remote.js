@@ -8,7 +8,7 @@
 // mines rooms behind its neighbors, and so has something else to do.
 // Once a neighbor's sources are staffed, a reserver goes there, if it is worth it: a reserved source holds twice the energy.
 // The rooms behind the neighbors are reserved last, once every source is staffed. Crews go there only
-// while there is CPU for them (situation.spends()).
+// while there is CPU for them (affords()).
 const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
@@ -26,8 +26,11 @@ const YOUNG_FAR_LEVEL = 2; // and from here on in a young home beside a grown on
 const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
+const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
 const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
 const SMALL_ROOMS = 3;
+// A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
+const HELP_BUCKET = 10000;
 // Below this bucket haulers and miners wait for full loads (savesActions). Waiting leaves piles to decay, so it costs
 // energy, and with CPU to spare that buys nothing.
 const SAVE_BUCKET = 9000;
@@ -303,7 +306,7 @@ const fightable = (record) => Game.time <= record.hostile + FIGHT_TICKS && Objec
 
 // Whether anything is ordered behind a home's neighbors: only while there is CPU for it, as those crews walk furthest.
 /** @param {boolean} ordering whether the home orders remote creeps at all */
-const orderingFar = (ordering) => ordering && situation.spends();
+const orderingFar = (ordering) => ordering && affords(FAR_BUCKET);
 
 // The fighter that a young home can't pay for comes from a grown one (#264), for a room only the young one mines. The
 // creep belongs to the young home, so it is counted there (`fighters`, suits()) and one grown home sends it, not two.
@@ -1011,6 +1014,13 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 // Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js).
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
+// Whether CPU is there for creeps the colony could do without: those behind the neighbors, for another home, or renewed.
+// A crowded colony goes by one rule for all of them (situation.js), as the bucket is still full when its last room is
+// claimed and can't tell what is coming (#222). With fewer rooms that rule left CPU unused and cost 2% to 5% on the deep
+// wide maps (#292), so each use has a limit.
+/** @param {number} least the bucket it takes with fewer rooms */
+const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= least);
+
 // The body of the hauler a source lacks, if it lacks one. A step costs the same CPU whatever a creep carries, so in a
 // colony of several rooms a small leftover stays unserved beside a hauler that is there.
 /**
@@ -1037,7 +1047,7 @@ function haulerFor(capacity, distance, rate, carry, spare) {
 function help(room) {
   const capacity = economy.reachableCapacity(room);
   if (room.controller.level >= GROWN_LEVEL || capacity < HELP_CAPACITY || room.energyAvailable < capacity) return null;
-  if (!situation.spends() || !open(room) || !growing(room)) return null;
+  if (!affords(HELP_BUCKET) || !open(room) || !growing(room)) return null;
   const spare = spread();
   for (const home of Object.keys(Memory.remote)) {
     if (home === room.name || !owned(home)) continue;
@@ -1488,5 +1498,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, savesActions, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };

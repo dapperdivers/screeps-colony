@@ -979,10 +979,6 @@ test('nothing is ordered behind the neighbors while CPU is short, and the neighb
     delete creeps[Object.keys(creeps)[0]];
     assert.equal(nextAt().room, 'EAST');
     staff(13);
-    Game.cpu.bucket = 9999; // closed until it is full again
-    assert.equal(nextAt(), null);
-    Game.cpu.bucket = 10000;
-    assert.equal(nextAt().room, 'FAR');
     Game.cpu.bucket = 5000;
     assert.equal(nextAt().room, 'FAR');
   }
@@ -1647,13 +1643,13 @@ test('a miner gets no spare CARRY in a grown home while it orders for the rooms 
     return miner.body.filter((p) => p === 'carry').length;
   };
   // A known source keeps the far room open at level 3 too.
-  assert.equal(carry(3, farRecord(), 10000), 8);
-  assert.equal(carry(4, farRecord(), 10000), 0);
+  assert.equal(carry(3, farRecord(), 5000), 8);
+  assert.equal(carry(4, farRecord(), 5000), 0);
   assert.equal(carry(4, farRecord(), 4999), 8);
-  assert.equal(carry(4, null, 10000), 8);
+  assert.equal(carry(4, null, 5000), 8);
   // A room behind a neighbor without a source, a highway, takes no spawn time.
-  assert.equal(carry(4, farRecord({ sources: {} }), 10000), 8);
-  for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 10000, capacity), 0);
+  assert.equal(carry(4, farRecord({ sources: {} }), 5000), 8);
+  for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 5000, capacity), 0);
 });
 
 test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
@@ -2464,8 +2460,21 @@ test('a crowded colony mines behind its neighbors while there is CPU for it, wha
     assert.ok(remote.crowded()); // still no fourth room (settle.js)
   }
   Game.cpu.bucket = 4999;
+  Game.cpu.bucket = 5000;
+  assert.equal(nextAt().room, 'FAR');
   Game.cpu.bucket = 4999;
   assert.equal(nextAt(), null);
+  Game.cpu.bucket = 9999; // closed until it is full again
+  assert.equal(nextAt(), null);
+  Game.cpu.bucket = 10000;
+  assert.equal(nextAt().room, 'FAR');
+  // With two rooms the limit counts by itself.
+  crowd({ sources: {} });
+  delete Game.rooms.THIRD;
+  Game.cpu.bucket = 4999;
+  assert.equal(nextAt(), null);
+  Game.cpu.bucket = 5000;
+  assert.equal(nextAt().room, 'FAR');
 });
 
 test('a home that stands at 600 of 650 orders no reserver, and leaves its room to one that can', () => {

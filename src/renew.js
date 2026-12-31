@@ -2,13 +2,14 @@
 // empty (#206). The hauler asks (run), stands beside the spawn and pays with its load; the spawn decides (serve).
 const economy = require('economy');
 const remote = require('remote');
-const situation = require('situation');
 
 const RENEW_AT = 350; // ticks to live from which a hauler asks
 const TOO_OLD = 40; // and below which it is not worth it
 const MIN_LEVEL = 4;
 const MIN_PARTS = 12;
 const PATIENCE = 90; // ticks from the request after which it gives up
+// Renewing keeps more creeps alive, and two rooms share the CPU of one: only while the bucket is full.
+const FULL_BUCKET = 10000;
 const SOON = 10; // ticks a spawn may still have on a creep when one asks
 
 /** @param {Creep} creep */
@@ -48,8 +49,7 @@ function mayAsk(creep, spawn) {
     // Renewing doesn't heal destroyed parts.
     creep.hits === creep.hitsMax &&
     !(spawn.spawning && spawn.spawning.remainingTime > SOON) &&
-    // Renewing keeps more creeps alive, and two rooms share the CPU of one.
-    situation.spends() &&
+    remote.affords(FULL_BUCKET) &&
     // Only where the spawn is the limit. On the poor maps renewing cost energy.
     remote.shortOfTime(room) &&
     !remote.poorNeighbors(room.name) &&
