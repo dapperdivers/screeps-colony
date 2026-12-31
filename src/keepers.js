@@ -10,7 +10,7 @@ const totals = require('totals');
 
 const MINES = 2; // sources mined, the nearest: a crew of level 5 clears no more, and one spawn has no time for a third
 const MOST_TILES = 130; // to a source that is mined
-const RATE = 12; // energy per tick that haulers are ordered for: a source of 4,000 is free for about 216 of 300 ticks
+const RATE = 9; // energy per tick that haulers are ordered for: a source of 4,000 is free for about 216 of 300 ticks
 const MINER_WORK = 10; // empties it in 200 of them
 const MARGIN = 4; // ticks before a keeper comes at which everybody is off its ground
 const WORTH = 15; // ticks at the source that are worth the way in
