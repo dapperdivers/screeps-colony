@@ -2,7 +2,7 @@
 // and how the claimer and the settlers walk it. What scouting.js knows of a room goes as soon as it is ours, and
 // Memory.remote must not hold it (remote.js would mine it), so Memory.settle.rooms keeps a record of its own by name:
 //   home       the one that sends the creeps; way: the rooms from there to it, both included; x, y its controller
-//   made       when the way was searched; without `way` there is none
+//   made       when a way was last searched; without `way` none was ever found
 //   moves      the MOVE parts of its claimer; missing if none that home can pay for lives long enough
 //   ticks      the walk of the slowest settler
 //   claimers, claimerAt, crews, crewAt, settling: as settle.js keeps them for the rooms nearby
@@ -93,7 +93,7 @@ function measure(name, homes, at) {
   Memory.settle = Memory.settle || {};
   Memory.settle.rooms = Memory.settle.rooms || {};
   const record = (Memory.settle.rooms[name] = { ...old, made: Game.time, x: at.x, y: at.y });
-  delete record.way;
+  // An old way is kept: what closes it may pass, and open() says when it has.
   if (incomplete || path.length === 0) return true;
   record.way = [name, ...path.map((p) => p.roomName)].filter((room, i, all) => room !== all[i - 1]).reverse();
   record.home = record.way[0];
@@ -119,6 +119,7 @@ function reachable(name) {
  * @param {1 | -1} way
  */
 function travel(creep, record, way) {
+  if (creep.spawning) return; // it would count as standing still
   const { memory } = creep;
   if (memory.last !== creep.room.name) {
     memory.last = creep.room.name;

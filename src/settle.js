@@ -101,7 +101,8 @@ function nearby(rooms) {
 function decide(home, rooms) {
   Memory.settle = Memory.settle || {};
   Memory.settle.since = Memory.settle.since || Game.time;
-  const homes = Object.keys(Game.rooms).filter((name) => remote.owned(name) && economy.mainSpawn(Game.rooms[name]));
+  // One that is under attack orders nothing (choose), so it must not hold up the others.
+  const homes = Object.keys(Game.rooms).filter((name) => remote.owned(name) && economy.mainSpawn(Game.rooms[name]) && situation.assess(Game.rooms[name]).name === 'grow');
   const best = homes.map((name) => [name, nearby(Memory.remote?.[name] || {})]).find(([name, to]) => to && count(Memory.remote[name][to]) >= MIN_SOURCES);
   // The shorter way, and nothing to wait for. Also one we mine already, as before.
   if (best) return best[0] === home ? [best[1]] : [];

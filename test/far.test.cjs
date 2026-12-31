@@ -36,9 +36,9 @@ function reset() {
   [settle, claimer, settler, scouting] = ['settle', 'role.claimer', 'role.settler', 'scouting'].map((name) => require(name));
 }
 
-function owned(name, { level = 4, capacity = 800, spawn = true } = {}) {
+function owned(name, { level = 4, capacity = 800, spawn = true, towers = true } = {}) {
   const spawns = spawn ? [{ pos: new Pos(25, 25, name), isActive: () => true }] : [];
-  const lists = { spawns, structures: [{ structureType: 'tower', store: { energy: 1000 } }], sources: [{ id: `${name}a`, pos: { findPathTo: () => new Array(10) } }] };
+  const lists = { spawns, structures: towers ? [{ structureType: 'tower', store: { energy: 1000 } }] : [], sources: [{ id: `${name}a`, pos: { findPathTo: () => new Array(10) } }] };
   return (Game.rooms[name] = {
     name, energyCapacityAvailable: capacity, energyAvailable: capacity, controller: { level, my: true, owner: { username: 'me' }, pos: new Pos(25, 25, name) },
     find: (what, opts = {}) => (lists[what] || []).filter(opts.filter || (() => true)),
@@ -241,6 +241,47 @@ test('no settlers past hostiles, or once the spawn stands, and the record stays 
   next();
   settle.run(Game.rooms[r(3)]);
   assert.equal(wish()?.role, 'settler');
+});
+
+test('a way that is closed for a while is not forgotten when the search finds no other', () => {
+  world();
+  order();
+  owned(r(3), { level: 1, spawn: false });
+  Memory.scouting[r(2)].armed = true;
+  next(500);
+  settle.run(Game.rooms[r(3)]);
+  assert.equal(searches, 2);
+  assert.equal(wish(), null);
+  assert.deepEqual(Memory.settle.rooms[r(3)].way, [HOME, r(1), r(2), r(3)]);
+  next(1500);
+  assert.equal(wish()?.role, 'settler');
+});
+
+test('a settler that is still in the spawn does not count as standing still, and one that is stuck ends itself', () => {
+  world();
+  order();
+  owned(r(3), { level: 1, spawn: false });
+  const creep = add('settler', { home: HOME, room: r(3), as: 'hauler' }, { ...at(HOME, 0, 25), spawning: true });
+  for (let i = 0; i < 80; i++) { Game.time++; settler.run(creep); }
+  assert.deepEqual([creep.did, creep.memory.stuck], [[], undefined]);
+  creep.spawning = false;
+  creep.fatigue = 2;
+  for (let i = 0; i < 80; i++) { Game.time++; settler.run(creep); }
+  assert.deepEqual([creep.did, creep.memory.stuck], [[], undefined]);
+  creep.fatigue = 0;
+  for (let i = 0; i < 51; i++) { Game.time++; settler.run(creep); }
+  assert.ok(creep.did.includes('suicide'));
+});
+
+test('a home that does not grow holds up no other home', () => {
+  world();
+  Game.gcl.level = 3;
+  owned(r(1));
+  Memory.remote[r(1)] = { [r(2)]: nearby('x', { sources: { x: route(40), y: route(40) } }) };
+  owned(HOME, { towers: false });
+  Memory.remote[HOME].E0N1.sources = { a: route(40), b: route(40) };
+  assert.equal(wish(), null);
+  assert.equal(wish(r(1)).room, r(2));
 });
 
 test('three crews without a spawn and the far room rests', () => {
