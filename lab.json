@@ -1,1 +1,1 @@
-{ "wide": true, "level": 4, "gcl": 2, "ticks": 20000, "maps": [1, 2, 3], "starts": [0, 3, 7] }
+{"wide":true,"level":4,"gcl":2,"ticks":20000,"maps":[1,2,3],"starts":[0,3,7],"alone":true,"main":"lab/main/ca2aa621-f3a06af416"}
