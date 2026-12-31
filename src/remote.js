@@ -1075,7 +1075,7 @@ function nextCreep(remote, capacity) {
     return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
   };
   // With several rooms a miner that is due goes before the haulers of nearer sources.
-  const due = spare && sources.find((s) => s.due);
+  const due = null;
   if (due) return miner(due);
   for (const source of sources) {
     const { id, room, distance, rate, miners, carry } = source;
