@@ -94,6 +94,7 @@ function survey(room, spawn) {
     return {
       id: source.id,
       distance,
+      full: economy.sourceContainer(source)?.store.getFreeCapacity(RESOURCE_ENERGY) === 0,
       // Miners due for replacement don't count here, so a source with one open tile can still order the next one.
       miners: lasting.length,
       maxMiners: Math.min(MAX_MINERS, economy.openAround(room, source.pos).length),
