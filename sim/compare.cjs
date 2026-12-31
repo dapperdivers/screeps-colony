@@ -4,6 +4,9 @@
 // Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live [--beyond]] [--starts 0,3,7] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
+// A plain comparison (no --map, no lab.json, no option that sets a start or a map, --ticks of LIVE_FROM_TICKS or more) also
+// plays both sides from the live-like start (LIVE), LIVE.ticks long, first in the queue. Its table is for reading only:
+// it changes neither the verdict, the exit code nor --json, and a side that does not finish is only named (#305).
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
 // With --stock both sides start with that compound (sim/level.cjs). A ref that builds no terminal plays without it.
 // With --market both sides trade with an NPC terminal from level 5 on, and --book adds worse orders; with --bare the colony has to build
@@ -68,6 +71,10 @@ const FROM_OUTSIDE = ['SIGTERM', 'SIGINT', 'SIGKILL']; // somebody ended the run
 const LAB_FILE = path.join(ROOT, 'lab.json');
 const LAB_TITLE = 'Lab numbers'; // tools/lab.cjs finds the notice of a single map by it
 const DEFAULT_MAPS = [null, '1']; // the default room (closed, no neighbors), then map 1 (with neighbor rooms)
+// The start like the live colony (sim/live.json) with the third room and the rooms beyond, as the benchmark plays it.
+const LIVE = { map: '1', from: 'live', gcl: 3, beyond: true, ticks: 10000 };
+const LIVE_FROM_TICKS = 10000; // below this a comparison is a quick look, and this would be most of its time
+const PLAIN = ['ref', 'ticks', 'jsonOut']; // the options that set no start and no map
 
 function checkStarts(starts, name) {
   const late = (s) => Number.isInteger(s) && s >= 0 && s <= MAX_LATE;
@@ -386,9 +393,15 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
   return duelResult(played);
 }
 
+/** A RESULT line without `remote`. @param {string} line */
+function withoutRemote(line) {
+  const { remote, ...rest } = JSON.parse(line.slice('RESULT '.length));
+  return `RESULT ${JSON.stringify(rest)}`;
+}
+
 // `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
 // signal of a run that crashed after it wrote its result, which is worth playing again.
-async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, from, beyond, startSrc, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, from, beyond, startSrc, live, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
     [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(bare ? ['--bare'] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : []), ...(from ? ['--from', from, ...(beyond ? ['--beyond'] : []), '--start-src', startSrc] : [])],
@@ -402,7 +415,8 @@ async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book
     const crashed = sim.signal && !FROM_OUTSIDE.includes(sim.signal) && wroteResult(jsonFile);
     return { result: null, ...(crashed && { crash: sim.signal }) };
   }
-  console.log(`${label} ${resultLine}`);
+  // The rows per remote room of the start beyond would make the line too long for a notice.
+  console.log(`${label} ${live ? withoutRemote(resultLine) : resultLine}`);
   // The arrivals of --raiders have no place in the RESULT line. tools/notice.cjs keeps these.
   const arrivals = sim.stdout.split('\n').filter((l) => l.startsWith('raider came: ')).map((l) => l.replace('raider came: ', () => `raider came: ${label}: `));
   arrivals.forEach((line) => console.log(line));
@@ -608,6 +622,26 @@ function row(name, base, head, diff) {
   return `${name.padEnd(24)}${String(base).padStart(14)}${String(head).padStart(14)}${String(diff).padStart(14)}`;
 }
 
+// The table of the live-like start. A side that did not finish is null: it is named, and has `-` in every row.
+function printLive(base, head, ref) {
+  console.log('');
+  console.log(`each side ran for ${LIVE.ticks} ticks on map ${LIVE.map} from ${LIVE.from} and beyond with gcl ${LIVE.gcl}, for reading only`);
+  for (const [result, name] of [[base, `base (${ref})`], [head, 'head (working tree)']]) {
+    if (!result) console.log(`${name} did not finish`);
+  }
+  console.log(row('', 'base', 'working tree', 'difference'));
+  const shown = (x) => (x === undefined ? '-' : x.toLocaleString('en-US'));
+  for (const [label, value] of [
+    ['total controller energy', controllerEnergy],
+    ['energy per tick, last 5k', (r) => r.lastPerTick],
+    ['actions per tick', (r) => r.actionsPerTick],
+    ['lowest bucket', (r) => r.bucketMin],
+  ]) {
+    const [a, b] = [base, head].map((r) => (r ? value(r) : undefined));
+    console.log(row(label, shown(a), shown(b), shown(a === undefined || b === undefined ? undefined : Number((b - a).toFixed(3)))));
+  }
+}
+
 async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fetchBot = download, now = Date.now) {
   const began = now();
   let opts;
@@ -633,7 +667,9 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
   const maps = map ? [map] : DEFAULT_MAPS;
   const multi = maps.length > 1;
   const tag = (m) => (multi ? ` on ${mapLabel(m)}` : '');
+  const plain = labText === null && ticks >= LIVE_FROM_TICKS && Object.keys(opts).every((key) => PLAIN.includes(key));
   let sides;
+  let liveSides;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
     const baseSrc = alone && !from ? null : exportRef(ref, path.join(tmp, 'base'));
@@ -668,9 +704,13 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
         jobs.push({ label: `${side} raid`, side, raid: true, srcDir, jsonFile: path.join(tmp, `raid-${side}.json`), map, ticks: RAID_TICKS, scenario: 'raid' });
       }
     }
+    // First in the queue: these are the longest runs.
+    if (plain) {
+      jobs.unshift(...played.map(({ side, name, srcDir }) => ({ ...LIVE, live: true, side, label: `${name} on map ${LIVE.map} ${LIVE.from}`, srcDir, jsonFile: path.join(tmp, `live-${side}.json`), startSrc: baseSrc })));
+    }
     // Every run finishes before any verdict, so a base that did not finish gives exit 2 even if a head also failed.
     const results = await runPool(jobs, ticks, spawn, now, began);
-    const of = (side, m, start) => results[jobs.findIndex((j) => !j.raid && j.side === side && j.map === m && j.start === start)];
+    const of = (side, m, start) => results[jobs.findIndex((j) => !j.raid && !j.live && j.side === side && j.map === m && j.start === start)];
     sides = maps.map((m) => {
       const runs = Object.fromEntries(['base', 'head'].map((side) => [side, (starts || [0]).map((start) => of(side, m, start))]));
       // Never the mean of the starts that did finish.
@@ -681,6 +721,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       const raidOf = (side) => results[jobs.findIndex((j) => j.raid && j.side === side)];
       sides[0].raid = { base: raidOf('base'), head: raidOf('head') };
     }
+    if (plain) liveSides = ['base', 'head'].map((side) => results[jobs.findIndex((j) => j.live && j.side === side)]);
     const unfinished = sides.filter((s) => !s.base && !alone).map((s) => mapLabel(s.map));
     if (unfinished.length) {
       throw new Error(`cannot compare: the simulator run of ${ref} did not finish${multi ? ` (${unfinished.join(', ')})` : ''}`);
@@ -767,6 +808,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     }
     console.log(row('simulator pass', base.pass, head.pass, ''));
   }
+  if (liveSides) printLive(liveSides[0], liveSides[1], ref);
   if (!multi) {
     console.log(labNotice(sides[0]));
     printRows(sides[0], [['base', 'main'], ['head', 'variant']]);

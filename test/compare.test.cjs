@@ -863,3 +863,76 @@ test('keepers in lab.json needs a deep poor map, and reaches the runs', async (t
   });
   assert.deepEqual(seen, [true, true]);
 });
+
+// Both sides of a plain comparison, where `live(side)` is the result from the live-like start, or null for no result.
+async function withLive(t, live, argv = ['--ticks', '10000'], lab) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const labFile = path.join(dir, 'lab.json');
+  if (lab) fs.writeFileSync(labFile, lab);
+  const json = path.join(dir, 'out.json');
+  const calls = [];
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const spawn = async (cmd, args) => {
+    calls.push(args.slice(1));
+    const side = args[args.indexOf('--src') + 1].endsWith('base') ? 'base' : 'head';
+    const answer = args.includes('--from') && !lab ? live(side) : scored(1000);
+    if (!answer) return { status: 1, stdout: '' };
+    fs.writeFileSync(args[args.indexOf('--json') + 1], JSON.stringify(answer));
+    return { status: 0, stdout: 'RESULT {"remote":{"W0N2":[1,2]},"pass":true}\n' };
+  };
+  const code = await main(['HEAD', ...argv, '--json', json], spawn, labFile, {});
+  const text = log.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
+  log.mock.restore();
+  return { code, calls, text, json: fs.existsSync(json) ? fs.readFileSync(json, 'utf8') : null };
+}
+
+const liveScore = (energy) => scored(energy, { lastPerTick: energy / 1000, actionsPerTick: 30, bucketMin: 8000 });
+
+test('a plain comparison also plays the live-like start, first, and shows it for reading only', async (t) => {
+  const { code, calls, text } = await withLive(t, (side) => liveScore(side === 'base' ? 2000 : 3000));
+  assert.equal(code, 0);
+  assert.equal(calls.length, 6);
+  for (const args of calls.slice(0, 2)) {
+    assert.equal(args[0], '10000');
+    assert.deepEqual(args.slice(args.indexOf('--map'), args.indexOf('--map') + 2), ['--map', '1']);
+    for (const flag of ['--from', '--beyond', '--start-src']) assert.ok(args.includes(flag), flag);
+    assert.equal(args[args.indexOf('--gcl') + 1], '3');
+    // Both sides are warmed up by the base's code.
+    assert.ok(args[args.indexOf('--start-src') + 1].endsWith('base'));
+  }
+  assert.ok(calls.slice(2).every((args) => !args.includes('--from')));
+  const heading = 'on map 1 from live and beyond with gcl 3, for reading only';
+  assert.ok(text.indexOf(heading) > text.indexOf('each side ran for 10000 ticks on map 1\n'));
+  assert.match(text, /energy per tick, last 5k +2 +3 +1\n/);
+  // The notices get the heading and each row, and no line with the rows per remote room.
+  const shown = decodeURIComponent(notice('Scores', text));
+  for (const part of [/for reading only/, /total controller energy +2,000 +3,000/, /energy per tick, last 5k +2 +3/, /actions per tick +30 +30/, /lowest bucket +8,000 +8,000/]) assert.match(shown, part);
+  assert.ok(text.split('\n').filter((l) => l.includes('live RESULT')).every((l) => !l.includes('remote')));
+});
+
+test('the live-like start changes neither the exit code nor the JSON, whatever it scores', async (t) => {
+  const same = await withLive(t, () => liveScore(2000));
+  for (const live of [(side) => liveScore(side === 'base' ? 2000 : 90000), (side) => liveScore(side === 'base' ? 90000 : 1), (side) => (side === 'base' ? liveScore(2000) : null), (side) => (side === 'head' ? liveScore(2000) : null), () => null]) {
+    const got = await withLive(t, live);
+    assert.equal(got.code, same.code);
+    // Each call exports the base into a folder of its own, but the JSON names none.
+    assert.equal(got.json, same.json);
+  }
+});
+
+test('a side that does not finish from the live-like start is named, and the other shown', async (t) => {
+  const { text } = await withLive(t, (side) => (side === 'base' ? null : liveScore(3000)));
+  assert.match(text, /\nbase \(HEAD\) did not finish\n/);
+  assert.doesNotMatch(text, /head \(working tree\) did not finish/);
+  assert.match(text, /energy per tick, last 5k +- +3 +-/);
+});
+
+test('no live-like start with a map, a lab.json, an option that sets a start, or under 10,000 ticks', async (t) => {
+  for (const [argv, lab] of [[['--ticks', '9999']], [[]], [['--ticks', '10000', '--map', '1']], [['--ticks', '10000', '--level', '4']], [['--ticks', '10000', '--gcl', '2']], [['--ticks', '10000', '--no-wide']], [['--ticks', '10000'], '{}']]) {
+    const { calls, text } = await withLive(t, () => liveScore(1), argv, lab);
+    assert.ok(calls.every((args) => !args.includes('--from')), argv.join(' '));
+    assert.doesNotMatch(text, /for reading only/);
+  }
+});
