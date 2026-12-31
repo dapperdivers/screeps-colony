@@ -637,21 +637,20 @@ function packageStep(opts, source, io = GITHUB) {
     console.log(`stopped lab/${issue}/${old}: its answer no longer matters`);
   }
   for (const run of next.push) io.push(opts, source, run);
-  next.notes.forEach((note) => console.log(note));
   // The table joins main's runs, so they have to be over too.
   const open = rows.some((row) => !row.stale && row.lab && UNDER_WAY(row.mainState));
-  return { jobs: `jobs of the repository: ${running} running, ${waiting} waiting`, table: packages.packageTable({ name, parts, rows }), done: next.done && !open };
+  return { says: [`jobs of the repository: ${running} running, ${waiting} waiting`, ...next.notes].join('\n'), table: packages.packageTable({ name, parts, rows }), done: next.done && !open };
 }
 
 async function playPackage(opts) {
   const source = packageSource(opts.issue, opts.name);
   console.log(`parts of ${opts.name}: ${Object.keys(source.parts).join(', ')}`);
   const began = Date.now();
-  let jobs = '';
+  let said = '';
   for (;;) {
     const step = packageStep(opts, source);
-    if (step.jobs !== jobs) console.log(step.jobs);
-    jobs = step.jobs;
+    if (step.says !== said) console.log(step.says);
+    said = step.says;
     if (step.done || !opts.wait || Date.now() - began >= TOTAL_MS) {
       if (step.table) console.log(step.table);
       if (!step.done) console.log('not finished: the same command goes on from here');

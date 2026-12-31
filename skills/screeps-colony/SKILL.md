@@ -16,6 +16,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text; `--every <n>` adds a line per `n` ticks | Sandbox, like `sim` |
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --level 6 --map 1` | Starts at controller level 6 (2 to 8), after a warm-up of 1,500 ticks in which the planner's sites are finished for free. Read `controllerPerTick`, `storage` less `storageStart`, `decayPerTick` and `buildings`; `compare` and `inspect` take `--level` too | Sandbox, a minute or two |
+| `node sim/run.cjs 2000 --map 1 --from live` | Starts like the live colony (`sim/live.json`, from #48): homes at levels 5 and 4, 800 capacity, no storage or links, neighbors reserved; `compare` and `"from": "live"` in `lab.json` too (#275). The base's code plays the warm-up of both sides, then the code under test takes over. Use it for whatever has a price; `--level` gives buildings away. `built` is the energy spent on sites | GitHub Actions, or a few minutes in the sandbox (3,000 ticks of warm-up) |
 | `node sim/run.cjs 2000 --level 6 --map 1 --stock GH` | From level 6: terminal and lab stand, the terminal full of that compound (`GH`, `GH2O`, `XGH2O`), so the upgraders are boosted (#181); `compare`, `inspect` and `"stock"` in `lab.json` too | Sandbox, a minute or two |
 | `node sim/run.cjs 2000 --level 6 --map 1 --market GH=9.15` | A neighbor's NPC terminal sells the compounds at their prices and buys energy at 1; the colony has to trade (`--map`, level 5 or more; `--book 1000` adds worse orders; `compare`, `inspect`, `"market"` and `"book"` in `lab.json`). `RESULT` has `compoundBought`, `compoundUsed`, `energyTraded`; every run has `cutTicks` and fails with one | Sandbox, a few minutes; 1,000 orders take three times as long |
 | `node sim/run.cjs 1500 --map 1 --wide` | The same map with rooms to mine behind the neighbors too; `compare` and `inspect` take `--wide` too. Home and neighbors are the same without it | Sandbox, about a minute |
@@ -162,6 +163,9 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
   5,000 on a map where main's never did; a run below 1,000 fails. The mean CPU also moves with the machine. `-` means that a map didn't publish them.
   `spawn busy` near 1 means the home spawns are the limit: a change that needs more parts takes them from another role
   (`remote hauler parts` is the haulers' share; `spawnParts` in `RESULT` has every role).
+- **Several changes that belong together: `npm run lab -- <issue> package <name> --wait`** (#275). It plays the commit whole and without
+  each part (columns of `LEVELS` in `src/strategy.js`, named by `"parts"` in `lab.json`; README, "Test a whole package"), then
+  the best for longer. Judge by `last/tick`, not by the total while it says `still building`. Run it again to go on.
 - Push `origin/main` itself as a variant only when you need main's numbers on other maps or ticks; every result already
   shows main beside the variant.
 - Open the pull request from the winner alone: `git checkout -b rt/<issue>-<slug> <winning commit>`. Put the lab table

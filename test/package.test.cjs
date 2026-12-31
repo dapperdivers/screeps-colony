@@ -117,9 +117,11 @@ test('a look at a package pushes and stops through GitHub, and counts whole vari
   };
   assert.deepEqual(look([]).calls, ['push base']);
   assert.deepEqual(look([running('base')], ['lab/7/x', 'lab/8/x-minus-y', 'lab/8/x-long', 'lab/main/1-2', 'rt/8-x']).calls, ['push base-minus-links', 'push base-minus-roads']);
-  assert.deepEqual(look([running('base')], ['lab/8/x']).calls, []);
+  const held = look([running('base')], ['lab/8/x']);
+  assert.deepEqual(held.calls, []);
+  assert.match(held.says, /held back: minus-links, minus-roads/);
   assert.deepEqual(look([row('base', 0, { state: 'cancelled' }), running('base-minus-links')]).calls, ['stop 7 base-minus-links']);
-  assert.match(look([]).jobs, /3 running, 0 waiting/);
+  assert.match(look([]).says, /3 running, 0 waiting/);
 });
 
 test('the branches of runs that have a job waiting are found', () => {

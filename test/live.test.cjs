@@ -37,7 +37,7 @@ const out = ({ stdout }) => JSON.parse(stdout.split('\n').find((l) => l.startsWi
 
 test('both sides start with the same buildings, creeps, energy and reservations, and what comes on top costs its energy', async (t) => {
   const child = path.join(__dirname, 'live.child.cjs');
-  const [plain, other] = (await Promise.all([run([child, SRC]), run([child, greedy(t), '600'])])).map(out);
+  const [plain, other] = (await Promise.all([run([child, SRC]), run([child, greedy(t), '1500'])])).map(out);
   assert.deepEqual(other.start, plain.start);
   const things = (room, type) => plain.start[room].map((o) => JSON.parse(o)).filter((o) => o.type === type);
   for (const [room, { level, progress }] of Object.entries(data.homes)) {

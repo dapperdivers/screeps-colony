@@ -274,6 +274,22 @@ room is finished at once for free. New spawns, extensions and towers are full, a
 back to `n` with no progress, and from there on everything costs what it costs. So the start is one this code could have
 reached, and a building the planner doesn't know is missing in the result. It can't be combined with `--scenario`.
 
+### Start like the live colony
+
+```
+node sim/run.cjs 2000 --map 1 --from live
+npm run compare -- origin/main --map 1 --from live --ticks 2000
+```
+
+Use `--from live` (`run` and `compare`, with `--map`; `"from": "live"` in `lab.json`) for anything that has a price: a
+building, a road, a bigger body. `--level` gives away what the planner wants; here nothing is. The start is in
+`sim/live.json`, taken from [#48](https://github.com/dapperdivers/screeps-colony/issues/48): homes at levels 5 and 4 with 800
+capacity, no storage and no links, five reserved neighbors, and rooms that lie as the real ones do. The seed draws their terrain.
+The base's code plays a warm-up of `warmUp` ticks for both sides (`--start-src`), and at tick 0 the code under test takes over,
+`Memory` left as it is, like a deploy. To renew the start, change the file; the ticks a reservation has left are not in #48
+and were chosen. It can't be combined with `--level`, `--gcl`, another kind of map, enemies or `--scenario`. `built` in
+`RESULT` is the energy that went into construction sites.
+
 ### Start with a full terminal
 
 ```
@@ -374,6 +390,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
+- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`.
 - `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
@@ -385,7 +402,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
@@ -432,6 +449,27 @@ some map the bucket fell below 5,000 with the variant and never with `main`: a w
 The last columns show actions per tick and how many of them are moves, CPU, raids and closed ticks (see "CPU, and invaders next door"), the energy the run
 added to the storage (a warm-up's free reserve doesn't count) and what piles lose per tick, with `main`'s in brackets. They are `-` when a map of the variant didn't publish them, as on branches older than these columns.
 `spawn busy` and `remote hauler parts` are means over the maps, too.
+
+### Test a whole package
+
+```
+npm run lab -- 37 package base --wait   # the current commit, whole and without each of its parts
+```
+
+`package` plays the commit from the live-like start as `lab/37/base`, and once more without each part as
+`lab/37/base-minus-<part>`. A part is some columns of `LEVELS` in `src/strategy.js`. Name them in `lab.json` with the value
+that takes each out, `null` for the base's:
+`{ "parts": { "links": { "links": [] }, "extensions": { "extensions": null, "poorExtensions": null } } }`. Without `parts`,
+every column that the base has too and that differs is one.
+
+Round 1 is one start and 20,000 ticks (`ticks` in `lab.json`). The best two by the energy per tick **of the last part of the run**, and
+the whole while it is still building, go on as `...-long`: 40,000 ticks from starts 0, 3 and 7. The table has the total, that
+rate, what went into construction sites, the tick of payback, and what each part is worth: the whole less the whole without it. Compare
+only runs of one round.
+
+Without `--wait` it looks once, pushes what is next and prints what there is. Run it again at any time, from any clone: from a
+commit that changes nothing in `src/` it goes on with the branch. The runs without a part wait while
+another issue's first round does, or 10 jobs. They are stopped when the whole fails or is pushed again.
 
 ### Play against another bot
 

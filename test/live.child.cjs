@@ -14,7 +14,7 @@ async function main(dir, ticks) {
   const { server, bot, errors, rooms } = await startColony({ src: SRC, seed: '1', start });
   try {
     await playStart(server, bot, start, loadModules(dir));
-    const out = { start: await snapshot(server, bot, rooms), sites: 0, built: 0, extensions: 10, most: 0 };
+    const out = { start: await snapshot(server, bot, rooms), sites: 0, built: 0, extensions: 10 };
     const built = siteMeter(server, bot);
     for (let i = 1; i <= ticks && out.extensions === 10; i++) {
       await server.tick();
