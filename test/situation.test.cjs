@@ -226,3 +226,29 @@ test('when read() fails, towers still shoot and home creeps are ordered, but no 
     console.log = originals.log;
   }
 });
+
+// `creeps` living ones and a bucket, at a tick. Memory stays from call to call.
+const spends = (time, bucket, creeps, limit = 20) => {
+  globalThis.Game = { ...globalThis.Game, time, cpu: { bucket, limit }, creeps: Object.fromEntries(Array(creeps).fill(0).map((_, i) => [i, {}])) };
+  return situation.spends();
+};
+
+test('CPU is spent from a full bucket on, for a while, and again only when it is full', () => {
+  globalThis.Memory = {};
+  assert.equal(spends(1000, 9999, 40), false);
+  assert.equal(spends(1001, 10000, 40), true);
+  assert.equal(spends(2500, 5000, 40), true); // stays open, also after a new upload: it is in Memory
+  assert.equal(spends(2501, 9999, 40), false); // the time is over and the bucket not full
+  assert.equal(spends(2502, 10000, 40), true);
+  assert.equal(spends(2503, 4999, 40), false); // at once
+  assert.equal(spends(2504, 9999, 40), false);
+});
+
+test('the forecast closes it before the bucket does, and it opens only with room for more creeps', () => {
+  globalThis.Memory = {};
+  assert.equal(spends(1000, 10000, 65), false); // 18.2 of 20
+  assert.equal(spends(1001, 10000, 64), true);
+  assert.equal(spends(1002, 9000, 71), true);
+  assert.equal(spends(1003, 9000, 72), false); // 20.2
+  assert.equal(spends(1004, 10000, 72, 30), true); // more CPU
+});

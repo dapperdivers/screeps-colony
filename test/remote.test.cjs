@@ -979,46 +979,27 @@ test('nothing is ordered behind the neighbors while CPU is short, and the neighb
     delete creeps[Object.keys(creeps)[0]];
     assert.equal(nextAt().room, 'EAST');
     staff(13);
+    Game.cpu.bucket = 9999; // closed until it is full again
+    assert.equal(nextAt(), null);
+    Game.cpu.bucket = 10000;
+    assert.equal(nextAt().room, 'FAR');
     Game.cpu.bucket = 5000;
     assert.equal(nextAt().room, 'FAR');
   }
 });
 
-test('with three rooms at 20 CPU a grown home orders nothing behind the neighbors, and all the rest as before', () => {
-  const ours = (...names) => {
-    for (const name of names) Game.rooms[name] = { name, controller: { my: true, level: 4 }, find: () => [] };
-  };
-  for (const far of [farRecord(), { scouts: 0, via: 'EAST', way: way('EAST') }]) {
-    rings(far);
-    Game.cpu.limit = 20;
-    ours('HOME', 'SECOND');
-    assert.equal(nextAt().room, 'FAR'); // two rooms
-    ours('THIRD');
-    assert.equal(nextAt(), null);
-    Game.cpu.limit = 30;
-    assert.equal(nextAt().room, 'FAR');
-    Game.cpu.limit = 20;
-    delete creeps[Object.keys(creeps)[0]];
-    assert.equal(nextAt().room, 'EAST');
-  }
-  // A young home has little else to do.
-  rings(farRecord());
-  delete rooms.EAST.sources.s;
-  Game.cpu.limit = 20;
-  ours('HOME', 'SECOND', 'THIRD');
-  assert.equal(nextAt(550, 3).room, 'FAR');
-  // A neighbor's reservation is renewed. One behind it lapses with its crew.
+test('a due reservation is renewed also while CPU is short, behind a neighbor as long as a miner works there', () => {
   const reserved = { reserved: Game.time + 50, controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } };
   rings({ ...farRecord(), ...reserved });
   staffFar();
+  Game.cpu.bucket = 4999;
   assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'FAR']);
-  ours('HOME', 'SECOND', 'THIRD');
-  Game.cpu.limit = 20;
-  assert.notEqual(nextAt(800)?.room, 'FAR');
+  rings({ ...farRecord(), ...reserved });
+  Game.cpu.bucket = 4999;
+  assert.equal(nextAt(800), null); // nobody mines there
   rings(farRecord(), reserved);
   staff(26);
-  ours('HOME', 'SECOND', 'THIRD');
-  Game.cpu.limit = 20;
+  Game.cpu.bucket = 4999;
   assert.deepEqual([nextAt(800).role, nextAt(800).room], ['reserver', 'EAST']);
 });
 
@@ -1666,13 +1647,13 @@ test('a miner gets no spare CARRY in a grown home while it orders for the rooms 
     return miner.body.filter((p) => p === 'carry').length;
   };
   // A known source keeps the far room open at level 3 too.
-  assert.equal(carry(3, farRecord(), 5000), 8);
-  assert.equal(carry(4, farRecord(), 5000), 0);
+  assert.equal(carry(3, farRecord(), 10000), 8);
+  assert.equal(carry(4, farRecord(), 10000), 0);
   assert.equal(carry(4, farRecord(), 4999), 8);
-  assert.equal(carry(4, null, 5000), 8);
+  assert.equal(carry(4, null, 10000), 8);
   // A room behind a neighbor without a source, a highway, takes no spawn time.
-  assert.equal(carry(4, farRecord({ sources: {} }), 5000), 8);
-  for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 5000, capacity), 0);
+  assert.equal(carry(4, farRecord({ sources: {} }), 10000), 8);
+  for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 10000, capacity), 0);
 });
 
 test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
@@ -2261,9 +2242,7 @@ test('a young home builds no hauler for what another home holds back behind its 
   add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room: 'FAR', source: 'b' } });
   Game.cpu.limit = 20;
   assert.equal(remote.help(young).room, 'FAR');
-  Game.map.describeExits = () => ({ 1: 'NORTH', 3: 'EAST' });
-  Memory.remote.HOME.NORTH = north({ sources: two });
-  Game.rooms.THIRD = { name: 'THIRD', controller: { my: true, level: 4 }, find: () => [] };
+  Game.cpu.bucket = 4999;
   assert.equal(remote.help(young), null);
 });
 
@@ -2478,78 +2457,13 @@ function crowd(over, far = farRecord(), others = { a: two.a }) {
   for (const name of ['HOME', 'SECOND', 'THIRD']) Game.rooms[name] = { name, controller: { my: true, level: 4 }, find: () => [] };
 }
 
-test('with three rooms at 20 CPU a grown home mines behind its neighbors only where they are poor', () => {
-  crowd({ sources: {} });
-  assert.deepEqual([nextAt().role, nextAt().room], ['remoteMiner', 'FAR']);
-  assert.ok(remote.crowded()); // still no fourth room (settle.js)
-  crowd({ taken: true, claimed: true, sources: two });
-  assert.equal(nextAt().room, 'FAR');
-  crowd({ sources: two });
-  assert.equal(nextAt(), null);
-});
-
-test('in a crowded colony one grown home with more neighbor sources keeps the rooms behind closed for all', () => {
-  crowd({ sources: {} }, farRecord(), two);
-  assert.equal(remote.poorNeighbors('HOME'), true);
-  assert.equal(nextAt(), null);
-  // Young ones don't count: they have hardly any creeps yet.
-  crowd({ sources: {} }, farRecord(), two);
-  Game.rooms.SECOND.controller.level = Game.rooms.THIRD.controller.level = 3;
-  assert.equal(nextAt().room, 'FAR');
-});
-
-test('in a crowded colony a grown home without a free neighbor source keeps the rooms behind closed for all', () => {
-  crowd({ sources: {} }, farRecord(), {});
-  assert.equal(remote.poorNeighbors('SECOND'), true);
-  assert.equal(nextAt(), null);
-  // A source in a room that somebody else holds is not free.
-  crowd({ sources: {} });
-  Memory.remote.SECOND.BESIDE.taken = true;
-  assert.equal(nextAt(), null);
-  // With two rooms it doesn't matter.
-  crowd({ sources: {} }, farRecord(), {});
-  delete Game.rooms.THIRD;
-  assert.equal(nextAt().room, 'FAR');
-});
-
-test('a crowded colony decides only when every record says which rooms are ours', () => {
-  // THIRD has just been claimed, and SECOND still has it as free with two sources.
-  crowd({ sources: {} });
-  const exits = Game.map.describeExits;
-  Game.map.describeExits = (name) => (name === 'SECOND' ? { 1: 'THIRD', 3: 'BESIDE' } : exits(name));
-  Memory.remote.SECOND = { THIRD: north({ sources: two }), BESIDE: north({ sources: { a: two.a } }) };
-  assert.equal(nextAt(), null);
-  assert.equal(Memory.homes?.HOME, undefined);
-  Memory.remote.SECOND.THIRD.taken = true;
-  assert.equal(nextAt().room, 'FAR');
-});
-
-test('a crowded colony keeps its answer when a neighbor is reserved or free again', () => {
-  for (const poor of [true, false]) {
-    crowd({ sources: two, taken: poor, claimed: false });
-    assert.equal(nextAt()?.room, poor ? 'FAR' : undefined);
-    rooms.NORTH = north({ sources: two, taken: !poor, claimed: false });
-    assert.equal(remote.poorNeighbors('HOME'), !poor);
-    assert.equal(nextAt()?.room, poor ? 'FAR' : undefined);
-    // With two rooms it is open anyway, and the next third room is judged afresh.
-    const { THIRD } = Game.rooms;
-    delete Game.rooms.THIRD;
+test('a crowded colony mines behind its neighbors while there is CPU for it, whatever these offer', () => {
+  for (const [over, others] of [[{ sources: {} }, two], [{ sources: two }, two], [{ sources: {} }, {}]]) {
+    crowd(over, farRecord(), others);
     assert.equal(nextAt().room, 'FAR');
-    Game.rooms.THIRD = THIRD;
-    assert.equal(nextAt()?.room, poor ? undefined : 'FAR');
+    assert.ok(remote.crowded()); // still no fourth room (settle.js)
   }
-});
-
-test('a crowded colony opens nothing behind a neighbor nobody has seen, and decides once all are', () => {
-  crowd({ sources: {}, seen: undefined });
-  assert.equal(nextAt()?.room === 'FAR', false);
-  assert.equal(Memory.homes?.HOME, undefined);
-  rooms.NORTH = north({ sources: {} });
-  assert.equal(nextAt().room, 'FAR');
-});
-
-test('a crowded colony without room for it leaves its bucket alone: a low one closes the poor home too', () => {
-  crowd({ sources: {} });
+  Game.cpu.bucket = 4999;
   Game.cpu.bucket = 4999;
   assert.equal(nextAt(), null);
 });
