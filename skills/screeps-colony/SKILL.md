@@ -443,14 +443,17 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the
     last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
-- More extensions with three rooms at 20 CPU (#307): 26 at levels 5 and 6 (20 at 4), only once the creeps are over `spends()`'s
-  forecast (more than 64 at 20 CPU), then kept while crowded (`remote.cramped()`). Built in every colony of three rooms they lost
-  9.1% on wide map 3 and 6.7% on deep poor map 3 (level 5, `gcl` 3): with 40 to 50 creeps nothing waits for the CPU. The rule
-  (`--from live --gcl 3 --beyond`, 40,000 ticks, starts 0, 3 and 7, maps 1 to 3): 68.5 to 74.2 energy per tick in the last 10,000
-  ticks, every map up, total -0.7%, pays back at about tick 43,200. Level 5, `gcl` 3: wide map 3 and deep poor maps 1 to 3 are
-  exactly `main`, wide map 2 -0.6%. **Wide map 1 loses**: -4.0% at 40,000 ticks and -4.2% at 60,000 (last 20,000: -4.5%), though
-  it mines 3% more and its lowest bucket is 8,259 against 4,944. There the bigger creeps bring the number down to 40 to 50, so CPU
-  is no longer the limit. Even splits, upgraders of 15 `WORK` and earlier far reservers are on `exp/creeps-307`, not judged yet.
+- More extensions with three rooms at 20 CPU (#307): 26 at levels 5 and 6 (20 at 4), once the creeps are over `spends()`'s
+  forecast (more than 64 at 20 CPU) and the spawns of the homes from level 4 on were busy at most 0.7 of the last 1,500 ticks
+  (mean), then kept while crowded (`remote.cramped()`). Without the forecast they lost 9.1% on wide map 3 and 6.7% on deep
+  poor map 3 (level 5, `gcl` 3). Live-like start (`--from live --gcl 3 --beyond`, 40,000 ticks, start 0, maps 1 to 3): 68.5 to
+  73.4 per tick in the last 10,000 (+7.1%), total -0.9%. **Wide map 1 still loses** (level 5, `gcl` 3): -4.3% at 40,000 ticks,
+  wide map 2 -0.1%. The busiest home at most 0.77 instead: live-like +7.9%, wide map 1 -4.9%, map 2 +1.2%. A bigger creep takes
+  as much spawn time per part, and wide maps 1 and 2 have the first spawn busy 79% and 73% of the time (live-like 43% to
+  48%); there they mine only 3 to 4 more per tick, against 14 on the live-like start. But the spawn condition doesn't keep the
+  rule off there: a single window below the limit turns it on. Extensions only at levels 5 and 6, or 18 instead of 26, also
+  lost on wide map 1 (-4.5% and -4.0% at 60,000 ticks). Even splits, upgraders of 15 `WORK` and earlier far reservers are on
+  `exp/creeps-307`, not judged yet.
 - Which start answers which question (#309): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
   tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
   "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.
