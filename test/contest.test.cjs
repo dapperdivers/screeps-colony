@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { run } = require('./child.cjs');
+const { run, runScript } = require('./child.cjs');
 const { merge } = require('../sim/compare.cjs');
 const { report } = require('../sim/duel.cjs');
 const { topRaiders, watchFighters, watchHeld, watchOrders, watchRemote, whyNone } = require('../sim/meter.cjs');
@@ -277,13 +277,15 @@ test('without --poor the run has the new rival, with it the old one, which kills
 
 // Without the user the colony has no name to read for the reservation. A server keeps its process alive.
 test('the rival is a user of the world on a map that is not poor', async () => {
-  const { stdout, stderr } = await run(['-e', `
+  const { stdout, stderr } = await runScript(['-e', `
 const { log } = console; // the server replaces it
 const { startColony, stopColony } = require('./sim/world.cjs');
 startColony({ src: 'src', seed: '1', contest: 5 }).then(async ({ server }) => {
   const user = await server.common.storage.db.users.findOne({ _id: 'rival' });
+  const result = JSON.stringify(user && user.username);
+  require('fs').writeFileSync(process.env.SIM_RESULT, result || 'null');
   stopColony(server);
-  log(JSON.stringify(user && user.username));
+  log(result);
   process.exit(0);
 });`], { cwd: root });
   assert.equal(stderr, '');

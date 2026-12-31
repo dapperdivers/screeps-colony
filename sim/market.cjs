@@ -6,6 +6,8 @@
 // `mineral=<price>` in the value has the neighbor buy the home's own mineral too, whatever it is; it may stand alone. The
 // colony then starts with an extractor as well. --bare (parseBare) gives none of the buildings: the colony has to decide
 // for them and to pay (#283).
+// With --from live (#317) nothing is given either, the colony has measured its income in the warm-up, and the neighbors'
+// terminals stand as far away as the real ones (FAR), because the fee is most of what decides there.
 const { MINERAL_MIN_AMOUNT } = require('@screeps/common/lib/constants');
 const { STOCKS, STOCK_LEVEL, WARM_UP } = require('./level.cjs');
 
@@ -22,6 +24,11 @@ const INCOME = { 5: 38.1, 6: 38.1, 7: 37.2, 8: 15 };
 const INCOME_POOR = { 5: 26, 6: 26, 7: 23.8, 8: 14.9 };
 const ENERGY_PRICE = 1; // credits that the good order pays for one energy
 const ENDLESS = 1e8; // the amount of a good order: it never runs out
+// Where the NPC terminals of --from live stand. The engine's fee per unit is 1 - exp(-rooms / 30): 12 rooms from the homes
+// give 0.33 for energy and compounds, and 38 give 0.718 for the mineral, as in #48. No such rooms are in the world, so no
+// creep can walk or look there: a deal needs only the terminal. But distances wrap at the world's size, which is
+// that of the map, a few rooms: `worldSize` is one where 38 rooms are the short way.
+const FAR = { goods: 'E11N1', mineral: 'E37N1', worldSize: 77 };
 const MINERAL = 'mineral'; // the name in --market for the mineral of the home room
 const PRICE_UNIT = 1000; // the engine's database holds prices times this
 
@@ -134,29 +141,33 @@ function wallSpot(terrain, objects) {
 /**
  * After the warm-up: puts the NPC terminal and the orders into the world, and the income into Memory, with a look at the
  * market in the first tick of the run. Without a terminal and a lab from level 6 it throws for our own code, and leaves
- * another version of the colony as it is.
+ * another version of the colony as it is. With `far` the terminals stand in the rooms of FAR, and Memory stays as it is.
  */
-async function openMarket(server, bot, { home, neighbors, level, offers: asked, book = 0, own, poor = false, bare = false }) {
+async function openMarket(server, bot, { home, neighbors, level, offers: asked, book = 0, own, poor = false, bare = false, far = false }) {
   const offers = asked.filter((o) => o.compound !== MINERAL);
   const forMineral = asked.find((o) => o.compound === MINERAL);
-  if (level >= STOCK_LEVEL && own && !bare) {
+  if (level >= STOCK_LEVEL && own && !bare && !far) {
     const objects = await server.world.roomObjects(home);
     for (const type of ['terminal', 'lab']) {
       if (!objects.some((o) => o.type === type)) throw new Error(`--market: after the warm-up there is no ${type}`);
     }
   }
   const { db } = server.common.storage;
-  const [seller] = [...neighbors].sort();
-  const [{ terrain }] = await db['rooms.terrain'].find({ room: seller });
+  const seller = far ? FAR.goods : [...neighbors].sort()[0];
+  const buyer = far ? FAR.mineral : seller;
   const store = Object.fromEntries(['energy', ...offers.map((o) => o.compound)].map((type) => [type, ENDLESS]));
   // Without a user the terminal and the orders are an NPC's, and nobody's credits run out.
-  await db['rooms.objects'].insert({ type: 'terminal', room: seller, ...wallSpot(terrain, await server.world.roomObjects(seller)), store });
+  for (const room of new Set([seller, buyer])) {
+    const [{ terrain } = {}] = await db['rooms.terrain'].find({ room });
+    const spot = terrain ? wallSpot(terrain, await server.world.roomObjects(room)) : { x: 25, y: 25 };
+    await db['rooms.objects'].insert({ type: 'terminal', room, ...spot, store: { ...store } });
+  }
   const good = offers.map((o) => order(`market-${o.compound}`, 'sell', o.compound, Math.round(o.price * PRICE_UNIT), ENDLESS, seller));
   good.push(order('market-energy', 'buy', 'energy', ENERGY_PRICE * PRICE_UNIT, ENDLESS, seller));
   const mineral = (await server.world.roomObjects(home)).find((o) => o.type === 'mineral');
   if (forMineral) {
     if (!mineral) throw new Error(`--market: there is no mineral in ${home}`);
-    good.push(order('market-mineral', 'buy', mineral.mineralType, Math.round(forMineral.price * PRICE_UNIT), ENDLESS, seller));
+    good.push(order('market-mineral', 'buy', mineral.mineralType, Math.round(forMineral.price * PRICE_UNIT), ENDLESS, buyer));
     // What was dug in the warm-up is no part of the result.
     const terminal = (await server.world.roomObjects(home)).find((o) => o.type === 'terminal');
     if (terminal) await db['rooms.objects'].update({ _id: terminal._id }, { $set: { store: { ...terminal.store, [mineral.mineralType]: 0 } } });
@@ -166,6 +177,7 @@ async function openMarket(server, bot, { home, neighbors, level, offers: asked, 
     const worldSize = require('@screeps/driver').getWorldSize();
     for (const o of bookOrders(book, offers, mineral && mineral.mineralType, bookRooms(home, worldSize))) await db['market.orders'].insert(o);
   }
+  if (far) return;
   const next = await server.world.gameTime;
   await editMemory(server, bot, (market) => {
     market[home] = { ...market[home], income: (poor ? INCOME_POOR : INCOME)[level], next, yes: 0 };
@@ -220,4 +232,4 @@ async function compoundInRooms(server, rooms) {
   return total;
 }
 
-module.exports = { INCOME, INCOME_POOR, MARKET_LEVEL, bookOrders, bookRooms, compoundIn, compoundInRooms, deals, openMarket, parseBare, parseBook, parseMarket, prices, traded, wantMarket };
+module.exports = { FAR, INCOME, INCOME_POOR, MARKET_LEVEL, bookOrders, bookRooms, compoundIn, compoundInRooms, deals, openMarket, parseBare, parseBook, parseMarket, prices, traded, wantMarket };

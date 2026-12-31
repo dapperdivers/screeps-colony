@@ -66,7 +66,7 @@ const PER_1000 = {
   normal: 0.63, // without one job of 27 minutes, map 1 of b4b320b5: the same map took 6 to 16 in the others
 };
 // What changes nothing about the time, or is in the name of a setting.
-const TIMED = ['ticks', 'maps', 'starts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'market', 'bare', 'reserved', 'lapse', 'split'];
+const TIMED = ['ticks', 'maps', 'starts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'market', 'bare', 'reserved', 'lapse', 'split'];
 
 const USAGE = 'usage: npm run lab -- <issue> [push <name> | push <name>=<commit> ... | rows <name> | package <name> [--wait] | stop <name> ... | clean | --wait], or npm run lab -- queue';
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -227,6 +227,8 @@ const EXTRA_COLUMNS = [
   ['keeper energy', 'keeperEnergy', Number.isFinite],
   ['keepers killed', 'keepersKilled', Number.isFinite],
   ['lost to keepers', 'keeperLosses', Number.isFinite],
+  ['creep cost/tick', 'creepCost', Number.isFinite, true],
+  ['upgrader use', 'upgraderUse', Number.isFinite, true],
 ];
 
 // The energy of the last 20,000 ticks of a longer run, the mean over its maps, with main's in brackets. `-` stands for a
@@ -322,6 +324,7 @@ function table(rows) {
   if (pays) head.push('pays back');
   const siege = ({ numbers = [] }) => numbers.some((m) => m && m.scenario === 'siege');
   const duel = ({ numbers = [] }) => numbers.find((m) => m && m.scenario === 'duel');
+  const own = ({ numbers = [] }) => (numbers.some((m) => m && m.warmUp) ? ' own warm-up' : '');
   const kind = (variant) => (siege(variant) ? ' siege' : duel(variant) ? ` duel ${duel(variant).bot}` : '');
   const body = done.map((variant) => {
     const { name, lab } = variant;
@@ -331,7 +334,7 @@ function table(rows) {
       return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
     };
     const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid !== false ? '' : ' !'}` : '-');
-    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : []), ...(pays ? [paysBack(variant) ?? '-'] : [])];
+    return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}${own(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : []), ...(pays ? [paysBack(variant) ?? '-'] : [])];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
@@ -339,6 +342,7 @@ function table(rows) {
   if (done.length) out.push('In brackets: main. Actions and CPU are means over the maps, as is the energy of the raid; the bucket is the lowest of the maps; ticks with the bucket below 5,000, raids of neighbor rooms and the ticks these were closed are sums. Storage is the energy the run added to it, and decay what piles lose; both are means. Late miner ticks are per map. Core ticks are those in which invaders held a neighbor\'s reservation, a sum like the cores destroyed. Spawn busy is the share of ticks in which the home spawn made a creep, remote hauler parts their share of the body parts it made; both are means. Ticks ours and ticks others are those in which a neighbor was reserved (or owned) by us and by somebody else, and rooms lost how often one went from us to somebody else; all are sums over rooms and maps.');
   if (extra.some(([, key]) => key === 'minedPerTick')) out.push('Mined per tick is the energy all sources lose, carry per mined the CARRY parts of all living haulers per energy mined in a tick; both are means.');
   if (extra.some(([, key]) => key === 'lapsedTicks')) out.push('Mined home and away is the energy per tick our creeps took from sources, by the colony\'s own count, a mean. Not reserved is the ticks a remote room we mine was without our reservation, and no miner the ticks a source there had no miner beside it, by the first reason that fits: sums over rooms and maps. Per room: npm run lab -- <issue> rows <name>.');
+  if (extra.some(([, key]) => key === 'creepCost')) out.push('Creep cost per tick is the energy of bodies and renewals less the free energy of the spawns and what dead creeps gave back, upgrader use the share of the upgraders\' WORK that upgraded, all homes; both are means.');
   if (long) out.push('Last 20,000 is the controller energy of the last 20,000 ticks of a longer run, a mean.');
   if (pays) out.push('Pays back is the tick from which the total of the variant stays at or above main\'s, on the mean of the maps. About tick: if both go on at their last rates.');
   if (done.some(lowBucket)) out.push('(low bucket): on some map the bucket fell below 5,000 with the variant and never with main. A warning, whatever the score says.');
@@ -757,7 +761,7 @@ function cannotPack(items) {
     if (lab.scenario) return `${name} is a ${lab.scenario}: push it alone`;
     if (base !== first.base) return `${first.name} and ${name} start from different commits of main (${first.base.slice(0, 8)} and ${base.slice(0, 8)}): take main in, or push them apart`;
     if (String(ids) !== String(first.ids)) return `${first.name} and ${name} have different simulators (${SIM_PATHS.filter((_, i) => ids[i] !== first.ids[i]).join(', ')}): push them apart`;
-    if (JSON.stringify([settings(lab), playsAlone(lab)]) !== JSON.stringify([settings(first.lab), playsAlone(first.lab)])) return `${first.name} and ${name} have different settings in lab.json: push them apart`;
+    if (JSON.stringify([settings(lab), playsAlone(lab), lab.warmUp]) !== JSON.stringify([settings(first.lab), playsAlone(first.lab), first.lab.warmUp])) return `${first.name} and ${name} have different settings in lab.json: push them apart`;
   }
   return null;
 }
@@ -774,9 +778,9 @@ function planStop(issue, names, branches) {
 }
 
 // Sorted, so that the same settings hash the same: the defaults of the Lab workflow filled in, without `alone` and what
-// is left at its default.
+// is left at its default. Nor `warmUp`: main plays its own warm-up either way, so both share its run.
 function settings(lab) {
-  const { alone: _alone, main: _main, package: _package, parts: _parts, pack: _pack, ...rest } = lab;
+  const { alone: _alone, main: _main, package: _package, parts: _parts, pack: _pack, warmUp: _warmUp, ...rest } = lab;
   const all = { ...rest, ticks: rest.ticks ?? 20000, maps: [...new Set(rest.maps ?? [1, 2, 3])].sort((a, b) => a - b) };
   if (all.starts) all.starts = [...all.starts].sort((a, b) => a - b);
   if (String(all.starts) === '0') delete all.starts;
@@ -931,7 +935,7 @@ function packageSource(issue, name) {
   const parts = packages.partsOf(packages.levelsOf(git('show', `${base}:src/strategy.js`)), packages.levelsOf(code), named);
   for (const part of Object.keys(parts)) parseArgs([issue, 'push', packages.nameOf(name, part, 2)]); // or `stop` can't take it
   const ids = ['src', ...SIM_PATHS].map((file) => git('ls-tree', head, '--', file));
-  return { head, lab, parts, named, code, print: packages.fingerprint(base, ids, settings(lab), parts) };
+  return { head, lab, parts, named, code, print: packages.fingerprint(base, ids, { ...settings(lab), ...(lab.warmUp && { warmUp: lab.warmUp }) }, parts) };
 }
 
 function pushPackage({ issue, name }, { head, lab, parts, named, code, print }, { part, round }) {

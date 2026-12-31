@@ -16,7 +16,8 @@
 // With --gcl both sides start with that global control level.
 // With --from live both sides start from a colony like the real one (sim/live.cjs), warmed up by the ref's code on both
 // sides. It needs --map and sets its own map and levels. --beyond adds its rooms further out. --from grown starts from
-// three grown homes on the map of --from live --beyond.
+// three grown homes on the map of --from live --beyond. `"warmUp": "own"` in lab.json has each side play the warm-up with
+// its own code, for a change that acts before the run starts (#317). --from live goes with --market.
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
 // neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
 // --split, with it, cuts the free neighbor in two with walls.
@@ -28,7 +29,7 @@
 // With --starts both sides are played once for each start (--late of sim/run.cjs), and compared by their means: one run
 // is off by up to 1.2%. A side passes only if each of its starts does. Not with a siege or a duel.
 // With --keepers, beside --poor --deep, a room of source keepers lies behind the free neighbor (sim/map.cjs).
-// A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `from`, `beyond`, `starts` and `scenario`
+// A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `from`, `beyond`, `warmUp`, `starts` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
@@ -53,7 +54,7 @@ const { execFile, execFileSync } = require('child_process');
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
 const { diedFrom, wroteResult } = require('./ending.cjs');
-const { CURVE_STEP, checkBeyond, checkStart, readStart } = require('./live.cjs');
+const { CURVE_STEP, checkBeyond, checkStart, marketLevel, readStart } = require('./live.cjs');
 const { parseGcl, parseLevel, parseStock } = require('./level.cjs');
 const { parseBare, parseBook, parseMarket, prices } = require('./market.cjs');
 const { BOTS, download } = require('./versus.cjs');
@@ -107,7 +108,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from, beyond, pack } = lab;
+  const { level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from, beyond, warmUp, pack } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -139,6 +140,7 @@ function parseLab(text) {
   if (raiders !== undefined && !(Number.isInteger(raiders) && raiders >= 1)) throw new Error(`raiders in lab.json must be a whole number from 1 up, got ${JSON.stringify(raiders)}`);
   if (from !== undefined) readStart(from);
   if (beyond !== undefined && typeof beyond !== 'boolean') throw new Error(`beyond in lab.json must be true or false, got ${JSON.stringify(beyond)}`);
+  if (warmUp !== undefined && warmUp !== 'own') throw new Error(`warmUp in lab.json can only be "own", got ${JSON.stringify(warmUp)}`);
   if (starts !== undefined) checkStarts(starts, 'starts in lab.json');
   if (alone !== undefined && typeof alone !== 'boolean') throw new Error(`alone in lab.json must be true or false, got ${JSON.stringify(alone)}`);
   if (alone && scenario === 'duel') throw new Error('alone in lab.json cannot be combined with the duel: a rival does not play the same twice');
@@ -146,7 +148,7 @@ function parseLab(text) {
     checkPack(pack);
     if (scenario) throw new Error(`pack in lab.json cannot be combined with the ${scenario}`);
   }
-  return Object.fromEntries(Object.entries({ level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from, beyond, pack }).filter(([, value]) => value !== undefined));
+  return Object.fromEntries(Object.entries({ level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from, beyond, warmUp, pack }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -237,11 +239,12 @@ function parseArgs(argv, labText = null) {
   if (opts.ref === null) opts.ref = 'origin/main';
   if (opts.from) checkStart(opts);
   checkBeyond(opts);
+  if (opts.warmUp && !opts.from) throw new Error('warmUp in lab.json needs "from": no other start has a warm-up that one side plays for both');
   if (opts.pack && !opts.map) throw new Error('pack in lab.json needs --map');
   if (opts.alone && !opts.map) throw new Error('alone in lab.json needs --map');
   if (opts.stock !== undefined) parseStock(opts.stock, opts.level);
   if (opts.market !== undefined) {
-    parseMarket(opts.market, opts.level);
+    parseMarket(opts.market, marketLevel(opts.from, opts.level));
     if (opts.stock !== undefined) throw new Error('--market and --stock cannot be combined');
     if (!opts.map) throw new Error('--market needs --map: the default room has no neighbors');
   }
@@ -358,6 +361,7 @@ function merge(runs) {
     if (key === 'cpuMax') out[key] = Math.max(...values);
     else if (key === 'bucketMin') out[key] = Math.min(...values);
     else if (key === 'spawnParts') out[key] = meanParts(values);
+    else if (key === 'spent' || key === 'roleCost') out[key] = meanParts(values);
     else if (key === 'held') out[key] = meanHeld(values);
     else if (key === 'remote') out[key] = meanHeld(values, REMOTE_KEYS.map((_, i) => i));
     else if (typeof first === 'number') out[key] = Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
@@ -504,8 +508,8 @@ const mapLabel = (map) => (map ? `map ${map}` : 'the default room');
 // `raid` is the two raid results, where they were played, and a side that did not finish has no number for it. A siege
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
-function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs }) {
-  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, minedHome, minedAway, remote }, raided) => ({
+function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, warmUp }) {
+  const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, minedHome, minedAway, remote, spent, upgraderUse, roleCost }, raided) => ({
     actionsPerTick,
     movesPerTick,
     cpuMean,
@@ -537,6 +541,9 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs })
     minedAway,
     ...remoteTotals({ remote }),
     ...heldTotals({ held }),
+    ...(spent && { spent, creepCost: spent.creeps }),
+    upgraderUse,
+    ...(roleCost && { roleCost }),
     ...(raided && Number.isFinite(raided.controllerEnergy) && { raidEnergy: raided.controllerEnergy }),
   });
   const lastOf = (own) => {
@@ -553,7 +560,7 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs })
   // Alone there is no main: tools/lab.cjs takes it from the notice of main's own branch.
   const main = base && { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
   const variant = head === UNFINISHED ? null : side(head, raid.head, runs && runs.head);
-  return { map, ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant };
+  return { map, ...(warmUp && { warmUp }), ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant };
 }
 
 const labNotice = (s) => annotation(LAB_TITLE, JSON.stringify(labNumbers(s)));
@@ -694,9 +701,10 @@ function packNotices(map, sides) {
  * Several variants, and main unless it was not played: no verdict but each run's own.
  * @param {{ name: string | null, head: any, raid: any, runs: any, why?: string, raiders: string[] }[]} sides main has no name
  */
-function reportPack(sides, { ref, ticks, jsonOut, map, starts }) {
+function reportPack(sides, { ref, ticks, jsonOut, map, starts, warmUp }) {
+  if (warmUp) console.log('each side after its own warm-up');
   const told = sides.map(({ name, head, raid, runs, why, raiders }) => {
-    const s = { map, head: head || UNFINISHED, base: null, raid: { head: raid }, ...(starts && { starts, runs: { base: [], head: runs } }) };
+    const s = { map, head: head || UNFINISHED, base: null, raid: { head: raid }, warmUp, ...(starts && { starts, runs: { base: [], head: runs } }) };
     console.log(`${name || `main (${ref})`}: ${head ? `total controller energy ${controllerEnergy(head).toLocaleString('en-US')}, simulator pass ${head.pass}, raid ${raid ? `pass ${raid.pass}` : 'not played to its end'}` : `did not finish (${why})`}`);
     // A raid that was not played to its end has no `raid`: that is no pass, and nobody may take it for one.
     const numbers = { ...labNumbers(s), ...(head ? { pass: head.pass, ...(raid && { raid: raid.pass }) } : { why }) };
@@ -721,7 +729,7 @@ function reportPack(sides, { ref, ticks, jsonOut, map, starts }) {
 function reportAlone(s, { ref, ticks, jsonOut }) {
   const head = s.head || UNFINISHED;
   const energy = controllerEnergy(head);
-  console.log(`\nthe working tree alone ran for ${ticks} ticks on ${mapLabel(s.map)}: total controller energy ${energy.toLocaleString('en-US')}, level ${head.rcl}, simulator pass ${head.pass}`);
+  console.log(`\nthe working tree alone ran for ${ticks} ticks on ${mapLabel(s.map)}${s.warmUp ? ', after its own warm-up' : ''}: total controller energy ${energy.toLocaleString('en-US')}, level ${head.rcl}, simulator pass ${head.pass}`);
   console.log(labNotice({ ...s, base: null, head }));
   printRows(s, [['head', 'variant']]);
   printCurve(s);
@@ -770,7 +778,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--beyond]] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond, pack } = opts;
+  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond, warmUp, pack } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -813,7 +821,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
           label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
           srcDir,
           jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
-          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab && saysRaiders(side), ...duelled, ...(from && { from, beyond, startSrc: baseSrc }),
+          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab && saysRaiders(side), ...duelled, ...(from && { from, beyond, startSrc: warmUp ? srcDir : baseSrc }),
         })),
       ),
     );
@@ -837,11 +845,11 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
         const runs = (starts || [0]).map((start) => of(side, map, start));
         const why = jobs.find((j, i) => j.side === side && !j.raid && !results[i])?.why;
         return { name: side === 'base' ? null : name, head: whole(runs), raid: results[jobs.findIndex((j) => j.raid && j.side === side)], runs, why, raiders: raiderLines.get(side) };
-      }), { ref, ticks, jsonOut, map, starts });
+      }), { ref, ticks, jsonOut, map, starts, warmUp });
     }
     sides = maps.map((m) => {
       const runs = Object.fromEntries(['base', 'head'].map((side) => [side, (starts || [0]).map((start) => of(side, m, start))]));
-      return { map: m, base: whole(runs.base), head: whole(runs.head), scenario, ...(bot && { bot }), ...(starts && { starts, runs }) };
+      return { map: m, base: whole(runs.base), head: whole(runs.head), scenario, warmUp, ...(bot && { bot }), ...(starts && { starts, runs }) };
     });
     if (raided) {
       const raidOf = (side) => results[jobs.findIndex((j) => j.raid && j.side === side)];
@@ -870,7 +878,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}${beyond ? ' and beyond' : ''}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}${beyond ? ' and beyond' : ''}${warmUp ? ', each side after its own warm-up' : ''}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     const times = starts && starts.length > 1 ? ` x${starts.length}` : '';
     console.log(row('ticks', `${base.ticks}${times}`, `${head.ticks}${times}`, head.ticks - base.ticks));
@@ -970,12 +978,13 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       ...(s.map && raiders && { raiders }),
       ...(level && { level }),
       ...(stock && { stock }),
-      ...(market && { market: true, prices: prices(parseMarket(market, level)) }),
+      ...(market && { market: true, prices: prices(parseMarket(market, marketLevel(from, level))) }),
       ...(book && { book }),
       ...(bare && { bare }),
       ...(gcl && { gcl }),
       ...(from && { from }),
       ...(beyond && { beyond }),
+      ...(warmUp && { warmUp }),
       ...(scenario && { scenario }),
       ...(scenario === 'duel' && { bot, safe }),
       ...(starts && { starts }),

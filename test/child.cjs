@@ -61,4 +61,21 @@ async function run(args, { result, ...options } = {}) {
   }
 }
 
-module.exports = { run };
+/**
+ * run() for a script of a test that starts a simulator. The script gets a file of its own in `SIM_RESULT` and writes its
+ * result there as complete JSON, with writeFileSync, after its last tick and before stopColony(): so a crash in the
+ * shutdown is told apart and played once more. Written earlier, a crash in a tick would be played again too.
+ * @param {string[]} args
+ * @param {import('child_process').ExecFileOptions} [options]
+ */
+async function runScript(args, options = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'script-'));
+  const result = path.join(dir, 'result.json');
+  try {
+    return await run(args, { ...options, env: { ...(options.env || process.env), SIM_RESULT: result }, result });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+module.exports = { run, runScript };

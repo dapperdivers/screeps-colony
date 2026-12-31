@@ -324,6 +324,13 @@ const IDS = ['040000 tree aaaa\tsim', '040000 tree bbbb\ttools'];
 const BASE = '1234567890abcdef';
 const branch = (lab, base = BASE, ids = IDS) => mainBranch(base, lab, ids);
 
+test('the ticks column says when each side played its own warm-up', () => {
+  const lab = { ticks: 5000, maps: [{ map: 1, variant: 1, pass: true, raid: true }], main: 1, average: 1, change: 0, healthy: true };
+  const row = (extra) => ({ name: 'a', state: 'done', lab, numbers: [{ map: 1, ...extra, main: {}, variant: {} }] });
+  assert.match(table([row({ warmUp: 'own' })]).split('\n')[1], /5,000 own warm-up/);
+  assert.doesNotMatch(table([row({})]), /own warm-up/);
+});
+
 test('variants with the same base and settings share one branch of main', () => {
   const shared = branch({ starts: [0, 3, 7], wide: true });
   assert.match(shared, /^lab\/main\/12345678-[0-9a-f]{10}$/);
@@ -331,6 +338,8 @@ test('variants with the same base and settings share one branch of main', () => 
   assert.equal(branch({ wide: true, starts: [7, 0, 3], maps: [3, 1, 2], ticks: 20000, alone: true }), shared);
   assert.equal(branch({ wide: false, starts: [0] }), branch({}));
   assert.deepEqual(settings({ maps: [2, 1], alone: false }), { maps: [1, 2], ticks: 20000 });
+  // main plays its own warm-up either way.
+  assert.equal(branch({ from: 'live', warmUp: 'own' }), branch({ from: 'live' }));
 });
 
 test('another base, level, wide, list of starts or simulator gets its own branch of main', () => {

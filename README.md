@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, 20,000 on more maps, shorter runs from higher levels; stops after 50 minutes
+npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, shorter runs from higher levels; stops after 50 minutes
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -76,16 +76,20 @@ live colony, plays 10,000 ticks whatever tick count is given (20,000 until #309)
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
 change in `src/`. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown` (`map 1 grown`), three homes that
 have grown, and map 1 `--from live --gcl 2 --beyond` (`map 1 live gcl 2`), the live colony with its two rooms.
+Both live-like lines are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
+(`map 2 live gcl 3`). Judge a change by the mean of the three maps: one alone has moved by 3.6% without a reason. When all runs have ended,
+one line per global level has it at the tick where the short runs end, `live-like gcl 2 at tick 4000: mean 271234; map 1 ..., map 2 ..., map 3 ...`,
+and none where one of the three crashed or was cut off. These numbers have the last tick, which `controllerEnergy` leaves out.
+The homes reach levels 6 and 5 only after that tick, so what a change does there shows in the two lines of map 1.
+`levelAt` in an entry of `homes` has the ticks at which that home of the start reached its next levels.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
-and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Both play 10,000 ticks at most (20,000 until #309). Then poor map 2
-`--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236).
-Then come the maps from level 1. Today's is 10,000 ticks long whatever tick count is given: its score can't be compared
-from day to day anyway.
+and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). The wide one plays 8,000 ticks at most (10,000 until #321), the rich one 10,000 (20,000 until #309).
+Then comes today's map from level 1, 5,000 ticks long whatever tick count is given (10,000 until #321): its score can't be
+compared from day to day anyway.
 Then come the short runs, by what they show, those that hardly ever move last, so that they are the ones lost when the
-time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 100`, with `"market":true` and a
-`map 1 level 6 market` heading; poor map 1 from level 6 with `--market mineral=3.36`, with `"sale":true` and a
-`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller levels 5 and 8, with `"level"` in their `RESULT` lines (8
-with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
+time runs out. First, 5,000 ticks each: poor map 1 from level 6 with `--market mineral=3.36`, with `"sale":true` and a
+`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller level 8 with
+`--market GH=9.15,XGH2O=18.57`, with `"level":8` and `"market":true`; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
 `--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
 and map 1 `--poor --deep --level 5 --gcl 2` with the same raiders and ticks (`map 1 level 5 poor deep raiders gcl 2`, #264), where
 a young second room can't pay for a fighter. Two lines have `"raiders":1000`: `"deep":true` tells them apart.
@@ -95,7 +99,7 @@ lines, `--late 0`, `3` and `7`, 3,000 ticks each whatever tick count is given, w
 the rival's first tick is close to chance, so read the mean of the three. To leave room in the notices, these lines lack
 the lists about buildings, homes and rooms and the storage figures (`CONTEST_DROP` in `sim/bench.cjs`). From #305 on the
 contest score can't be compared with older ones, which were one run of 12,000 ticks.
-Then map 1 `--poor --level 4 --gcl 2`, 8,000 ticks, and 5,000 ticks on map 1 from level 4 with `--cores 500`
+Then 5,000 ticks on map 1 from level 4 with `--cores 500`
 (`"cores":true`, `map 1 level 4 cores`).
 Last the raid (2,000 ticks, whatever tick count is given), one more `RESULT` line per map with `"scenario":"raid"` and a
 `map <seed> raid` heading: on seeds 1, 2, 3 and today's, then on maps 8, 9 and 10, whose spawn was lost while the first
@@ -108,6 +112,13 @@ from after. Since #266 it has no poor map 1 with `--reserved` or `--contest 6700
 no `--stock GH` line, dropped for time. Since #299
 it has no one-room line of wide map 1 from level 4, no wide maps 2 and 3, no poor map 1 from level 1 and no map 1 from level
 7 that isn't wide, today's map from level 1 is half as long, and the market line's book has 100 orders, not 1,000.
+Since #317 it has no poor map 1 from level 4 with `--gcl 2`: the deep poor lines played two poor rooms.
+Since #321 it has no maps 2 and 3 from level 1, no deep poor map 2 (`"deep"` without `"raiders"`), no level 6 market line
+(`--book`) and no map 1 from level 5, and today's map from level 1 is half as long: the benchmark had grown to 4.8 long
+runs, and a slow runner didn't finish it. **The average of maps 1 to 3 from level 1 is now read from the "Scores" notice of
+Deploy's `Beats the live version` (`new`)**, which plays them for 20,000 ticks after every merge to `src/`; "Not worse at
+level 5" there plays the deep poor setting. A merge that touches only `sim/` has no Deploy, and needs none: `src/` is the
+same.
 
 When all runs have ended, one line starting with `benchmark seconds` says how close it came to the limit: the seconds of
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
@@ -303,6 +314,12 @@ capacity, no storage and no links, five reserved neighbors, and rooms that lie a
 The base's code plays a warm-up of `warmUp` ticks for both sides (`--start-src`), and at tick 0 the code under test takes over,
 `Memory` left as it is, like a deploy. To renew the start, change the file; the ticks a reservation has left are not in #48
 and were chosen. A home that would level up during the warm-up is set back. It can't be combined with `--level`, another kind of map, enemies or `--scenario`.
+Since #317 the homes start with the points of 2026-12-31 11:55 UTC, so that levels 6 and 5 come within 10,000 ticks: don't compare a score from it with an older one.
+`--market` goes with `--from live` ("Buy a boost at a market"), with the prices of #48 in units of energy:
+`GH=20.563,GH2O=36.805,XGH2O=45.910,mineral=0.292`. No building is given, `Memory` keeps the income the colony measured in
+the warm-up, and the NPC terminals stand 12 rooms away (38 for the mineral), which makes the fees live's: 0.33 and 0.72 energy per unit.
+`"warmUp": "own"` in `lab.json` (with `"from"`) has each side play the warm-up with its own code. Use it for a change that
+already acts before the run starts, such as one that opens a room: with the default it can only show from tick 0 on.
 `--gcl 3` lets the colony claim a third room from tick 0 of the run on: `roomsAt` has the room and the tick, `roomSources` how many sources it has.
 `--beyond` (`"beyond": true`) adds three rooms behind E58S49, where #48 shows free ones: nobody has seen those, so their sources are made up. `built` in
 `RESULT` is the energy that went into construction sites. `main` (9e7a182) gives 49, 52 and 53 energy per tick on maps 1, 2 and 3 over 20,000 ticks;
@@ -384,7 +401,9 @@ npm run inspect -- 2000 --map 7 --every 500   # and a line for each 500 ticks
 
 `npm run inspect` runs the colony like the simulator and reads the rooms after every tick. Its report is at most 80 lines:
 the harvest from each source, where the energy went, how each role spent its ticks, the creeps that stood still longest,
-and the room as text. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
+and the room as text. It takes `--from live` and `--from grown`, with `--beyond` and `--gcl`, like the simulator, and
+doesn't count their warm-up. It also prints `spent` per tick, `upgraderUse` (the share of the upgraders' `WORK` that
+upgraded) and what each role's bodies and renewals cost. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
 controller), the rest of the home room and the other rooms, and says in what share of their ticks near the controller the
 upgraders had no energy. It doesn't pass or fail a change.
 After the report, outside those 80 lines, it prints the actions per tick of every role, split by action, with `other` for
@@ -436,7 +455,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `beyond`, `warmUp`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 

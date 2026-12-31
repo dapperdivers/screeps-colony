@@ -1,7 +1,7 @@
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { run } = require('./child.cjs');
+const { run, runScript } = require('./child.cjs');
 const { parseGcl } = require('../sim/level.cjs');
 
 const node = async (...args) => {
@@ -62,12 +62,14 @@ const { ROOM, startColony } = require('./sim/world.cjs');
   });
   for (let i = 0; i < 5; i++) await server.tick();
   const owner = (await server.world.roomObjects(name)).find((o) => o.type === 'controller').user;
-  log(JSON.stringify({ errors, answers, owned: owner === bot.id }));
+  const result = JSON.stringify({ errors, answers, owned: owner === bot.id });
+  fs.writeFileSync(process.env.SIM_RESULT, result);
+  log(result);
   process.exit(0);
 })();`;
 
 test('with --gcl 2 a colony can claim a second controller, and without it the game refuses', async () => {
-  const [without, with2] = (await Promise.all([null, 2].map((gcl) => node('-e', claim(gcl))))).map(({ stdout, stderr }) => {
+  const [without, with2] = (await Promise.all([null, 2].map((gcl) => runScript(['-e', claim(gcl)], { cwd: path.join(__dirname, '..') })))).map(({ stdout, stderr }) => {
     assert.equal(stderr, '');
     return JSON.parse(stdout);
   });

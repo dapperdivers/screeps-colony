@@ -246,10 +246,12 @@ async function addLeftovers(world, map) {
 // buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
 // With `start`, the data of sim/live.cjs, the world is that one, and `src` is only the code of its warm-up. `beyond` adds
 // its rooms further out.
+// `worldSize` is the width of the world in rooms, for distances past the map (sim/server.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false, worldSize = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
+  server.worldSize = worldSize;
   const errors = [];
   try {
     await server.world.reset();
