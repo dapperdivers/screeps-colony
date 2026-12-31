@@ -454,6 +454,63 @@ test('a reserver is replaced once, in time for the walk', () => {
   assert.equal(next(800).role, 'reserver');
 });
 
+// Two rooms of ours, of which this one is at level 4 and wants an upgrader. Returns the roles it orders, one per tick.
+const orderedBy = (ticks, { rooms: ours = ['OTHER', 'HOME'], colony = {} } = {}) => {
+  const orders = [];
+  for (const name of ours) Game.rooms[name] = { ...home(800, 4), name, controller: { my: true, level: 4, safeMode: 5000 } };
+  const spawn = {
+    spawnCreep(parts, name, { memory }) {
+      orders.push(memory.role === 'reserver' ? `reserver ${memory.room}` : memory.role);
+      if (memory.home) creeps[`${name}-${orders.length}`] = { ...add(memory.role, { memory, ticksToLive: undefined, body: parts.map((type) => ({ type, hits: 100 })) }) };
+      return 0;
+    },
+  };
+  const room = { ...home(800, 4), controller: { my: true, level: 4, safeMode: 5000 }, energyAvailable: 800, find: (what) => (what === 'spawns' ? [spawn] : []) };
+  Game.rooms.HOME.find = room.find;
+  const original = survey.survey;
+  survey.survey = () => ({
+    sources: [{ id: 'h', distance: 20, miners: 1, maxMiners: 3, missingWork: 0, energyPerTick: 4, carry: 4 }],
+    harvesters: 0, builders: 0, upgraders: 0, upgraderWork: 0, places: 6, level: 4, energy: 800, pile: 0, hasSites: false, towerSite: false, ...colony,
+  });
+  try {
+    for (let i = 0; i < ticks; i++, Game.time++) spawning.run(room);
+  } finally {
+    survey.survey = original;
+  }
+  return orders;
+};
+const reservedRoom = (id) => claimable({ reserved: 1170, sources: { [id]: plan() } });
+const crewFor = (room, id, roles = ['remoteMiner', 'remoteHauler']) => {
+  if (roles.includes('remoteMiner')) add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source: id }, body: body(['work', 5], ['move', 3]) });
+  if (roles.includes('remoteHauler')) add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source: id }, body: body(['carry', 25], ['move', 25]) });
+};
+
+test('a second home with three reservations about to end renews all of them before its next upgrader and remote miner', () => {
+  world(reservedRoom('s'), { exits: { 1: 'NORTH', 3: 'EAST', 5: 'SOUTH' } });
+  Object.assign(rooms, { NORTH: reservedRoom('n'), SOUTH: reservedRoom('t') });
+  crewFor('EAST', 's');
+  crewFor('NORTH', 'n');
+  crewFor('SOUTH', 't');
+  // One more source there lacks its miner.
+  rooms.SOUTH.sources.u = plan();
+  assert.deepEqual(orderedBy(4), ['reserver EAST', 'reserver NORTH', 'reserver SOUTH', 'upgrader']);
+});
+
+test('with one room of ours the upgrader still goes before the reservation', () => {
+  world(reservedRoom('s'));
+  crewFor('EAST', 's');
+  assert.deepEqual(orderedBy(1, { rooms: ['HOME'] }), ['upgrader']);
+});
+
+test('miners and reservers that die together: the reservation is renewed before the haulers are replaced', () => {
+  const busy = { upgraders: 1, upgraderWork: 8 };
+  world(reservedRoom('s'));
+  assert.deepEqual(orderedBy(3, { colony: busy }), ['remoteMiner', 'reserver EAST', 'remoteHauler']);
+  world(reservedRoom('s'));
+  crewFor('EAST', 's', ['remoteHauler']);
+  assert.deepEqual(orderedBy(2, { colony: busy }), ['remoteMiner', 'reserver EAST']);
+});
+
 // A reserved room with a rival on record: 6 ticks to spawn, 70 to walk and 1,100 of reserve make 1,176.
 const rivaled = (over = {}) => claimable({ reserved: 2176, rival: 900, ...over });
 

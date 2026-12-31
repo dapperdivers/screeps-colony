@@ -199,14 +199,28 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - A source holds 3,000 energy and refills every 300 ticks: 10 per tick. In a room nobody owns or reserves, it's half.
 - `WORK` harvests 2 per tick, upgrades 1 per tick and builds 5 per tick. Five `WORK` empty a source.
 - `CARRY` holds 50. One source needs about `10 * round trip ticks / 50` of them.
-- Which crew holds a keeper room (#269; not in `src/`). Creeps put at the entrance of the room of `--keepers`, played by a throwaway bot for
+- Which crew holds a keeper room (#269). Creeps put at the entrance of the room of `--keepers`, played by a throwaway bot for
   900 to 1,100 ticks on maps 1, 2 and 3: 1 of 7 `RANGED_ATTACK`, 9 `HEAL`, 16 `MOVE` (4,100 energy) holds all three sources at full
   hits; 1 of 3, 9, 12 (3,300) about one; 2 of 3, 5, 8 (2,100 each) about two; 3 of 2, 4, 6 (1,600 each) between one and two, none lost. 3 of 3, 3, 6
   (1,500), 2 of 2, 5, 7 (1,900) and 5 of 2, 2, 4 (1,000) were wiped out on one map each, and 4 of 1, 3, 4 (800) freed at most a quarter. Walking
   loose, every crew died within 190 ticks: the first has to step only while all are beside it and rested, and the others `heal` it before it
   is hit, as 9 `HEAL` in reach undo the 100 damage of a tick.
+- The same crew of three, played by the colony (#280; not in `src/`, the code is on `exp/keepers-280`): it holds the two nearest sources and mines 15 to 17
+  per tick there, but has not paid yet (setting K: deep poor maps with `--keepers`, level 5, `gcl` 2, 40,000 ticks; 1,623,935 against
+    `main`'s 1,633,373 from start 0, 1,627,578 against 1,639,174 from start 3, and 48,000 of extensions built for free in the warm-up on top).
+  - The crew costs about 4 per tick, the miners 2, the haulers 5. The 16 extensions alone lost 1.4%.
+  - Its post must keep 3 tiles from the keeper's real path to its source, not from the straight line: around a rock it walked into the crew.
+  - Order the next crew as early as home needs to earn it: the ages of the present one say how long that was (100 ticks and more per creep).
+  - Piles beside the sources lose 3 to 7 per tick. A container under each miner, built and mended by it, was worse: -12.1% on map 2 (start 3) and -4.0%
+    on map 3 (start 7), as it cost more mining than the piles lose. Haulers from there must not serve far extensions.
+  - Mining there draws invaders. With a rule that they close the room, rooms were closed for 9,000 to 19,000 ticks, against 600 to 2,400 with `main`: the
+    crew has to fight them itself (on that branch, not measured).
+- With several rooms a reservation about to run out goes before the home's next upgrader or builder (`remote.renewal`, #280): 1,640,588 against
+  1,631,203 on the deep poor maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7), no loss; the simulator lets none lapse with `main` either.
 - A shared pool of remote haulers (#269, on `rt/269-hauler-pool`, not in `src/`): sent to the most energy per tick of the trip, they all waited at the
-  nearest source (43% of their time idle against 22%, 2,000 ticks). See the pull request for its lab result.
+  nearest source (43% of their time idle against 22%, 2,000 ticks). Sent to where most energy waits, with earlier renewal: +0.2% on the deep poor
+  maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7: 1,634,816 against 1,631,203, error 0.27%), and -2.5% from level 1 (one
+  start; -0.2% without ordering 15% less `CARRY`).
 - Roads on remote routes where the spawn is the limit (#218, not in `src/`; the code is on the branch `exp/roads-218`) don't pay:
   wide maps, level 5, 40,000 ticks, start 0, against `main`'s 1,496,411. All that pay back within 45,000 ticks with spawn time
   counted -1.7% (start 3: +0.3%), only while 1,000 waits at the controller -0.6%, every reserved route -1.3%, two roads
