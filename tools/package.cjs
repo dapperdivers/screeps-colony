@@ -3,6 +3,8 @@
 // GitHub. Nothing is kept on disk: the branches say how far a package is, so the command can be run again at any time.
 // A part is a set of columns of LEVELS in src/strategy.js. `parts` in the variant's lab.json names them, with the value
 // that takes each out: { "links": { "links": [] }, "roads": { "roads": null } }. null is the base's value at that level.
+// Only cells that the package changes are taken back: those that differ from the base's, and of a column the base lacks
+// those that differ from its value at level 1.
 // Without `parts`, every column that both tables have and that differs is a part.
 const { createHash } = require('crypto');
 const { isDeepStrictEqual } = require('util');
@@ -33,9 +35,10 @@ function levelsOf(code) {
  * @param {Record<string, Record<string, any>>} [named] `parts` of its lab.json
  */
 function partsOf(base, own, named) {
-  const levels = Object.keys(own).filter((level) => base[level] && !isDeepStrictEqual(own[level], base[level]));
+  const levels = Object.keys(own).filter((level) => base[level]);
   const columns = [...new Set(levels.flatMap((level) => Object.keys(own[level])))];
-  const wanted = named || Object.fromEntries(columns.filter((c) => levels.some((l) => c in base[l] && !isDeepStrictEqual(base[l][c], own[l][c]))).map((c) => [c.toLowerCase(), { [c]: null }]));
+  const changed = (level, column) => !isDeepStrictEqual(own[level][column], (column in base[level] ? base[level] : own[levels[0]])[column]);
+  const wanted = named || Object.fromEntries(columns.filter((c) => levels.some((l) => c in base[l] && changed(l, c))).map((c) => [c.toLowerCase(), { [c]: null }]));
   const parts = {};
   for (const [part, values] of Object.entries(wanted)) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(part) || part.endsWith(LONG)) throw new Error(`the name of a part is lower-case letters, digits and dashes, without ${LONG} at its end, got ${JSON.stringify(part)}`);
@@ -45,11 +48,12 @@ function partsOf(base, own, named) {
       for (const [column, value] of Object.entries(values)) {
         if (!(column in own[level])) throw new Error(`the part ${part} names ${column}, which src/strategy.js has not at level ${level}`);
         if (value === null && !(column in base[level])) throw new Error(`the part ${part} needs a value for ${column}: the base has none`);
+        if (!changed(level, column)) continue;
         const without = value === null ? base[level][column] : value;
         if (!isDeepStrictEqual(own[level][column], without)) (out[level] ||= {})[column] = without;
       }
     }
-    if (!Object.keys(out).length) throw new Error(`the part ${part} changes nothing at the levels that differ from the base`);
+    if (!Object.keys(out).length) throw new Error(`the part ${part} takes nothing out: the package does not change its columns`);
     parts[part] = out;
   }
   if (!Object.keys(parts).length) throw new Error('the package has no parts: name them in lab.json, or change a column of src/strategy.js that the base has');
