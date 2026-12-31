@@ -13,7 +13,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `npm run check` | Type-checks `src/` against that API | Sandbox, seconds |
 | `npm test` | Unit tests | Sandbox, seconds |
 | `npm run sim` | 1,500 ticks, pass or fail | Sandbox, under a minute |
-| `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text; `--every <n>` adds a line per `n` ticks | Sandbox, like `sim` |
+| `npm run inspect -- [ticks] [--map <seed>]` | Where the energy went, what each role did, stuck creeps, the room as text; `--every <n>` adds a line per `n` ticks; `--from live --gcl 2 --beyond` and `--from grown` as in `run` | Sandbox, like `sim` |
 | `node sim/run.cjs 1500 --map <seed>` | The same on a generated map with neighbor rooms; `compare` takes `--map` too | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --level 6 --map 1` | Starts at controller level 6 (2 to 8), after a warm-up of 1,500 ticks in which the planner's sites are finished for free. Read `controllerPerTick`, `storage` less `storageStart`, `decayPerTick` and `buildings`; `compare` and `inspect` take `--level` too | Sandbox, a minute or two |
 | `node sim/run.cjs 2000 --map 1 --from live` | Starts like the live colony (`sim/live.json`, from #48): homes at levels 5 and 4, 800 capacity, no storage or links, neighbors reserved; `compare` and `"from": "live"` in `lab.json` too (#275). The base's code plays the warm-up of both sides, then the code under test takes over. Use it for whatever has a price; `--level` gives buildings away. It goes with `--market GH=20.563,GH2O=36.805,XGH2O=45.910,mineral=0.292` (live's prices of 2026-12-31 and its fees; no building is given, #317). `built` is the energy spent on sites | GitHub Actions, or a few minutes in the sandbox (3,000 ticks of warm-up) |
@@ -80,6 +80,12 @@ before. What your own change does to the score is the lab's and Compare's job, n
 
 Don't use `gh run view --log`: job logs come from a host your sandbox can't reach.
 The Compare job is green even when the score drops, so never report green as a score.
+
+Every run's `RESULT` has `spent`, energy per tick (`controller`, `creeps`, `built`, `repaired`, `decayed`, `stored`), and
+`upgraderUse`, the share of the upgraders' `WORK` that upgraded; the lab shows `creep cost/tick` and `upgrader use`
+(`sim/spent.cjs`; the benchmark keeps them on the live-like and grown lines of map 1). Beside #48: its controller column is
+`spent.controller`, its "Rest" holds `built`, `repaired`, `decayed`, `stored` and what #48 doesn't count, and `spent.creeps` is
+bodies and renewals less spawns' free energy and corpses.
 
 The real colony is in issue #48 (`gh issue view 48 --repo dapperdivers/screeps-colony`): one row per hour with level,
 energy, creeps, hostiles, CPU and bucket. Nothing else about the live game is in your reach. The real server differs
@@ -668,4 +674,4 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - Ask where the energy went. With two sources, 20 per tick is available: what isn't in the controller was never
   harvested, was spent on creeps or buildings, or decayed. When a `RESULT` is bad or surprising, run
   `npm run inspect` to see which. An imbalance far from 0 means it misses a way energy moved (tower attacks and heals,
-  for one; tower repairs are counted as buildings).
+  for one, are named beside it; tower repairs are counted as repaired).

@@ -223,7 +223,8 @@ function report(summary, terrain, errors = []) {
     'Energy in',
     row('harvested', harvested),
     `  free from spawn: ${free} (${running ? '' : `${SPAWN_START} at the start, then `}${made} made while under ${SPAWN_CAPACITY})`,
-    'Where it went (share of harvested)',
+    // The per tick numbers share the heading: the report has no lines to spare.
+    `Where it went (share of harvested); spent per tick: ${JSON.stringify(summary.spent)}, upgraderUse ${summary.upgraderUse ?? '-'}; creeps ordered and renewed by role: ${Object.entries(summary.roleCost).sort((a, b) => b[1] - a[1]).map(([role, n]) => `${role} ${n}`).join(', ')}`,
     row('controller', used.controller),
     row('creeps', used.creeps),
     `    = bodies ${bodies} - free ${free}${recovered ? ` - from corpses ${recovered}` : ''}`,
@@ -231,9 +232,7 @@ function report(summary, terrain, errors = []) {
     // On one line each, here and for the upgraders below: the report has no lines to spare.
     `${row('decayed', used.decayed)} = drop spot ${summary.decay.decaySpot} + rest of ${ROOM} ${summary.decay.decayHome} + other rooms ${summary.decay.decayAway}`,
     row(running ? 'stored more' : 'still stored', used.stored),
-    ...(Object.values(summary.lost).some(Boolean) ? [`  lost on the way: links ${summary.lost.links}, towers firing and healing ${summary.lost.towers}, terminals (sent, sold and fees, less bought) ${summary.lost.terminals}`] : []),
-    `  spent per tick: ${JSON.stringify(summary.spent)}, upgraderUse ${summary.upgraderUse ?? '-'}; creeps ordered and renewed by role: ${Object.entries(summary.roleCost).sort((a, b) => b[1] - a[1]).map(([role, n]) => `${role} ${n}`).join(', ')}`,
-    `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})`,
+    `  imbalance (harvested - sum): ${imbalance} (${percent(imbalance, harvested)})${Object.values(summary.lost).some(Boolean) ? `; not in it, lost on the way: links ${summary.lost.links}, towers firing and healing ${summary.lost.towers}, terminals (sent, sold and fees, less bought) ${summary.lost.terminals}` : ''}`,
     'Creeps, share of ticks   working  moving  neither',
   );
   const roles = Object.entries(summary.roles);
