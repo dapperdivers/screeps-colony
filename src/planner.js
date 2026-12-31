@@ -184,8 +184,11 @@ function limit(type, room) {
   if (type === STRUCTURE_TERMINAL) return level >= 6 && (market.builds(room.name) || market.sells(room)) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
-  const { extensions, poorExtensions } = strategy.of(room);
-  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.poorNeighbors(room.name) ? poorExtensions : extensions);
+  const row = strategy.of(room);
+  const poor = remote.poorNeighbors(room.name);
+  const usual = poor ? row.poorExtensions : row.extensions;
+  const crowded = poor ? row.crowdedPoorExtensions : row.crowdedExtensions;
+  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.crowded() ? crowded : usual);
 }
 
 // The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from
