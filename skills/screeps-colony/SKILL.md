@@ -329,6 +329,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   container gets the `CARRY` it lacks and one more. Live-like start, `gcl` 2, 20,000 ticks, starts 0, 3 and 7, over `main`:
   +1.4% (error 0.22%). Alone: cost comes off +0.9%, with 1,000 +1.0%, full container +0.7%. Cutting the last upgrader to
   the missing `WORK` lost (-0.2%, 8,000 ticks, one start).
+- With several rooms, swamp counts in the home ways (#333): a miner is due by the larger of the plain lead and the real way
+  from the spawn (a swamp tile is five), and haulers are sized with the loaded way slow. Live-like with swamp and old
+  containers, `gcl` 2, 20,000 ticks, starts 0, 3 and 7: +4.3% (error 0.34%), mined at home 36.9 to 38.79. Adding the swamp
+  to today's lead instead was level (one start: +0.9% against +0.5%).
+  **A sixth `WORK` in home miners did not ship:** alone -0.4% (not clear) there, on top of the swamp changes -0.1% though 39.84
+  was mined at home, and on deep wide its lowest bucket was 2,529 against `main`'s 2,857. All three together: swamp +4.2%,
+  wide +0.8%, grown -0.6%, neither clear.
 - **Home miners due 40 ticks sooner cost the bucket** (#328, not in `src/`): +0.7% alone and +2.1% with the rest on the
   live-like start, but deep wide (level 5, `gcl` 2) fell from a lowest bucket of 3,004 (map 1) to 2,605 with all four and
   2,036 to 2,323 without one of the others. Only while the bucket is at least 9,000: map 1 3,319, but map 3 4,915 where
