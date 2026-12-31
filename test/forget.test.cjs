@@ -174,3 +174,8 @@ test('in the game, what two old homes left is gone after the first tick and cost
   assert.deepEqual(respawned.result, fresh.result);
   assert.deepEqual(fresh.result.errors, []);
 });
+
+test('the rooms scouted are forgotten when no room is left, and kept while one is', () => {
+  assert.deepEqual(run({ rooms: { W1N1: room(true) }, memory: { scouting: { W5N1: { seen: 1 } } } }).scouting, { W5N1: { seen: 1 } });
+  assert.equal(run({ memory: { scouting: { W5N1: { seen: 1 } } } }).scouting, undefined);
+});

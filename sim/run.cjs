@@ -237,6 +237,13 @@ function reportFailure(why) {
   if (process.env.GITHUB_ACTIONS) process.stderr.write(failure(args, why));
 }
 
+// The rooms Memory.scouting holds as seen, counted by their steps from the nearest home.
+function scoutedBySteps(record) {
+  const count = {};
+  for (const { seen, steps } of Object.values(record)) if (seen) count[steps] = (count[steps] || 0) + 1;
+  return count;
+}
+
 async function main() {
   // A scenario or a level changes the colony after the bot is added and before the server starts.
   let prepare = null;
@@ -264,6 +271,7 @@ async function main() {
     // The rival of a poor map is there from the start (sim/world.cjs); this one, like the cores, comes after the warm-up.
     const rival = contest !== null && !poor ? addRival(server, bot, contestRooms(rooms, gcl), contest) : poorRival;
     const storageStart = levels.standing(await server.world.roomObjects(ROOM)).storage; // what the warm-up gave for free
+    let scouting = null; // Memory.scouting, as last seen (#114)
     let decay = 0; // summed over the samples that have the home room
     let decaySamples = 0;
     const energyAtStart = await levels.energySpent(server, bot);
@@ -296,6 +304,7 @@ async function main() {
       const memory = JSON.parse((await bot.memory) || '{}');
       const sample = i % 10 === 0 || i === ticks;
       await meter.tick(memory, sample);
+      scouting = memory.scouting || scouting;
       if (raiders) raiders.read(memory);
       if (!sample) continue;
       last = memory.stats || last;
@@ -338,6 +347,7 @@ async function main() {
       ...(book && { book }),
       ...(bare && { bare }),
       ...(gcl && { gcl }),
+      ...(scouting && { scouted: scoutedBySteps(scouting) }),
       ...(late && { late }),
       ticks,
       seconds: Math.round((Date.now() - started) / 1000),
