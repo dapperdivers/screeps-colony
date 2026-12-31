@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { notice } = require('../tools/notice.cjs');
 const { report } = require('../sim/duel.cjs');
+const { random } = require('../sim/random.cjs');
 
 test('score lines go into one notice, other output does not', () => {
   const text = 'tick 250: {}\nbase RESULT {"rcl":2}\ntotal controller energy  1  2  1\nOK: no regression';
@@ -74,6 +75,25 @@ test('there are at most 10 notices, and the last one says how many lines are mis
   const note = got.lines.pop();
   assert.deepEqual(got.lines, lines.slice(0, got.lines.length));
   assert.equal(note, `${200 - got.lines.length} more lines are missing: GitHub shows only 10 notices.`);
+});
+
+// The bytes of the RESULT lines of the benchmark of 75ce4e6, whose 20,000-tick lines are longer than those of 10,000, and
+// last the two lines of #309: from three grown homes, and from live with two rooms.
+const BENCH = [882, 824, 975, 844, 851, 1244, 855, 1657, 877, 884, 1085, 1040, 944, 591, 592, 592, 1044, 1389, 133, 885, 869, 951, 888, 1045, 1397, 1715, 1404, 1555, 960, 960];
+
+test('the lines of the benchmark fit into ten notices in whatever order the runs end', () => {
+  const next = random('309');
+  const lines = BENCH.map((bytes, i) => `RESULT {"n":${i},"x":"`.padEnd(bytes - 2, 'a') + '"}');
+  const summary = `benchmark seconds: 10000 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none; sum: 4.7 times the long run`;
+  for (let k = 0; k < 2000; k++) {
+    for (let i = lines.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1));
+      [lines[i], lines[j]] = [lines[j], lines[i]];
+    }
+    const got = read(notice('Scores', [...lines, summary].join('\n')));
+    assert.ok(got.count <= 10, `${got.count} notices`);
+    assert.deepEqual(got.lines, [...lines, summary]);
+  }
 });
 
 test('a line too long for a notice is cut, and the others arrive', () => {
