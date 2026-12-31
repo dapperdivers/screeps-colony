@@ -1,7 +1,8 @@
 // --from live: the run starts from a colony like the real one (#275). sim/live.json says what it has; renew it from #48.
 // Both sides of a comparison get the same start, whatever their planner wants: the base's code plays a warm-up on it, the
 // buildings that the file doesn't allow are never built, and at tick 0 the code under test takes over with Memory left as
-// it is, like a deploy to the real game. From then on every building costs its energy.
+// it is, like a deploy to the real game. From then on every building costs its energy. `containerHits` of the file is the share of their hits that the containers
+// at home sources have at tick 0: live's are old, and a miner repairs them now and then.
 // --from grown: the same map with the rooms of --beyond, some 20,000 ticks later: main's three homes have grown (#309).
 // sim/grown.json says what they have. `map` in it names the start whose map it uses, so that the rooms are tile for tile
 // the same, and `buildings` of a home what must stand after the warm-up besides the spawn and the extensions.
@@ -29,6 +30,11 @@ const gclOf = (from) => {
 const checkBeyond = ({ beyond, from }) => {
   if (beyond && !from) throw new Error('--beyond needs --from');
   if (beyond && readStart(from).map) throw new Error(`--beyond cannot be combined with --from ${from}: it always has these rooms`);
+};
+
+// --swamp changes the map of --from live only: the grown start keeps its map.
+const checkSwamp = ({ swamp, from }) => {
+  if (swamp && from !== 'live') throw new Error('--swamp needs --from live');
 };
 
 // What the start sets by itself, or what was made for another map.
@@ -115,6 +121,19 @@ function checkHome(room, { others, buildings, creeps }) {
   if (!creeps) throw new Error(`--from: after the warm-up ${room} has no creeps`);
 }
 
+/** The containers beside a source in one of these rooms get `share` of their hits. */
+async function ageContainers(server, rooms, share) {
+  const { db } = server.common.storage;
+  for (const room of rooms) {
+    const objects = await server.world.roomObjects(room);
+    const sources = objects.filter((o) => o.type === 'source');
+    for (const { _id, type, x, y, hitsMax } of objects) {
+      if (type !== 'container' || !sources.some((s) => Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) <= 1)) continue;
+      await db['rooms.objects'].update({ _id }, { $set: { hits: Math.round(share * hitsMax) } });
+    }
+  }
+}
+
 /**
  * Plays the warm-up, sets what the file says and puts the code under test into the bot. Throws if a building is missing, and
  * where the file lists `buildings` also without creeps in that home, or with less in the bucket than the file's `bucket`.
@@ -159,6 +178,7 @@ async function playStart(server, bot, data, modules) {
   }
   if (data.bucket) checkBucket((await db.users.findOne({ _id: bot.id })).cpuAvailable, data.bucket);
   await setHomes(server, data);
+  if (data.containerHits) await ageContainers(server, homes, data.containerHits);
   // The time a reservation has left is kept twice: by the game, and in Memory for when the room is out of sight.
   const now = await server.world.gameTime;
   const memory = JSON.parse((await env.get(env.keys.MEMORY + bot.id)) || '{}');
@@ -222,4 +242,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkStart, gclOf, lastPart, mapOf, marketLevel, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
