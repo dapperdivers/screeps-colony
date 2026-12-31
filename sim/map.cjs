@@ -435,6 +435,15 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond }, options 
       const [{ x, y }] = room.objects.splice(0, 1);
       spawns.push({ room: name, spawn: { x, y } });
     }
+    if (name in homes) { // PROBE: a ring of swamp, 3 to 6 tiles from each source
+      const tiles = [...room.terrain];
+      const { x: sx, y: sy } = spawns[spawns.length - 1].spawn;
+      for (const s of room.objects.filter((o) => o.type === 'source')) for (let i = 0; i < 2500; i++) {
+        const d = Math.max(Math.abs((i % 50) - s.x), Math.abs(Math.floor(i / 50) - s.y));
+        if (tiles[i] === '0' && d >= 3 && d <= 6 && Math.max(Math.abs((i % 50) - sx), Math.abs(Math.floor(i / 50) - sy)) > 4) tiles[i] = '2';
+      }
+      room.terrain = tiles.join('');
+    }
     rooms[name] = room;
   }
   if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);

@@ -53,7 +53,11 @@ function sourceDistance(room, spawn, source, upgrading) {
   if (known) return upgrading ? known.farther : known.spawn;
   const steps = (pos) => source.pos.findPathTo(pos, { ignoreCreeps: true }).length;
   const toSpawn = Math.max(1, steps(spawn.pos));
-  distances[source.id] = { spawn: toSpawn, farther: Math.max(toSpawn, steps(economy.dropSpot(room))) };
+  const terrain = room.getTerrain();
+  const swamps = source.pos
+    .findPathTo(spawn.pos, { ignoreCreeps: true })
+    .filter((step) => terrain.get(step.x, step.y) & TERRAIN_MASK_SWAMP).length;
+  distances[source.id] = { spawn: toSpawn, farther: Math.max(toSpawn, steps(economy.dropSpot(room))), extra: 4 * swamps };
   return sourceDistance(room, spawn, source, upgrading);
 }
 
@@ -90,7 +94,7 @@ function survey(room, spawn) {
   const sources = room.find(FIND_SOURCES).map((source) => {
     const distance = sourceDistance(room, spawn, source, upgraders.length > 0);
     const mine = miners.filter((c) => c.memory.source === source.id);
-    const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK))));
+    const lasting = mine.filter((c) => !(c.ticksToLive <= replaceAhead(distance, parts(c, WORK)) + Math.min(400, distances[source.id].extra * parts(c, WORK))));
     return {
       id: source.id,
       distance,
