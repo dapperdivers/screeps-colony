@@ -64,17 +64,22 @@ function createSpending(objects, { running = false, user } = {}) {
   const upgraders = { energy: 0, work: 0 };
   const sources = new Set(objects.filter((o) => o.type === 'source').map((o) => o._id));
   const ours = (o) => !o || user === undefined || o.user === user;
-  // `decayed` by where the pile lay: see placeOf.
+  // `decayed` by where the pile lay: see placer.
   const decayedAt = { spot: 0, owned: 0, abroad: 0, elsewhere: 0 };
 
   /**
-   * The first that fits: near the controller of a room we own now, elsewhere in such a room, near a source in a room
-   * we don't own (reserved or not, so that a pile doesn't move when a reservation lapses), or elsewhere.
+   * Says where a pile lies, the first that fits: near the controller of a room we own now, elsewhere in such a room, near
+   * a source in a room we don't own (reserved or not, so that a pile doesn't move when a reservation lapses), or elsewhere.
+   * @param {any[]} current
    */
-  function placeOf(pile, current) {
-    const owned = current.find((o) => o.type === 'controller' && o.room === pile.room && o.user && ours(o));
-    if (owned) return range(pile, owned) <= NEAR ? 'spot' : 'owned';
-    return current.some((o) => o.type === 'source' && o.room === pile.room && range(pile, o) <= SOURCE_NEAR) ? 'abroad' : 'elsewhere';
+  function placer(current) {
+    const owned = new Map(current.filter((o) => o.type === 'controller' && o.user && ours(o)).map((o) => [o.room, o]));
+    const wells = current.filter((o) => o.type === 'source');
+    return (pile) => {
+      const controller = owned.get(pile.room);
+      if (controller) return range(pile, controller) <= NEAR ? 'spot' : 'owned';
+      return wells.some((o) => o.room === pile.room && range(pile, o) <= SOURCE_NEAR) ? 'abroad' : 'elsewhere';
+    };
   }
 
   function tick(current, events) {
@@ -131,9 +136,10 @@ function createSpending(objects, { running = false, user } = {}) {
     // A pile loses ceil(amount / 1000) a tick, which is ceil(left / 999) from what is left. A pile made by an
     // expiring tombstone or ruin does not decay in that tick.
     const expired = new Set([...before.values()].filter((o) => (o.type === 'tombstone' || o.type === 'ruin') && !now.has(o._id)).map(at));
+    const placeOf = placer(current);
     const decayed = (pile, amount) => {
       totals.decayed += amount;
-      decayedAt[placeOf(pile, current)] += amount;
+      decayedAt[placeOf(pile)] += amount;
     };
     for (const o of current) {
       if (isEnergyDrop(o) && !(expired.has(at(o)) && !before.has(o._id))) decayed(o, Math.ceil(o.energy / 999));
