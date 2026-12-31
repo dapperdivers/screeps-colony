@@ -53,7 +53,7 @@ const JOINT = '_';
 const LIMIT = 40; // the workflow kills a job after 45
 const INSTALL = 3; // npm ci, where the cache of node_modules is missing
 const SETUP = 1.5; // checkout, the raids
-const SLOWER = [0, 1, 1.15, 1.4, 1.8];
+const SLOWER = [0, 1, 1.15, 1.4, 1.6];
 const PER_1000 = {
   'from grown': 0.81,
   'from live, gcl 3 or more': 0.77,

@@ -127,11 +127,11 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 
 - Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
   raid on each map. `better: yes` means it would pass Deploy's check.
-- **One command per round, not one branch per idea.** We share 20 runners, and a job has four cores: four runs in it take about 1.8 times
+- **One command per round, not one branch per idea.** We share 20 runners, and a job has four cores: four runs in it take about 1.6 times
   as long as one. `push` spreads the variants over as few jobs as fit, says how many minutes one may take, and refuses more than 40 with
   what would fit. So never split starts by hand: `"starts": [0, 3, 7]` in one push, unless it says so. All commits of a push need the
   same base, `sim/`, `tools/` and `lab.json`; a base from before #313 can't share a job (`take main in first`).
-- Minutes a map job may take at worst (install and raids included), 20,000 ticks, by simulators in it (1 / 2 / 3 / 4 / 6): live-like, `gcl` 3 or more 20 / 22 / 26 / 32 / 50; three grown homes 21 / 23 / 27 / 34 / 52; live-like, `gcl` 2 17 / 19 / 22 / 27 / 41; wide and deep 18 / 20 / 23 / 29 / 44; wide 17 / 19 / 22 / 27 / 41; normal, from level 1 17 / 19 / 22 / 27 / 42; poor with keepers 15 / 16 / 19 / 23 / 34; poor, deep or not 13 / 14 / 16 / 19 / 29; level 4 with a rival or raiders 13 / 14 / 16 / 20 / 29.
+- Minutes a map job may take at worst (install and raids included), 20,000 ticks, by simulators in it (1 / 2 / 3 / 4 / 6): live-like, `gcl` 3 or more 20 / 22 / 26 / 29 / 47; three grown homes 21 / 23 / 27 / 30 / 49; live-like, `gcl` 2 17 / 19 / 22 / 24 / 39; wide and deep 18 / 20 / 23 / 26 / 41; wide 17 / 19 / 22 / 24 / 39; normal, from level 1 17 / 19 / 22 / 25 / 39; poor with keepers 15 / 16 / 19 / 21 / 32; poor, deep or not 13 / 14 / 16 / 18 / 27; level 4 with a rival or raiders 13 / 14 / 16 / 18 / 28.
   An unknown setting counts as the slowest.
 - `stop <name> ...` ends variants nobody needs any more; it wants the names of all that share the job. `clean` stops what still runs, too.
 - From two starts on, `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings

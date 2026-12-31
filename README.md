@@ -452,7 +452,7 @@ npm run lab -- 37 stop four-builders   # cancel the run of variants nobody needs
 npm run lab -- 37 clean                # stop what still runs, and delete them
 ```
 
-**Push a round of ideas with one command**: a runner has four cores, and four runs side by side take about 1.8 times as long as one.
+**Push a round of ideas with one command**: a runner has four cores, and four runs side by side take about 1.6 times as long as one.
 `push a=<commit> b=<commit> ...` (a commit, or a branch) puts up to three variants with one start into a job, with `main` beside
 them, and up to four where they are played alone (from two starts on, see below). More are spread evenly over further branches:
 six ideas from one start on three maps are 6 map jobs, not 18. The branch has the names joined by `_` (`lab/37/a_b_c`), the
@@ -468,15 +468,15 @@ says that it did not finish and publishes the rest. Minutes at worst for 20,000 
 
 | Setting | 1 run | 2 | 3 | 4 | 6 |
 |---|---|---|---|---|---|
-| live-like, `gcl` 3 or more | 20 | 22 | 26 | 32 | 50 |
-| three grown homes | 21 | 23 | 27 | 34 | 52 |
-| live-like, `gcl` 2 | 17 | 19 | 22 | 27 | 41 |
-| wide and deep | 18 | 20 | 23 | 29 | 44 |
-| wide | 17 | 19 | 22 | 27 | 41 |
-| normal, from level 1 | 17 | 19 | 22 | 27 | 42 |
-| poor with keepers | 15 | 16 | 19 | 23 | 34 |
-| poor, deep or not | 13 | 14 | 16 | 19 | 29 |
-| level 4 with a rival or raiders | 13 | 14 | 16 | 20 | 29 |
+| live-like, `gcl` 3 or more | 20 | 22 | 26 | 29 | 47 |
+| three grown homes | 21 | 23 | 27 | 30 | 49 |
+| live-like, `gcl` 2 | 17 | 19 | 22 | 24 | 39 |
+| wide and deep | 18 | 20 | 23 | 26 | 41 |
+| wide | 17 | 19 | 22 | 24 | 39 |
+| normal, from level 1 | 17 | 19 | 22 | 25 | 39 |
+| poor with keepers | 15 | 16 | 19 | 21 | 32 |
+| poor, deep or not | 13 | 14 | 16 | 18 | 27 |
+| level 4 with a rival or raiders | 13 | 14 | 16 | 18 | 28 |
 
 Every other setting counts as the slowest of these. The numbers are `PER_1000` in `tools/lab.cjs`: raise one when a job took longer.
 
