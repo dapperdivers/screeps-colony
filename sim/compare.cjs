@@ -696,7 +696,7 @@ function packNotices(map, sides) {
  */
 function reportPack(sides, { ref, ticks, jsonOut, map, starts }) {
   const told = sides.map(({ name, head, raid, runs, why, raiders }) => {
-    const s = { map, head: head || UNFINISHED, base: null, raid: { head: raid }, ...(starts && { starts, runs: { head: runs } }) };
+    const s = { map, head: head || UNFINISHED, base: null, raid: { head: raid }, ...(starts && { starts, runs: { base: [], head: runs } }) };
     console.log(`${name || `main (${ref})`}: ${head ? `total controller energy ${controllerEnergy(head).toLocaleString('en-US')}, simulator pass ${head.pass}, raid ${raid ? `pass ${raid.pass}` : 'not played to its end'}` : `did not finish (${why})`}`);
     // A raid that was not played to its end has no `raid`: that is no pass, and nobody may take it for one.
     const numbers = { ...labNumbers(s), ...(head ? { pass: head.pass, ...(raid && { raid: raid.pass }) } : { why }) };

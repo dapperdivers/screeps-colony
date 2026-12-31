@@ -22,7 +22,10 @@ test('the issue number comes first, then the command', () => {
   assert.deepEqual(parseArgs(['37', '--wait']), { issue: '37', command: 'show', wait: true });
   assert.deepEqual(parseArgs(['37', 'push', 'four-builders']), { issue: '37', command: 'push', name: 'four-builders' });
   assert.deepEqual(parseArgs(['37', 'clean']), { issue: '37', command: 'clean' });
-  assert.deepEqual(parseArgs(['37', 'stop', 'a']), { issue: '37', command: 'stop', name: 'a' });
+  assert.deepEqual(parseArgs(['37', 'stop', 'a']), { issue: '37', command: 'stop', names: ['a'] });
+  assert.deepEqual(parseArgs(['37', 'stop', 'a', 'b']), { issue: '37', command: 'stop', names: ['a', 'b'] });
+  assert.deepEqual(parseArgs(['37', 'push', 'a=try-a', 'b=HEAD~1']), { issue: '37', command: 'push', items: [{ name: 'a', ref: 'try-a' }, { name: 'b', ref: 'HEAD~1' }] });
+  assert.deepEqual(parseArgs(['queue']), { command: 'queue' });
 });
 
 test('bad arguments are errors, not guesses', () => {
@@ -32,6 +35,12 @@ test('bad arguments are errors, not guesses', () => {
   assert.throws(() => parseArgs(['37', 'push', 'Has/Slash']), /variant name/);
   assert.throws(() => parseArgs(['37', 'push', 'a', 'b']), /usage/);
   assert.throws(() => parseArgs(['37', 'measure']), /usage/);
+  assert.throws(() => parseArgs(['37', 'push', 'a=x', 'b']), /<name>=<commit>/);
+  assert.throws(() => parseArgs(['37', 'push', 'a=', 'b=y']), /<name>=<commit>/);
+  assert.throws(() => parseArgs(['37', 'push', 'a=x', 'a=y']), /a is there twice/);
+  // The names of a pack are joined by it.
+  assert.throws(() => parseArgs(['37', 'push', 'a_b=x']), /variant name/);
+  assert.throws(() => parseArgs(['queue', 'a']), /issue number/);
 });
 
 test('the result is the JSON after LAB in the notice', () => {
