@@ -1074,6 +1074,10 @@ function nextCreep(remote, capacity) {
     const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
     return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
   };
+  // With several rooms the first reserver of a neighbor we mine goes before every missing miner and hauler: a rival takes
+  // the room while it waits (#322).
+  const early = spare && startable.find((r) => !remote.far.has(r.room) && sources.some((s) => s.room === r.room && s.income > 0));
+  if (early) return { role: 'reserver', room: early.room, body: reserver };
   // With several rooms a miner that is due goes before the haulers of nearer sources.
   const due = spare && sources.find((s) => s.due);
   if (due) return miner(due);
