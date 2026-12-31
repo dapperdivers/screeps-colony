@@ -1,10 +1,11 @@
 {
-  "date": "2026-12-31 11:55 UTC",
-  "source": "issue #48, the hourly rows and the list of neighbors; `left` and `warmUp` are not in it and were chosen",
+  "date": "2026-12-31 18:50 UTC",
+  "source": "issue #48, the hourly rows and the list of neighbors; `left` and `warmUp` are not in it and were chosen, as was `containerHits`: the first decay takes such a container to where its miner repairs it",
   "warmUp": 3000,
+  "containerHits": 0.61,
   "homes": {
-    "W0N1": { "live": "E58S46", "level": 5, "progress": 1059785, "extensions": 10, "sources": 2 },
-    "W0N0": { "live": "E58S47", "level": 4, "progress": 227389, "extensions": 10, "sources": 2 }
+    "W0N1": { "live": "E58S46", "level": 5, "progress": 1207683, "extensions": 10, "sources": 2 },
+    "W0N0": { "live": "E58S47", "level": 4, "progress": 353772, "extensions": 10, "sources": 2 }
   },
   "without": ["storage", "link", "terminal", "lab", "extractor", "factory"],
   "neighbors": {
