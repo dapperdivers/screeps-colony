@@ -14,6 +14,8 @@ const MINER_WORK = 10; // empties it in 200 of them
 const MARGIN = 4; // ticks before a keeper comes at which everybody is off its ground
 const WORTH = 15; // ticks at the source that are worth the way in
 const LATE = 15; // ticks a new crew needs to gather
+const EARN = 100; // ticks a new crew waits for its energy and for what the spawn has begun
+const WAIT = 15; // ticks of a hauler's trip in which a keeper lives
 const LAST = 100; // ticks a crew must have left beyond the way to be made complete again
 const MAX_LOST = 2; // crews lost in a row before the room is left alone for CLOSED_TICKS
 const CLOSED_TICKS = 5000;
@@ -196,12 +198,12 @@ function survey(room, abroad) {
     const mine = creeps.filter((c) => c.memory.source === id);
     const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
     const carry = mine.filter((c) => c.memory.role === 'remoteHauler').reduce((n, c) => n + remote.parts(c, CARRY), 0);
-    if (complete.length > 0 && miners.length > 0) orders.income += Math.min(RATE, (RATE * carry) / economy.carryNeeded(plan.distance, RATE));
+    if (complete.length > 0 && miners.length > 0) orders.income += Math.min(RATE, (RATE * carry) / economy.carryNeeded(plan.distance + WAIT, RATE));
     return { id, distance: plan.distance, carry, miners: miners.filter((c) => life(c) > 3 * c.body.length + plan.distance + LATE).length };
   });
   if (capacity < keeper.COST || !remote.orderingFar(room, abroad.open)) return orders;
   const member = (crew) => ({ role: 'keeper', room: name, crew, body: keeper.body() });
-  const way = 3 * keeper.body().length * keeper.SIZE + site.mines[0].plan.distance + LATE;
+  const way = 3 * keeper.body().length * keeper.SIZE + site.mines[0].plan.distance + LATE + EARN;
   if (!complete.some((crew) => Math.min(...crew.map(life)) > way)) {
     const begun = Object.entries(groups).find(([, crew]) => crew.length < keeper.SIZE && Math.min(...crew.map(life)) > way + LAST);
     if (begun) orders.urgent = member(Number(begun[0]));
@@ -210,7 +212,7 @@ function survey(room, abroad) {
   }
   if (orders.urgent || orders.next || complete.length === 0) return orders;
   for (const { id, distance, carry, miners } of needs) {
-    const body = miners === 0 ? minerBody() : remote.haulerFor(capacity, distance, RATE, carry, true);
+    const body = miners === 0 ? minerBody() : remote.haulerFor(capacity, distance + WAIT, RATE, carry, true);
     if (!body) continue;
     orders.next = { role: miners === 0 ? 'remoteMiner' : 'remoteHauler', room: name, source: id, body };
     break;

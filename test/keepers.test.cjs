@@ -127,10 +127,10 @@ test('the crew is ordered one by one, then the miner and the haulers, and nothin
 test('the next crew is ordered in time to relieve the old one', () => {
   const home = world();
   const crew = [1, 2, 3].map(() => add('keeper', 5, 25));
-  // 108 ticks in the spawn, 80 to walk, 15 to gather.
-  crew[1].ticksToLive = 204;
+  // 108 ticks in the spawn, 80 to walk, 15 to gather and 100 to earn it.
+  crew[1].ticksToLive = 304;
   assert.equal(survey(home).urgent, null);
-  crew[1].ticksToLive = 203;
+  crew[1].ticksToLive = 303;
   assert.equal(survey(home).urgent.crew, time);
 });
 
