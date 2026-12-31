@@ -101,7 +101,8 @@ Plan and split work by file: two changes to different files don't collide.
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
 | What the rooms up to 4 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
-| A second room: which one, when; who goes there | `settle.js`; `role.claimer.js`, `role.settler.js` |
+| One more room: which one, when; who goes there; one that is far from home (`Memory.settle`) | `settle.js`; `role.claimer.js`, `role.settler.js`; `far.js` |
+| Walking without a route in `Memory.remote` (explorer, claimer and settlers of a far room) | `walk.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | What each controller level builds and how big its creeps get: a variant changes a row | `strategy.js` |
 | Which of two spawns: the main one, those that are on, those that may order | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`; `remote.orderingSpawns` and `shortOfTime` |

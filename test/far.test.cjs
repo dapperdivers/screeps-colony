@@ -100,7 +100,7 @@ const wish = (home = HOME) => (settle.run(Game.rooms[home]), settle.nextCreep(Ga
 const next = (ticks = 1) => { Game.time += ticks; for (const name in Game.rooms) if (Game.rooms[name].controller.my) owned(name, { level: Game.rooms[name].controller.level, spawn: Game.rooms[name].find('spawns').length > 0 }); };
 const order = () => { const it = wish(); settle.ordered(HOME, it); return it; };
 
-test('a far room with two sources goes before a room nearby that we mine already', () => {
+test('a far room with two sources goes before a room nearby with one', () => {
   world();
   const first = wish();
   assert.deepEqual([first.role, first.room, first.body], ['claimer', r(3), ['claim', 'move']]);
@@ -112,14 +112,14 @@ test('a far room with two sources goes before a room nearby that we mine already
   assert.equal(Memory.remote[HOME][r(3)], undefined); // or remote.js would mine it
 });
 
-test('a room nearby with two sources nobody mines is claimed at once, and before a far one', () => {
+test('a room nearby with two sources is claimed at once and before a far one, mined or not', () => {
   world();
   Memory.remote[HOME][r(1)] = nearby('one', { sources: { a: route(40), b: route(40) } });
   assert.equal(wish().room, r(1));
-  // Mined already, it adds nothing of its own.
   add('remoteMiner', { source: 'a' });
   add('remoteMiner', { source: 'b' });
-  assert.equal(wish().room, r(3));
+  delete Memory.scouting[r(3)]; // nor does it wait for the explorer
+  assert.equal(wish().room, r(1));
 });
 
 test('without a record of the scouting the choice is the one of before, and nothing is kept', () => {

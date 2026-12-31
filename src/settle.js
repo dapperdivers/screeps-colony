@@ -2,7 +2,7 @@
 // on the new room is a home like any other. What is known about a room is its record in Memory.remote[home], as in
 // remote.js. Of a claimed room it also keeps `settling`, so a home that lost its spawn isn't taken for a new one.
 // Rooms further away come from the scouting (far.js, with records of their own): one with two sources goes before a room
-// nearby whose sources we mine already, which would add only what lies around it (#295). Memory.settle also keeps
+// nearby with one, which we mine already, so that it would add only what lies around it (#295). Memory.settle also keeps
 //   since      the first tick the claim in progress was allowed: it waits for the explorer from then on
 //   choice     what was last chosen, and from how much: room, at (the tick), sources, fresh (those we didn't mine), waited
 //              (ticks), unseen (rooms the explorer could still get to) and seen (those it knew)
@@ -102,8 +102,8 @@ function decide(home, rooms) {
   Memory.settle = Memory.settle || {};
   Memory.settle.since = Memory.settle.since || Game.time;
   const homes = Object.keys(Game.rooms).filter((name) => remote.owned(name) && economy.mainSpawn(Game.rooms[name]));
-  const best = homes.map((name) => [name, nearby(Memory.remote?.[name] || {})]).find(([name, to]) => to && fresh(to, name) >= MIN_SOURCES);
-  // The shorter way, and nothing to wait for.
+  const best = homes.map((name) => [name, nearby(Memory.remote?.[name] || {})]).find(([name, to]) => to && count(Memory.remote[name][to]) >= MIN_SOURCES);
+  // The shorter way, and nothing to wait for. Also one we mine already, as before.
   if (best) return best[0] === home ? [best[1]] : [];
   const mayFind = Game.time < Memory.settle.since + SCOUT_TICKS;
   // A room next door that no scout has reached yet may be as good.
