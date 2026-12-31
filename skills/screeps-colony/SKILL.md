@@ -330,6 +330,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   20,000 ticks, starts 0, 3 and 7, over `main`: all four +2.1% (error 0.27%); alone: cost comes off +0.9%, with 1,000 +1.0%,
   full container +0.7%, miners +0.7%; all but the 1,000 +2.0%, so that one is within the noise. Cutting the last upgrader
   to the missing `WORK` lost (-0.2%, 8,000 ticks, one start).
+  All four, level 5, `gcl` 2: wide +0.5% (error 0.81%), deep wide -0.1% (2.73%), deep poor +0.4% (0.25%); grown +0.7%.
+  Deep wide's lowest bucket fell from 3,004 to 2,605: watch it in the next change there.
 - A home's own share of the neighbors (free sources without the rooms another home of ours takes, `ceded()`), not in
   `src/` (#245). Deep poor maps, level 5, `gcl` 2, starts 0, 3 and 7, over 2445727: seven extensions by it +0.3% (error
   1.00%; it was +2.1% on 4a5df29, before #243), the same and no second row by it +0.6% (0.75%), from starts 11, 17 and 23
