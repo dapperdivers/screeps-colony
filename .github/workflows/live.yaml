@@ -27,6 +27,10 @@ jobs:
       ISSUE: "48"
       # Rows kept in the issue: four days of hourly snapshots of one room.
       KEEP: "96"
+      # Rows of the energy table kept: two days.
+      KEEP_FLOW: "48"
+      # Ticks between two readings of the running totals: less says little.
+      FLOW_TICKS: "300"
       # Ticks without a new Memory.stats before the code counts as stopped. A tick takes about 3 seconds.
       STALE: "300"
     steps:
@@ -50,6 +54,7 @@ jobs:
           # the way the game does it.
           get auth/me | jq '{
             gcl: (((((.gcl // 0) / 1000000) | pow(.; 1 / 2.4)) | floor) + 1),
+            points: ((.gcl | numbers) // 0 | floor),
             cpu: (.cpu // 0),
             shards: ((.cpuShard // {}) | keys | map(select(test("^[A-Za-z0-9]+$"))))
           } | if .shards == [] then .shards = ["shard0", "shard1", "shard2", "shard3"] else . end' > me.json
@@ -58,6 +63,7 @@ jobs:
           # colony's code, so every value is forced into a number or a room name before it goes anywhere.
           now=$(date -u '+%Y-%m-%d %H:%M')
           : > rooms.jsonl
+          : > totals.jsonl
           for shard in $(jq -r '.shards[]' me.json); do
             time=$(get "game/time?shard=$shard" | jq '.time | numbers') || continue
             [ -n "$time" ] || continue
@@ -79,6 +85,16 @@ jobs:
                   cpu: (($s.cpu | n) * 10 | round / 10), bucket: ($s.bucket | n),
                   ground: (.value.ground | n | round), decay: (.value.decay | n | round), stored: (.value.stored | n | round),
                   posture: (.value.posture as $p | if (["rebuild", "defend", "fortify", "grow"] | index([$p])) then $p else "-" end) }' stats.json >> rooms.jsonl || continue
+            # The running totals (src/totals.js) and all points ever put into controllers, for the energy table.
+            jq -c --arg shard "$shard" --slurpfile me me.json '
+              def n: (numbers // 0);
+              select(type == "object") | (.tick | n) as $tick | .totals | objects
+              | { shard: $shard, tick: $tick, since: (.since | n), points: $me[0].points,
+                  home: (.harvested | objects | .home | n), remote: (.harvested | objects | .remote | n),
+                  creeps: (.spawnEnergy | n), lost: (.lost | n), errors: (.errors | n),
+                  cpu: ([.cpu | objects | .max, .last | n] | max // 0),
+                  rooms: ([.rooms | objects | to_entries[] | select((.key | test("^[EW][0-9]+[NS][0-9]+$")) and (.value | type) == "object")
+                    | { key, value: { since: (.value.since | n), busy: (.value.spawnBusy | n), hostile: (.value.hostileTicks | n) } }] | from_entries) }' stats.json >> totals.jsonl || true
           done
 
           # What the creeps do, and how the rooms around each home stand. Only words, room names and numbers get through.
@@ -97,12 +113,13 @@ jobs:
                   [.[] | .role | strings | select(test("^[A-Za-z]{1,20}$"))] | group_by(.) | map("\(.[0]) \(length)")
                   | "Creeps on \($shard): " + join(", ")
                 else empty end'
-              memory remote "$shard" | jq -r --argjson tick "$tick" '
+              memory remote "$shard" | jq -r --argjson tick "$tick" --argjson ours "$(jq -sc 'map(.room)' rooms.jsonl)" '
                 if type == "object" then
                   to_entries[] | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .key as $home | .value | objects | to_entries[]
-                  | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .value as $r | select($r | type == "object")
+                  | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .key as $name | .value as $r | select($r | type == "object")
                   | "\($home) neighbor \(.key): "
-                    + (if $r.taken == true then "taken by someone else"
+                    + (if ($ours | index([$name])) then "ours"
+                       elif $r.taken == true then "taken by someone else"
                        elif ($r.hostile | type) == "number" then "armed creep seen \($tick - $r.hostile) ticks ago"
                        elif ($r.seen | type) == "number" then "open" else "not seen yet" end)
                     + ", \($r.sources | if type == "object" then length else 0 end) sources"
@@ -118,6 +135,7 @@ jobs:
                   | (.mineral as $m | if (["H", "O", "U", "L", "K", "Z", "X"] | index([$m])) then $m else "none" end) as $m
                   | "\($home) market, \($tick - (.at | n)) ticks ago: mineral \($m) (\(.left | n) left): \(.sell | side); energy: \(.energy | side); last day: mineral \(.day | objects | .mineral | day), energy \(.day | objects | .energy | day); offers: "
                     + ([.offers | objects | to_entries[] | select(.key | IN("GH", "GH2O", "XGH2O")) | "\(.key) \(.value | n)"] | join(", "))
+                    + (if (.credits | type) == "number" then "; \(.credits | n) credits, \(.sold | n) units sold" else "" end)
                 else empty end'
             } >> detail.txt || true
             # Who holds the rooms around each home: the game's invaders or a player. Names of players stay out of this
@@ -159,16 +177,53 @@ jobs:
           # the ones written here.
           repo="repos/$GITHUB_REPOSITORY/issues/$ISSUE"
           row='^\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| [A-Za-z0-9]+ \| [EW][0-9]+[NS][0-9]+ \|( [0-9./-]+ \|){9}(( [0-9-]+ \|){3} [a-z-]+ \|)?$'
-          gh api "$repo" --jq '.body // ""' | tr -d '\r' | grep -E "$row" > old.txt || true
+          gh api "$repo" --jq '.body // ""' | tr -d '\r' > before.md || true
+          grep -E "$row" before.md > old.txt || true
           # Rows from before the last four columns existed get dashes there.
           awk -F'|' 'NF == 14 { $0 = $0 " - | - | - | - |" } { print }' old.txt > rows.txt
           jq -r '"| \(.at) | \(.shard) | \(.room) | \(.tick) | \(.age) | \(.rcl) | \(.progress) | \(.energy)/\(.capacity) | \(.creeps) | \(.hostiles) | \(.cpu) | \(.bucket) | \(.ground) | \(.decay) | \(.stored) | \(.posture) |"' rooms.jsonl >> rows.txt
+
+          # Where the energy went since the last reading. The readings stay in the issue, in a comment nobody sees. A failure
+          # here costs this table's new row, never the report.
+          flow='^\| 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| [A-Za-z0-9]+ \|( -?[0-9.]+ \|){12} [EWNS0-9%, -]+ \|$'
+          grep -E "$flow" before.md > flow.txt || true
+          sed -n 's/^<!-- totals \(\[.*\]\) -->$/\1/p' before.md | head -n 1 | jq -c 'select(type == "array")' > last.json 2> /dev/null || true
+          [ -s last.json ] || echo '[]' > last.json
+          echo '[]' > next.json
+          jq -sc --arg at "$now" --argjson least "$FLOW_TICKS" --slurpfile last last.json '
+            def n: (numbers // 0);
+            def r1: . * 10 | round / 10;
+            map(. as $t
+              | ([$last[0][] | objects | select(.shard == $t.shard and .since == $t.since and (.tick | type) == "number")] | first) as $p
+              | ($t.tick - ($p.tick // $t.tick)) as $d
+              | if $p == null or $d < 0 then { keep: $t }
+                elif $d < $least then { keep: $p }
+                else
+                  (($t.home - ($p.home | n)) / $d) as $home | (($t.remote - ($p.remote | n)) / $d) as $remote
+                  | (($t.points - ($p.points | n)) / $d) as $up | (($t.creeps - ($p.creeps | n)) / $d) as $creeps
+                  | ($home + $remote) as $mined
+                  | ([$t.rooms | to_entries[] | . as $r | ($p.rooms | objects | .[$r.key] | objects) as $o | select($o.since == $r.value.since)
+                      | { room: $r.key, busy: (($r.value.busy - ($o.busy | n)) * 100 / $d | round), hostile: ($r.value.hostile - ($o.hostile | n)) }]) as $rooms
+                  | { keep: $t, row: ("| " + ([$at, $t.shard, $d, ($mined | r1), ($home | r1), ($remote | r1), ($up | r1),
+                        (if $mined > 0 then $up * 100 / $mined | round else 0 end), ($creeps | r1), ($mined - $up - $creeps | r1),
+                        ($t.lost - ($p.lost | n)), ($t.errors - ($p.errors | n)), ([$rooms[].hostile] | add // 0), ($t.cpu | r1),
+                        ($rooms | map("\(.room) \(.busy)%") | join(", ") | if . == "" then "-" else . end)] | map(tostring) | join(" | ")) + " |") }
+                end)
+            | { totals: map(.keep), rows: map(.row // empty) }' totals.jsonl > flow.json \
+            && jq -r '.rows[]' flow.json >> flow.txt && jq -c '.totals' flow.json > next.json \
+            || { cp last.json next.json; echo "::warning title=Live::The energy table got no new row."; }
           {
             echo "The Live workflow rewrites this every hour from the game's \`Memory.stats\`. Not a work item: never label it \`rt:ready\`, and don't edit it."
             echo
             echo "**State:** $state"
             echo
-            echo "Read at $now UTC. Global control level $(jq .gcl me.json), CPU limit $(jq .cpu me.json)."
+            echo "Read at $now UTC. Global control level $(jq .gcl me.json) ($(jq -r '"\(.points) of \(1000000 * pow(.gcl; 2.4) | ceil) points to the next"' me.json)), CPU limit $(jq .cpu me.json)."
+            echo
+            echo "**Where the energy goes**, per tick since the reading before, all rooms together. Controllers is points, so a boost counts there without costing energy. Share is controllers of mined. Rest is what is left of mined after controllers and creeps: buildings, repairs, decay, and what was stored. Lost, errors and hostile ticks are counts. CPU max is the highest tick of the last 1,000 to 2,000."
+            echo
+            echo "| Time (UTC) | Shard | Ticks | Mined | At home | Abroad | Controllers | Share % | Creeps | Rest | Creeps lost | Errors | Hostile ticks | CPU max | Spawns busy |"
+            echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+            tail -n "$KEEP_FLOW" flow.txt
             echo
             echo "Newest last. Stats age is how many ticks ago the code last wrote its numbers. Progress is the controller's, within its level. CPU is what the last tick used. Ground is energy lying loose, rots is how much of it is lost per tick, and stored is what containers and storage hold, at home and in the neighbor rooms we can see. Posture is what the colony has decided to do."
             echo
@@ -177,6 +232,8 @@ jobs:
             tail -n "$KEEP" rows.txt
             echo
             sed 's/^/- /' detail.txt
+            echo
+            echo "<!-- totals $(cat next.json) -->"
           } > body.md
           gh api -X PATCH "$repo" -F body=@body.md > /dev/null
 
