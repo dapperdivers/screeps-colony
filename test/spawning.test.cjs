@@ -524,9 +524,9 @@ test('a home hauler, also the first of its source, is cut by a pair, and the CAR
   assert.deepEqual(fitted('hauler', pairs(8), 750).body, pairs(7));
   const seen = (carry) => colony({ sources: [source({ carry, energyPerTick: 10 })] });
   const need = economy.carryNeeded(source({}).distance, 10);
-  assert.equal(nextCreep({ ...seen(need - 1), several: true }, 800)?.role === 'hauler', false);
+  assert.equal(nextCreep({ ...seen(need - 1), shortHaul: true }, 800)?.role === 'hauler', false);
   assert.equal(nextCreep(seen(need - 1), 800).role, 'hauler'); // with one room it does
-  assert.equal(nextCreep({ ...seen(need - 2), several: true }, 800).role, 'hauler');
+  assert.equal(nextCreep({ ...seen(need - 2), shortHaul: true }, 800).role, 'hauler');
 });
 
 test('a source that no hauler serves gets one with several rooms too, also if it needs a single CARRY', () => {
@@ -534,7 +534,7 @@ test('a source that no hauler serves gets one with several rooms too, also if it
   assert.equal(economy.carryNeeded(unserved.distance, unserved.energyPerTick), 1);
   // Another source brings energy in, so that no harvester is ordered instead.
   const seen = colony({ sources: [unserved, source({ id: 'far', energyPerTick: 10, carry: 25 })] });
-  const next = nextCreep({ ...seen, several: true }, 800);
+  const next = nextCreep({ ...seen, shortHaul: true }, 800);
   assert.deepEqual([next?.role, next?.source], ['hauler', 'near']);
 });
 
@@ -566,7 +566,7 @@ test('run() orders the smaller creep at once with several rooms of ours, and wai
   assert.deepEqual(bodies.map(cost), [850, 800]);
 });
 
-test('run() leaves a missing CARRY of a home hauler unserved only with several rooms of ours', (t) => {
+test('run() leaves a missing CARRY of a home hauler unserved only with several rooms of ours and CPU saved up', (t) => {
   const need = economy.carryNeeded(source({}).distance, 10);
   const seen = colony({ sources: [source({ carry: need - 1, energyPerTick: 10 })] });
   const roles = [];
@@ -587,6 +587,42 @@ test('run() leaves a missing CARRY of a home hauler unserved only with several r
   Game.rooms = { R: room, S: { name: 'S', controller: { my: true } } };
   run(room);
   assert.deepEqual(roles, ['hauler']); // nothing more
+  const { cpu } = Game;
+  t.after(() => (Game.cpu = cpu));
+  Game.cpu = { bucket: 8999 };
+  run(room);
+  assert.deepEqual(roles, ['hauler', 'hauler']);
+  Game.cpu = { bucket: 9000 };
+  run(room);
+  assert.deepEqual(roles, ['hauler', 'hauler']);
+});
+
+test('run() cuts a home hauler only with CPU saved up, and a remote miner always', (t) => {
+  const bodies = [];
+  const spawn = { spawning: null, spawnCreep: (body) => (bodies.push(body), OK) };
+  const hauler = [...Array(8).fill('carry'), ...Array(8).fill('move')];
+  let order = { role: 'hauler', body: hauler, source: 'near' };
+  t.mock.method(remote, 'orderingSpawns', () => [spawn]);
+  t.mock.method(remote, 'survey', () => ({ sources: [] }));
+  t.mock.method(remote, 'ordered', () => {});
+  t.mock.method(remote, 'nextCreep', () => null);
+  t.mock.method(remote, 'help', () => order);
+  t.mock.method(settle, 'nextCreep', () => null);
+  t.mock.method(survey, 'survey', () => colony({ pile: 0 }));
+  t.mock.method(economy, 'mainSpawn', () => spawn);
+  const room = { name: 'R', controller: { level: 4, safeMode: 100, my: true }, energyAvailable: 750, energyCapacityAvailable: 800, find: () => [spawn] };
+  const { rooms, cpu } = Game;
+  t.after(() => Object.assign(Game, { rooms, cpu }));
+  Game.rooms = { R: room, S: { name: 'S', controller: { my: true } } };
+  const ordered = (bucket) => {
+    Game.cpu = { bucket };
+    run(room);
+    return cost(bodies.pop());
+  };
+  assert.deepEqual([ordered(9000), ordered(8999)], [700, 800]);
+  order = { role: 'remoteMiner', body: spare(), source: 's', room: 'W1N1' };
+  room.energyAvailable = 800;
+  assert.equal(ordered(100), 800);
 });
 
 test('the explorer comes after the second room and before the neighbors, never before home', (t) => {
