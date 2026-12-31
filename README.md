@@ -71,16 +71,20 @@ Map 1 from level 1 for 20,000 ticks is not run again: its line is read off the l
 `"fromLong":true`, `controllerEnergy` from the long run's `energyAt[1]`, `rcl` and `levelAt` as they were at tick 20,000.
 It passes when the long run does, and is a crashed or `timedOut` line when that one is. Where `<ticks>` is not one the long
 run has an `energyAt` entry for, map 1 is played like the others.
-Then map 1 `--from live --gcl 3 --beyond`, with `"from":"live"` and a `map 1 live gcl 3` heading (#299): it starts like the
-live colony, plays 10,000 ticks whatever tick count is given (20,000 until #309), and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
+Then map 1 `--from live --gcl 3 --beyond`, with `"from":"live"`, `"beyond":true` and a `map 1 live beyond gcl 3` heading
+(#299): it starts like the live colony, with three made-up rooms nobody has seen ("Rooms beyond the neighbors"), plays 10,000 ticks whatever tick count is given (20,000 until #309), and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
-change in `src/`. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown` (`map 1 grown`), three homes that
-have grown, and map 1 `--from live --gcl 2 --beyond` (`map 1 live gcl 2`), the live colony with its two rooms.
-Both live-like lines are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
+change in `src/`. Right after it comes the same without `--beyond` (`map 1 live gcl 3`, no `"beyond"` in its line, #325), as
+live is while it lists none of those rooms. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown`
+(`map 1 grown`), three homes that have grown, and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
+two rooms, without `--beyond` since #325. **Don't compare the live-like lines without `"beyond"` with older ones**, which all
+had the made-up rooms; only the `map 1 live beyond gcl 3` line goes on as before. Compare, `"beyond": true` in `lab.json` and
+`--from grown` keep those rooms.
+Both live-like lines without `--beyond` are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
 (`map 2 live gcl 3`). Judge a change by the mean of the three maps: one alone has moved by 3.6% without a reason. When all runs have ended,
-one line per global level has it at the tick where the short runs end, `live-like gcl 2 at tick 4000: mean 271234; map 1 ..., map 2 ..., map 3 ...`,
+one line per global level has it at the tick where the short runs end, `live-like gcl 2 at tick 4000 without the made-up rooms: mean 271234; map 1 ..., map 2 ..., map 3 ...`,
 and none where one of the three crashed or was cut off. These numbers have the last tick, which `controllerEnergy` leaves out.
-The homes reach levels 6 and 5 only after that tick, so what a change does there shows in the two lines of map 1.
+The homes reach levels 6 and 5 only after that tick, so what a change does there shows in the lines of map 1.
 `levelAt` in an entry of `homes` has the ticks at which that home of the start reached its next levels.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
 and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). The wide one plays 8,000 ticks at most (10,000 until #321), the rich one 10,000 (20,000 until #309).
@@ -403,15 +407,16 @@ npm run inspect -- 2000 --map 7 --every 500   # and a line for each 500 ticks
 the harvest from each source, where the energy went, how each role spent its ticks, the creeps that stood still longest,
 and the room as text. It takes `--from live` and `--from grown`, with `--beyond` and `--gcl`, like the simulator, and
 doesn't count their warm-up. It also prints `spent` per tick, `upgraderUse` (the share of the upgraders' `WORK` that
-upgraded) and what each role's bodies and renewals cost. It splits the decayed energy into the drop spot (piles in the home room within 3 tiles of the
-controller), the rest of the home room and the other rooms, and says in what share of their ticks near the controller the
+upgraded) and what each role's bodies and renewals cost. It splits the decayed energy by where the pile lay (`decayedAt` in
+`RESULT`, per tick), each pile in the first that fits: `spot` (within 3 tiles of the controller of a room we own), `owned` (the
+rest of those rooms), `abroad` (within 2 tiles of a source in a room we don't own, reserved or not) and `elsewhere`. It says in what share of their ticks near the controller the
 upgraders had no energy. It doesn't pass or fail a change.
 After the report, outside those 80 lines, it prints the actions per tick of every role, split by action, with `other` for
 what is no creep. Their total, `actions per tick`, is `actionsPerTick` of the same run of the simulator.
 
 `--every <n>` also prints a line as soon as each `n` ticks have run, before the report; the last one is shorter if `n`
 doesn't divide the ticks. It has the tick it ends at, the level and energy capacity of the home room, the energy per tick
-mined, into the controller, into creeps, into buildings, decayed and stored, the three parts of the decayed, the share of
+mined, into the controller, into creeps, into buildings, decayed and stored, the four parts of the decayed, the share of
 ticks the spawn was busy, the upgraders' average `WORK` and their share of ticks without energy, and the extensions, open sites and creeps per role at the end.
 
 ### Compare with a git ref

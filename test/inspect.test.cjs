@@ -101,20 +101,20 @@ test('the windows of a run add up to its totals', () => {
 });
 
 test('decay is split by where the pile lay, and the parts sum to it', () => {
-  const home = { _id: 'c', type: 'controller', room: 'W0N1', x: 30, y: 30 };
+  const home = { _id: 'c', type: 'controller', room: 'W0N1', x: 30, y: 30, user: 'me' };
   const drop = (_id, x, y, energy, room = 'W0N1') => ({ _id, type: 'energy', resourceType: 'energy', room, x, y, energy });
   // At the drop spot (3 tiles), past it, and in another room at the controller's place.
   const piles = [drop('a', 27, 33, 2000), drop('b', 26, 30, 500), drop('d', 30, 30, 500, 'W0N2'), drop('g', 31, 31, 1)];
   const pool = { ...spawn(300), storeCapacityResource: { energy: 300 } };
-  const tracker = createTracker([home, pool, ...piles]);
+  const tracker = createTracker([home, pool, ...piles], false, 'me');
   // The pile of 1 is gone: that was its last energy.
   tracker.tick([home, pool, ...piles.slice(0, 3)], []);
   const result = tracker.summary();
-  assert.deepEqual(result.decay, { decaySpot: 4, decayHome: 1, decayAway: 1 });
+  assert.deepEqual(result.decay, { decaySpot: 4, decayOwned: 1, decayAbroad: 0, decayElsewhere: 1 });
   assert.equal(result.used.decayed, 6);
-  assert.match(report(result, '0'.repeat(2500)), /= drop spot 4 \+ rest of W0N1 1 \+ other rooms 1/);
+  assert.match(report(result, '0'.repeat(2500)), /= drop spots 4 \+ rest of our rooms 1 \+ sources abroad 0 \+ elsewhere 1/);
   const window = between(null, tracker.snapshot());
-  assert.deepEqual([window.decaySpot, window.decayHome, window.decayAway, window.decayed], [4, 1, 1, 6]);
+  assert.deepEqual([window.decaySpot, window.decayOwned, window.decayAbroad, window.decayElsewhere, window.decayed], [4, 1, 0, 1, 6]);
 });
 
 test('an upgrader near the controller without energy before and after that did not upgrade is counted', () => {

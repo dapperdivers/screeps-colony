@@ -67,6 +67,12 @@ test('both sides start with the same buildings, creeps, energy and reservations,
   assert.equal(other.extensions, 11, 'the eleventh extension stands');
   assert.ok(other.built >= 3000, `an extension costs 3,000, and ${other.built} went into sites`);
   assert.deepEqual([...plain.errors, ...other.errors], []);
+  // Where the energy rotted over both homes: the parts add up to the whole, and per tick to it as rounded.
+  const { total, at, perTick } = other.decay;
+  const sum = (parts) => Object.values(parts).reduce((a, b) => a + b, 0);
+  assert.ok(total > 0);
+  assert.equal(sum(at), total);
+  assert.ok(Math.abs(sum(perTick.decayedAt) - perTick.spent.decayed) <= 0.025, JSON.stringify(perTick));
 });
 
 test('the grown start has three homes with what its file says, also where the planner wants more extensions than the table', async (t) => {
