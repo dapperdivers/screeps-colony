@@ -5,7 +5,7 @@
  * @typedef {object} Row
  * @property {number} extensions as many as get a site, if the level allows them
  * @property {number} poorExtensions the same where the neighbors offer little (remote.poorNeighbors)
- * @property {number} crowdedExtensions `extensions` in a crowded colony (remote.crowded), where CPU is the limit
+ * @property {number} crowdedExtensions `extensions` in a crowded colony where CPU is the limit (remote.cramped)
  * @property {number} crowdedPoorExtensions `poorExtensions` there
  * @property {number} minerWork WORK in one miner at home: 5 empty a source
  * @property {number} upgraderWork WORK in one upgrader at most
@@ -17,8 +17,10 @@
 // (60,000 ticks from level 6, the forty built for free), at half as many actions again (#73).
 // Where the neighbors offer little, seven are enough from level 3 on: +13.7% on the poor maps, where the income is too
 // small to pay for more soon. Everywhere it lost 4.8% (#99).
-// With three rooms at 20 CPU the CPU is the limit, and bigger creeps leave some for sources that lay idle: 26 (at level 4
-// the 20 the game allows) beat 18 there, also beside poor neighbors (#307).
+// With three rooms at 20 CPU the CPU can be the limit, and bigger creeps then leave some for sources that lay idle: 26 (at
+// level 4 the 20 the game allows) beat 18 there, also beside poor neighbors (#307). Where it isn't, they are only a cost:
+// built in every colony of three rooms they lost 9.1% on wide map 3 and 6.7% on deep poor map 3. So the crowded numbers
+// count only once the creeps need more CPU than spending starts at (remote.cramped).
 /** @type {Record<number, Row>} */
 const LEVELS = {
   1: { extensions: 0, poorExtensions: 0, crowdedExtensions: 0, crowdedPoorExtensions: 0, minerWork: 5, upgraderWork: 8, fullLoads: true },

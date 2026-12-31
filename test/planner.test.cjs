@@ -590,14 +590,32 @@ test('a source container does not take the last tile beside an extension', () =>
   assert.ok(kept && !(kept.x === 11 && kept.y === 24));
 });
 
-test('a crowded colony builds 20 extensions at level 4 and 26 at 5 and 6, also beside poor neighbors, and a young home the usual', (t) => {
-  t.mock.method(remote, 'crowded', () => true);
+test('a colony short of CPU builds 20 extensions at level 4 and 26 at 5 and 6, also beside poor neighbors, and a young home the usual', (t) => {
+  t.mock.method(remote, 'cramped', () => true);
   nextTo({ a: {}, b: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 10, 20, 26, 26, 50]));
   nextTo({ a: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 7, 20, 26, 26, 50]));
 });
 
-test('extensions beyond the limit stay when the colony is no longer crowded', () => {
+test('extensions beyond the limit stay when the colony is no longer short of CPU', () => {
   const r = fakeRoom(5, extensions(26), [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }]);
   run(r);
   assert.equal(r.created.filter((c) => c.type === 'extension').length, 0);
+});
+
+test('the crowded numbers count only in three rooms whose creeps need the CPU, and then stay while there are three', () => {
+  nextTo({ a: {}, b: {} }, () => {
+    const owned = (n) => Object.fromEntries(['W35N35', 'W1N1', 'W2N2'].slice(0, n).map((name) => [name, { controller: { my: true } }]));
+    const ask = (rooms, creeps) => {
+      Object.assign(Game, { cpu: { limit: 20 }, rooms: owned(rooms), creeps: Object.fromEntries(Array.from({ length: creeps }, (_, i) => [i, {}])) });
+      return [4, 5].map(placedAt);
+    };
+    assert.deepEqual(ask(3, 64), [10, 10]); // 17.9 of 18 CPU
+    assert.deepEqual(ask(2, 90), [10, 10]);
+    assert.ok(!Memory.cramped);
+    assert.deepEqual(ask(3, 65), [20, 26]);
+    assert.deepEqual(ask(3, 40), [20, 26]); // bigger creeps are fewer
+    assert.deepEqual(ask(2, 40), [10, 10]);
+    assert.ok(!('cramped' in Memory));
+    assert.deepEqual(ask(3, 40), [10, 10]);
+  });
 });

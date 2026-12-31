@@ -188,7 +188,7 @@ function limit(type, room) {
   const poor = remote.poorNeighbors(room.name);
   const usual = poor ? row.poorExtensions : row.extensions;
   const crowded = poor ? row.crowdedPoorExtensions : row.crowdedExtensions;
-  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.crowded() ? crowded : usual);
+  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.cramped() ? crowded : usual);
 }
 
 // The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from
