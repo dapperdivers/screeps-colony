@@ -204,3 +204,52 @@ test('where the creeps\' cost comes off, the survey adds up what keeps the home\
   assert.equal(survey(r, found.spawns[0]).upkeep, undefined);
   Game.creeps = before;
 });
+
+// The survey of a room at level 5 whose one source is `tiles` straight tiles from the spawn, with `swamp` of them swamp,
+// and with a miner of 5 WORK that dies in `ticksToLive`.
+const swampWay = (name, { length = 20, swamp = 0, ticksToLive = 1000 } = {}) => {
+  for (const key in tiles) delete tiles[key];
+  const r = room(name);
+  r.controller.level = 5;
+  r.getTerrain = () => ({ get: (x, y) => (y === 30 && x > 10 && x <= 10 + swamp ? 2 : 0) });
+  const spawn = { pos: new RoomPosition(10, 30) };
+  const miner = { memory: { role: 'miner', source: name }, ticksToLive, body: ['work', 'work', 'work', 'work', 'work', 'move'].map((type) => ({ type })) };
+  const source = { id: name, room: r, pos: new RoomPosition(10 + length, 30) };
+  const found = { spawns: [spawn], creeps: [miner], mySites: [], sources: [source] };
+  r.find = (what) => found[what];
+  return survey(r, spawn).sources[0];
+};
+const several = (t, value) => t.mock.method(remote, 'spread', () => value);
+
+test('with several rooms a way through swamp orders the next miner sooner, and plains stay as they were', (t) => {
+  globalThis.CREEP_LIFE_TIME = 1500;
+  several(t, true);
+  // 3 * 6 ticks to spawn and 5 for each of the 20 tiles: due at 118. 4 swamp tiles add 80.
+  assert.equal(swampWay('plain', { ticksToLive: 119 }).miners, 1);
+  assert.equal(swampWay('plain-due', { ticksToLive: 118 }).miners, 0);
+  assert.equal(swampWay('swampy', { swamp: 4, ticksToLive: 199 }).miners, 1);
+  assert.equal(swampWay('swampy-due', { swamp: 4, ticksToLive: 198 }).miners, 0);
+});
+
+test('a source far away in swamp does not order miners without end', (t) => {
+  globalThis.CREEP_LIFE_TIME = 1500;
+  several(t, true);
+  assert.equal(swampWay('endless', { length: 39, swamp: 39, ticksToLive: 751 }).miners, 1);
+});
+
+test('the hauler is sized for swamp by the loaded way only', (t) => {
+  several(t, true);
+  const plain = swampWay('haul-plain');
+  assert.deepEqual([plain.distance, plain.haul], [20, 20]);
+  // A round trip is 2 * 20 + 4 * 4 ticks, as for 28 plain tiles. The sources are still sorted by their steps.
+  const swampy = swampWay('haul-swamp', { swamp: 4 });
+  assert.deepEqual([swampy.distance, swampy.haul], [20, 28]);
+});
+
+test('with one room swamp changes nothing', (t) => {
+  globalThis.CREEP_LIFE_TIME = 1500;
+  several(t, false);
+  // Without the swamp this miner is due at 118: it stays, and the hauler is sized by the steps.
+  const s = swampWay('one-room', { swamp: 4, ticksToLive: 119 });
+  assert.deepEqual([s.minerWork, s.miners, s.haul], [5, 1, 20]);
+});
