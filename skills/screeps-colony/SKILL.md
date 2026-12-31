@@ -329,6 +329,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   container gets the `CARRY` it lacks and one more. Live-like start, `gcl` 2, 20,000 ticks, starts 0, 3 and 7, over `main`:
   +1.4% (error 0.22%). Alone: cost comes off +0.9%, with 1,000 +1.0%, full container +0.7%. Cutting the last upgrader to
   the missing `WORK` lost (-0.2%, 8,000 ticks, one start).
+- **From 1,500 waiting at the controller the creeps' cost no longer comes off** (#336, `FLOOD_PILE`): wide, level 4, `gcl`
+  2, 20,000 ticks, starts 0, 3 and 7: +1.0% (error 0.46%). Lifting from 2,100 +0.8%, from 2,500 +0.8% with
+  `SHARED_SPARE_PILE` 500, neither clear. Measure "wide" with `gcl` 2 at level 4, as the benchmark plays it: #330 measured
+  level 5 and missed a 1.3% loss.
 - With several rooms, swamp counts in the home ways (#333): a miner is due by the larger of the plain lead and the real way
   from the spawn (a swamp tile is five), and haulers are sized with the loaded way slow. Live-like with swamp and old
   containers, `gcl` 2, 20,000 ticks, starts 0, 3 and 7: +4.3% (error 0.34%), mined at home 36.9 to 38.79. Adding the swamp

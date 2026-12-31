@@ -211,3 +211,21 @@ test('a level 8 home still reaches the 15 WORK its controller takes, also with t
 test('a home without upgraders orders its first one, also where the creeps cost all it mines', () => {
   assert.equal(upgrader.first(/** @type {any} */ ({ upgraders: 0, upkeep: 100, way: 10 }), 800).role, 'upgrader');
 });
+
+test('energy that rots at the controller lifts the creeps\' cost: one more upgrader, up to all that is mined', () => {
+  const over = { upkeep: 8 }; // 20 mined, 12 left
+  assert.deepEqual([orders(15, { ...over, pile: 1500 }), orders(15, { ...over, pile: 1499 })], [true, false]);
+  assert.equal(orders(20, { ...over, pile: 1500 }), false);
+});
+
+test('a flooded controller still keeps to the level 8 cap, the places and the tower site', () => {
+  Object.assign(globalThis, { CONTROLLER_MAX_UPGRADE_PER_TICK: 15 });
+  const flooded = { upkeep: 12, pile: 1500, remoteIncome: 10 };
+  assert.deepEqual([orders(14, { ...flooded, level: 8 }), orders(15, { ...flooded, level: 8 })], [true, false]);
+  assert.equal(orders(10, { ...flooded, upgraders: 6 }), false);
+  assert.deepEqual([orders(10, { ...flooded, towerSite: true }), orders(10, { ...flooded, towerSite: true, upgraders: 2 })], [true, false]);
+});
+
+test('with one room a flooded controller changes nothing', () => {
+  for (const work of [19, 20]) assert.equal(orders(work, { pile: 1500 }), orders(work, { pile: 1499 }));
+});
