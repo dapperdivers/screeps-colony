@@ -257,6 +257,7 @@ async function main() {
       await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src), poor, bare });
     }
     if (start) await live.playStart(server, bot, start, loadModules(src));
+    if (fs.readFileSync(path.join(src, 'remote.js'), 'utf8').includes('FREE_ROADS_PROBE')) await require('./freeroads.cjs').freeRoads(server, bot);
     const compoundAtStart = market || stock ? await markets.compoundInRooms(server, rooms) : 0;
     const before = start ? start.warmUp : warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);

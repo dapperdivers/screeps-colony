@@ -1061,7 +1061,9 @@ function roomy(room) {
 function haulerFor(capacity, distance, rate, carry, spare) {
   const missing = economy.carryNeeded(distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
-  return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
+  const want = rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing;
+  const n = Math.min(want, 2 * Math.floor(capacity / 150), 32);
+  return economy.repeat(CARRY, n).concat(economy.repeat(MOVE, Math.ceil(n / 2)));
 }
 
 // What a young home with nothing to order for itself orders for another one, whose spawns are all busy: a hauler for the
@@ -1505,3 +1507,4 @@ function ahead(tiles, roomName, at, way) {
 module.exports = {
   ROLES, run, survey, nextCreep, renewal, help, growing, haulerFor, spread, crowded, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
 };
+// FREE_ROADS_PROBE
