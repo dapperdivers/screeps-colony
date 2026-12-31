@@ -206,8 +206,8 @@ test('where the creeps\' cost comes off, the survey adds up what keeps the home\
 });
 
 // The survey of a room at level 5 whose one source is `tiles` straight tiles from the spawn, with `swamp` of them swamp,
-// and with a miner of 5 WORK that dies in `ticksToLive`.
-const swampWay = (name, { length = 20, swamp = 0, ticksToLive = 1000 } = {}) => {
+// and with a miner of 5 WORK that dies in `ticksToLive`. The drop spot at the controller is 19 or so from x 15.
+const swampWay = (name, { length = 20, swamp = 0, ticksToLive = 1000, upgraders = [] } = {}) => {
   for (const key in tiles) delete tiles[key];
   const r = room(name);
   r.controller.level = 5;
@@ -215,7 +215,7 @@ const swampWay = (name, { length = 20, swamp = 0, ticksToLive = 1000 } = {}) => 
   const spawn = { pos: new RoomPosition(10, 30) };
   const miner = { memory: { role: 'miner', source: name }, ticksToLive, body: ['work', 'work', 'work', 'work', 'work', 'move'].map((type) => ({ type })) };
   const source = { id: name, room: r, pos: new RoomPosition(10 + length, 30) };
-  const found = { spawns: [spawn], creeps: [miner], mySites: [], sources: [source] };
+  const found = { spawns: [spawn], creeps: [miner, ...upgraders], mySites: [], sources: [source] };
   r.find = (what) => found[what];
   return survey(r, spawn).sources[0];
 };
@@ -252,4 +252,23 @@ test('with one room swamp changes nothing', (t) => {
   // Without the swamp this miner is due at 118: it stays, and the hauler is sized by the steps.
   const s = swampWay('one-room', { swamp: 4, ticksToLive: 119 });
   assert.deepEqual([s.minerWork, s.miners, s.haul], [5, 1, 20]);
+});
+
+test('where the drop spot is farther than the spawn, a little swamp does not delay the next miner', (t) => {
+  globalThis.CREEP_LIFE_TIME = 1500;
+  several(t, true);
+  const over = { length: 5, swamp: 1, upgraders: [upgrader(1000)] };
+  const { distance } = swampWay('spot-lead', over);
+  assert.ok(distance > 15, `${distance}`);
+  // The plain lead to the drop spot is 18 + 5 per tile, the swamp lead to the spawn only 63.
+  const lead = 18 + 5 * distance;
+  assert.equal(swampWay('spot-lasting', { ...over, ticksToLive: lead + 1 }).miners, 1);
+  assert.equal(swampWay('spot-due', { ...over, ticksToLive: lead }).miners, 0);
+});
+
+test('the hauler is sized for the way to the drop spot where upgraders wait and it is the longer one', (t) => {
+  several(t, true);
+  const s = swampWay('spot-haul', { length: 5, upgraders: [upgrader(1000)] });
+  assert.ok(s.distance > 15, `${s.distance}`);
+  assert.equal(s.haul, s.distance);
 });

@@ -137,3 +137,11 @@ test('a container that stays full brings no hauler without end, one that is stil
   assert.deepEqual(sizes, [3]);
   assert.equal(carry, 6);
 });
+
+test('a hauler is sized for the loaded way, not for the steps', (t) => {
+  const economy = require('economy');
+  t.mock.method(economy, 'carryNeeded', (way) => way / 2);
+  t.mock.method(economy, 'haulerBody', (budget, size) => new Array(size).fill(CARRY));
+  const source = { id: 's', distance: 10, haul: 20, energyPerTick: 10, carry: 0, full: false };
+  assert.equal(require('role.hauler').next(/** @type {any} */ (source), 2500, false, 2500).body.length, 10);
+});
