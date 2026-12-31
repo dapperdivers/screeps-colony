@@ -252,6 +252,10 @@ Every `RESULT` line has these fields, and `npm run compare` a row for each. They
   ran out, which keeps the engine's own charge. That takes a tick of over 500 ms, or a bucket near 0.
 - `cutTicks`: ticks of the run that the engine cut because their time ran out, so `Memory.stats` was not written. A run
   with one fails (`tick cut off`).
+- `minedHome` and `minedAway`: energy per tick our creeps took from sources in our rooms and in all others. `remote`: per remote room
+  `[sources, mined, lapsed, closed, unreserved, onWay, none]`: energy mined, ticks without our reservation, and the ticks a source had no miner
+  beside it, by the first reason that fits. They are how much `Memory.stats.totals` grew (`src/stats.js`), so live counts the same.
+  `compare` and the lab table have the sums, `npm run lab -- <issue> rows <name>` the rooms.
 - `spawnBusy`: the share of their time in which the home spawns were making a creep, the mean over them, 0 to 1. `spawnParts`: the body parts it
   made per 1,000 ticks and role, without what was ordered before the run. One spawn makes at most 333, two twice that. Both come from the
   creeps read every tenth tick. `compare` has the rows "spawn busy" and "remote hauler parts", the share of
@@ -288,7 +292,9 @@ building, a road, a bigger body. `--level` gives away what the planner wants; he
 capacity, no storage and no links, five reserved neighbors, and rooms that lie as the real ones do. The seed draws their terrain.
 The base's code plays a warm-up of `warmUp` ticks for both sides (`--start-src`), and at tick 0 the code under test takes over,
 `Memory` left as it is, like a deploy. To renew the start, change the file; the ticks a reservation has left are not in #48
-and were chosen. It can't be combined with `--level`, `--gcl`, another kind of map, enemies or `--scenario`. `built` in
+and were chosen. A home that would level up during the warm-up is set back. It can't be combined with `--level`, another kind of map, enemies or `--scenario`.
+`--gcl 3` lets the colony claim a third room from tick 0 of the run on: `roomsAt` has the room and the tick, `roomSources` how many sources it has.
+`--beyond` (`"beyond": true`) adds three rooms behind E58S49, where #48 shows free ones: nobody has seen those, so their sources are made up. `built` in
 `RESULT` is the energy that went into construction sites. `main` (9e7a182) gives 49, 52 and 53 energy per tick on maps 1, 2 and 3 over 20,000 ticks;
 the live rows of that evening have 45, and 50 in their last hour.
 
@@ -397,7 +403,7 @@ again, and neither is the raid that the Lab and Deploy workflows start themselve
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
-- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`.
+- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond` needs it.
 - `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
@@ -501,7 +507,7 @@ It needs a Screeps auth token in the `SCREEPS_TOKEN` Actions secret, and does no
 To roll back, run Deploy by hand with an older commit and "skip checks".
 
 `Memory.stats.totals` holds running totals (creeps lost, energy harvested and spent on spawning, hostile and busy spawn ticks, peak CPU,
-errors), so that two readings show what happened between them; `src/stats.js` describes the fields. Live doesn't show them yet.
+errors, and per remote room what it gave and why its sources had no miner), so that two readings show what happened between them; `src/stats.js` describes the fields. Live doesn't show them yet.
 
 The Live workflow reads the colony's `Memory.stats` from the server every hour and writes it to issue #48: level,
 energy, creeps, hostiles, CPU and bucket per room, with the last four days below. It uses the same secret. It fails when
