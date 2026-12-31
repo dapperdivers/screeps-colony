@@ -211,9 +211,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - The crew costs about 4 per tick, the miners 2, the haulers 5. The 16 extensions alone lost 1.4%.
   - Its post must keep 3 tiles from the keeper's real path to its source, not from the straight line: around a rock it walked into the crew.
   - Order the next crew as early as home needs to earn it: the ages of the present one say how long that was (100 ticks and more per creep).
-  - Piles beside the sources lose 3 to 7 per tick; a container under each miner stops most of that. Haulers from there must not serve far extensions.
+  - Piles beside the sources lose 3 to 7 per tick. A container under each miner, built and mended by it, was worse: -12.1% on map 2 (start 3) and -4.0%
+    on map 3 (start 7), as it cost more mining than the piles lose. Haulers from there must not serve far extensions.
   - Mining there draws invaders. With a rule that they close the room, rooms were closed for 9,000 to 19,000 ticks, against 600 to 2,400 with `main`: the
-    crew has to fight them itself (last commit of that branch, not measured).
+    crew has to fight them itself (on that branch, not measured).
 - With several rooms a reservation about to run out goes before the home's next upgrader or builder (`remote.renewal`, #280): 1,640,588 against
   1,631,203 on the deep poor maps (level 4, `gcl` 2, 40,000 ticks, starts 0, 3 and 7), no loss; the simulator lets none lapse with `main` either.
 - A shared pool of remote haulers (#269, on `rt/269-hauler-pool`, not in `src/`): sent to the most energy per tick of the trip, they all waited at the
