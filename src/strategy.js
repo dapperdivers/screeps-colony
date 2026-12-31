@@ -5,7 +5,8 @@
  * @typedef {object} Row
  * @property {number} extensions as many as get a site, if the level allows them
  * @property {number} poorExtensions the same where the neighbors offer little (remote.poorNeighbors)
- * @property {number} minerWork WORK in one miner at home: 5 empty a source
+ * @property {number} minerWork WORK in one miner at home with several rooms of ours (survey.js): 5 empty a source, and the
+ * sixth leaves ticks to repair its container and makes up for a late start (#333)
  * @property {number} upgraderWork WORK in one upgrader at most
  * @property {boolean} fullLoads whether haulers and miners wait for a full load, with several rooms of ours and a low bucket (remote.savesActions)
  */
@@ -20,9 +21,9 @@ const LEVELS = {
   1: { extensions: 0, poorExtensions: 0, minerWork: 5, upgraderWork: 8, fullLoads: true },
   2: { extensions: 5, poorExtensions: 5, minerWork: 5, upgraderWork: 8, fullLoads: true },
   3: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
-  4: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
-  5: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
-  6: { extensions: 10, poorExtensions: 7, minerWork: 5, upgraderWork: 8, fullLoads: true },
+  4: { extensions: 10, poorExtensions: 7, minerWork: 6, upgraderWork: 8, fullLoads: true },
+  5: { extensions: 10, poorExtensions: 7, minerWork: 6, upgraderWork: 8, fullLoads: true },
+  6: { extensions: 10, poorExtensions: 7, minerWork: 6, upgraderWork: 8, fullLoads: true },
   7: { extensions: 50, poorExtensions: 50, minerWork: 5, upgraderWork: 8, fullLoads: true },
   8: { extensions: 60, poorExtensions: 60, minerWork: 5, upgraderWork: 8, fullLoads: true },
 };
