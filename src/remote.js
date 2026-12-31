@@ -30,8 +30,9 @@ const YOUNG_FAR_LEVEL = 2; // and from here on in a young home beside a grown on
 const FEW_SOURCES = 2; // fewer free neighbor sources than this are few
 const GROWN_LEVEL = 4; // before it a home is young: it has little to do for its spawn
 const YOUNG_LEAD = 25; // tiles by which a young home's routes count as shorter than a grown one's
-const RING_BUCKET = 9000; // below it even the crews that are there get no successors
 const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: they add many creeps
+const RING_BUCKET = 9000; // below it even the crews of the third ring that are there get no successors (nextRing)
+const RING_LEAST = 4; // energy per tick a source there has to leave after its crew is paid
 const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
 const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
@@ -78,18 +79,13 @@ const MAX_RESERVERS = 3; // reservers in a row that never arrived before a room 
 // again within 500 ticks after the room is clear, and the scout, the miner and its way there need the rest.
 const AVOID_TICKS = 200;
 const FIGHT_TICKS = 200; // how long after an armed hostile was last seen a fighter is still ordered
-// The third ring (nextRing): whether its rooms are reserved, the energy per tick a source has to leave after its crew is paid,
-// and whether a crew that is there is kept complete after spends() has stopped.
-const RING_RESERVED = true;
-const RING_LEAST = 4;
-const RING_KEEPS = true;
 const RECHECK_TICKS = 5000; // when a room another player owns is looked at again
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
-const RING_ROUTE_AGE = 1500;
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
+const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much more
 const MAX_STUCK = 2; // ticks without a step before a creep walks around what is in its way
 const DETOUR = 5; // ticks it then stays off the route
 
@@ -142,7 +138,9 @@ const lost = (name, record) => Boolean(record.taken) && record.claimed !== false
  * @param {any} record
  */
 const shut = (rooms, record) =>
-  record.ring ? !scouting.clear(rooms, record.ring) : Boolean(record.via) && !walkable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
+  record.ring
+    ? !scouting.clear(rooms, record.ring)
+    : Boolean(record.via) && !walkable(rooms[record.via]) && !(owned(record.via) && !rooms[record.via].hostile);
 
 /**
  * @param {Record<string, any>} rooms
@@ -527,7 +525,6 @@ function run(room) {
     }
   }
   for (const name in rooms) {
-    // Over three or more rooms a search costs much more.
     const old = (plan) => !plan.made || Game.time >= plan.made + (rooms[name].ring ? RING_ROUTE_AGE : ROUTE_AGE);
     // The scout of a room of the third ring walks the way to its controller.
     const unknown = rooms[name].ring && !rooms[name].seen && !shut(rooms, rooms[name]);
@@ -1087,7 +1084,7 @@ const rings = (room) => room.controller.level >= GROWN_LEVEL && spread() && !cro
 function nextRing(remote, capacity) {
   if (!remote.rings || remote.third.size === 0) return null;
   const inside = ({ room }) => remote.third.has(room);
-  const keeps = () => (RING_KEEPS && situation.sustains(RING_BUCKET)) || situation.spends();
+  const keeps = () => situation.sustains(RING_BUCKET) || situation.spends();
   const fight = remote.fights.find(inside);
   if (fight) return keeps() ? { role: 'fighter', ...fight } : null;
   const scout = remote.scout.find((room) => inside({ room }));
@@ -1097,7 +1094,7 @@ function nextRing(remote, capacity) {
   const all = remote.sources.filter(inside);
   // Per tick, and per creep that it takes at a time.
   const worth = ({ room, distance }) => {
-    const reservation = RING_RESERVED && capacity >= RESERVE_CAPACITY && reservations.find((r) => r.room === room && r.allowed);
+    const reservation = capacity >= RESERVE_CAPACITY && reservations.find((r) => r.room === room && r.allowed);
     const rate = reservation ? RESERVED_PER_TICK : ENERGY_PER_TICK;
     const share = reservation ? 1 / all.filter((s) => s.room === room).length : 0;
     const life = CREEP_CLAIM_LIFE_TIME - (reservation ? reservation.distance : 0);
@@ -1111,11 +1108,16 @@ function nextRing(remote, capacity) {
     .filter((s) => started(s) || s.net >= RING_LEAST)
     .sort((a, b) => started(b) - started(a) || b.each - a.each);
   for (const s of sources) {
-    const reserved = s.rate > ENERGY_PER_TICK;
-    const body = s.miners === 0 ? holding(reserved ? RESERVED_MINER_BODY : MINER_BODY, capacity, HOLD) : haulerFor(capacity, s.distance, s.rate, s.carry, true);
-    if (body) return (started(s) ? keeps() : situation.spends()) ? { role: s.miners === 0 ? 'remoteMiner' : 'remoteHauler', room: s.room, source: s.id, body } : null;
-    const due = RING_RESERVED && capacity >= RESERVE_CAPACITY && reservations.find((r) => r.room === s.room && r.allowed && (r.active ? runsOut(remote, r, reserver, EARLY_MARGIN) : !r.starting));
-    if (due) return keeps() ? { role: 'reserver', room: s.room, body: reserver } : null;
+    const role = s.miners === 0 ? 'remoteMiner' : 'remoteHauler';
+    const body =
+      s.miners === 0
+        ? holding(s.rate > ENERGY_PER_TICK ? RESERVED_MINER_BODY : MINER_BODY, capacity, HOLD)
+        : haulerFor(capacity, s.distance, s.rate, s.carry, true);
+    if (body) return (started(s) ? keeps() : situation.spends()) ? { role, room: s.room, source: s.id, body } : null;
+    const due = (r) => (r.active ? runsOut(remote, r, reserver, EARLY_MARGIN) : r.allowed && !r.starting);
+    if (capacity >= RESERVE_CAPACITY && reservations.some((r) => r.room === s.room && due(r))) {
+      return keeps() ? { role: 'reserver', room: s.room, body: reserver } : null;
+    }
   }
   return null;
 }
