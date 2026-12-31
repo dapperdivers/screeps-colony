@@ -435,6 +435,42 @@ test('no reserver for a taken or hostile room, one without a way, or one too far
   assert.equal(next(800), null);
 });
 
+// EAST is mined and was never reserved. WEST is nearer, has no controller and lacks part of its crew.
+function unreserved(lacks, { ours = ['HOME', 'OTHER'] } = {}) {
+  world(claimable());
+  rooms.WEST = claimable({ controller: undefined, sources: { w: { ...plan(), distance: 40 } } });
+  own(...ours);
+  staff(25, 5);
+  const role = lacks === 'remoteMiner' ? 'remoteHauler' : 'remoteMiner';
+  add(role, { memory: { role, home: 'HOME', room: 'WEST', source: 'w' } });
+}
+
+test('with several rooms the first reserver of a mined neighbor goes before a due miner and a nearer hauler', () => {
+  for (const lacks of ['remoteMiner', 'remoteHauler']) {
+    unreserved(lacks);
+    assert.deepEqual(next(800), { role: 'reserver', room: 'EAST', body: ['claim', 'move'] }, lacks);
+    unreserved(lacks);
+    assert.equal(next(600).role, lacks, 'below 650');
+    unreserved(lacks, { ours: ['HOME'] });
+    assert.equal(next(800).role, lacks, 'one room');
+  }
+});
+
+test('the first reserver does not come first for a neighbor that is not mined yet', () => {
+  unreserved('remoteHauler');
+  delete creeps[Object.keys(creeps)[1]]; // EAST's hauler
+  assert.equal(next(800).role, 'remoteHauler');
+});
+
+test('the first reserver of a room behind the neighbors does not come first', () => {
+  rings({ ...farRecord(), controller: { x: 9, y: 20, made: 990, distance: 70, path: [['EAST', '00100110']] } });
+  own('HOME', 'OTHER');
+  staffFar();
+  Object.values(creeps).find((c) => c.memory.role === 'remoteHauler' && c.memory.room === 'FAR').body = body(['carry', 50]);
+  rooms.EAST.sources.t = { ...plan(), distance: 40 };
+  assert.equal(nextAt(800).role, 'remoteMiner');
+});
+
 test('a reserver is replaced once, in time for the walk', () => {
   world(claimable({ reserved: 1002 }));
   staff(25, 5);
