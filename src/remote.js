@@ -49,15 +49,6 @@ const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 const MINER_BODY = [WORK, WORK, WORK, MOVE, MOVE];
 /** @type {BodyPartConstant[]} */
 const RESERVED_MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE];
-// With several rooms, from BIG_MINER_CAPACITY on: it takes 12 per tick, so it makes up for what a late miner left in a
-// reserved source.
-/** @type {BodyPartConstant[]} */
-const BIG_MINER_BODY = [WORK, ...RESERVED_MINER_BODY];
-const BIG_MINER_CAPACITY = 750;
-// With several rooms the next miner is ordered this many ticks sooner (replaceAhead): the order waits for a spawn and
-// for energy, and the walk for traffic.
-const SLACK = 40;
-const MAX_SLACK = 60;
 // Below 400 capacity: 4 of the 5 energy per tick of an unreserved source.
 /** @type {BodyPartConstant[]} */
 const SMALL_MINER_BODY = [WORK, WORK, MOVE];
@@ -800,7 +791,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -861,19 +852,16 @@ function survey(room) {
       const miners = mine.filter((c) => c.memory.role === 'remoteMiner');
       const carry = mine.filter((c) => c.memory.role === 'remoteHauler').reduce((n, c) => n + parts(c, CARRY), 0);
       const mined = Math.min(rate, HARVEST_POWER * miners.reduce((n, c) => n + parts(c, WORK), 0));
-      // As at home, a miner due for replacement doesn't count. Nor does one too small for the source. 1 energy per
-      // tick short is not too small: that is the small miner at an unreserved source.
-      const staffed = miners.filter(
-        (c) => !(c.ticksToLive <= replaceAhead(distance, c.body.length, slack())) && HARVEST_POWER * parts(c, WORK) >= rate - 1,
-      ).length;
       sources.push({
         id: /** @type {Id<Source>} */ (id),
         room: name,
         distance,
         rate,
-        miners: staffed,
-        // Its crew is at work and lacks a miner: one is due, or has just died. A source that never had a crew is not.
-        due: staffed === 0 && (miners.length > 0 || carry > 0),
+        // As at home, a miner due for replacement doesn't count. Nor does one too small for the source. 1 energy per
+        // tick short is not too small: that is the small miner at an unreserved source.
+        miners: miners.filter(
+          (c) => !(c.ticksToLive <= replaceAhead(distance, c.body.length)) && HARVEST_POWER * parts(c, WORK) >= rate - 1,
+        ).length,
         carry,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
       });
@@ -973,17 +961,8 @@ function left(distance, rate) {
 /**
  * @param {number} distance
  * @param {number} size
- * @param {number} [slack] ticks sooner, for traffic and a busy spawn
  */
-// `slack` is at most MAX_SLACK, and never so much that a miner counts as due in the first half of its life: one that is
-// due is missing, and would be ordered without end.
-const replaceAhead = (distance, size = MINER_BODY.length, slack = 0) => {
-  const ahead = 3 * size + MINER_TICKS_PER_TILE * distance;
-  return ahead + Math.max(0, Math.min(slack, MAX_SLACK, CREEP_LIFE_TIME / 2 - ahead));
-};
-
-// One room plays without.
-const slack = () => (spread() ? SLACK : 0);
+const replaceAhead = (distance, size = MINER_BODY.length) => 3 * size + MINER_TICKS_PER_TILE * distance;
 
 // Whether a reservation of ours that somebody uses would have fewer than `margin` ticks left when a reserver ordered now
 // arrives.
@@ -1068,18 +1047,12 @@ function nextCreep(remote, capacity) {
   // Built up in the same place as a first reserver is ordered, so no crew of the room itself waits for it.
   const thinning = spare ? reservations.filter((r) => runsOut(remote, r, reserver, EARLY_MARGIN)) : [];
   const wanting = [...startable, ...thinning];
-  const miner = ({ id, room, rate }) => {
-    const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-    const big = spare && capacity >= BIG_MINER_CAPACITY;
-    const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
-    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
-  };
-  // With several rooms a miner that is due goes before the haulers of nearer sources.
-  const due = spare && sources.find((s) => s.due);
-  if (due) return miner(due);
-  for (const source of sources) {
-    const { id, room, distance, rate, miners, carry } = source;
-    if (miners === 0) return miner(source);
+  for (const { id, room, distance, rate, miners, carry } of sources) {
+    const reserved = rate > ENERGY_PER_TICK;
+    if (miners === 0) {
+      const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
+      return { role: 'remoteMiner', room, source: id, body: holding(reserved ? RESERVED_MINER_BODY : small, capacity, limited ? 0 : HOLD) };
+    }
     const body = haulerFor(capacity, distance, rate, carry, spare);
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
