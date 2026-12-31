@@ -1,6 +1,7 @@
 // Decides which creep to build next, and how big. The order is here; what a role wants is in its role.<name>.js.
 const economy = require('economy');
 const remote = require('remote');
+const keepers = require('keepers');
 const renew = require('renew');
 const settle = require('settle');
 const survey = require('survey');
@@ -34,14 +35,15 @@ function run(room) {
   const capacity = economy.reachableCapacity(room);
   const abroad = remote.survey(room);
   const carried = carrier.income(room);
-  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
+  const guarded = keepers.survey(room, abroad);
+  const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried + guarded.income;
   const seen = survey.survey(room, economy.mainSpawn(room));
   const home = nextCreep({ ...seen, remoteIncome: income, carried, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   const first = home && !home.rear;
   const settling = first ? null : settle.nextCreep(room);
-  const away = first ? null : settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
+  const away = first ? null : settling || guarded.urgent || remote.nextCreep(abroad, capacity) || guarded.next || carrier.next(room);
   const own = away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
@@ -58,6 +60,8 @@ function run(room) {
     away && { home: away.home || room.name, room: away.room },
     // A fighter lent to a young home: it walks our way there first (remote.act).
     away && away.home && { from: room.name },
+    // Those of one crew find each other by it.
+    away && away.crew && { crew: away.crew },
     helping && { home: helping.home, room: helping.room },
     settling && settling.as && { settles: settling.settles, as: settling.as },
   );

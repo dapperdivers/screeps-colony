@@ -4,6 +4,7 @@ const economy = require('economy');
 const market = require('market');
 const remote = require('remote');
 const strategy = require('strategy');
+const keepers = require('keepers');
 
 const MAX_RANGE = 10;
 // Energy waiting at the controller from which extensions start while a container is still being built: the upgraders
@@ -182,8 +183,9 @@ function limit(type, room) {
   if (type === STRUCTURE_EXTRACTOR) return level >= 6 && market.mines(room.name) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
-  const { extensions, poorExtensions } = strategy.of(room);
-  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.poorNeighbors(room.name) ? poorExtensions : extensions);
+  const { extensions, poorExtensions, keeperExtensions } = strategy.of(room);
+  const usual = remote.poorNeighbors(room.name) ? poorExtensions : extensions;
+  return Math.min(CONTROLLER_STRUCTURES[type][level], keepers.wanted(room) ? Math.max(usual, keeperExtensions) : usual);
 }
 
 // The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from
