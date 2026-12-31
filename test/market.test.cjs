@@ -877,6 +877,47 @@ test('the terminal gets the fee of one deal over what lies there, and the pause 
   assert.equal(w.known().rest, undefined);
 });
 
+test('sales fill the reserve first, and only what is above it pays for a boost', () => {
+  const w = world([ENERGY(), buyer(3), order('sell', 'GH', 30)], mined({ terminal: stock(5000), credits: 100 }));
+  w.check();
+  assert.equal(w.known().compound, null); // at its full price it doesn't pay
+  assert.equal(w.known().sale.saved, SALE.reserve); // one deal of 2,000 units brings 6,000
+  w.terminal.cooldown = 1; // so that nothing is bought before we look
+  Game.market.credits = SALE.reserve + 45000;
+  w.check();
+  assert.equal(w.known().compound, 'GH');
+  assert.equal(w.known().sale.claim, 39000);
+  assert.deepEqual([w.known().yes, w.known().mine, w.known().sell], [0, false, []]); // nor does it build anything
+  // It never spends the reserve.
+  const poor = world([ENERGY(), buyer(3), order('sell', 'GH', 30)], mined({ terminal: { energy: 1000 }, credits: SALE.reserve + 45000 }));
+  Object.assign(poor.known(), { sale: { orders: [], rate: 1, saved: SALE.reserve } });
+  poor.check();
+  assert.equal(poor.known().compound, 'GH');
+  poor.deals.length = 0;
+  Game.market.credits = SALE.reserve + 100;
+  Game.time++;
+  market.run(poor.room);
+  assert.equal(poor.deals.length, 0);
+});
+
+test('two homes do not count the same free credits, and only one gets a terminal for a sale', () => {
+  const w = world([ENERGY(), buyer(5), order('sell', 'GH', 30)], mined({ credits: SALE.reserve + 45000, terminal: { energy: 0 } }));
+  const other = { name: 'W5N5', controller: { my: true, level: 6 }, find: () => [] };
+  Game.rooms = { [HOME]: w.room, W5N5: other };
+  Memory.market.W5N5 = { sale: { orders: [], rate: 1, saved: SALE.reserve, claim: 39000 } };
+  assert.equal(w.check().compound, null);
+  Memory.market.W5N5.sale.claim = 0;
+  assert.equal(w.check().compound, 'GH');
+  const second = world([ENERGY(), buyer(5)], mined());
+  const terminal = { ...other, find: (what) => (what === 'structures' ? [{ structureType: 'terminal' }] : []) };
+  Game.rooms = { [HOME]: second.room, W5N5: terminal };
+  assert.equal(second.check(3).sale.build, false);
+  Game.rooms.W5N5 = other;
+  assert.equal(second.check().sale.build, true);
+  Game.rooms.W5N5 = terminal;
+  assert.equal(market.sells(second.room), false);
+});
+
 test('a buyer out of reach is left out and does not stop the terminal', () => {
   const w = world([ENERGY(), buyer(9, 1e6, 'W9N9'), buyer(5)], mined());
   Game.map.hasTerminalConnection = (from, to) => to !== 'W9N9';
