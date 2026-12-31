@@ -1,1 +1,1 @@
-{"from":"live","gcl":2,"ticks":20000,"maps":[1,2,3],"starts":[0,3,7]}
+{"from":"live","gcl":2,"ticks":20000,"maps":[1,2,3],"starts":[0,3,7],"alone":true,"main":"lab/main/ca2aa621-e7b0e642bf","pack":[{"name":"ns1","commit":"6df7a7891c3d22171b73001c017f19427d936acf"},{"name":"ns123","commit":"01bc62513da46789f470cc48760f5fb32ba338fd"}]}
