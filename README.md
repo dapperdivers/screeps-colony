@@ -436,21 +436,51 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `starts`, `alone` (only with `--map`, not in a duel) and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
 ### Try several ideas at once
 
 ```
+npm run lab -- queue                   # what runs and waits in the whole repository: look before you plan a round
+npm run lab -- 37 push a=try-a b=try-b c=try-c   # several commits as variants, as many in one job as fit
 npm run lab -- 37 push four-builders   # the current commit becomes the variant lab/37/four-builders
 npm run lab -- 37 --wait               # one table of every variant of issue 37, once they have finished
 npm run lab -- 37 rows four-builders   # its rows and main's, map by map (with "gcl"; rows may be left out to fit)
-npm run lab -- 37 stop four-builders   # cancel the run of a variant nobody needs any more
+npm run lab -- 37 stop four-builders   # cancel the run of variants nobody needs any more: name all of one job
 npm run lab -- 37 clean                # stop what still runs, and delete them
 ```
 
-Every branch named `lab/<issue>/<name>` is one variant. The Lab workflow plays each against the commit of `main` it
+**Push a round of ideas with one command**: a runner has four cores, and four runs side by side take about 1.8 times as long as one.
+`push a=<commit> b=<commit> ...` (a commit, or a branch) puts up to three variants with one start into a job, with `main` beside
+them, and up to four where they are played alone (from two starts on, see below). More are spread evenly over further branches:
+six ideas from one start on three maps are 6 map jobs, not 18. The branch has the names joined by `_` (`lab/37/a_b_c`), the
+commits are its parents, and `lab.json` lists them as `pack`. The table and `rows <name>` show each as if it had a branch of its own. All
+commits need the same base on `main`, the same `sim/`, `tools/` and package files and the same settings in `lab.json`, and no siege or
+duel; `push` says what differs. A name can be used once per issue. One variant that crashes leaves the others as they are, and one
+without a raid played to its end has `-` for `healthy` and `better`. The results of a job are the notices `Lab pack` (at most 10): where they are
+full, fewer `rows` are shown, and whatever is missing is named.
+
+`push` says how long a map job may take, from the slowest job seen in each setting with 3 minutes for an install, and refuses more than 40, with what would
+fit instead: the workflow kills a job after 45. As a second guard `compare` ends in the lab what still runs 38 minutes after its start,
+says that it did not finish and publishes the rest. Minutes at worst for 20,000 ticks, all runs of the job counted:
+
+| Setting | 1 run | 2 | 3 | 4 | 6 |
+|---|---|---|---|---|---|
+| live-like, `gcl` 3 or more | 20 | 22 | 26 | 32 | 50 |
+| three grown homes | 21 | 23 | 27 | 34 | 52 |
+| live-like, `gcl` 2 | 17 | 19 | 22 | 27 | 41 |
+| wide and deep | 18 | 20 | 23 | 29 | 44 |
+| wide | 17 | 19 | 22 | 27 | 41 |
+| normal, from level 1 | 17 | 19 | 22 | 27 | 42 |
+| poor with keepers | 15 | 16 | 19 | 23 | 34 |
+| poor, deep or not | 13 | 14 | 16 | 19 | 29 |
+| level 4 with a rival or raiders | 13 | 14 | 16 | 20 | 29 |
+
+Every other setting counts as the slowest of these. The numbers are `PER_1000` in `tools/lab.cjs`: raise one when a job took longer.
+
+Every branch named `lab/<issue>/<name>` is one variant, or several. The Lab workflow plays each against the commit of `main` it
 started from: 20,000 ticks on maps 1, 2 and 3, each map in its own job, and the raid on each. Variants run side by
 side. A `lab.json` on the branch changes the run: `{ "ticks": 5000, "maps": [1, 7] }`.
 Add `"level": 5` to start both sides at a controller level (from 6 on with `"stock": "GH"`, see "Start with a full terminal"), `"wide": true` for rooms beyond the neighbors, or `"gcl": 2`
@@ -466,7 +496,7 @@ starts of each side are apart (not paired: a start number means nothing across t
 The raid is played once.
 
 From two starts on, `main` is played once for all variants with the same base and settings (with one start a job is not
-much shorter alone, so both sides play in it as before). `push` adds `"alone": true` to the variant's
+much shorter alone, so `main` plays in it, too). `push` adds `"alone": true` to the variant's
 `lab.json`, so that only the variant is played, and pushes `main` to `lab/main/<base>-<hash of the settings and of sim/,
 tools/ and the package files>` unless that is there already. `main` is played with the variant's `sim/`, and the table
 joins the two. While `main`'s run is missing, under way or failed, the table shows `-` for `main`, `change`, `error`,
