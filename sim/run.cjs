@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live|grown [--beyond] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
+// [--leftovers] [--late 0-30] [--from live|grown [--beyond] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
+// upgraded (sim/spent.cjs); the --json file has `roleCost` too. --no-spent leaves all three out.
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --deep, with --wide or --poor, adds a room to mine behind those (sim/map.cjs).
@@ -50,6 +52,7 @@ if (wantsParent(process.env)) {
 }
 const levels = require('./level.cjs');
 const live = require('./live.cjs');
+const { createSpending, spendingResult, roomReader } = require('./spent.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { createRaiders } = require('./raiders.cjs');
@@ -291,11 +294,22 @@ async function main() {
     let built = 0;
     const started = Date.now();
     const cutBefore = bucket.cutTicks; // the warm-up's don't count
+    // Where the energy goes. It reads every room each tick, so the benchmark turns it off for lines that drop the fields.
+    let spending = null;
+    let readRooms = null;
+    if (!args.includes('--no-spent')) {
+      readRooms = roomReader(server, rooms);
+      spending = createSpending((await readRooms()).objects, { running: Boolean(warmed || start), user: bot.id });
+    }
     for (let i = 1; i <= ticks; i++) {
       // Before the tick, as controllerEnergy leaves out the last one: a shorter run has the same number.
       if (i === ticks) energyScored = await levels.energySpent(server, bot);
       if (onCurve(i, ticks)) energyAt.push(Math.round((await levels.energySpent(server, bot)) - energyAtStart));
       await server.tick();
+      if (spending) {
+        const { objects: now, events } = await readRooms();
+        spending.tick(now, events);
+      }
       if (start) {
         built = await builtSoFar();
         if (i % curve.step === 0) {
@@ -379,6 +393,9 @@ async function main() {
       ...(energyAt.length && { energyAt }),
       rooms: owned,
     };
+    // `roleCost` is only for the file: the RESULT line has little room.
+    const { roleCost, ...spent } = spending ? spendingResult(spending, ticks) : {};
+    Object.assign(result, spent);
     // Alive is not enough: a stuck colony keeps its first creep and never upgrades. Each check is named for what is
     // wrong when it is false.
     const checks = {
@@ -415,7 +432,7 @@ async function main() {
     if (curve) console.log(`CURVE ${JSON.stringify(curve)}`);
     console.log(`RESULT ${JSON.stringify(result)}`);
     [...new Set(errors)].slice(0, 5).forEach((e) => console.log(e));
-    if (out) fs.writeFileSync(out, JSON.stringify({ ...result, ...(rows.length && { rows }), ...(curve && { curve }) }, null, 2) + '\n');
+    if (out) fs.writeFileSync(out, JSON.stringify({ ...result, ...(rows.length && { rows }), ...(roleCost && { roleCost }), ...(curve && { curve }) }, null, 2) + '\n');
     if (!result.pass) reportFailure(`failed: ${failed.join(', ')}${errors.length ? `. First error: ${errors[0]}` : ''}`);
     return result.pass ? 0 : 1;
   } finally {
