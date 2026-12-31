@@ -7,7 +7,7 @@ const strategy = require('strategy');
 
 const SPARE_PILE = 200; // energy waiting at the controller that justifies one more upgrader
 // The same where the creeps' cost comes off the income (shares(), #241). There the upgraders waited for energy (#328).
-const SHARED_SPARE_PILE = 1000;
+const SHARED_SPARE_PILE = 500;
 // And one more behind them, once the first row is full: the container (2,000) is too. With 200 to 1,000 the second row
 // came before the energy did and stood idle (#148).
 const REAR_PILE = 1800;
