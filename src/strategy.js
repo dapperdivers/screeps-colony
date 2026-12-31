@@ -7,7 +7,7 @@
  * @property {number} poorExtensions the same where the neighbors offer little (remote.poorNeighbors)
  * @property {number} minerWork WORK in one miner at home: 5 empty a source
  * @property {number} upgraderWork WORK in one upgrader at most
- * @property {boolean} fullLoads whether haulers and miners wait for a full load, with several rooms of ours
+ * @property {boolean} fullLoads whether haulers and miners wait for a full load, with several rooms of ours and a low bucket (remote.savesActions)
  */
 
 // Levels 4 to 6 keep the ten extensions of level 3: more cost energy that the controller needs more. Ten more at level 4

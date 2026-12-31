@@ -31,6 +31,9 @@ const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#2
 const SMALL_ROOMS = 3;
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
 const HELP_BUCKET = 10000;
+// Below this bucket haulers and miners wait for full loads (savesActions). Waiting leaves piles to decay, so it costs
+// energy, and with CPU to spare that buys nothing.
+const SAVE_BUCKET = 9500;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
 const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
@@ -1393,9 +1396,11 @@ function waitsForLoad(creep) {
   return Boolean(source) && source.energy > 0 && worked(source);
 }
 
-// Whether a home's haulers and miners wait for full loads (strategy.js): with one room of ours CPU is not short.
+// Whether a home's haulers and miners wait for full loads (strategy.js). Only while CPU is short: the bucket is below
+// SAVE_BUCKET. With one room of ours it is not.
 /** @param {string} home */
-const savesActions = (home) => Boolean(Game.rooms[home]?.controller) && spread() && strategy.of(Game.rooms[home]).fullLoads;
+const savesActions = (home) =>
+  Game.cpu.bucket < SAVE_BUCKET && Boolean(Game.rooms[home]?.controller) && spread() && strategy.of(Game.rooms[home]).fullLoads;
 
 // A hauler with nothing to fetch may stand on somebody's way, and just inside an exit that locks the room: the new
 // miner comes no further than the exit tile. So within 2 tiles of an exit it swaps tiles with a creep beside it whose
