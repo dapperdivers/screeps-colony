@@ -534,6 +534,12 @@ test('the miner of 6 WORK comes with 5 when the home is a little short, never wi
   assert.equal(fit(order, 649), order); // 4 WORK would be needed
 });
 
+test('the miner of 5 WORK and 3 CARRY gives up a CARRY where the home has 750 of 800', () => {
+  const body = [...Array(5).fill('work'), ...Array(3).fill('carry'), ...Array(3).fill('move')];
+  const next = fitted('remoteMiner', body, 750).body;
+  assert.deepEqual([count(next, 'work'), count(next, 'carry'), count(next, 'move')], [5, 2, 3]);
+});
+
 // The last hauler of a source died, and its successor for a full spawn waited 170 ticks at 750 of 800 with every remote
 // order behind it (#292).
 test('a home hauler, also the first of its source, is cut by a pair, and the CARRY it lacks brings no second one', () => {

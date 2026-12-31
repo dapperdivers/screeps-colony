@@ -1795,6 +1795,24 @@ test('a miner gets no spare CARRY in a grown home while it orders for the rooms 
   for (const capacity of [400, 550, 650, 1300]) assert.equal(carry(4, farRecord(), 5000, capacity), 0);
 });
 
+test('with several rooms such a home gives its miners 3 CARRY at most, and only for a reserved source', () => {
+  const miner = (reserved, far, capacity = 800) => {
+    rings(far, { reserved });
+    delete creeps[Object.keys(creeps)[0]]; // the miner at EAST
+    secondRoom();
+    Game.cpu.bucket = 10000;
+    const next = nextAt(capacity);
+    assert.deepEqual([next.role, next.room], ['remoteMiner', 'EAST']);
+    return ['work', 'carry'].map((type) => next.body.filter((p) => p === type).length);
+  };
+  assert.deepEqual(miner(5000, farRecord()), [5, 3]);
+  assert.deepEqual(miner(5000, farRecord(), 750), [5, 2]);
+  assert.deepEqual(miner(5000, farRecord(), 1300), [6, 3]);
+  assert.deepEqual(miner(0, farRecord()), [3, 0]);
+  // With nothing behind its neighbors to order for it holds what it can.
+  assert.deepEqual(miner(0, null), [3, 8]);
+});
+
 test('a room behind a neighbor with more sources does not get its reserver before the neighbor', () => {
   const controller = claimable().controller;
   const far = farRecord({ sources: { f: { ...plan(), distance: 110 }, g: { ...plan(), distance: 110 } }, controller: { ...controller, distance: 120 } });
@@ -3044,16 +3062,19 @@ test('the slack is at most 60, and never makes a miner due in the first half of 
   assert.equal(remote.replaceAhead(400, 8, 40), 824);
 });
 
-test('a home with 750 capacity orders a miner of 6 WORK for a reserved source of several rooms, else the one of today', () => {
-  const work = (capacity, reserved = 2000) => {
+test('with several rooms a miner for a reserved source holds energy, and has 6 WORK from 950 capacity on', () => {
+  const miner = (capacity, reserved = 2000) => {
     world(claimable({ reserved }));
     secondRoom();
     Game.rooms.HOME.energyCapacityAvailable = capacity;
-    return remote.nextCreep(remote.survey(Game.rooms.HOME), capacity).body.filter((p) => p === 'work').length;
+    return remote.nextCreep(remote.survey(Game.rooms.HOME), capacity).body;
   };
-  assert.equal(work(800), 6);
-  assert.equal(work(749), 5);
-  assert.equal(work(800, 0), 3);
+  const parts = (body) => ['work', 'move', 'carry'].map((type) => body.filter((p) => p === type).length);
+  assert.deepEqual(parts(miner(800)), [5, 3, 3]);
+  assert.deepEqual(parts(miner(750)), [5, 3, 2]);
+  assert.deepEqual(parts(miner(949)), [5, 3, 5]);
+  assert.deepEqual(parts(miner(950)), [6, 3, 4]);
+  assert.deepEqual(parts(miner(800, 0)), [3, 2, 8]);
 });
 
 test('a miner of 5 WORK is not too small for a reserved source', () => {
