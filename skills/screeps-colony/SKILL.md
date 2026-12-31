@@ -454,6 +454,22 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the
     last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
+- More extensions with three rooms at 20 CPU (#307): 26 at levels 5 and 6 (20 at 4), once the creeps are over `spends()`'s
+  forecast. **Not in `src/`**: the code is on `rt/307-fewer-bigger-creeps` (keep that branch). 40,000 ticks, start 0, `gcl` 3,
+  base b1cde1b, `main` -> rule:
+  - Live-like with `--beyond`, energy per tick in the last 10,000, mean of maps 1 to 3: 68.56 -> 75.51 (+10.1%).
+  - Wide map 1 (level 5), total: 2,246,581 -> 2,106,361 (**-6.2%**, the limit was -5%, so it was not merged).
+  - Wide map 2 (level 5), total: 2,031,752 -> 2,025,445 (-0.3%).
+  - Live-like without `--beyond`, per tick in the last 10,000, mean of maps 1 to 3: 55.64 -> 52.31 (**-6.0%**).
+  - The same, total: 2,162,115 -> 2,000,299 (**-7.5%**).
+
+  It saves actions, so it pays only where a source lies idle for want of CPU. Without one it is only a cost: without the
+  made-up rooms it mines the same (88.1 and 87.9 per tick) and the 6.7 actions per tick saved (53.4 to 46.7) buy nothing. On
+  wide maps 1 and 2 the first home's spawn is the limit (busy 0.78 and 0.72). Also failed on wide map 1: three spawn rules
+  (-4.3%, -5.1%, -8.1%; 40,000 ticks, base 8dc4237), 18 extensions (-4.0%) and extra ones only at levels 5 and 6 (-4.5%; both
+  60,000 ticks, base 78aeccd). Without the forecast rule, wide map 3 lost 9.1% and deep poor map 3 lost 6.7%. Not judged:
+  even splits, upgraders of 15 `WORK` and earlier far reservers, on `exp/creeps-307`. Try again if #48 shows live mining a
+  room behind E58S49, or sources idle for want of CPU.
 - Which start answers which question (#309): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
   tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
   "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.
