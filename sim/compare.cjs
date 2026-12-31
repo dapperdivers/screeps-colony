@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--starts 0,3,7] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8] [--from live] [--starts 0,3,7] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // With --level both sides start at that controller level (sim/level.cjs), and the energy is what the run itself gave.
@@ -10,6 +10,8 @@
 // Both need --map.
 // With --wide the generated maps have rooms to mine behind the neighbors (sim/map.cjs). The default room stays as it is.
 // With --gcl both sides start with that global control level.
+// With --from live both sides start from a colony like the real one (sim/live.cjs), warmed up by the ref's code on both
+// sides. It needs --map and sets its own map, levels and gcl.
 // With --poor the map is as poor as the live room (sim/map.cjs). It needs --map. --reserved, with it, has the free
 // neighbor reserved by another player. --lapse, with it, has that player reserve it only for a while (sim/world.cjs).
 // --split, with it, cuts the free neighbor in two with walls.
@@ -21,7 +23,7 @@
 // With --starts both sides are played once for each start (--late of sim/run.cjs), and compared by their means: one run
 // is off by up to 1.2%. A side passes only if each of its starts does. Not with a siege or a duel.
 // With --keepers, beside --poor --deep, a room of source keepers lies behind the free neighbor (sim/map.cjs).
-// A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `starts` and `scenario`
+// A lab.json in the repository root, which only a lab branch has, can set `level`, `stock`, `market`, `book`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `raiders`, `gcl`, `from`, `starts` and `scenario`
 // ("siege": both sides play sim/siege.cjs instead, for at least its ticks). The command line wins.
 // On a lab branch or with a lab.json, a comparison of one map also plays the raid for both sides, for the lab's table.
 // The raid changes neither the verdict nor the exit code.
@@ -42,6 +44,7 @@ const { execFile, execFileSync } = require('child_process');
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
 const { diedFrom, wroteResult } = require('./ending.cjs');
+const { CURVE_STEP, checkStart, readStart } = require('./live.cjs');
 const { parseGcl, parseLevel, parseStock } = require('./level.cjs');
 const { parseBook, parseMarket, prices } = require('./market.cjs');
 const { BOTS, download } = require('./versus.cjs');
@@ -81,7 +84,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, stock, market, book, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone } = lab;
+  const { level, stock, market, book, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -110,10 +113,11 @@ function parseLab(text) {
   if (split !== undefined && typeof split !== 'boolean') throw new Error(`split in lab.json must be true or false, got ${JSON.stringify(split)}`);
   if (cores !== undefined && !(Number.isInteger(cores) && cores >= 1)) throw new Error(`cores in lab.json must be a whole number from 1 up, got ${JSON.stringify(cores)}`);
   if (raiders !== undefined && !(Number.isInteger(raiders) && raiders >= 1)) throw new Error(`raiders in lab.json must be a whole number from 1 up, got ${JSON.stringify(raiders)}`);
+  if (from !== undefined) readStart(from);
   if (starts !== undefined) checkStarts(starts, 'starts in lab.json');
   if (alone !== undefined && typeof alone !== 'boolean') throw new Error(`alone in lab.json must be true or false, got ${JSON.stringify(alone)}`);
   if (alone && scenario === 'duel') throw new Error('alone in lab.json cannot be combined with the duel: a rival does not play the same twice');
-  return Object.fromEntries(Object.entries({ level, stock, market, book, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone }).filter(([, value]) => value !== undefined));
+  return Object.fromEntries(Object.entries({ level, stock, market, book, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, bot, safe, starts, alone, from }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -144,6 +148,9 @@ function parseArgs(argv, labText = null) {
       i++;
     } else if (a === '--book') {
       opts.book = value(i, '--book');
+      i++;
+    } else if (a === '--from') {
+      opts.from = value(i, '--from');
       i++;
     } else if (a === '--gcl') {
       opts.gcl = parseGcl(argv[i + 1]);
@@ -187,7 +194,7 @@ function parseArgs(argv, labText = null) {
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --deep, --keepers, --poor, --reserved, --lapse, --contest <tick>, --split, --cores <tick>, --raiders <tick>, --level <n>, --stock <compound>, --market <compound>=<price>, --book <n>, --gcl <n>, --starts <n,n,...> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --deep, --keepers, --poor, --reserved, --lapse, --contest <tick>, --split, --cores <tick>, --raiders <tick>, --level <n>, --stock <compound>, --market <compound>=<price>, --book <n>, --gcl <n>, --from live, --starts <n,n,...> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -195,6 +202,7 @@ function parseArgs(argv, labText = null) {
     }
   }
   if (opts.ref === null) opts.ref = 'origin/main';
+  if (opts.from) checkStart(opts);
   if (opts.alone && !opts.map) throw new Error('alone in lab.json needs --map');
   if (opts.stock !== undefined) parseStock(opts.stock, opts.level);
   if (opts.market !== undefined) {
@@ -361,10 +369,10 @@ async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, tick
 
 // `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
 // signal of a run that crashed after it wrote its result, which is worth playing again.
-async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, start, notices, from, startSrc, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : [])],
+    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : []), ...(from ? ['--from', from, '--start-src', startSrc] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -524,6 +532,21 @@ function rowsNotice(map, side, rows) {
 // The first start of a side.
 const firstRun = (s, side) => (s.runs ? s.runs[side][0] : s[side]);
 
+const LAB_CURVE_TITLE = 'Lab curve'; // tools/package.cjs reads payback and the last part from it
+
+// The energy into controllers and into buildings after every CURVE_STEP ticks, the means over the starts, of each side
+// that has them: { map, step, main, variant }, a side being { energy, built }. Apart from the numbers, which must not be cut.
+function printCurve(s) {
+  const side = (name) => {
+    const runs = (s.runs ? s.runs[name] : [s[name]]).map((r) => r?.curve);
+    if (!runs.length || !runs.every(Boolean)) return undefined;
+    const mean = (key) => runs[0][key].map((_, i) => Math.round(runs.reduce((sum, r) => sum + r[key][i], 0) / runs.length));
+    return { energy: mean('energy'), built: mean('built') };
+  };
+  const [main, variant] = [side('base'), side('head')];
+  if (main || variant) console.log(annotation(LAB_CURVE_TITLE, JSON.stringify({ map: s.map, step: CURVE_STEP, ...(main && { main }), ...(variant && { variant }) })));
+}
+
 // A notice for each side that has rows, apart from the lab's numbers, which must never be cut.
 function printRows(s, sides) {
   for (const [side, name] of sides) {
@@ -539,6 +562,7 @@ function reportAlone(s, { ref, ticks, jsonOut }) {
   console.log(`\nthe working tree alone ran for ${ticks} ticks on ${mapLabel(s.map)}: total controller energy ${energy.toLocaleString('en-US')}, level ${head.rcl}, simulator pass ${head.pass}`);
   console.log(labNotice({ ...s, base: null, head }));
   printRows(s, [['head', 'variant']]);
+  printCurve(s);
   console.log(head.pass ? '\nOK: the simulator passes' : '\nFAIL: the new code fails the simulator');
   if (jsonOut) {
     // The Lab workflow divides by baseEnergy, so it is 0 and never missing.
@@ -560,10 +584,10 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8] [--starts 0,3,7] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O]] [--gcl 2-8] [--from live] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, alone } = opts;
+  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, alone, from } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -580,7 +604,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
   let sides;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
   try {
-    const baseSrc = alone ? null : exportRef(ref, path.join(tmp, 'base'));
+    const baseSrc = alone && !from ? null : exportRef(ref, path.join(tmp, 'base'));
     const headSrc = path.join(ROOT, 'src');
     // Downloaded and built once: both sides play against the same copy.
     let theirs;
@@ -602,7 +626,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
           label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
           srcDir,
           jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
-          map: m, side, start, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab, ...duelled,
+          map: m, side, start, level, stock, market, book, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab, ...duelled, ...(from && { from, startSrc: baseSrc }),
         })),
       ),
     );
@@ -647,7 +671,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     const times = starts && starts.length > 1 ? ` x${starts.length}` : '';
     console.log(row('ticks', `${base.ticks}${times}`, `${head.ticks}${times}`, head.ticks - base.ticks));
@@ -709,6 +733,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
   if (!multi) {
     console.log(labNotice(sides[0]));
     printRows(sides[0], [['base', 'main'], ['head', 'variant']]);
+    printCurve(sides[0]);
   }
   console.log('');
   const failed = sides.filter((s) => !s.v.ok);
@@ -742,6 +767,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       ...(market && { market: true, prices: prices(parseMarket(market, level)) }),
       ...(book && { book }),
       ...(gcl && { gcl }),
+      ...(from && { from }),
       ...(scenario && { scenario }),
       ...(scenario === 'duel' && { bot, safe }),
       ...(starts && { starts }),
@@ -771,4 +797,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { duelResult, DEFAULT_MAPS, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, meanHeld, parseArgs, parseLab, rowsNotice, runPool, verdict, main };
+module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PARALLEL, TICKS, controllerEnergy, labNotice, merge, meanHeld, parseArgs, parseLab, rowsNotice, runPool, verdict, main };

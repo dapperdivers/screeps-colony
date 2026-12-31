@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
+// [--leftovers] [--late 0-30] [--from live [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file]
 // --map runs a generated world (sim/map.cjs) instead of the default room.
 // --wide gives the rooms behind the neighbors a controller and sources too. Without it they are empty.
 // --deep, with --wide or --poor, adds a room to mine behind those (sim/map.cjs).
@@ -25,6 +25,9 @@
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
+// --from live, with --map, starts from a colony like the real one (sim/live.cjs, sim/live.json): two homes at levels 5 and 4
+// that hold their neighbors. Not with --level, --gcl, --scenario or another kind of map. --start-src is the code that plays
+// its warm-up, so that two versions of the code get the same start; the default is --src.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
 // --scenario wipe removes the spawn and extensions, wipe-creeps all creeps, wipe-late the spawn and extensions of a
@@ -42,6 +45,7 @@ if (wantsParent(process.env)) {
   return;
 }
 const levels = require('./level.cjs');
+const live = require('./live.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { createRaiders } = require('./raiders.cjs');
@@ -50,7 +54,7 @@ const { bucketOk, onCurve, rowLines, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
 const sieges = require('./siege.cjs');
 const wipes = require('./wipe.cjs');
-const { MAX_LATE, ROOM, addRival, contestRooms, startColony, stopColony } = require('./world.cjs');
+const { MAX_LATE, ROOM, addRival, contestRooms, loadModules, startColony, stopColony } = require('./world.cjs');
 
 // The server replaces the global console, so the engine's messages go to a log file. The simulator keeps this one.
 const console = globalThis.console;
@@ -119,6 +123,19 @@ if (raidersFrom !== null && (!/^[1-9]\d*$/.test(raidersFrom || '') || seed === n
   console.error(!/^[1-9]\d*$/.test(raidersFrom || '') ? '--raiders needs a tick, a whole number from 1 up' : seed === null ? '--raiders needs --map: the default room has no neighbors' : `--raiders cannot be combined with ${coresFrom !== null ? '--cores' : '--scenario'}`);
   process.exit(2);
 }
+let from = null;
+const startSrc = path.resolve(opt('--start-src', src));
+if (args.includes('--from') || args.includes('--start-src')) {
+  try {
+    from = opt('--from');
+    const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => [a.slice(2), true]));
+    live.checkStart({ ...flags, from, map: seed });
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
+}
+const start = from && live.readStart(from);
 let level = null;
 if (args.includes('--level')) {
   try {
@@ -221,7 +238,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -235,8 +252,9 @@ async function main() {
     if (market) {
       await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src), poor });
     }
+    if (start) await live.playStart(server, bot, start, loadModules(src));
     const compoundAtStart = market || stock ? await markets.compoundInRooms(server, rooms) : 0;
-    const before = warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
+    const before = start ? start.warmUp : warmed ? levels.WARM_UP : 0; // ticks the game has played when the run starts
     if (gcl) await levels.setGcl(server, bot, gcl);
     const cores = coresFrom && (await addCores(server, seed, neighborsOf(rooms), Number(coresFrom)));
     // The rival of a poor map is there from the start (sim/world.cjs); this one, like the cores, comes after the warm-up.
@@ -250,7 +268,10 @@ async function main() {
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom) });
-    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl), rows: Boolean(gcl), keepers: keeperRoom, ...(raiders && { orders: src }) });
+    const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl || start), rows: Boolean(gcl || start), keepers: keeperRoom, ...(raiders && { orders: src }) });
+    const curve = start && { step: live.CURVE_STEP, energy: [], built: [] }; // after every step, from the start on
+    const builtSoFar = start && live.siteMeter(server, bot);
+    let built = 0;
     const started = Date.now();
     const cutBefore = bucket.cutTicks; // the warm-up's don't count
     for (let i = 1; i <= ticks; i++) {
@@ -258,6 +279,13 @@ async function main() {
       if (i === ticks) energyScored = await levels.energySpent(server, bot);
       if (onCurve(i, ticks)) energyAt.push(Math.round((await levels.energySpent(server, bot)) - energyAtStart));
       await server.tick();
+      if (start) {
+        built = await builtSoFar();
+        if (i % curve.step === 0) {
+          curve.energy.push(Math.round((await levels.energySpent(server, bot)) - energyAtStart));
+          curve.built.push(built);
+        }
+      }
       if (played) await played.tick(i);
       if (raiders) await raiders.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
@@ -299,6 +327,7 @@ async function main() {
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
+      ...(from && { from, built }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),
@@ -342,7 +371,7 @@ async function main() {
       'tick cut off': result.cutTicks === 0,
     };
     // A colony that starts above level 1 has not proved anything by its level.
-    if (level) checks['no upgrading at the end'] = energyAtEnd > energyBeforeLast;
+    if (level || start) checks['no upgrading at the end'] = energyAtEnd > energyBeforeLast;
     result.pass = Object.values(checks).every(Boolean);
     const failed = Object.keys(checks).filter((name) => !checks[name]);
     if (played) {
@@ -363,7 +392,7 @@ async function main() {
     rowLines(rows).forEach((line) => console.log(line));
     console.log(`RESULT ${JSON.stringify(result)}`);
     [...new Set(errors)].slice(0, 5).forEach((e) => console.log(e));
-    if (out) fs.writeFileSync(out, JSON.stringify({ ...result, ...(rows.length && { rows }) }, null, 2) + '\n');
+    if (out) fs.writeFileSync(out, JSON.stringify({ ...result, ...(rows.length && { rows }), ...(curve && { curve }) }, null, 2) + '\n');
     if (!result.pass) reportFailure(`failed: ${failed.join(', ')}${errors.length ? `. First error: ${errors[0]}` : ''}`);
     return result.pass ? 0 : 1;
   } finally {

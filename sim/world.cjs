@@ -5,7 +5,8 @@ const os = require('os');
 const path = require('path');
 const { TerrainMatrix } = require('screeps-server-mockup');
 const { addInvaders } = require('./invaders.cjs');
-const { HOME: ROOM, generateMap, neighborsOf } = require('./map.cjs');
+const { HOME: ROOM, generateLive, generateMap, neighborsOf } = require('./map.cjs');
+const { prepareStart, startModules } = require('./live.cjs');
 const { addBucket } = require('./meter.cjs');
 const { InProcessServer } = require('./server.cjs');
 
@@ -243,26 +244,29 @@ async function addLeftovers(world, map) {
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too, and with `deep` further still (sim/map.cjs). With `leftovers` another player's
 // buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
+// With `start`, the data of sim/live.cjs, the world is that one, and `src` is only the code of its warm-up.
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   const errors = [];
   try {
     await server.world.reset();
-    const map = seed === null ? null : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
+    const map = seed === null ? null : start ? generateLive(seed, start) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
     const spawn = map ? map.spawn : { x: 25, y: 25 };
     // 20 CPU: what an account without a CPU unlock gets on the official server.
-    const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: lateModules(loadModules(src), late) });
+    const own = start ? startModules(loadModules(src), start) : loadModules(src);
+    const bot = await server.world.addBot({ username: 'colony', room: ROOM, ...spawn, cpu: 20, modules: lateModules(own, late) });
     // A real account lists the rooms it owns, and the engine counts them before a claim. The mockup leaves the list out,
     // so claimController throws. The engine adds and removes rooms from then on.
     const { db } = await server.world.load();
-    if (poor || leftovers || contest) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
+    if (poor || leftovers || contest || start) await db.users.insert({ _id: RIVAL, username: 'Rival', usernameLower: 'rival', cpu: 0, gcl: 0, active: 0, rooms: [], badge: {} });
     await db.users.update({ _id: bot.id }, { $set: { rooms: [ROOM] } });
     bot.on('console', (logs) => logs.filter((l) => l.startsWith('ERROR')).forEach((l) => errors.push(l)));
+    if (start) await prepareStart(server, bot, start, Object.fromEntries(map.homes.map((h) => [h.room, h.spawn])));
     if (prepare) await prepare(server.world, spawn);
     if (map) await addInvaders(server, seed);
     if (map && map.lapse) addLapse(server, map.lapse);
