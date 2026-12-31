@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
+const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
@@ -393,4 +393,12 @@ test('the rows of the remote rooms count from the start of the run, also when on
   const old = watchTotals({ stats: { totals: { since: 1, harvested: { home: 1, remote: 2 } } } });
   assert.deepEqual(old.result(10), { minedHome: 0, minedAway: 0 });
   assert.deepEqual(watchTotals({}).result(10), {});
+});
+
+test('lastPerTick is the energy per tick of the last 5,000 ticks of a curve, and a shorter curve has none', () => {
+  // 1 per tick for 3,000 ticks, then 3 per tick.
+  const energy = [1000, 2000, 3000, 6000, 9000, 12000, 15000, 18000];
+  assert.deepEqual(lastPerTick({ step: 1000, energy }), { lastPerTick: 3 });
+  assert.deepEqual(lastPerTick({ step: 1000, energy: energy.slice(0, 5) }), { lastPerTick: 1.8 });
+  assert.deepEqual(lastPerTick({ step: 1000, energy: energy.slice(0, 4) }), {});
 });

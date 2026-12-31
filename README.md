@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # the benchmark: 60,000 ticks on map 1, 20,000 on more maps, shorter runs from higher levels; stops after 50 minutes
+npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, 20,000 on more maps, shorter runs from higher levels; stops after 50 minutes
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -71,18 +71,20 @@ Map 1 from level 1 for 20,000 ticks is not run again: its line is read off the l
 `"fromLong":true`, `controllerEnergy` from the long run's `energyAt[1]`, `rcl` and `levelAt` as they were at tick 20,000.
 It passes when the long run does, and is a crashed or `timedOut` line when that one is. Where `<ticks>` is not one the long
 run has an `energyAt` entry for, map 1 is played like the others.
+Then map 1 `--from live --gcl 3 --beyond`, with `"from":"live"` and a `map 1 live gcl 3` heading (#299): it starts like the
+live colony, and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
+it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
+change in `src/`.
 Then map 1 `--wide --level 4 --gcl 2`, with `"gcl":2`, and map 20261228 `--level 4 --gcl 2`, with `"rich":true` and `"gcl":2`
-and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then map 1 `--wide` from
-level 4, with `"wide":true`, as many ticks as the others (20,000; until #201 it was 5,000 ticks and scored 167,438 on
-76d8e5e, so don't compare across that). Then poor map 2 `--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236).
-Then come the maps from level 1, and seed 1 with `--poor` from level 1, with `"poor":true` in its `RESULT` line and a
-`map 1 poor` heading.
+and a `map 20261228 level 4 rich gcl 2` heading: the home spawn limits a room like it (#169). Then poor map 2
+`--deep --level 5 --gcl 2`, with `"deep":true` and a `map 2 level 5 poor deep gcl 2` heading (#236).
+Then come the maps from level 1. Today's is 10,000 ticks long whatever tick count is given: its score can't be compared
+from day to day anyway.
 Then come the short runs, by what they show, those that hardly ever move last, so that they are the ones lost when the
-time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 1000`, with `"market":true` and a
+time runs out. First, 5,000 ticks each: map 1 from level 6 with `--market GH=9.15 --book 100`, with `"market":true` and a
 `map 1 level 6 market` heading; poor map 1 from level 6 with `--market mineral=3.36`, with `"sale":true` and a
-`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller levels 5, 7 and 8, with `"level"` in their `RESULT` lines (7 and 8
-with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); seeds 2 and 3 with `--wide` from level 4, with a
-`map <seed> level 4 wide` heading; and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
+`map 1 level 6 sale poor` heading, whose `mineralSold` says how much of our mineral was dug and sold (#283); map 1 from controller levels 5 and 8, with `"level"` in their `RESULT` lines (8
+with `--market GH=9.15,XGH2O=18.57`, so also `"market":true`); and map 1 `--wide --level 7` (`map 1 level 7 wide`), where one spawn is the limit (#195). Then map 1 from level 4 with
 `--raiders 1000`, 10,000 ticks whatever tick count is given (`"raiders":1000`, `map 1 level 4 raiders`, "A player's raiders"),
 and map 1 `--poor --deep --level 5 --gcl 2` with the same raiders and ticks (`map 1 level 5 poor deep raiders gcl 2`, #264), where
 a young second room can't pay for a fighter. Two lines have `"raiders":1000`: `"deep":true` tells them apart.
@@ -99,13 +101,17 @@ Since #207 the benchmark has no one-room line of map 20261228 (`"rich"` without 
 `--reserved`, and no map 1 from level 4: none of them ever moved alone. Since #244 it has no poor map 2 from level 1, which
 only ever moved with poor map 1. An average of the poor maps from before includes maps 2 and 3, so don't compare it with one
 from after. Since #266 it has no poor map 1 with `--reserved` or `--contest 6700`, which had stopped moving, and
-no `--stock GH` line, dropped for time.
+no `--stock GH` line, dropped for time. Since #299
+it has no one-room line of wide map 1 from level 4, no wide maps 2 and 3, no poor map 1 from level 1 and no map 1 from level
+7 that isn't wide, today's map from level 1 is half as long, and the market line's book has 100 orders, not 1,000.
 
 When all runs have ended, one line starting with `benchmark seconds` says how close it came to the limit: the seconds of
 all runs summed (that is over the runs side by side, so compare the time taken with the limit, not the sum), the limit,
-the time taken, and the headings of the runs that never started and of those that were stopped.
+the time taken, and the headings of the runs that never started and of those that were stopped. It ends with the sum divided
+by the seconds of the long run (`sum: 4.3 times the long run`), which says how much the benchmark holds whatever the
+machine; where the long run crashed or was stopped, it says there is none.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale`, `from` or `long`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
@@ -483,6 +489,8 @@ only runs of one round.
 Without `--wait` it looks once, pushes what is next and prints what there is. Run it again at any time, from any clone: from a
 commit that changes nothing in `src/` it goes on with the branch. The runs without a part wait while
 another issue's first round does, or 10 jobs. They are stopped when the whole fails or is pushed again.
+A whole that was cancelled or stopped is not pushed again by itself, which would undo a `stop`: the output names the
+`npm run lab -- <issue> push <name>` that does it, run from the package's commit before the next `package <name>`.
 
 ### Play against another bot
 

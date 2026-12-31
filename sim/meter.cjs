@@ -639,6 +639,20 @@ const CURVE_OVER = 20000; // a run no longer than this has no curve
 /** Whether `energyAt` takes an entry at this tick of a run of `ticks`. @param {number} tick @param {number} ticks */
 const onCurve = (tick, ticks) => ticks > CURVE_OVER && tick % CURVE_EVERY === 0;
 
+const LAST_TICKS = 5000; // what `lastPerTick` is measured over
+
+/**
+ * { lastPerTick }, the energy into the controllers per tick of the last LAST_TICKS of a curve `{ step, energy }`, which
+ * holds the energy since the start after every step. Empty when the curve is shorter than that.
+ * @param {{ step: number, energy: number[] }} curve
+ */
+function lastPerTick({ step, energy }) {
+  const steps = LAST_TICKS / step;
+  if (energy.length < steps) return {};
+  const before = energy.length > steps ? energy[energy.length - 1 - steps] : 0;
+  return { lastPerTick: Number(((energy.at(-1) - before) / LAST_TICKS).toFixed(3)) };
+}
+
 const LATE_MARGIN = 50; // ticks a miner gets on top of its walk: it spawns beside the drop spot, not on it
 
 /** Ticks a body needs for a tile of plain: an empty `CARRY` weighs nothing, and a `MOVE` takes 2 of fatigue a tick. */
@@ -882,4 +896,4 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
   };
 }
 
-module.exports = { REMOTE_KEYS, watchTotals, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
+module.exports = { REMOTE_KEYS, watchTotals, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };

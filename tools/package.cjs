@@ -144,12 +144,12 @@ const failed = (row) => !underWay(row.state) && (!measured(row) || row.lab.maps.
 
 /**
  * What to do next. Never more than that: it names only runs of this package.
- * @param {{ name: string, parts: string[], rows: any[], waiting: number, others: boolean }} now `rows` are the package's
+ * @param {{ issue: string, name: string, parts: string[], rows: any[], waiting: number, others: boolean }} now `rows` are the package's
  *   runs with { name, state, lab, curves, stale }; `stale` is one of another version of the code. `waiting` counts the
  *   jobs that wait, `others` says that the first round of another issue does.
  * @returns {{ push: { part: string | null, round: number }[], stop: string[], notes: string[], done: boolean }}
  */
-function plan({ name, parts, rows, waiting, others }) {
+function plan({ issue, name, parts, rows, waiting, others }) {
   const by = new Map(rows.map((row) => [row.name, row]));
   const fresh = (part, round) => {
     const row = by.get(nameOf(name, part, round));
@@ -161,7 +161,11 @@ function plan({ name, parts, rows, waiting, others }) {
   const minus = parts.map((part) => ({ part, row: fresh(part, 1) }));
   if (failed(whole)) {
     const runs = rows.filter((row) => !row.stale && row !== whole && underWay(row.state)).map((row) => row.name);
-    return { push: [], stop: [...stop, ...runs], notes: [`${name} has no usable result (${whole.state}): its parts say nothing without it. Push a new version, or ${whole.state === 'done' ? 'read its map jobs' : 'stop and push it again'}`], done: true };
+    // A whole that was cancelled or stopped is not pushed again by itself: with --wait that would undo a `stop` every
+    // minute. `push` leaves no fingerprint, so the next `package` takes the run for an old one and pushes the whole anew.
+    const again = `run \`npm run lab -- ${issue} push ${name}\` from the package's commit, then \`package ${name}\``;
+    const way = whole.state === 'done' ? 'read its map jobs' : whole.state === 'cancelled' || whole.state === 'stopped' ? again : 'stop and push it again';
+    return { push: [], stop: [...stop, ...runs], notes: [`${name} has no usable result (${whole.state}): its parts say nothing without it. Push a new version, or ${way}`], done: true };
   }
   const missing = minus.filter(({ row }) => !row).map(({ part }) => ({ part, round: 1 }));
   if (missing.length) {
