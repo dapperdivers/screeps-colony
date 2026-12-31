@@ -540,6 +540,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   reserver sent beside it, while the core still stands, gave +53.0%.
 - The simulator stops processing a room with nothing of ours in it, so an invader left there doesn't age. Count closed
   rooms from `hostile` in `Memory.remote`, never from the invader.
+- With several rooms a reserved source's miner is 5 `WORK` with 3 `CARRY` at 800, and 6 `WORK` from 950 on; a grown home
+  that mines behind its neighbors gives 3 `CARRY` for a reserved source and none else (#329). Live-like, `gcl` 2, starts
+  0, 3 and 7, base b1cde1b: 3 `CARRY` in every home +0.6% (error 0.18%). A parked creep of 8 `CARRY` beside each remote
+  miner lost 2.3% to 2.4% (8,000 ticks, one start): don't try it again.
 - The remote miner holds energy in spare `CARRY` until the hauler comes (+1.4%, poor maps +2.4%). Containers at remote sources
   lost on top of it (#116): reserved sources -7.9%, all sources +0.8% against +2.4% on the poor maps. Not in a grown home
   that orders for sources behind its neighbors, where the spawn is the limit (#196): with the rule above +8.6% on the wide
