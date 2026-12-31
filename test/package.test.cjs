@@ -55,7 +55,7 @@ const row = (name, rate, { from = 0, built = 0, state = 'done', pass = true, sta
   ...(state === 'done' && { lab: { ticks: 20000, maps: [{ map: 1, pass, raid: true }], failed: [] }, curves: [{ map: 1, step: 1000, main: curve(40), variant: curve(rate, from, built) }] }),
 });
 const PARTS = ['links', 'roads', 'storage'];
-const next = (rows, extra = {}) => plan({ name: 'base', parts: PARTS, rows, waiting: 0, others: false, ...extra });
+const next = (rows, extra = {}) => plan({ issue: '7', name: 'base', parts: PARTS, rows, waiting: 0, others: false, ...extra });
 const running = (name) => row(name, 0, { state: 'running' });
 const minus = (part) => ({ part, round: 1 });
 const long = (part) => ({ part, round: 2 });
@@ -90,6 +90,18 @@ test('runs whose answer no longer matters are stopped, and no others', () => {
   const again = next([running('base'), { ...running('base-minus-links'), stale: true }, row('base-minus-roads', 44, { stale: true })]);
   assert.deepEqual([again.stop, again.push], [['base-minus-links'], PARTS.map(minus)]);
   assert.deepEqual(next([row('base', 43), running('base-minus-links'), row('base-minus-roads', 44), row('base-minus-storage', 41), running('base-long')]).stop, ['base-minus-links']);
+});
+
+test('a whole that was cancelled or stopped is not pushed again, and the note names the way that does it', () => {
+  for (const state of ['cancelled', 'stopped']) {
+    const { push, notes } = next([row('base', 0, { state })]);
+    assert.deepEqual(push, []);
+    assert.match(notes.join(), /`npm run lab -- 7 push base`/);
+  }
+  assert.doesNotMatch(next([row('base', 43, { pass: false })]).notes.join(), /npm run lab/);
+  // What `push base` leaves has no fingerprint, so it is an old run: stopped if under way, and the whole goes again.
+  const pushed = next([{ ...running('base'), stale: true }]);
+  assert.deepEqual([pushed.stop, pushed.push], [['base'], [{ part: null, round: 1 }]]);
 });
 
 test('the table says what each part is worth, in the total and at the end', () => {

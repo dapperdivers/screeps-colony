@@ -675,7 +675,7 @@ function packageStep(opts, source, io = GITHUB) {
   // Whole variants of others: what they try first. Not their runs without a part, or their second round.
   const others = branches.some((b) => /^lab\/\d+\//.test(b) && !b.startsWith(`lab/${issue}/`) && !b.includes(packages.MINUS) && !b.endsWith(packages.LONG));
   const parts = Object.keys(source.parts);
-  const next = packages.plan({ name, parts, rows, waiting, others });
+  const next = packages.plan({ issue, name, parts, rows, waiting, others });
   for (const old of next.stop) {
     io.stop(issue, rows.find((row) => row.name === old));
     console.log(`stopped lab/${issue}/${old}: its answer no longer matters`);
