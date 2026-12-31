@@ -1070,7 +1070,7 @@ function nextCreep(remote, capacity) {
   const wanting = [...startable, ...thinning];
   const miner = ({ id, room, rate }) => {
     const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-    const big = spare && capacity >= BIG_MINER_CAPACITY;
+    const big = false;
     const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
     return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
   };
