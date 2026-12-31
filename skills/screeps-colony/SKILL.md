@@ -434,8 +434,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
 - More extensions with three rooms at 20 CPU (#307; `--from live --gcl 3 --beyond`, 40,000 ticks, start 0, maps 1 to 3): 26 at levels
   5 and 6 (20 at 4) gave 74.4 energy per tick in the last 10,000 ticks against `main`'s 69.2, 18 gave 73.3. Totals 2,671,717 and 2,659,121
-  against 2,670,576, so they pay back at about tick 40,000. Bigger haulers alone did it: 58 actions per tick instead of 62, and the CPU went to
-  W0S1 and W2S1, which gave 2.7 and 3.6 times as much. Even splits, upgraders of 15 `WORK` and earlier far reservers are on `exp/creeps-307`.
+  against 2,670,576, so they pay back at about tick 40,000. The bigger creeps need 57 actions per tick instead of 62, and the CPU went to
+  W0S1 and W2S1, which gave 2.7 and 3.6 times as much. Even splits, upgraders of 15 `WORK` and earlier far reservers are on `exp/creeps-307`, not judged yet.
 - Claiming far from home (#295): from the live-like start W1S0 (two sources, four rooms away) is owned 170 to 210 ticks into the run, and the
   slowest settler walks 326 to 390 ticks there, so no limit from 400 up changes anything, and 250 rules the room out. The explorer
   has seen every room by then: the longest wait for it on any start was 446 ticks. Waiting, or going further, although a room with two
