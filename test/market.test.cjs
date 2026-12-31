@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 require('./fakes.cjs');
 Object.assign(globalThis, {
   CONSTRUCTION_COST: { extractor: 5000, terminal: 100000 },
-  ORDER_BUY: 'buy', ORDER_SELL: 'sell', EVENT_UPGRADE_CONTROLLER: 4, FIND_MINERALS: 'minerals',
+  ORDER_BUY: 'buy', ORDER_SELL: 'sell', CPU_UNLOCK: 'cpuUnlock', EVENT_UPGRADE_CONTROLLER: 4, FIND_MINERALS: 'minerals',
   STRUCTURE_LAB: 'lab', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_EXTRACTOR: 'extractor',
   CREEP_LIFE_TIME: 1500, CONTROLLER_MAX_UPGRADE_PER_TICK: 15, LAB_BOOST_MINERAL: 30, ENERGY_DECAY: 1000,
   ERR_NOT_OWNER: -1, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_RESOURCES: -6, ERR_INVALID_TARGET: -7, ERR_FULL: -8, ERR_INVALID_ARGS: -10, ERR_TIRED: -11,
@@ -675,7 +675,8 @@ test('a home at level 4 gets prices every 1,000 ticks from the two buy lists, on
   play([w.room]);
   assert.equal(pricesOf(), undefined); // one resource in a tick
   play([w.room]);
-  assert.deepEqual(w.asked, [['buy', 'energy', HOME], ['buy', 'U', HOME]]);
+  const asked = () => w.asked.filter(([, resource]) => resource !== 'cpuUnlock');
+  assert.deepEqual(asked(), [['buy', 'energy', HOME], ['buy', 'U', HOME]]);
   const first = Game.time;
   assert.deepEqual(pricesOf(), {
     at: first, mineral: 'U', left: 700,
@@ -685,9 +686,9 @@ test('a home at level 4 gets prices every 1,000 ticks from the two buy lists, on
   });
   assert.deepEqual(Object.keys(w.known()).sort(), ['look', 'prices', 'usual']);
   play([w.room], 998);
-  assert.equal(w.asked.length, 2);
+  assert.equal(asked().length, 2);
   play([w.room], 2);
-  assert.equal(w.asked.length, 4);
+  assert.equal(asked().length, 4);
 });
 
 test('a home without an income is looked at from level 5 too, and one that reaches it starts its check at once', () => {
@@ -787,6 +788,28 @@ test('getHistory throwing leaves the decision of the check and its prices, witho
   }
   assert.deepEqual([calls, thrown, w.known().yes], [1, 1, 1]);
   assert.deepEqual(pricesOf().day, { mineral: null, energy: null });
+});
+
+test('the lowest price of a CPU unlock is read once in 1,000 ticks, also after a read that throws, and none is bought', () => {
+  const w = world([...GOOD(), order('sell', 'cpuUnlock', 900, 1), order('sell', 'cpuUnlock', 800, 2), order('sell', 'cpuUnlock', 1, 0)], { level: 4, income: null, deposit: 700 });
+  const reads = () => w.asked.filter(([, resource]) => resource === 'cpuUnlock').length;
+  play([w.room], 100);
+  assert.deepEqual([Memory.unlock.price, reads(), w.deals], [800, 1, []]);
+  w.orders = [];
+  play([w.room], 1000);
+  assert.deepEqual([Memory.unlock.price, reads()], [null, 2]);
+  Memory.unlock.price = 700;
+  const { getAllOrders } = Game.market;
+  let thrown = 0;
+  Game.market.getAllOrders = (filter, room) => {
+    if (filter.resourceType === 'cpuUnlock') throw new Error(`no market ${++thrown}`);
+    return getAllOrders(filter, room);
+  };
+  const { next } = Memory.unlock;
+  Game.time = next - 1;
+  assert.throws(() => play([w.room], 5), /no market 1/);
+  play([w.room], 100);
+  assert.deepEqual([thrown, Memory.unlock.price], [1, 700]);
 });
 
 // The sale of our mineral by itself (#283). Energy brings 1 credit, digging a unit costs 0.733 energy.

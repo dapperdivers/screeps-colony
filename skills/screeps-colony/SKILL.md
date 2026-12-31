@@ -407,7 +407,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   With one room it is off: the normal maps lost 0.3% (one start). The same for `handOver()` to a hauler did not ship:
   on top of it +0.5% (error 0.52%), and map 1's bucket 6,686.
 - Fewer actions for the same work (#291; deep poor maps, level 5, `gcl` 2, 40,000 ticks, start 0, `main` 1,644,425 and 40.7
-  actions per tick). Shipped, with several rooms: haulers and miners wait for a full load (-0.3%, 39.5 actions). Not in `src/`:
+  actions per tick). Shipped, with several rooms: haulers and miners wait for a full load. Starts 0, 3 and 7: -0.5%, actions 41.1 to 39.3, but piles
+  lose 0.3 more per tick; on wide maps with `gcl` 4 (one start) -1.4%, actions 53.7 to 51.3. Not in `src/`:
+  - A fourth room, with two `CARRY` per `MOVE` from the third on (wide, `gcl` 4, one start): -2.3% against three rooms, lowest bucket 5,578.
   - Two `CARRY` per `MOVE` in remote haulers: 10% fewer steps, but the way back takes twice as long, so 12.5% more energy in
     haulers: -2.1%, 38.4 actions; with full loads -3.5% and 35.6. Home haulers too: -7.4% and 34.1.
   - That with 18 extensions from level 5, miners of 10 and 9 `WORK` and upgraders of 11: 30.6 actions, but -9.2%, and -10.2% in the

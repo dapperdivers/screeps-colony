@@ -35,6 +35,8 @@ const situation = require('situation');
 //                  without a check
 //     credits      the account's now, the same in every room
 //     sold         units of our mineral this room has sold, a running total
+//     unlock       the lowest price of a CPU unlock, in credits, the same in every room; null before the first read or
+//                  when nobody sells one
 
 // The energy counts are the slow part, so they are taken every COUNT_EVERY ticks and
 // copied from the last row in between.
@@ -130,7 +132,7 @@ function run() {
   const market = {};
   for (const name in rooms) {
     const known = (Memory.market || {})[name] || {};
-    if (known.prices) market[name] = { ...known.prices, credits: Game.market ? Game.market.credits : 0, sold: known.sold || 0 };
+    if (known.prices) market[name] = { ...known.prices, credits: Game.market ? Game.market.credits : 0, sold: known.sold || 0, unlock: Memory.unlock ? Memory.unlock.price : null };
   }
   if (Object.keys(market).length) Memory.stats.market = market;
   // totals.js counts in place; this only carries it over.
