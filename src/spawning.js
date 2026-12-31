@@ -91,8 +91,12 @@ function fit(next, energy) {
   if (short <= 0 || short > SHORT_BY) return next;
   const body = [...next.body];
   while (cost(body) > energy) {
-    for (const part of parts) {
-      if (body.filter((p) => p === part).length < 2) return next;
+    // The bigger miner for a reserved source gives up a WORK once it has no spare CARRY: never below 5, as fewer is too
+    // small for the source and would be ordered again.
+    const count = (type) => body.filter((p) => p === type).length;
+    const big = next.role === 'remoteMiner' && count(WORK) > 5 && count(CARRY) < 2;
+    for (const part of big ? [WORK] : parts) {
+      if (count(part) < 2) return next;
       body.splice(body.lastIndexOf(part), 1);
     }
   }

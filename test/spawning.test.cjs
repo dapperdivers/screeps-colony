@@ -517,6 +517,23 @@ test('an order that can be paid, is short of more than the limit or cannot be cu
   }
 });
 
+test('the miner of 6 WORK comes with 5 when the home is a little short, never with fewer', () => {
+  const big = (carry) => [...Array(6).fill('work'), ...Array(carry).fill('carry'), ...Array(3).fill('move')];
+  for (const energy of [790, 750, 700]) {
+    const { body } = fitted('remoteMiner', big(1), energy);
+    assert.ok(cost(body) <= energy, `at ${energy}`);
+    assert.deepEqual([count(body, 'work'), count(body, 'carry')], [5, 1], `at ${energy}`);
+  }
+  // Spare CARRY goes first.
+  const spareFirst = fitted('remoteMiner', big(3), 850).body;
+  assert.deepEqual([count(spareFirst, 'work'), count(spareFirst, 'carry')], [6, 2]);
+  const both = fitted('remoteMiner', big(2), 750).body;
+  assert.deepEqual([count(both, 'work'), count(both, 'carry')], [5, 1]);
+  assert.equal(count(fitted('remoteMiner', big(0), 700).body, 'work'), 5);
+  const order = { role: 'remoteMiner', body: big(0) };
+  assert.equal(fit(order, 649), order); // 4 WORK would be needed
+});
+
 // The last hauler of a source died, and its successor for a full spawn waited 170 ticks at 750 of 800 with every remote
 // order behind it (#292).
 test('a home hauler, also the first of its source, is cut by a pair, and the CARRY it lacks brings no second one', () => {
