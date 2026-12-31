@@ -13,6 +13,12 @@ test('the summary line of the benchmark is let through', () => {
   assert.equal(notice('Scores', `map 1\n${line}`), `::notice title=Scores::${line}`);
 });
 
+test('the rows of compare about mining, the mineral, cores and invaders are let through', () => {
+  const rows = ['mined at home', 'mined away', 'ticks not reserved', 'no miner: closed', 'no miner: not reserved', 'no miner: on its way', 'no miner: none ordered', 'mineral sold', 'credits', 'cores destroyed', 'neighbor ticks held by invaders'];
+  const lines = rows.map((label) => `${label}  1  2  +1`);
+  assert.equal(notice('Scores', lines.join('\n')), `::notice title=Scores::${lines.join('%0A')}`);
+});
+
 test('a run without scores says so', () => {
   assert.match(notice('Scores', 'npm error'), /No scores/);
 });

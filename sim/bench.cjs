@@ -6,21 +6,21 @@
 // at the end: LEVEL_SEED from level 1, LONG times as long as asked for, to see levels 5 and 6 and a second room come
 // (`"long"`, #191). The map 1 run of the asked length is not played: its line is read off the long one (`"fromLong"`),
 // unless that has no `energyAt` entry for those ticks.
-// Then the runs as long as asked for: one wide run of LEVEL_SEED from WIDE_LEVEL with GCL, to judge a second room, one of
-// RICH_SEED the same way, where the spawn is what limits (#169; `"rich"`: the same map every day, whose neighbors offer
-// more than the colony can use), one wide run of LEVEL_SEED from WIDE_LEVEL, the deep poor map of DEEP_SEED from
-// DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1 and the poor maps of POOR_SEEDS. The short runs follow,
-// by what they show, as the last ones are lost when the time runs out (#207, #244). First those that move, LEVEL_TICKS
-// long: one from STOCK_LEVEL that has to buy a boost at MARKET with a book of BOOK (`"market"`, sim/market.cjs), one
-// of LEVEL_SEED poor from there whose mineral a neighbor buys at SALE (`"sale"`, #283), runs that
-// start at each of LEVELS on one map, from MARKET_LEVEL on with a market too, at LEVEL_MARKET (#199, #225), the other wide
-// maps of the fixed seeds and the wide map of LEVEL_SEED from SPAWNS_LEVEL, and one from WIDE_LEVEL with a player's
-// raiders in the neighbors (`"raiders"`, sim/raiders.cjs, #259), and one of RICH_SEED from
-// WIDE_LEVEL with GCL where a rival comes for the neighbors of both homes from CONTEST_FROM (`"contest"`, RIVAL_TICKS long
-// whatever ticks are asked for, #266). Then those that hardly ever move: LEVEL_SEED
-// poor from WIDE_LEVEL with GCL (TWO_POOR_TICKS) and one from WIDE_LEVEL whose neighbors invader cores take (`"cores"`). Last the raid scenario (fixed at
-// RAID_TICKS too) on each map, then on RAID_ONLY_SEEDS (#235), which no average counts: the raid's average stays maps 1
-// to 3. Prints one RESULT line per run.
+// Then one that starts like the live colony, with LIVE_GCL and the rooms beyond (`"from":"live"`, sim/live.json, #299),
+// second so that it is never the one cut off. Then the runs as long as asked for: one wide run of LEVEL_SEED from
+// WIDE_LEVEL with GCL, to judge a second room, one of RICH_SEED the same way, where the spawn is what limits (#169;
+// `"rich"`: the same map every day, whose neighbors offer more than the colony can use), the deep poor map of DEEP_SEED
+// from DEEP_LEVEL with GCL (`"deep"`, #236), then the maps from level 1, today's map only DATE_TICKS long whatever ticks
+// are asked for. The short runs follow, by what they show, as the last ones are lost when the time runs out (#207, #244).
+// First those that move, LEVEL_TICKS long: one from STOCK_LEVEL that has to buy a boost at MARKET with a book of BOOK
+// (`"market"`, sim/market.cjs), one of LEVEL_SEED poor from there whose mineral a neighbor buys at SALE (`"sale"`, #283),
+// runs that start at each of LEVELS on one map, from MARKET_LEVEL on with a market too, at LEVEL_MARKET (#199, #225), the
+// wide map of LEVEL_SEED from SPAWNS_LEVEL, and one from WIDE_LEVEL with a player's raiders in the neighbors (`"raiders"`,
+// sim/raiders.cjs, #259), and one of RICH_SEED from WIDE_LEVEL with GCL where a rival comes for the neighbors of both
+// homes from CONTEST_FROM (`"contest"`, RIVAL_TICKS long whatever ticks are asked for, #266). Then those that hardly ever
+// move: LEVEL_SEED poor from WIDE_LEVEL with GCL (TWO_POOR_TICKS) and one from WIDE_LEVEL whose neighbors invader cores
+// take (`"cores"`). Last the raid scenario (fixed at RAID_TICKS too) on each map, then on RAID_ONLY_SEEDS (#235), which no
+// average counts: the raid's average stays maps 1 to 3. Prints one RESULT line per run.
 // main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
 // Usage: node sim/bench.cjs [ticks]
