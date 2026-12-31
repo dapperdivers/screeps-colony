@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
+const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchLosses, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
@@ -401,4 +401,28 @@ test('lastPerTick is the energy per tick of the last 5,000 ticks of a curve, and
   assert.deepEqual(lastPerTick({ step: 1000, energy }), { lastPerTick: 3 });
   assert.deepEqual(lastPerTick({ step: 1000, energy: energy.slice(0, 5) }), { lastPerTick: 1.8 });
   assert.deepEqual(lastPerTick({ step: 1000, energy: energy.slice(0, 4) }), {});
+});
+
+test('a home source that nobody harvests counts as mending where its miner repaired, else as unmined', () => {
+  const losses = watchLosses();
+  const homes = new Map([['H', {}]]);
+  const miners = new Map([['old', 's1']]);
+  const read = (intents, energy = 100, room = 'H') => losses.read(intents, [{ _id: 's1', room, energy }], homes, miners);
+  const harvest = { harvest: { id: 's1' } };
+  const repair = { repair: { id: 'box' } };
+  read({ new: harvest });
+  // The old miner mends while its successor harvests: nothing is lost.
+  read({ old: repair, new: harvest });
+  assert.deepEqual(losses.of('H'), { unmined: 0, mending: 0 });
+  read({ old: repair });
+  // A builder's repair is not the miner's.
+  read({ builder: repair });
+  read({});
+  read(undefined);
+  // An empty source and another player's room lose nothing.
+  read({ old: repair }, 0);
+  read({}, 0);
+  read({}, 100, 'other');
+  assert.deepEqual(losses.of('H'), { unmined: 3, mending: 1 });
+  assert.deepEqual(losses.of('other'), { unmined: 0, mending: 0 });
 });

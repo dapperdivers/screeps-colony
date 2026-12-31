@@ -318,7 +318,15 @@ capacity, no storage and no links, five reserved neighbors, and rooms that lie a
 The base's code plays a warm-up of `warmUp` ticks for both sides (`--start-src`), and at tick 0 the code under test takes over,
 `Memory` left as it is, like a deploy. To renew the start, change the file; the ticks a reservation has left are not in #48
 and were chosen. A home that would level up during the warm-up is set back. It can't be combined with `--level`, another kind of map, enemies or `--scenario`.
-Since #317 the homes start with the points of 2026-12-31 11:55 UTC, so that levels 6 and 5 come within 10,000 ticks: don't compare a score from it with an older one.
+The homes start with the points of 2026-12-31 18:50 UTC, so that levels 6 and 5 come within 10,000 ticks (#317).
+The containers beside the home sources start with `containerHits` (0.61) of their hits, as old as live's: the first decay
+takes one to where its miner repairs it (#332). `sim/grown.json` has no such key and keeps full ones.
+`--swamp` (`run`, `compare` and `inspect`; `"swamp": true` in `lab.json`), with `--from live` only, puts swamp 3 to 6 tiles
+from each home source, at least 5 from the spawn. It is off by default and no line of the benchmark has it.
+In `homes` of `RESULT`, `mending` counts the ticks in which a source with energy was not harvested because its miner
+repaired, and `unmined` those in which nobody harvested it for another reason, summed over the home's sources: each is
+10 energy. Over 10,000 ticks with `gcl` 2 on maps 1 to 3 (#332), `minedHome` was 39.6 to 39.8 with neither, 39.1 to 39.3 with old
+containers, 37.0 to 37.5 with swamp and 36.8 to 37.0 with both; live mined 37.3. **Don't compare a live-like score from before #332 with one from after it.**
 `--market` goes with `--from live` ("Buy a boost at a market"), with the prices of #48 in units of energy:
 `GH=20.563,GH2O=36.805,XGH2O=45.910,mineral=0.292`. No building is given, `Memory` keeps the income the colony measured in
 the warm-up, and the NPC terminals stand 12 rooms away (38 for the mineral), which makes the fees live's: 0.33 and 0.72 energy per unit.
