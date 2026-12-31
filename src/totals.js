@@ -4,9 +4,13 @@
 
 const CPU_WINDOW = 1000;
 
-// name -> the tick at which that creep dies of old age, as seen at the end of the last tick. Not in Memory, so a death
-// in the tick of a global reset isn't counted.
+// name -> the tick at which that creep dies of old age, and the room it stood in, as seen at the end of the last tick.
+// Not in Memory, so a death in the tick of a global reset isn't counted.
 let expiry = new Map();
+// The creeps that begin() found gone before their time in this tick: the room each stood in, and from its memory its
+// home, the room it was for and its role, which main.js deletes right after.
+/** @type {{ stood: string, home?: string, room?: string, role?: string }[]} */
+let gone = [];
 // Creeps we removed ourselves in this tick. They are no loss.
 const removed = new Set();
 
@@ -52,7 +56,11 @@ const current = () => {
 // Creeps that are gone before their time ran out.
 function countLost(totals) {
   for (const name in Memory.creeps) {
-    if (!Game.creeps[name] && expiry.get(name) > Game.time) totals.lost++;
+    const last = expiry.get(name);
+    if (Game.creeps[name] || !(last?.at > Game.time)) continue;
+    totals.lost++;
+    const { home, room, role } = /** @type {any} */ (Memory.creeps[name] || {});
+    gone.push({ stood: last.room, home, room, role });
   }
   expiry = new Map();
 }
@@ -93,6 +101,7 @@ function countHarvest(totals) {
 
 function begin() {
   removed.clear();
+  gone = []; // first, so that a failure below leaves no old ones
   const totals = load();
   // First: main.js deletes the memory of the dead right after this.
   countLost(totals);
@@ -107,7 +116,7 @@ function end() {
     // One without an id was ordered in this tick, and the order may still fail.
     if (!creep.id || removed.has(name)) continue;
     // While spawning there is no ticksToLive, and it can't die of age.
-    record.set(name, creep.ticksToLive === undefined ? Infinity : Game.time + creep.ticksToLive);
+    record.set(name, { at: creep.ticksToLive === undefined ? Infinity : Game.time + creep.ticksToLive, room: creep.room?.name });
   }
   expiry = record;
   removed.clear();
@@ -159,4 +168,6 @@ function recycle(spawn, creep) {
   return result;
 }
 
-module.exports = { begin, end, error, spawned, suicide, recycle };
+const losses = () => gone;
+
+module.exports = { begin, end, losses, error, spawned, suicide, recycle };
