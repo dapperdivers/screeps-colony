@@ -800,7 +800,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, buffers: number }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -1070,9 +1070,9 @@ function nextCreep(remote, capacity) {
   const wanting = [...startable, ...thinning];
   const miner = ({ id, room, rate }) => {
     const small = capacity < 400 ? SMALL_MINER_BODY : MINER_BODY;
-    const big = spare && capacity >= BIG_MINER_CAPACITY;
+    const big = spare && capacity >= BIG_MINER_CAPACITY + 200;
     const reserved = big ? BIG_MINER_BODY : RESERVED_MINER_BODY;
-    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, limited ? 0 : HOLD) };
+    return { role: 'remoteMiner', room, source: id, body: holding(rate > ENERGY_PER_TICK ? reserved : small, capacity, HOLD) };
   };
   // With several rooms the first reserver of a neighbor we mine goes before every missing miner and hauler: a rival takes
   // the room while it waits (#322).
