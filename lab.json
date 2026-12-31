@@ -1,1 +1,1 @@
-{"ticks":3000,"maps":[20261228],"level":4,"gcl":2,"contest":1000,"starts":[0,3,5,7,11]}
+{"ticks":3000,"maps":[20261228],"level":4,"gcl":2,"contest":1000,"starts":[0,3,5,7,11],"alone":true,"main":"lab/main/c633d250-5a6ebbdbf9","pack":[{"name":"rnofirst","commit":"53dcd0f3ab104bee8ad1177d77ffb05dd38ef68e"},{"name":"rnobig","commit":"8bde127d2e72c7fa74d325b9cb1be7d84f249619"},{"name":"rnoslack","commit":"80f8aaa962cd770a674bb9131197805385d5c503"},{"name":"rfix","commit":"8de32bae84a42835716bdfb46a5e10c46a890bbc"}]}
