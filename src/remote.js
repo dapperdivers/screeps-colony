@@ -102,7 +102,7 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
-const CRAMPED_INCOME = 15; // energy per tick the sources held back by the brake would bring, over all homes (cramped)
+const CRAMPED_INCOME = 20; // energy per tick the sources held back by the brake would bring, over all homes (cramped)
 const CRAMPED_TICKS = 500; // ticks that much has to lie idle before the crowded numbers count
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
