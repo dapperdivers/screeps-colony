@@ -739,13 +739,17 @@ const isMe = (username) => {
 function search(room, target, plan, from, via = [], range = 1) {
   plan.made = Game.time;
   const goal = { pos: new RoomPosition(plan.x, plan.y, target), range };
-  const { path, cost, incomplete } = PathFinder.search(from, goal, {
+  // A hauler goes one way empty, and then a swamp tile is as fast as any: 1 + 5 ticks for the two ways, 3 on average.
+  const swampCost = spread() ? 3 : 5;
+  const { path, incomplete } = PathFinder.search(from, goal, {
     plainCost: 1,
-    swampCost: 5,
+    swampCost,
     maxOps: 6000 * (1 + via.length),
     roomCallback: (name) => (name === room.name || name === target || via.includes(name) ? costs(room, name) : false),
   });
   if (incomplete || path.length === 0) return;
+  const wet = ({ x, y, roomName }) => Game.map.getRoomTerrain(roomName).get(x, y) & TERRAIN_MASK_SWAMP;
+  const cost = path.reduce((n, step) => n + (wet(step) ? 5 : 1), 0);
   // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
   plan.distance = Math.ceil((path.length + cost) / 2);
   plan.path = [];

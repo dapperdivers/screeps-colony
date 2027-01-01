@@ -77,6 +77,10 @@ function unloaded(creep, target) {
 // The creep's actions happen from the tile it starts the tick on, so it can act and already leave. Its store still
 // reads as before, so these only move, and pick where the next tick will.
 
+// Empty CARRY parts weigh nothing, so an empty hauler is as fast in swamp as elsewhere.
+/** @param {Creep} creep */
+const straight = (creep) => (remote.spread() ? { plainCost: 1, swampCost: 1 } : {});
+
 // A hauler that just emptied itself sets out for its next load.
 /** @param {Creep} creep */
 function headToLoad(creep) {
@@ -86,7 +90,7 @@ function headToLoad(creep) {
   if (!source) return;
   const from = loadAt(source);
   if (!from) awaitLoad(creep, source);
-  else if (!creep.pos.isNearTo(from)) creep.moveTo(from, { reusePath: 10 });
+  else if (!creep.pos.isNearTo(from)) creep.moveTo(from, { reusePath: 10, ...straight(creep) });
 }
 
 // A hauler with energy goes on to where it unloads next, unless that is in reach already.
@@ -126,8 +130,8 @@ function awaitLoad(creep, source) {
   const [miner] = source.pos.findInRange(FIND_MY_CREEPS, 1, {
     filter: (c) => c.memory.role === 'miner' && c.store[RESOURCE_ENERGY] > 0,
   });
-  if (miner) creep.moveTo(miner, { reusePath: 10 });
-  else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
+  if (miner) creep.moveTo(miner, { reusePath: 10, ...straight(creep) });
+  else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10, ...straight(creep) });
 }
 
 // An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
