@@ -165,6 +165,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Which of two spawns: the main one, those that are on, those that may order | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`; `remote.orderingSpawns` and `shortOfTime` |
 | The market: when a boost pays, the deals; lab and who fills it; mining the mineral | `market.js`; `boost.js`; `role.mineral.js` |
 | Postures; stats; running totals (every `suicide` and `recycleCreep` goes through it) | `situation.js`; `stats.js`; `totals.js` |
+| Who came into the rooms we see, and where we lost creeps (`Memory.intruders`, only written down; issue #48 shows it without names) | `intruders.js` |
 
 ## Measuring an idea: the lab
 

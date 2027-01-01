@@ -119,11 +119,12 @@ jobs:
                   | select(.key | test("^[EW][0-9]+[NS][0-9]+$")) | .key as $name | .value as $r | select($r | type == "object")
                   | "\($home) neighbor \(.key): "
                     + (if ($ours | index([$name])) then "ours"
-                       elif $r.taken == true then "taken by someone else"
+                       elif $r.taken == true then (if $r.invaded == true then "taken by invaders" else "taken by someone else" end)
                        elif ($r.hostile | type) == "number" then "armed creep seen \($tick - $r.hostile) ticks ago"
                        elif ($r.seen | type) == "number" then "open" else "not seen yet" end)
                     + ", \($r.sources | if type == "object" then length else 0 end) sources"
-                    + (if ($r.reserved | type) == "number" and $r.reserved > $tick then ", reserved" else "" end)
+                    + (if ($r.reserved | type) == "number" and $r.reserved > $tick then ", reserved"
+                       elif ($r.reserved | type) == "number" then ", our reservation ended \($tick - $r.reserved) ticks ago" else "" end)
                 else empty end'
               # What our mineral and our energy would sell for (src/market.js). Only numbers and fixed resource names get through.
               memory stats.market "$shard" | jq -r --argjson tick "$tick" '
@@ -159,6 +160,26 @@ jobs:
                     elif ($own.level | numbers // 0) > 0 then "\($own.level)" else "r" end]
               | [range(0; length; 7) as $i | .[$i:$i + 7] | join(" ")]
               | "Rooms around, north on top (H home, . free, 1 to 8 a player of that level, r reserved by a player, i invaders, x closed): " + join(" / ")' owners.json >> detail.txt || true
+            # Who came into the rooms we see (src/intruders.js), newest first. The names in there are players', so they are
+            # only compared with the owners of the rooms around, and jq's own errors, which may quote one, are dropped.
+            memory intruders "$shard" 2> /dev/null > intruders.json || continue
+            jq -r --slurpfile visits intruders.json --slurpfile ask ask.json --argjson tick "$tick" '
+              def n: (numbers // 0 | floor);
+              . as $all
+              | $visits[0] | arrays | map(objects | select((.room | type) == "string" and (.room | test("^[EW][0-9]+[NS][0-9]+$")))) | reverse | .[:10][]
+              | . as $v | [.owners | arrays | .[] | strings] as $names
+              | ([$ask[0].rooms[] | $all.stats[.] | objects | .own | objects | select((.level | n) > 0)
+                  | select(.user as $u | $all.users[$u | tostring].username as $name | $names | index([$name])) | .level] | max) as $level
+              | ([.lost | objects | to_entries[] | select(.key | test("^[A-Za-z]{1,20}$")) | "\(.key) \(.value | n)"] | join(", ")) as $lost
+              | "Visit to \(.room), \($tick - (.to | n)) ticks ago, for \((.to | n) - (.from | n) + 1) ticks: "
+                + (if (.npc | n) + (.player | n) == 0 then "nobody seen"
+                   else ([(if (.npc | n) > 0 then "\(.npc | n) invaders" else empty end),
+                          (if (.player | n) > 0 then "\(.player | n) creeps of \($names | length) players" else empty end)] | join(" and "))
+                     + "; parts: attack \(.attack | n), ranged \(.ranged | n), heal \(.heal | n), claim \(.claim | n)" + (if .boosted == true then ", boosted" else "" end)
+                     + (if (.player | n) == 0 then ""
+                        else (if .hurt == true then "; hit ours" else "; not seen hitting ours" end)
+                          + (if $level then "; one owns a level \($level | n) room near ours" else "; none owns a room near ours" end) end) end)
+                + (if $lost == "" then "" else "; we lost: " + $lost end)' owners.json >> detail.txt 2> /dev/null || true
           done
 
           state=ok

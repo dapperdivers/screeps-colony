@@ -627,4 +627,6 @@ errors, and per remote room what it gave and why its sources had no miner), so t
 
 The Live workflow reads the colony's `Memory.stats` from the server every hour and writes it to issue #48: level,
 energy, creeps, hostiles, CPU and bucket per room, with the last four days below. It uses the same secret. It fails when
-the colony has no room left or the code has stopped writing its numbers.
+the colony has no room left or the code has stopped writing its numbers. It also lists the last ten visits of invaders and
+players' creeps (`Memory.intruders`, `src/intruders.js`) without the players' names, because the issue is public. The owner
+reads the names in the game's console: `console.log(JSON.stringify(Memory.intruders))`.

@@ -13,6 +13,7 @@ const forget = require('forget');
 const stay = require('stay');
 const totals = require('totals');
 const scouting = require('scouting');
+const intruders = require('intruders');
 const hauler = require('role.hauler');
 
 module.exports.loop = function () {
@@ -44,6 +45,7 @@ module.exports.loop = function () {
     guard(name, () => hauler.scoop(Game.creeps[name]));
     guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
+  guard('intruders', () => intruders.run());
   guard('totals', () => totals.end());
   guard('stats', () => stats.run());
 };
