@@ -29,6 +29,8 @@
 // average counts: the raid's average stays maps 1 to 3. Prints one RESULT line per run.
 // main() writes all of it through `out`, so that tests need not mock process.stdout, which the test runner reports with.
 // When all have ended, it prints one line that starts with `benchmark seconds`: see summary().
+// A scheduled run (GITHUB_EVENT_NAME is `schedule`) plays dailyQueue() instead: long lines with three rooms, as nothing
+// there pays within the ticks above (#366). Each is marked `"daily":true`, and one line has their mean: see dailyMean().
 // Usage: node sim/bench.cjs [ticks]
 // Exits 1, after all runs have ended, if any of them fails or timed out.
 const os = require('os');
@@ -84,6 +86,8 @@ const LONG_DROP = ['containers', 'buildings', 'scouted', 'storage', 'storageStar
 const LIVE_KEEP = ['seed', 'from', 'beyond', 'detour', 'rough', 'gcl', 'ticks', 'seconds', 'creeps', 'bucketMin', 'homes', 'minedHome', 'minedAway', 'levelAt', 'roomsAt', 'errors', 'controllerEnergy', 'lastPerTick', 'pass'];
 const HOME_KEEP = ['level', 'energy', 'levelAt', 'unmined', 'mending'];
 const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
+const DAILY_TICKS = 40000; // of the lines of a scheduled run (#366)
+const DAILY_LAST = 10000; // the ticks at their end that the second mean is over
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
 
 const seeds = (date = new Date()) => [...FIXED_SEEDS, date.toISOString().slice(0, 10).replaceAll('-', '')];
@@ -127,17 +131,44 @@ function liveMeans(runs) {
   });
 }
 
+// The lines of a scheduled run, whatever ticks are asked for: the live-like start with the detour on the three fixed
+// maps. No grown one on the fourth core: with it the four did not end in 41 minutes on a runner, the three took 35 (#366).
+const dailyQueue = () => FIXED_SEEDS.map((seed) => ({ seed, ticks: DAILY_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true, daily: true, drop: LONG_DROP }));
+
+/**
+ * The mean of the lines of a scheduled run: of `controllerEnergy`, and of the energy per tick of the last
+ * DAILY_LAST ticks, read off the curve. A run that was stopped or crashed is left out, and the line says so. Empty
+ * when no such run was planned.
+ */
+function dailyMean(runs) {
+  const planned = FIXED_SEEDS.map((seed) => runs.find(({ job }) => job.daily && job.seed === seed)).filter(Boolean);
+  if (!planned.length) return [];
+  const done = [];
+  const left = [];
+  for (const { job, result, cut, curve } of planned) {
+    const at = (ticks) => curve?.energy[ticks / curve.step - 1];
+    const last = (at(job.ticks) - at(job.ticks - DAILY_LAST)) / DAILY_LAST;
+    if (!cut && !result.crashed && Number.isFinite(result.controllerEnergy) && Number.isFinite(last)) done.push({ seed: job.seed, total: result.controllerEnergy, last });
+    else left.push(`map ${job.seed} ${cut === 'neverStarted' ? 'not started' : cut ? 'stopped' : result.crashed ? 'crashed' : 'without a score'}`);
+  }
+  const head = `daily live-like gcl ${LIVE_GCL} detour at tick ${DAILY_TICKS}`;
+  if (!done.length) return [`${head}: no mean, ${left.join(', ')}`];
+  const row = (key, digits) => `mean ${(done.reduce((sum, run) => sum + run[key], 0) / done.length).toFixed(digits)}; ${done.map((run) => `map ${run.seed} ${run[key].toFixed(digits)}`).join(', ')}`;
+  const of = left.length ? `mean of ${done.length} of ${planned.length} maps, ${left.join(', ')}` : `mean of ${done.length} maps`;
+  return [`${head}: ${of}; controllerEnergy ${row('total', 0)}; per tick in the last ${DAILY_LAST} ${row('last', 2)}`];
+}
+
 // Each run gets its own process, so a crash on one cannot stop the others. Its output is
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock, out) {
-  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, from, beyond, detour, late, trim, brief, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
+  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, from, beyond, detour, late, trim, brief, daily, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
-  // Only the live-like and grown lines of LEVEL_SEED keep `spent`: elsewhere counting it would cost time for nothing.
-  if (!(from && seed === LEVEL_SEED && !brief)) args.push('--no-spent');
-  const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
+  // Only the daily lines and the live-like and grown lines of LEVEL_SEED keep `spent`: elsewhere counting it would cost time for nothing.
+  if (!(daily || (from && seed === LEVEL_SEED && !brief))) args.push('--no-spent');
+  const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${daily ? ' daily' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
-  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
+  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(daily && { daily }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
     out(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
@@ -159,6 +190,7 @@ function runMap(job, start, clock, out) {
       if (rich) output = output.replace(/^RESULT \{/m, 'RESULT {"rich":true,');
       if (sale) output = output.replace(/^RESULT \{/m, 'RESULT {"sale":true,');
       if (long) output = output.replace(/^RESULT \{/m, 'RESULT {"long":true,');
+      if (daily) output = output.replace(/^RESULT \{/m, 'RESULT {"daily":true,');
       const line = output.split('\n').slice(0, -1).find((l) => l.startsWith('RESULT '));
       let result;
       // The curve of a run with --from is for liveMeans() only.
@@ -228,11 +260,9 @@ function summary(runs, atOnce, limit, took) {
   return `benchmark seconds: ${Math.round(sum)} summed over all runs, ${atOnce} at once; limit ${limit / 1000}, took ${Math.round(took / 1000)}; never started: ${cut('neverStarted')}; stopped: ${cut('stopped')}; sum: ${ratio}`;
 }
 
-async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grace = GRACE_MS, out = (text) => process.stdout.write(text)) {
-  let failed = 0;
-  // Whether the long run has an `energyAt` entry at `ticks`, so that its map needs no run of its own.
-  const derive = maps.includes(LEVEL_SEED) && onCurve(ticks, LONG * ticks);
-  const queue = [
+/** The lines of a run after a merge or by hand. */
+function mergeQueue(ticks, maps, derive) {
+  return [
     { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
     // Starts like the live colony (#299). Second, so that it is never the one cut off.
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true, drop: LONG_DROP },
@@ -259,6 +289,16 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
     ...RAID_ONLY_SEEDS.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
   ];
+}
+
+/** What a run that GitHub started for `event` plays: only a scheduled one has a list of its own. */
+const queueFor = (event, ticks, maps, derive) => (event === 'schedule' ? dailyQueue() : mergeQueue(ticks, maps, derive));
+
+async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grace = GRACE_MS, out = (text) => process.stdout.write(text), event = undefined) {
+  let failed = 0;
+  // Whether the long run has an `energyAt` entry at `ticks`, so that its map needs no run of its own.
+  const derive = maps.includes(LEVEL_SEED) && onCurve(ticks, LONG * ticks);
+  const queue = queueFor(event, ticks, maps, derive);
   const clock = deadline(limit, grace);
   const began = Date.now();
   const atOnce = os.availableParallelism();
@@ -275,14 +315,14 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
   };
   await Promise.all(Array.from({ length: atOnce }, worker));
   clock.clear();
-  for (const line of liveMeans(runs)) out(`${line}\n`);
+  for (const line of [...liveMeans(runs), ...dailyMean(runs)]) out(`${line}\n`);
   out(`${summary(runs, atOnce, limit, Date.now() - began)}\n`);
   return failed ? 1 : 0;
 }
 
 if (require.main === module) {
   const ticks = /^\d+$/.test(process.argv[2] || '') ? Number(process.argv[2]) : TICKS;
-  main(ticks).then((code) => (process.exitCode = code));
+  main(ticks, undefined, undefined, undefined, undefined, undefined, process.env.GITHUB_EVENT_NAME).then((code) => (process.exitCode = code));
 }
 
-module.exports = { seeds, main, LIMIT_MS, RAID_TICKS };
+module.exports = { seeds, queueFor, main, LIMIT_MS, RAID_TICKS };
