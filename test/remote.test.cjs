@@ -26,6 +26,7 @@ Object.assign(globalThis, {
   RoomPosition: Pos,
 });
 const economy = require('economy');
+const strategy = require('strategy');
 const survey = require('survey');
 const remote = require('remote');
 const totals = require('totals');
@@ -3226,4 +3227,74 @@ test('from 1,300 capacity the wait for the next reserver allows for the bigger b
   assert.equal(next(1300).role, 'reserver');
   dueAt(1, [102]);
   assert.equal(next(800), null);
+});
+
+// Three rooms of ours after the brake, and EAST seen with its source and what stands beside it.
+function crowdedWorld({ done = { HOME: true }, beside = [], on = true } = {}) {
+  world();
+  Game.cpu.limit = 20;
+  own('HOME', 'TWO', 'THREE');
+  Memory.cramped = on ? { on: 1, done } : { since: {} };
+  const pos = { x: 9, y: 10, findInRange: (what) => (what === 'allStructures' ? beside : []) };
+  Game.getObjectById = () => ({ id: 's', energy: 100, pos });
+}
+
+test('a crew gets no slack where a container stands at its source', () => {
+  const missing = (carry, boxed) => remote.haulerFor(2000, 60, 10, carry, true, boxed);
+  assert.ok(missing(economy.carryNeeded(60, 10), false));
+  assert.equal(missing(economy.carryNeeded(60, 10), true), null);
+  crowdedWorld({ on: false, beside: [{}] });
+  assert.equal(remote.survey(home()).sources[0].boxed, true); // it stands, so it is used also after the brake
+  crowdedWorld();
+  assert.equal(remote.survey(home()).sources[0].boxed, undefined);
+});
+
+test('the miner places a container once three rooms have grown, and its home has its extensions', () => {
+  const placed = (over) => {
+    crowdedWorld(over);
+    const sites = [];
+    remote.act({
+      getActiveBodyparts: () => 1, body: [], memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' },
+      room: { name: 'EAST', createConstructionSite: (x, y) => sites.push(`${x},${y}`) }, store: { energy: 0, getFreeCapacity: () => 50 },
+      pos: { x: 8, y: 10, isNearTo: () => true, findInRange: () => [] }, harvest: () => {}, moveTo: () => {},
+    });
+    return sites;
+  };
+  const { extensions } = strategy.of(home());
+  const { of } = strategy;
+  strategy.of = () => ({ extensions, crowdedExtensions: extensions + 6, poorExtensions: extensions, crowdedPoorExtensions: extensions + 6 });
+  try {
+    assert.deepEqual(placed(), ['8,10']);
+    assert.deepEqual(placed({ on: false }), []);
+    assert.deepEqual(placed({ done: {} }), []);
+    strategy.of = () => ({ extensions: 20, crowdedExtensions: 20, poorExtensions: 20, crowdedPoorExtensions: 20 });
+    assert.deepEqual(placed({ done: {} }), ['8,10']); // planner.js never notes a home with no more to build
+  } finally {
+    strategy.of = of;
+  }
+});
+
+test('a route may end on the container of its own source, and on no other', () => {
+  world({ seen: 990, scouts: 0, taken: false, sources: { a: { x: 9, y: 10 } } }, { time: 1001 });
+  Object.assign(globalThis, { OBSTACLE_OBJECT_TYPES: ['constructedWall'], FIND_CONSTRUCTION_SITES: 'allSites' });
+  const found = {
+    allStructures: [{ structureType: 'container', pos: { x: 8, y: 10 } }, { structureType: 'container', pos: { x: 30, y: 30 } }],
+    allSites: [], sources: [{ id: 'a', pos: { x: 9, y: 10 } }],
+  };
+  Game.rooms.EAST = { name: 'EAST', find: (what) => found[what] || [], getEventLog: () => [] };
+  const blocked = [];
+  const { dropSpot } = economy;
+  economy.dropSpot = () => new Pos(40, 10, 'HOME');
+  const { PathFinder } = globalThis;
+  globalThis.PathFinder = {
+    CostMatrix: class { set(x, y) { blocked.push(`${x},${y}`); } },
+    search: (from, goal, { roomCallback }) => (roomCallback('EAST'), { path: [new Pos(1, 9, 'EAST')], cost: 1, incomplete: false }),
+  };
+  try {
+    remote.run(home());
+    assert.deepEqual(blocked, ['30,30']);
+  } finally {
+    economy.dropSpot = dropSpot;
+    globalThis.PathFinder = PathFinder;
+  }
 });
