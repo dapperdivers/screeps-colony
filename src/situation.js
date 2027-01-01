@@ -12,7 +12,7 @@ const SPEND_FROM = 10000;
 const SPEND_UNTIL = 5000;
 const SPEND_TICKS = 1500; // a creep's life: the bucket shows only then what the crews ordered cost
 const CREEP_CPU = 0.28; // per living creep: 0.1 for itself and 0.2 for each of its 0.9 actions
-const SPEND_ROOM = 0.9; // share of the CPU the forecast may take when spending starts: the crews ordered need the rest
+const SPEND_ROOM = 1; // share of the CPU the forecast may take when spending starts: the crews ordered need the rest
 const WAIT = 5; // ticks without a reason before the posture goes down to a less safe one
 
 /**
