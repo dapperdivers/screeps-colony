@@ -65,6 +65,16 @@ After 50 minutes it starts no further run and stops those still running: each mi
 with `"pass":false,"timedOut":true` (a stopped one that had already printed its line keeps the score), and the benchmark
 exits 1. So the scores that were ready are still published.
 
+**The scheduled run plays another list** (#366, `GITHUB_EVENT_NAME` is `schedule`): what follows is a run after a merge or
+by hand, and nothing there with three rooms pays within its 10,000 ticks. The daily one plays `--from live --gcl 3 --beyond
+--detour` for 40,000 ticks on maps 1, 2 and 3, and `--from grown` on map 1 for as long. Every line has `"daily":true` (and
+`daily` in its heading), `energyAt`, `lastPerTick`, `spent` and `decayedAt`. One line has the mean of the three live-like
+maps, without the grown one: `daily live-like gcl 3 detour at tick 40000: mean of 3 maps; controllerEnergy mean ...; per tick
+in the last 10000 mean ...`, both with each map. That last number is over 10,000 ticks, `lastPerTick` over 5,000. A run that
+was stopped or crashed is left out, and the line says which (`mean of 2 of 3 maps, map 2 stopped`).
+Both kinds of run are a check `Benchmark main`, on one commit if `main` has not changed: the daily one is the one whose lines
+have `"daily":true`. It plays the newest `main` of its hour, so a commit overtaken the same day never gets a daily line.
+
 The first is map 1 from level 1, three times as many ticks (60,000; `npm run bench <ticks>` plays three times those), without
 `--gcl`, with `"long":true` and a `map 1 long` heading: levels 5 and 6 and a second room should come in it without help.
 Map 1 from level 1 for 20,000 ticks is not run again: its line is read off the long one and printed after it, with
@@ -130,7 +140,7 @@ the time taken, and the headings of the runs that never started and of those tha
 by the seconds of the long run (`sum: 4.3 times the long run`), which says how much the benchmark holds whatever the
 machine; where the long run crashed or was stopped, it says there is none.
 
-An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale`, `from` or `long`.
+An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale`, `from`, `long` or `daily`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
 left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.

@@ -47,7 +47,15 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | Deploy workflow | Uploads `main` to the real game if it beats the `live` tag on seeds 1, 2 and 3 | GitHub Actions |
 | Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
-The Benchmark's first run is the long line (`"long":true`, #191): map 1 from level 1, 60,000 ticks, no `--gcl`, for
+**The daily Benchmark (the scheduled run, #366) plays something else:** `--from live --gcl 3 --beyond --detour` for 40,000
+ticks on maps 1, 2 and 3, and `--from grown` on map 1 for as long, all with `"daily":true`. **A prediction about three rooms
+names its mean**, the line `daily live-like gcl 3 detour at tick 40000` (`controllerEnergy`, and energy per tick in the last
+10,000; `lastPerTick` in a `RESULT` is over the last 5,000). The grown line is not in it. The short lines after a merge
+show only the price of what was built. Both runs are a check called `Benchmark main`, and a commit can have both: look at
+the notices of both check ids and take the one whose lines have `"daily":true`. The daily run plays the newest `main` at
+its hour, so a commit overtaken the same day never gets one: compare with the lab then.
+
+The Benchmark's first run after a merge is the long line (`"long":true`, #191): map 1 from level 1, 60,000 ticks, no `--gcl`, for
 levels 5 and 6 and the second room. Compare its `controllerEnergy` with the best rival at tick 60,000 of the last nightly
 Versus run (1,242,626 on 7645ca2). Every `RESULT` has `levelAt` (tick of each level home reached) and `roomsAt` (tick each
 further room was claimed), after a warm-up, exact to 10 ticks, left out when empty. Runs over 20,000 ticks have `energyAt`,

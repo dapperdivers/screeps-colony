@@ -5,7 +5,7 @@ const { createHash } = require('crypto');
 const { EventEmitter } = require('events');
 const { HOME, generateMap } = require('../sim/map.cjs');
 const { addContest, addLapse, lapseLeft, rivalTakes } = require('../sim/world.cjs');
-const { seeds, main, LIMIT_MS, RAID_TICKS } = require('../sim/bench.cjs');
+const { seeds, queueFor, main, LIMIT_MS, RAID_TICKS } = require('../sim/bench.cjs');
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => String(i + 1));
 const NEIGHBORS = { W0N2: [0, -1], E0N1: [1, 0], W0N0: [0, 1], W1N1: [-1, 0] };
@@ -937,4 +937,65 @@ test('the maps of --poor --deep --keepers are byte for byte as before', () => {
     3: 'dfeb3197b13f1755677b01866de8c09cd948955247ec7da7d3955a85e9526474',
   };
   for (const [seed, hash] of Object.entries(hashes)) assert.equal(createHash('sha256').update(JSON.stringify(generateMap(seed, { poor: true, deep: true, keepers: true }))).digest('hex'), hash, `map ${seed}`);
+});
+
+const DAILY = [
+  ...['1', '2', '3'].map((seed) => `40000 --map ${seed} --from live --beyond --detour --gcl 3`),
+  '40000 --map 1 --from grown',
+];
+// A scheduled run with fake simulators. `energy(seed)` is what a curve has after each 1,000 ticks; `hang` and `crash`
+// are the seeds of live-like runs that are stopped by the clock, after their lines, or end without one.
+async function daily(t, { hang = [], crash = [] } = {}) {
+  t.mock.method(os, 'availableParallelism', () => 4);
+  const out = t.mock.fn();
+  const seedOf = (args) => args[args.indexOf('--map') + 1];
+  const energy = (seed) => Array.from({ length: 40 }, (_, i) => (i < 30 ? i + 1 : 30 + (i - 29) * Number(seed) * 10) * 1000);
+  const lines = (args) => `CURVE ${JSON.stringify({ step: 1000, energy: energy(seedOf(args)) })}\nRESULT {"seed":"${seedOf(args)}","controllerEnergy":${seedOf(args)}00000,"pass":true}\n`;
+  const live = (args, seeds) => args.includes('live') && seeds.includes(seedOf(args));
+  const { sims, start } = fakeSim({ line: (args) => (live(args, crash) ? '' : lines(args)), hangs: (args) => live(args, hang), partial: lines });
+  const code = await main(20000, ['1', '2'], start, hang.length ? 100 : undefined, 1000, out, 'schedule');
+  const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
+  return { code, sims, out, printed, mean: printed.split('\n').filter((l) => l.startsWith('daily live-like gcl ')) };
+}
+
+test('a scheduled run plays the long lines, marked daily, and counts spent on each', async (t) => {
+  const { code, sims, out, printed } = await daily(t);
+  assert.equal(code, 0);
+  assert.deepEqual(sims.map((sim) => sim.args.join(' ')), DAILY);
+  assert.ok(sims.every((sim) => !sim.all.includes('--no-spent')));
+  assert.ok(resultsOf(out).length === DAILY.length && resultsOf(out).every((r) => r.daily === true));
+  assert.ok(printed.includes('map 2 live beyond detour daily gcl 3\nRESULT {"daily":true,'));
+  assert.ok(printed.includes('map 1 grown daily\nRESULT {"daily":true,'));
+  assert.ok(!printed.includes('CURVE'));
+});
+
+test('only a scheduled run has another list: a push, a manual run and none at all play the same', () => {
+  const queue = (event) => queueFor(event, 20000, ['1', '2'], true);
+  for (const event of ['push', 'workflow_dispatch']) assert.deepEqual(queue(event), queue(undefined));
+  assert.equal(queue(undefined).length, 25);
+  assert.ok(queue(undefined).every((job) => !job.daily));
+  assert.equal(queue('schedule').length, DAILY.length);
+});
+
+test('the mean of the daily lines has the total and the last 10,000 ticks, without the grown one', async (t) => {
+  const { mean } = await daily(t);
+  assert.deepEqual(mean, ['daily live-like gcl 3 detour at tick 40000: mean of 3 maps; controllerEnergy mean 200000; map 1 100000, map 2 200000, map 3 300000; per tick in the last 10000 mean 20.00; map 1 10.00, map 2 20.00, map 3 30.00']);
+});
+
+test('a daily run that was stopped, also after its RESULT line, is timedOut and left out of the mean', async (t) => {
+  const { code, out, mean } = await daily(t, { hang: ['2'] });
+  assert.equal(code, 1);
+  assert.equal(resultsOf(out).find((r) => r.seed === '2').timedOut, true);
+  assert.deepEqual(mean, ['daily live-like gcl 3 detour at tick 40000: mean of 2 of 3 maps, map 2 stopped; controllerEnergy mean 200000; map 1 100000, map 3 300000; per tick in the last 10000 mean 20.00; map 1 10.00, map 3 30.00']);
+});
+
+test('a daily run that crashed is left out of the mean, which says so', async (t) => {
+  const { code, mean } = await daily(t, { crash: ['3'] });
+  assert.equal(code, 1);
+  assert.match(mean[0], /: mean of 2 of 3 maps, map 3 crashed; controllerEnergy mean 150000; /);
+});
+
+test('with no daily run left there is no mean, and the line says so', async (t) => {
+  const { mean } = await daily(t, { crash: ['1', '2', '3'] });
+  assert.deepEqual(mean, ['daily live-like gcl 3 detour at tick 40000: no mean, map 1 crashed, map 2 crashed, map 3 crashed']);
 });
