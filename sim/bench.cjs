@@ -132,22 +132,16 @@ function liveMeans(runs) {
 }
 
 // The lines of a scheduled run, whatever ticks are asked for: the live-like start with the detour on the three fixed
-// maps, and beside them, on the fourth core, three grown homes on LEVEL_SEED, which the mean leaves out.
-function dailyQueue() {
-  const line = { ticks: DAILY_TICKS, daily: true, drop: LONG_DROP };
-  return [
-    ...FIXED_SEEDS.map((seed) => ({ ...line, seed, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true })),
-    { ...line, seed: LEVEL_SEED, from: 'grown' },
-  ];
-}
+// maps. No grown one on the fourth core: with it the four did not end in 41 minutes on a runner, the three took 35 (#366).
+const dailyQueue = () => FIXED_SEEDS.map((seed) => ({ seed, ticks: DAILY_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true, daily: true, drop: LONG_DROP }));
 
 /**
- * The mean of the live-like lines of a scheduled run: of `controllerEnergy`, and of the energy per tick of the last
+ * The mean of the lines of a scheduled run: of `controllerEnergy`, and of the energy per tick of the last
  * DAILY_LAST ticks, read off the curve. A run that was stopped or crashed is left out, and the line says so. Empty
  * when no such run was planned.
  */
 function dailyMean(runs) {
-  const planned = FIXED_SEEDS.map((seed) => runs.find(({ job }) => job.daily && job.from === 'live' && job.seed === seed)).filter(Boolean);
+  const planned = FIXED_SEEDS.map((seed) => runs.find(({ job }) => job.daily && job.seed === seed)).filter(Boolean);
   if (!planned.length) return [];
   const done = [];
   const left = [];
@@ -170,7 +164,7 @@ function dailyMean(runs) {
 function runMap(job, start, clock, out) {
   const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, from, beyond, detour, late, trim, brief, daily, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
   const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
-  // Only the daily lines and the live-like and grown ones of LEVEL_SEED keep `spent`: elsewhere counting it would cost time for nothing.
+  // Only the daily lines and the live-like and grown lines of LEVEL_SEED keep `spent`: elsewhere counting it would cost time for nothing.
   if (!(daily || (from && seed === LEVEL_SEED && !brief))) args.push('--no-spent');
   const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${daily ? ' daily' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.

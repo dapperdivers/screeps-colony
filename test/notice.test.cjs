@@ -124,3 +124,16 @@ test('the rows about the spawn are published', () => {
   const lines = ['spawn busy                        0.76           0.8          0.04', 'remote hauler parts                  -          0.36             -'];
   assert.equal(notice('Scores', lines.join('\n')), `::notice title=Scores::${lines.join('%0A')}`);
 });
+
+test('the lines of the daily benchmark and their mean fit into ten notices', () => {
+  // The RESULT lines of the three maps as measured on a runner (#366), in bytes.
+  const results = [1642, 1639, 1653].map((bytes, i) => `RESULT {"daily":true,"n":${i},"x":"`.padEnd(bytes - 2, 'a') + '"}');
+  const lines = [
+    ...results,
+    'daily live-like gcl 3 detour at tick 40000: mean of 3 maps; controllerEnergy mean 2559010; map 1 2433721, map 2 2518012, map 3 2725298; per tick in the last 10000 mean 74.83; map 1 71.07, map 2 74.53, map 3 78.90',
+    'benchmark seconds: 5918 summed over all runs, 4 at once; limit 2460, took 2073; never started: none; stopped: none; sum: no long run to compare with',
+  ];
+  const got = read(notice('Scores', lines.join('\n')));
+  assert.ok(got.count <= 10 && got.sizes.every((size) => size <= 4000), String(got.sizes));
+  assert.deepEqual(got.lines, lines);
+});

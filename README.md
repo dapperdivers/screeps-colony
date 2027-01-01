@@ -67,9 +67,9 @@ exits 1. So the scores that were ready are still published.
 
 **The scheduled run plays another list** (#366, `GITHUB_EVENT_NAME` is `schedule`): what follows is a run after a merge or
 by hand, and nothing there with three rooms pays within its 10,000 ticks. The daily one plays `--from live --gcl 3 --beyond
---detour` for 40,000 ticks on maps 1, 2 and 3, and `--from grown` on map 1 for as long. Every line has `"daily":true` (and
-`daily` in its heading), `energyAt`, `lastPerTick`, `spent` and `decayedAt`. One line has the mean of the three live-like
-maps, without the grown one: `daily live-like gcl 3 detour at tick 40000: mean of 3 maps; controllerEnergy mean ...; per tick
+--detour` for 40,000 ticks on maps 1, 2 and 3 (35 minutes; a grown start beside them did not fit). Every line has `"daily":true` (and
+`daily` in its heading), `energyAt`, `lastPerTick`, `spent` and `decayedAt`. One line has the mean of the three
+maps: `daily live-like gcl 3 detour at tick 40000: mean of 3 maps; controllerEnergy mean ...; per tick
 in the last 10000 mean ...`, both with each map. That last number is over 10,000 ticks, `lastPerTick` over 5,000. A run that
 was stopped or crashed is left out, and the line says which (`mean of 2 of 3 maps, map 2 stopped`).
 Both kinds of run are a check `Benchmark main`, on one commit if `main` has not changed: the daily one is the one whose lines

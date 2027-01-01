@@ -939,10 +939,7 @@ test('the maps of --poor --deep --keepers are byte for byte as before', () => {
   for (const [seed, hash] of Object.entries(hashes)) assert.equal(createHash('sha256').update(JSON.stringify(generateMap(seed, { poor: true, deep: true, keepers: true }))).digest('hex'), hash, `map ${seed}`);
 });
 
-const DAILY = [
-  ...['1', '2', '3'].map((seed) => `40000 --map ${seed} --from live --beyond --detour --gcl 3`),
-  '40000 --map 1 --from grown',
-];
+const DAILY = ['1', '2', '3'].map((seed) => `40000 --map ${seed} --from live --beyond --detour --gcl 3`);
 // A scheduled run with fake simulators. `energy(seed)` is what a curve has after each 1,000 ticks; `hang` and `crash`
 // are the seeds of live-like runs that are stopped by the clock, after their lines, or end without one.
 async function daily(t, { hang = [], crash = [] } = {}) {
@@ -965,7 +962,6 @@ test('a scheduled run plays the long lines, marked daily, and counts spent on ea
   assert.ok(sims.every((sim) => !sim.all.includes('--no-spent')));
   assert.ok(resultsOf(out).length === DAILY.length && resultsOf(out).every((r) => r.daily === true));
   assert.ok(printed.includes('map 2 live beyond detour daily gcl 3\nRESULT {"daily":true,'));
-  assert.ok(printed.includes('map 1 grown daily\nRESULT {"daily":true,'));
   assert.ok(!printed.includes('CURVE'));
 });
 
@@ -977,7 +973,7 @@ test('only a scheduled run has another list: a push, a manual run and none at al
   assert.equal(queue('schedule').length, DAILY.length);
 });
 
-test('the mean of the daily lines has the total and the last 10,000 ticks, without the grown one', async (t) => {
+test('the mean of the daily lines has the total and the last 10,000 ticks', async (t) => {
   const { mean } = await daily(t);
   assert.deepEqual(mean, ['daily live-like gcl 3 detour at tick 40000: mean of 3 maps; controllerEnergy mean 200000; map 1 100000, map 2 200000, map 3 300000; per tick in the last 10000 mean 20.00; map 1 10.00, map 2 20.00, map 3 30.00']);
 });

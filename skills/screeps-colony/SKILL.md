@@ -48,9 +48,9 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | Live workflow | Writes the real colony's `Memory.stats` to issue #48 every hour | GitHub Actions |
 
 **The daily Benchmark (the scheduled run, #366) plays something else:** `--from live --gcl 3 --beyond --detour` for 40,000
-ticks on maps 1, 2 and 3, and `--from grown` on map 1 for as long, all with `"daily":true`. **A prediction about three rooms
+ticks on maps 1, 2 and 3, all with `"daily":true` (35 minutes; with `--from grown` as a fourth they passed 41). **A prediction about three rooms
 names its mean**, the line `daily live-like gcl 3 detour at tick 40000` (`controllerEnergy`, and energy per tick in the last
-10,000; `lastPerTick` in a `RESULT` is over the last 5,000). The grown line is not in it. The short lines after a merge
+10,000; `lastPerTick` in a `RESULT` is over the last 5,000). The short lines after a merge
 show only the price of what was built. Both runs are a check called `Benchmark main`, and a commit can have both: look at
 the notices of both check ids and take the one whose lines have `"daily":true`. The daily run plays the newest `main` at
 its hour, so a commit overtaken the same day never gets one: compare with the lab then.
