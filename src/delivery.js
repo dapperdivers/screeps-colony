@@ -151,6 +151,13 @@ function standAside(creep) {
   }
   // On an exit tile the game would move it out of the room: remote.act() takes it further in.
   if (!creep.memory.park && remote.nearExit(creep.pos)) return false;
+  // In open ground a few waiting creeps stop nobody: a few steps off the drop spot are enough there.
+  if (!park.narrow(creep.room, spawn)) {
+    delete creep.memory.park;
+    if (remote.nearExit(creep.pos)) return false;
+    if (creep.pos.getRangeTo(economy.dropSpot(creep.room)) < ASIDE) creep.moveTo(spawn, { reusePath: 10 });
+    return true;
+  }
   // One that is out of everybody's way where it stands stays: walking off and back costs it for nothing.
   const near = creep.pos.getRangeTo(economy.dropSpot(creep.room)) <= ASIDE;
   if (!creep.memory.park && !near && !park.inWay(creep, spawn)) return true;

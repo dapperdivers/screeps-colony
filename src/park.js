@@ -4,10 +4,11 @@ const economy = require('economy');
 
 const APART = 3; // tiles from structures, sources and the controller
 const EDGE = 6; // and from the edge of the room
+const ROUND = 5; // more steps than this round a blocked spot, and the way there is narrow
 const LIST_TICKS = 500; // the list is searched again after this long: terrain never changes, buildings seldom
 
 /** @typedef {{ x: number, y: number }} Tile */
-/** @type {Record<string, { tick: number, tiles: Tile[], keys: Set<number>, ways: Set<number> }>} */
+/** @type {Record<string, { tick: number, tiles: Tile[], keys: Set<number>, ways: Set<number>, narrow: boolean }>} */
 const lists = {};
 
 const key = ({ x, y }) => x * 50 + y;
@@ -52,7 +53,31 @@ function search(room, spawn) {
       room.getTerrain().get(tile.x, tile.y) === 0 &&
       apart.every((o) => Math.max(Math.abs(o.x - tile.x), Math.abs(o.y - tile.y)) >= APART),
   );
-  return { tiles, ways: taken };
+  return { tiles, ways: taken, narrow: isNarrow(spawn.pos, spot, blocked) };
+}
+
+// Whether haulers standing on the way from `from` to `to` can close it: with a cross of five tiles on it taken, anywhere
+// where a waiting hauler stops, the way round is long or there is none.
+/** @param {RoomPosition} from @param {RoomPosition} to @param {RoomPosition[]} blocked */
+function isNarrow(from, to, blocked) {
+  /** @param {RoomPosition[]} extra */
+  const search = (extra) =>
+    PathFinder.search(from, { pos: to, range: 1 }, {
+      maxRooms: 1,
+      roomCallback: () => {
+        const matrix = new PathFinder.CostMatrix();
+        for (const { x, y } of [...blocked, ...extra]) matrix.set(x, y, 255);
+        return matrix;
+      },
+    });
+  const { path } = search([]);
+  return path.some((p) => {
+    const range = p.getRangeTo(to);
+    if (range < 3 || range > 5 || p.getRangeTo(from) < 3) return false;
+    const cross = [p, ...[[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, y]) => new RoomPosition(p.x + x, p.y + y, p.roomName))];
+    const round = search(cross);
+    return round.incomplete || round.path.length > path.length + ROUND;
+  });
 }
 
 // Every tile a creep can walk to from `start`: one in a closed pocket of rock would leave it standing in the way for good.
@@ -78,8 +103,8 @@ function reached(terrain, start, blocked) {
 function listOf(room, spawn) {
   let list = lists[room.name];
   if (!list || Game.time >= list.tick + LIST_TICKS) {
-    const { tiles, ways } = search(room, spawn);
-    list = lists[room.name] = { tick: Game.time, tiles, ways, keys: new Set(tiles.map(key)) };
+    const { tiles, ways, narrow } = search(room, spawn);
+    list = lists[room.name] = { tick: Game.time, tiles, ways, narrow, keys: new Set(tiles.map(key)) };
   }
   return list;
 }
@@ -87,6 +112,10 @@ function listOf(room, spawn) {
 // Whether the creep stands on or beside a way.
 /** @param {Creep} creep @param {StructureSpawn} spawn */
 const inWay = (creep, spawn) => listOf(creep.room, spawn).ways.has(key(creep.pos));
+
+// Whether creeps that wait on the way from the spawn to the drop spot can close it.
+/** @param {Room} room @param {StructureSpawn} spawn */
+const narrow = (room, spawn) => listOf(room, spawn).narrow;
 
 // The tile the creep keeps while it waits, the nearest one nobody else has. Undefined where the room has none.
 /** @param {Creep} creep @param {StructureSpawn} spawn @returns {Tile | undefined} */
@@ -106,4 +135,4 @@ function tileFor(creep, spawn) {
   return memory.park;
 }
 
-module.exports = { tileFor, inWay };
+module.exports = { tileFor, inWay, narrow };
