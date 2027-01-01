@@ -249,6 +249,13 @@ test('with several rooms a crew has room for 8 tiles more per way, and a small l
   assert.deepEqual([carry(60, 11, true), carry(60, 12, true), carry(60, 14, true)], [3, 0, 0]);
 });
 
+test('the slack is 8 tiles, not 7', () => {
+  // At 10 per tick 58 tiles take 10 * (2 * 66 + 4) / 50 = 27.2, so 28 CARRY; with 7 tiles of slack it would be 27.
+  // One body holds 25, so the crew has 8 already and 20 are missing.
+  const body = remote.haulerFor(5600, 58, 10, 8, true);
+  assert.equal(body.filter((p) => p === 'carry').length, 20);
+});
+
 test('the nearest source comes first', () => {
   world();
   rooms.EAST.sources.near = { ...plan(), distance: 40 };
@@ -2429,6 +2436,15 @@ test('a young home builds no hauler for what another home holds back behind its 
   assert.equal(remote.help(young).room, 'FAR');
   Game.cpu.bucket = 4999;
   assert.equal(remote.help(young), null);
+});
+
+test('a hauler built for another home is sized as that home would order it, with the slack', () => {
+  const { young } = helping({ capacity: 5600, energy: 5600 });
+  Memory.remote.HOME.EAST.sources.s.distance = 58;
+  // Both homes are ours, so 5 per tick over 66 tiles: 13.6, so 14 CARRY. Without the slack 12.
+  const carry = (body) => body.filter((p) => p === 'carry').length;
+  assert.equal(carry(remote.help(young).body), 14);
+  assert.equal(carry(remote.haulerFor(5600, 58, 5, 0, true)), 14);
 });
 
 test('a spawn that is off does not count as free', () => {
