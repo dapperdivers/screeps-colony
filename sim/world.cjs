@@ -248,7 +248,7 @@ async function addLeftovers(world, map) {
 // its rooms further out, `swamp` swamp around its home sources, and `rough` and `narrow` change its terrain (sim/map.cjs).
 // `worldSize` is the width of the world in rooms, for distances past the map (sim/server.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false, detour = false, swamp = false, rough = 0, narrow = false, worldSize = null }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false, detour = false, swamp = false, rough = 0, narrow = false, passage = 0, worldSize = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   server.worldSize = worldSize;
@@ -256,7 +256,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, dee
   try {
     await server.world.reset();
     const drawn = start && mapOf(start, beyond, detour);
-    const map = seed === null ? null : drawn ? generateLive(seed, drawn.data, { beyond: drawn.beyond, swamp, rough, narrow, keepers }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
+    const map = seed === null ? null : drawn ? generateLive(seed, drawn.data, { beyond: drawn.beyond, swamp, rough, narrow, keepers, passage }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
