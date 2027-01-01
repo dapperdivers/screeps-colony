@@ -223,6 +223,10 @@ reservation, summed over the neighbors. It doesn't go with `--scenario`.
 node sim/run.cjs 1500 --map 1 --level 4 --raiders 300
 ```
 
+With `--invaders` (`"invaders"` in `lab.json`) the game's own invaders come instead, with their bodies, boosts and code: `pairs`
+for the four pairs of a melee and a ranged one in turn, those with a boosted shooter first, or names of `sim/siege.cjs`'s bodies, `+`
+for boosted (`smallMelee,smallRanged+`).
+
 `--raiders <tick>` (`run`, `compare` and `inspect`, with `--map`; `"raiders": <tick>` in `lab.json`) has creeps of the player
 `Rival` walk into a neighbor room we mine, from that tick of the run on, the warm-up of `--level` not counted. The rooms take
 turns by name; if none is mined, the raider waits for the next that is. The next one comes 1,500 ticks after the last came,
