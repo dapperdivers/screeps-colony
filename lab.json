@@ -1,1 +1,1 @@
-{"ticks":10000,"from":"grown","maps":[1,2,3],"starts":[0,3,7]}
+{"ticks":10000,"from":"grown","maps":[1,2,3],"starts":[0,3,7],"alone":true,"main":"lab/main/8503031d-c08eea7620","pack":[{"name":"box","commit":"f88772592573b22ade0ebfec2fad0fb1ccd6da79"},{"name":"boxslack","commit":"a3f1a5f99c68f5dae1feee167fe393a8506bf781"}]}
