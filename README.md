@@ -113,6 +113,8 @@ lines, `--late 0`, `3` and `7`, 3,000 ticks each whatever tick count is given, w
 the rival's first tick is close to chance, so read the mean of the three. To leave room in the notices, these lines lack
 the lists about buildings, homes and rooms and the storage figures (`CONTEST_DROP` in `sim/bench.cjs`). From #305 on the
 contest score can't be compared with older ones, which were one run of 12,000 ticks.
+Then 1,800 ticks on map 3 from level 4 with `--raiders 200 --invaders smallMelee,smallRanged+` (`"invaders"`, `map 3 level 4
+invaders`, #373): a pair whose shooter is boosted; read `closedTicks`.
 Then 5,000 ticks on map 1 from level 4 with `--cores 500`
 (`"cores":true`, `map 1 level 4 cores`).
 Last the raid (2,000 ticks, whatever tick count is given), one more `RESULT` line per map with `"scenario":"raid"` and a
