@@ -1244,6 +1244,19 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 // Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js).
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
+const READY_TICKS = 6000; // the most the next claim waits for the crowded numbers of the homes there are
+const READY_LEVEL = 5; // of every home that builds them before the claim
+
+// Whether the next room makes the colony a crowded one and may be claimed: the homes then build the crowded numbers first.
+const readies = () => {
+  const homes = Object.keys(Game.rooms).filter(owned);
+  const next = Game.cpu.limit <= SMALL_LIMIT && homes.length === SMALL_ROOMS - 1 && Game.gcl?.level >= SMALL_ROOMS;
+  if (!next || !homes.every((name) => Game.rooms[name].controller.level >= GROWN_LEVEL)) return false;
+  Memory.readySince = Memory.readySince || Game.time;
+  return Game.time < Memory.readySince + READY_TICKS;
+};
+const readiesIn = (room) => room.controller.level >= READY_LEVEL && readies();
+
 // Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js): the brake has
 // kept a source without its miner for CRAMPED_TICKS (rests). Neither three rooms nor many creeps say so: where the spawn is
 // the limit, bigger creeps are only a cost (#307). Kept while crowded, as they bring the sources back themselves.
@@ -1752,5 +1765,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, readies, readiesIn, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
 };

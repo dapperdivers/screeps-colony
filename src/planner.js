@@ -186,7 +186,7 @@ function limit(type, room) {
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
   const { usual, crowded } = numbers(room);
-  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.cramped() && hasTurn(room) ? crowded : usual);
+  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.readiesIn(room) || (remote.cramped() && hasTurn(room)) ? crowded : usual);
 }
 
 // The extensions of a home's row, and those while the CPU is the limit (remote.cramped).
@@ -427,4 +427,13 @@ function run(room) {
   }
 }
 
-module.exports = { run, plan, planLab, planSourceContainer };
+// Whether a home still builds the crowded numbers before the next claim (remote.readies).
+const readying = () =>
+  remote.readies() &&
+  Object.keys(Game.rooms).filter(remote.owned).some((name) => {
+    const room = Game.rooms[name];
+    if (!remote.readiesIn(room)) return false;
+    return room.find(FIND_MY_STRUCTURES, { filter: (s) => s.structureType === STRUCTURE_EXTENSION }).length < limit(STRUCTURE_EXTENSION, room);
+  });
+
+module.exports = { run, readying, plan, planLab, planSourceContainer };

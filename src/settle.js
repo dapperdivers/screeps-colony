@@ -8,6 +8,7 @@
 //              (ticks), unseen (rooms the explorer could still get to) and seen (those it knew)
 const economy = require('economy');
 const far = require('far');
+const planner = require('planner');
 const remote = require('remote');
 const scouting = require('scouting');
 const situation = require('situation');
@@ -61,6 +62,7 @@ function choose(room) {
   const beyond = Object.entries(far.records()).find(([name, r]) => r.home === room.name && r.settling && remote.owned(name) && !resting(r));
   if (beyond) return far.open(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
+  if (planner.readying()) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
   const grown = mine.every((r) => r.controller.level >= MIN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0);
