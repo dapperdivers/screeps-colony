@@ -1,26 +1,45 @@
-// Where a creep with nothing to do at home waits: a free tile out of everybody's way (#372). Where the way from the spawn
-// to the controller is narrow, one creep standing on it stops all energy for the upgraders.
+// Where a creep with nothing to do at home waits: a free tile out of everybody's way (#372). Only where the way from the
+// spawn to the drop spot is narrow (#378): there, creeps standing on it stop all energy for the upgraders. In open ground
+// they walk round each other, and the walk to a tile of their own gains nothing.
 const economy = require('economy');
 
 const APART = 3; // tiles from structures, sources and the controller
 const EDGE = 6; // and from the edge of the room
-const LIST_TICKS = 500; // the list is searched again after this long: terrain never changes, buildings seldom
+const ROUND = 5; // more steps than this round a blocked spot, and the way there is narrow
+const LIST_TICKS = 500; // a room is searched again after this long: terrain never changes, buildings seldom
 
 /** @typedef {{ x: number, y: number }} Tile */
-/** @type {Record<string, { tick: number, tiles: Tile[], keys: Set<number>, ways: Set<number> }>} */
-const lists = {};
+/** @typedef {{ tiles: Tile[], keys: Set<number>, ways: Set<number> }} List */
+/**
+ * What is kept of a room: where buildings stand, and what was asked about it since.
+ * @typedef {{ tick: number, blocked: RoomPosition[], built: RoomPosition[], narrow?: boolean, list?: List }} Seen
+ */
+/** @type {Record<string, Seen>} */
+const rooms = {};
 
 const key = ({ x, y }) => x * 50 + y;
 
+/** @param {Room} room */
+function seenOf(room) {
+  let seen = rooms[room.name];
+  if (!seen || Game.time >= seen.tick + LIST_TICKS) {
+    const structures = room.find(FIND_STRUCTURES);
+    const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
+    const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+    seen = rooms[room.name] = {
+      tick: Game.time,
+      blocked: [...structures, ...sites].filter((o) => obstacles.includes(o.structureType)).map((o) => o.pos),
+      built: [...structures.filter((s) => s.structureType !== STRUCTURE_ROAD), ...sites].map((o) => o.pos),
+    };
+  }
+  return seen;
+}
+
 // The tiles of `room` to wait on: plain, reached from the spawn, APART and EDGE away, and not on or beside a way between
 // the spawn, the sources, the drop spot and the exits.
-/** @param {Room} room @param {StructureSpawn} spawn */
-function search(room, spawn) {
-  const structures = room.find(FIND_STRUCTURES);
-  const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
+/** @param {Room} room @param {StructureSpawn} spawn @param {Seen} seen */
+function search(room, spawn, { blocked, built }) {
   const sources = room.find(FIND_SOURCES);
-  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
-  const blocked = [...structures, ...sites].filter((o) => obstacles.includes(o.structureType)).map((o) => o.pos);
   const roomCallback = () => {
     const matrix = new PathFinder.CostMatrix();
     for (const { x, y } of blocked) matrix.set(x, y, 255);
@@ -45,14 +64,38 @@ function search(room, spawn) {
     way(spawn.pos, exit);
     way(spot, exit);
   }
-  const apart = [...structures.filter((s) => s.structureType !== STRUCTURE_ROAD), ...sites, ...sources].map((o) => o.pos);
+  const apart = [...built, ...sources.map((o) => o.pos)];
   const tiles = reached(room.getTerrain(), spawn.pos, new Set(blocked.map(key))).filter(
     (tile) =>
       tile.x >= EDGE && tile.x < 50 - EDGE && tile.y >= EDGE && tile.y < 50 - EDGE && !taken.has(key(tile)) &&
       room.getTerrain().get(tile.x, tile.y) === 0 &&
       apart.every((o) => Math.max(Math.abs(o.x - tile.x), Math.abs(o.y - tile.y)) >= APART),
   );
-  return { tiles, ways: taken };
+  return { tiles, keys: new Set(tiles.map(key)), ways: taken };
+}
+
+// Whether haulers standing on the way from `from` to `to` can close it: with a cross of five tiles on it taken, anywhere
+// where a waiting hauler stops, the way round is long or there is none.
+/** @param {RoomPosition} from @param {RoomPosition} to @param {RoomPosition[]} blocked */
+function isNarrow(from, to, blocked) {
+  /** @param {RoomPosition[]} extra */
+  const search = (extra) =>
+    PathFinder.search(from, { pos: to, range: 1 }, {
+      maxRooms: 1,
+      roomCallback: () => {
+        const matrix = new PathFinder.CostMatrix();
+        for (const { x, y } of [...blocked, ...extra]) matrix.set(x, y, 255);
+        return matrix;
+      },
+    });
+  const { path } = search([]);
+  return path.some((p) => {
+    const range = p.getRangeTo(to);
+    if (range < 3 || range > 5 || p.getRangeTo(from) < 3) return false;
+    const cross = [p, ...[[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, y]) => new RoomPosition(p.x + x, p.y + y, p.roomName))];
+    const round = search(cross);
+    return round.incomplete || round.path.length > path.length + ROUND;
+  });
 }
 
 // Every tile a creep can walk to from `start`: one in a closed pocket of rock would leave it standing in the way for good.
@@ -76,17 +119,21 @@ function reached(terrain, start, blocked) {
 
 /** @param {Room} room @param {StructureSpawn} spawn */
 function listOf(room, spawn) {
-  let list = lists[room.name];
-  if (!list || Game.time >= list.tick + LIST_TICKS) {
-    const { tiles, ways } = search(room, spawn);
-    list = lists[room.name] = { tick: Game.time, tiles, ways, keys: new Set(tiles.map(key)) };
-  }
-  return list;
+  const seen = seenOf(room);
+  return (seen.list ||= search(room, spawn, seen));
 }
 
 // Whether the creep stands on or beside a way.
 /** @param {Creep} creep @param {StructureSpawn} spawn */
 const inWay = (creep, spawn) => listOf(creep.room, spawn).ways.has(key(creep.pos));
+
+// Whether creeps that wait on the way from the spawn to the drop spot can close it. Asked of every room with an idle
+// creep, so it searches neither the ways nor the tiles.
+/** @param {Room} room @param {StructureSpawn} spawn */
+function narrow(room, spawn) {
+  const seen = seenOf(room);
+  return (seen.narrow ??= isNarrow(spawn.pos, economy.dropSpot(room), seen.blocked));
+}
 
 // The tile the creep keeps while it waits, the nearest one nobody else has. Undefined where the room has none.
 /** @param {Creep} creep @param {StructureSpawn} spawn @returns {Tile | undefined} */
@@ -106,4 +153,4 @@ function tileFor(creep, spawn) {
   return memory.park;
 }
 
-module.exports = { tileFor, inWay };
+module.exports = { tileFor, inWay, narrow };

@@ -132,9 +132,9 @@ function awaitLoad(creep, source) {
 }
 
 // An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
-// the tiles kept for haulers beside the controller's container it blocks every load (#338), as on a narrow way (#372). So
-// one that is near the drop spot or on a way waits on a tile out of it (park.js). Where the room has none, it walks
-// towards the spawn until it is this far from the drop spot.
+// the tiles kept for haulers beside the controller's container it blocks every load (#338). So it walks towards the spawn
+// until it is ASIDE from the drop spot. Where the way between them is narrow (park.narrow), that is not enough (#372):
+// there, one that is near the drop spot or on a way parks on a tile out of it, or walks off as above if the room has none.
 const ASIDE = 4;
 
 // True when it is such a hauler: that is all for this tick. Not for a room of ours, where remote.act() hands it over.
@@ -151,6 +151,13 @@ function standAside(creep) {
   }
   // On an exit tile the game would move it out of the room: remote.act() takes it further in.
   if (!creep.memory.park && remote.nearExit(creep.pos)) return false;
+  // In open ground a few waiting creeps stop nobody: a few steps off the drop spot are enough there.
+  if (!park.narrow(creep.room, spawn)) {
+    delete creep.memory.park;
+    if (remote.nearExit(creep.pos)) return false;
+    if (creep.pos.getRangeTo(economy.dropSpot(creep.room)) < ASIDE) creep.moveTo(spawn, { reusePath: 10 });
+    return true;
+  }
   // One that is out of everybody's way where it stands stays: walking off and back costs it for nothing.
   const near = creep.pos.getRangeTo(economy.dropSpot(creep.room)) <= ASIDE;
   if (!creep.memory.park && !near && !park.inWay(creep, spawn)) return true;
