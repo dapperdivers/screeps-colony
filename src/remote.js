@@ -1262,6 +1262,11 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
 function haulerFor(capacity, distance, rate, carry, spare) {
   const missing = economy.carryNeeded(spare ? distance + HAUL_SLACK : distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
+  if (crowded()) {
+    // Full-sized haulers only, as many as come nearest to what is needed.
+    const full = Math.max(1, Math.floor(capacity / 100));
+    return carry > 0 && missing < full / 2 ? null : economy.haulerBody(capacity, full);
+  }
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }
 
