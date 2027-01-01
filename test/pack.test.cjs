@@ -5,8 +5,8 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { LAB_PACK_TITLE, LAB_TITLE, labNotice, main, packNotices, parseLab, rowsNotice, runPool } = require('../sim/compare.cjs');
-const { LIMIT, cannotPack, capacity, commit, estimate, join, packRows, packSide, parsePack, parseRows, planStop, queueTable, simulators, spread, status, table, tooLong, withMain } = require('../tools/lab.cjs');
+const { LAB_PACK_TITLE, LAB_TITLE, STOP_AFTER, labNotice, main, packNotices, parseLab, rowsNotice, runPool } = require('../sim/compare.cjs');
+const { LIMIT, cannotPack, capacity, commit, estimate, join, mainBranch, packRows, packSide, parsePack, parseRows, partOf, planJobs, planReplace, planStop, queueTable, simulators, spread, status, table, tooLong, withMain } = require('../tools/lab.cjs');
 const { MAX_BYTES, MAX_NOTICES } = require('../tools/notice.cjs');
 
 const HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' }).trim();
@@ -81,11 +81,12 @@ test('a variant that crashes says so, and the others are complete', async (t) =>
   // The first one is the one that the workflow's own result is about.
   for (const bad of ['v0', 'v1']) {
     const found = await played(t, { pack: packOf('a', 'b', 'c') }, ({ side }) => (side === bad ? null : result(scoresOf[side])));
-    assert.equal(found.code, 1);
+    // The workflow's own result is about the first one: without it the map failed.
+    assert.deepEqual([found.code, Boolean(found.json)], bad === 'v0' ? [2, false] : [1, true]);
     const rows = packRows(row(['a', 'b', 'c']), [found.entries]);
     const text = table(rows);
     const name = bad === 'v0' ? 'a' : 'b';
-    assert.match(text, new RegExp(`^${name}: did not finish on map 1 \\(exit 1\\)$`, 'm'));
+    assert.match(text, new RegExp(`^${name}: did not finish on map 1 \\(failed: exit 1\\)$`, 'm'));
     assert.equal(rows.filter((r) => r.lab && r.lab.main === 1000 && r.lab.healthy !== undefined).length, 2);
   }
 });
@@ -95,7 +96,7 @@ test('a variant that crashes on one of two maps keeps the other, and is not heal
   const bad = await played(t, { pack: packOf('a', 'b') }, ({ side }) => (side === 'v0' ? null : result(scoresOf[side])));
   const [a, b] = packRows(row(['a', 'b'], { maps: [1, 2] }), [good.entries, bad.entries]);
   assert.deepEqual([a.lab.failed, a.lab.average, a.lab.healthy, b.lab.failed], [[2], 1100, false, []]);
-  assert.match(table([a, b]), /a: did not finish on map 2 \(exit 1\)/);
+  assert.match(table([a, b]), /a: did not finish on map 2 \(failed: exit 1\)/);
   // A job that was killed says nothing at all.
   assert.match(table(packRows(row(['a', 'b'], { maps: [1, 2] }), [good.entries, []])), /b: did not finish on map 2 \(its job has no result\)/);
 });
@@ -200,7 +201,8 @@ test('a pack finds its map jobs by lab.json, as its notice lacks a map that fail
   const ids = (notice, maps) => status(runs, () => notice, maps).jobs.map((j) => j?.id);
   assert.deepEqual(ids({ maps: [{ map: 1 }], failed: [2] }, [1, 2]), [2, 3]);
   assert.deepEqual(ids(null, [1, 2]), [2, 3]);
-  assert.deepEqual(ids({ maps: [{ map: 1 }], failed: [2] }), [2]);
+  // The notice of a map that failed says why.
+  assert.deepEqual(ids({ maps: [{ map: 1 }], failed: [2] }), [2, 3]);
   assert.deepEqual(ids(null), []);
 });
 
@@ -227,7 +229,7 @@ test('the estimate covers the slowest jobs that were seen, and refuses what they
   const live = (gcl, ticks, extra = {}) => ({ from: 'live', beyond: true, gcl, ticks, ...extra });
   // [lab.json, simulators, minutes of the slowest such job]
   for (const [lab, runs, seen] of [
-    [live(3, 40000), 1, 31.9], [live(3, 40000), 2, 36.8], [live(3, 20000), 3, 21.8], [live(2, 20000), 1, 13.8], [live(2, 40000), 2, 25.1],
+    [live(3, 40000), 1, 35.2], [live(3, 40000), 2, 39], [live(3, 20000), 3, 21.8], [live(2, 20000), 1, 13.8], [live(2, 20000), 2, 18.2], [{ from: 'grown' , ticks: 10000 }, 3, 13.9], [live(2, 40000), 2, 25.1],
     [{ from: 'live', ticks: 40000 }, 3, 34.6], [{ from: 'grown', ticks: 20000 }, 2, 20.2], [{ level: 5, gcl: 2, wide: true, deep: true }, 2, 17],
     [{ level: 5, gcl: 3, wide: true, ticks: 40000 }, 2, 29.8], [{ level: 5, gcl: 2, poor: true, deep: true, ticks: 40000 }, 3, 19.5],
     [{ level: 5, gcl: 2, poor: true, deep: true, keepers: true, ticks: 40000 }, 3, 23.6], [{ level: 4, gcl: 2, contest: 1000, ticks: 12000 }, 3, 8.2],
@@ -239,16 +241,55 @@ test('the estimate covers the slowest jobs that were seen, and refuses what they
   // One start: three variants with main. Never more than four alone.
   assert.equal(capacity(live(2, 20000), false), 3);
   assert.equal(capacity({ alone: true, ticks: 1000 }, true), 4);
-  assert.equal(capacity(live(3, 40000), false), 1);
+  assert.equal(capacity(live(3, 40000), false), 0);
   // What was never timed counts as the slowest.
-  assert.deepEqual([estimate({ book: 1000 }).as, estimate({ book: 1000 }).minutes], [null, estimate({ from: 'grown' }).minutes]);
+  assert.deepEqual([estimate({ book: 1000 }).as, estimate({ book: 1000 }).minutes], [null, estimate(live(3, 20000)).minutes]);
 
   const starts = live(3, 40000, { starts: [0, 3, 7] });
   assert.equal(capacity(starts, true), 0);
-  assert.match(tooLong(starts, true), /"starts": \[0,3\], \[7\], with "alone": true/);
-  assert.match(tooLong(live(3, 90000), true), /Up to 45,000 ticks fit/);
-  assert.ok(estimate(live(3, 45000, { alone: true })).minutes <= LIMIT);
-  assert.match(tooLong(live(3, 45000), false), /"alone": true into lab\.json/);
+  assert.match(tooLong(live(3, 90000), true), /Up to 44,000 ticks fit/);
+  const { play, minutes } = estimate(live(3, 44000, { alone: true }));
+  assert.ok(play <= STOP_AFTER / 60000 && minutes <= LIMIT);
+});
+
+// lab/7/farext: main beside it, and two of its three maps were stopped.
+const FAREXT = { ticks: 40000, from: 'live', gcl: 3, beyond: true, detour: true, warmUp: 'own' };
+
+test('a job whose runs the clock would stop is refused, and the variant alone fits', () => {
+  assert.equal(planJobs(FAREXT, 1), null);
+  assert.match(tooLong(FAREXT, false), /40 minutes, and all are ended after 38\. Put "alone": true into lab\.json/);
+  assert.deepEqual(planJobs({ ...FAREXT, alone: true }, 1), { alone: true, parts: [null], groups: [[0]] });
+});
+
+test('starts that do not fit into one job are split, each part alone, and the variants after them', () => {
+  const starts = [0, 3, 7];
+  assert.deepEqual(planJobs({ ...FAREXT, starts }, 1), { alone: true, parts: [[0], [3], [7]], groups: [[0]] });
+  assert.deepEqual(planJobs({ ...FAREXT, starts }, 2).groups, [[0], [1]]);
+  // Asked for, so it is not split: each part would play main beside it.
+  assert.equal(planJobs({ ...FAREXT, starts, alone: false }, 1), null);
+  assert.match(tooLong({ ...FAREXT, starts, alone: false }, false), /"alone": true/);
+  assert.deepEqual(planJobs({ ...FAREXT, ticks: 20000, starts }, 1).parts, [null]);
+  assert.deepEqual(planJobs({ ...FAREXT, ticks: 33000, starts }, 1).parts, [[0, 3], [7]]);
+  assert.equal(planJobs({ ...FAREXT, ticks: 90000, starts }, 1), null);
+  assert.deepEqual(['far', 'far.s3', 'a_b.s0-3'].map(partOf), [null, [3], [0, 3]]);
+  // A part shares main's run only with the same starts, and allStarts changes nothing about it.
+  const of = (lab) => mainBranch('a'.repeat(40), { ...FAREXT, ...lab }, ['x']);
+  assert.notEqual(of({ starts: [0] }), of({ starts: [3] }));
+  assert.equal(of({ starts: [3], allStarts: starts }), of({ starts: [3] }));
+});
+
+test('the plain name means all parts, and a push with other starts replaces them', () => {
+  const branches = ['far.s0', 'far.s3', 'far.s7', 'near'];
+  assert.deepEqual(planStop('7', ['far'], branches), { stop: ['far.s0', 'far.s3', 'far.s7'] });
+  const there = branches.map((name) => ({ name }));
+  assert.deepEqual(planReplace('7', ['far'], ['far.s0', 'far.s3', 'far.s7'], there), { replaced: [] });
+  assert.deepEqual(planReplace('7', ['far'], ['far.s0', 'far.s3'], there), { replaced: ['far.s7'] });
+  assert.deepEqual(planReplace('7', ['far'], ['far'], there), { replaced: ['far.s0', 'far.s3', 'far.s7'] });
+  assert.deepEqual(planReplace('7', ['near'], ['near.s0', 'near.s3'], there), { replaced: ['near'] });
+  // A stopped part would look like one of today's.
+  assert.deepEqual(planReplace('7', ['far'], ['far'], [{ name: 'far.s0', stopped: true }, { name: 'far.s3', stopped: true, replaced: true }]), { replaced: ['far.s0'] });
+  assert.match(planReplace('7', ['a'], ['a.s0'], [{ name: 'a_b' }]).refuse, /lab\/7\/a_b already has a variant a/);
+  assert.match(planReplace('7', ['a', 'c'], ['a_c'], [{ name: 'a' }]).refuse, /already has a variant a/);
 });
 
 test('stop needs the names of all variants of a job', () => {

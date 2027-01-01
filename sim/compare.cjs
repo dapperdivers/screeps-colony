@@ -41,7 +41,9 @@
 // `"pack": [{ "name", "commit" }, ...]` in lab.json, which `npm run lab` writes, plays the src/ of each of those commits
 // instead of the working tree's, side by side, and the ref too unless `alone`. One that does not finish leaves the others
 // as they are. The results go into the notices of packNotices(), and the JSON holds the first variant against the ref.
-// In the lab all runs still going STOP_AFTER the start are ended, and what is there is published.
+// In the lab all runs still going STOP_AFTER the start are ended, and what is there is published: `ended` in the notice says
+// why a side has no result, and the curve notice how far it came. Without a result of the variant or of the ref there is no
+// JSON and the exit code is 2, so that the workflow counts the map as failed and not as a score of 0.
 // ("duel", with `bot`, a key of BOTS in sim/versus.cjs, and `safe`, 20,000 by default: both sides play that bot in one
 // world through sim/duel.cjs. It needs --map.)
 // Exits 1 if the working tree fails the simulator (including a run that does not finish), or its total controller
@@ -54,7 +56,7 @@ const { execFile, execFileSync } = require('child_process');
 
 // Loaded when a duel is wanted: duel.cjs needs score.cjs, which needs this file.
 const duelSim = () => require('./duel.cjs');
-const { FROM_OUTSIDE, diedFrom, wroteResult } = require('./ending.cjs');
+const { FROM_OUTSIDE, diedFrom, endedBy, progressOf, wroteResult } = require('./ending.cjs');
 const { CURVE_STEP, checkBeyond, checkDetour, checkKeepers, checkStart, checkSwamp, checkTerrain, marketLevel, parseRough, readStart } = require('./live.cjs');
 const { parseGcl, parseLevel, parseStock } = require('./level.cjs');
 const { parseBare, parseBook, parseMarket, prices } = require('./market.cjs');
@@ -422,16 +424,17 @@ function duelResult({ ticks, closedTicks, closedBy, closedWhy, closedRaiders, fi
 
 const howItEnded = ({ status, signal }) => (status === 'ABORT_ERR' ? 'stopped, because the time of the job was up' : signal ? `died from ${signal}` : `exit ${status}`);
 
-// Returns null if the duel did not finish.
+// `result` is null if the duel did not finish, and `why` and `ended` say how it ended.
 async function runDuel({ label, srcDir, jsonFile, map, safe, bot, theirs }, ticks, spawn) {
   const game = await spawn(process.execPath, duelSim().playArgs(srcDir, theirs, { ticks, map, safe }, jsonFile), { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (game.status || game.signal || !fs.existsSync(jsonFile)) {
-    console.error(`${label}: the duel did not finish (${game.signal ? diedFrom(game.signal, jsonFile) : howItEnded(game)})`);
-    return null;
+    const why = game.signal ? diedFrom(game.signal, jsonFile) : howItEnded(game);
+    console.error(`${label}: the duel did not finish (${why})`);
+    return { result: null, why, ended: endedBy(game) };
   }
   const played = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
   console.log(`${label}:\n${duelSim().report(bot, played).join('\n')}`);
-  return duelResult(played);
+  return { result: duelResult(played) };
 }
 
 /** A RESULT line without `remote`. @param {string} line */
@@ -454,7 +457,7 @@ async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book
     console.error(`${label}: the simulator did not finish (${howItEnded(sim)})`);
     // By the JSON file: in GitHub Actions sim/parent.cjs holds the RESULT line of a crashed run back.
     const crashed = sim.signal && !FROM_OUTSIDE.includes(sim.signal) && wroteResult(jsonFile);
-    return { result: null, why: howItEnded(sim), ...(crashed && { crash: sim.signal }) };
+    return { result: null, why: howItEnded(sim), ended: endedBy(sim), progress: progressOf(sim.stdout), ...(crashed && { crash: sim.signal }) };
   }
   // The rows per remote room of the start beyond would make the line too long for a notice.
   console.log(`${label} ${live ? withoutRemote(resultLine) : resultLine}`);
@@ -464,13 +467,13 @@ async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book
   const result = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
   // The Lab workflow publishes only notices that are written here, and a knight can't read its log.
   if (raiders && notices) notices([`${label}: ${result.seconds} seconds`, ...arrivals].join('\n'));
-  return { result };
+  return { result, progress: progressOf(sim.stdout) };
 }
 
 // Runs the jobs with at most min(MAX_PARALLEL, cores) at once. Returns the results in job order; a null is a run that
 // did not finish. A run that crashed after its result goes to the end of the queue once, so it delays no first run.
 // `began` is when main() did, by the clock `now`. `stopAfter` ms after that all runs are ended and none is started any more.
-// A job whose run did not finish gets a `why`.
+// A job whose run did not finish gets a `why` and, for programs, `ended`; `progress` is what a run told on its way.
 async function runPool(jobs, ticks, spawn, now = Date.now, began = now(), stopAfter = Infinity) {
   const stop = new AbortController();
   const timer = Number.isFinite(stopAfter) ? setTimeout(() => stop.abort(), Math.max(0, stopAfter - (now() - began))) : undefined;
@@ -482,11 +485,14 @@ async function runPool(jobs, ticks, spawn, now = Date.now, began = now(), stopAf
     if (stop.signal.aborted) {
       results[i] ??= null;
       job.why ??= 'not played, because the time of the job was up';
+      job.ended ??= { kind: 'time', tick: 0 };
       console.error(`${job.label}: ${job.why}`);
       return;
     }
     if (job.scenario === 'duel') {
-      results[i] = await runDuel(job, ticks, spawnUntil);
+      const { result, ...how } = await runDuel(job, ticks, spawnUntil);
+      results[i] = result;
+      Object.assign(job, how);
       return;
     }
     const start = now();
@@ -499,9 +505,9 @@ async function runPool(jobs, ticks, spawn, now = Date.now, began = now(), stopAf
       // Or a crash before the result would look like a run that wrote one.
       fs.rmSync(job.jsonFile, { force: true });
     }
-    const { result, crash, why } = await runSim(job, ticks, spawnUntil);
+    const { result, crash, why, ended, progress } = await runSim(job, ticks, spawnUntil);
     results[i] = result;
-    job.why = why;
+    Object.assign(job, { why, ended, progress });
     if (crashedRun) console.error(`${job.label}: played again, and ${result ? 'it finished' : 'it did not finish either'}`);
     else if (crash) queue.push({ job, i, crashedRun: { signal: crash, took: now() - start } });
   };
@@ -529,11 +535,12 @@ function lossTotals(homes) {
 }
 
 // One map's numbers for `npm run lab`, as a notice on the job that played it: the Lab workflow's own result has only the
-// energy. A side that did not finish is null.
+// energy. A side that did not finish is null, and `ended` says how it ended: { main, variant } of sim/ending.cjs. `pass`
+// is there when the variant finished and its colony failed.
 // `raid` is the two raid results, where they were played, and a side that did not finish has no number for it. A siege
 // notice also says which scenario it was and whether main passed it.
 // With starts, it lists them and each side's energy from each of them, in the same order.
-function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, warmUp }) {
+function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, warmUp, ended }) {
   const numbers = ({ held, spawnBusy, spawnParts, actionsPerTick, movesPerTick, cpuMax, rivalFrom, cpuMean, bucketMin, lowBucketTicks, remoteRaids, closedTicks, closedBy, closedWhy, closedRaiders, fighterOrders, lost, lateMinerTicks, storage, storageStart, decayPerTick, coresKilled, coreTicks, raidersCame, raidersKilled, compoundBought, compoundUsed, energyTraded, mineralSold, credits, cutTicks, minedPerTick, carryPerMined, keeperEnergy, keepersKilled, keeperLosses, keeperPerTick, minedHome, minedAway, homes, remote, spent, decayedAt, upgraderUse, roleCost }, raided) => ({
     actionsPerTick,
     movesPerTick,
@@ -586,9 +593,9 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, w
     ...(starts && own.some((r) => r.rivalFrom !== undefined) && { rivalFrom: own.map((r) => r.rivalFrom) }),
   });
   // Alone there is no main: tools/lab.cjs takes it from the notice of main's own branch.
-  const main = base && { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
+  const main = base === UNFINISHED ? null : base && { ...side(base, raid.base, runs && runs.base), ...(scenario && { pass: base.pass }) };
   const variant = head === UNFINISHED ? null : side(head, raid.head, runs && runs.head);
-  return { map, ...(warmUp && { warmUp }), ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant };
+  return { map, ...(warmUp && { warmUp }), ...(scenario && { scenario }), ...(bot && { bot }), ...(starts && { starts }), ...(base ? { main } : { alone: true }), variant, ...(variant && !head.pass && { pass: false }), ...(ended && { ended }) };
 }
 
 const labNotice = (s) => annotation(LAB_TITLE, JSON.stringify(labNumbers(s)));
@@ -659,15 +666,40 @@ const LAB_CURVE_TITLE = 'Lab curve'; // tools/package.cjs reads payback and the 
 
 // The energy into controllers and into buildings after every CURVE_STEP ticks, the means over the starts, of each side
 // that has them: { map, step, main, variant }, a side being { energy, built }. Apart from the numbers, which must not be cut.
+// `stopped` lists the runs that did not finish, never among the others, which are read as whole runs:
+// { side, start, step, energy, built } with the kind, signal or code and tick of its `ended`. `single` says that main and variant, where
+// they are whole, are one run each and no mean.
 function curveBody(s) {
   const side = (name) => {
     const runs = (s.runs ? s.runs[name] : [s[name]]).map((r) => r?.curve);
     if (!runs.length || !runs.every(Boolean)) return undefined;
+    /** @param {string} key */
     const mean = (key) => runs[0][key].map((_, i) => Math.round(runs.reduce((sum, r) => sum + r[key][i], 0) / runs.length));
-    return { energy: mean('energy'), built: mean('built') };
+    return { energy: mean('energy'), ...(runs.every((r) => r.built) && { built: mean('built') }) };
   };
   const [main, variant] = [side('base'), side('head')];
-  return main || variant ? { map: s.map, step: CURVE_STEP, ...(main && { main }), ...(variant && { variant }) } : null;
+  const body = (stopped) => ({ map: s.map, step: CURVE_STEP, ...(main && { main }), ...(variant && { variant }), ...(stopped?.length && { ...((s.runs?.head || [0]).length === 1 && { single: true }), stopped }) });
+  if (!main && !variant && !s.stopped?.length) return null;
+  // Short enough not to be cut, also as a line of a pack: with every second point, every fourth and so on.
+  for (let every = 1; ; every *= 2) {
+    const thin = (values) => values?.filter((_, i) => (i + 1) % every === 0);
+    const found = body(s.stopped?.map(({ energy, built, ...run }) => ({ ...run, step: every * CURVE_STEP, energy: thin(energy), ...(built && { built: thin(built) }) })));
+    if (!s.stopped?.length || every > 100 || Buffer.byteLength(annotation(LAB_CURVE_TITLE, JSON.stringify(found))) <= MAX_BYTES - 100) return found;
+  }
+}
+
+/**
+ * How the runs of a side without a result ended: { ended, stopped }, the first for the numbers, the second for the curve.
+ * A crash says more than the clock, which can have stopped the other starts only because of it.
+ * @param {any[]} jobs the side's runs @param {any[]} results in the same order @param {string} side @param {boolean} many
+ */
+function unfinished(jobs, results, side, many) {
+  const open = jobs.filter((job, i) => !results[i] && job.ended);
+  const job = open.find((j) => j.ended.kind !== 'time') || open[0];
+  const stopped = open.filter((j) => j.progress?.length).map((j) => ({
+    side, ...(many && { start: j.start }), ...j.ended, energy: j.progress.map((p) => p.energy), ...(j.progress.every((p) => 'built' in p) && { built: j.progress.map((p) => p.built) }),
+  }));
+  return { ended: job && { ...job.ended, ...(many && { start: job.start }) }, stopped };
 }
 
 function printCurve(s) {
@@ -727,12 +759,12 @@ function packNotices(map, sides) {
 
 /**
  * Several variants, and main unless it was not played: no verdict but each run's own.
- * @param {{ name: string | null, head: any, raid: any, runs: any, why?: string, raiders: string[] }[]} sides main has no name
+ * @param {{ name: string | null, head: any, raid: any, runs: any, why?: string, ended?: any, stopped?: any[], raiders: string[] }[]} sides main has no name
  */
 function reportPack(sides, { ref, ticks, jsonOut, map, starts, warmUp }) {
   if (warmUp) console.log('each side after its own warm-up');
-  const told = sides.map(({ name, head, raid, runs, why, raiders }) => {
-    const s = { map, head: head || UNFINISHED, base: null, raid: { head: raid }, warmUp, ...(starts && { starts, runs: { base: [], head: runs } }) };
+  const told = sides.map(({ name, head, raid, runs, why, ended, stopped, raiders }) => {
+    const s = { map, head: head || UNFINISHED, base: null, raid: { head: raid }, warmUp, stopped, ...(ended && { ended: { variant: ended } }), ...(starts && { starts, runs: { base: [], head: runs } }) };
     console.log(`${name || `main (${ref})`}: ${head ? `total controller energy ${controllerEnergy(head).toLocaleString('en-US')}, simulator pass ${head.pass}, raid ${raid ? `pass ${raid.pass}` : 'not played to its end'}` : `did not finish (${why})`}`);
     // A raid that was not played to its end has no `raid`: that is no pass, and nobody may take it for one.
     const numbers = { ...labNumbers(s), ...(head ? { pass: head.pass, ...(raid && { raid: raid.pass }) } : { why }) };
@@ -745,12 +777,25 @@ function reportPack(sides, { ref, ticks, jsonOut, map, starts, warmUp }) {
     console.error(`cannot compare: the simulator run of ${ref} did not finish`);
     return 2;
   }
+  // The workflow's own result is about the first variant.
+  const [{ head }] = variants;
+  if (!head) return 2;
   if (jsonOut) {
-    const head = variants[0].head || UNFINISHED;
     const v = main ? verdict(main.head, head) : { baseEnergy: 0, headEnergy: controllerEnergy(head) };
     fs.writeFileSync(jsonOut, JSON.stringify({ ref, map, ticks, variant: variants[0].name, head, ...v }, null, 2) + '\n');
   }
   return variants.every((s) => s.head && s.head.pass) ? 0 : 1;
+}
+
+// In the lab, a map where the variant or the ref has no result: what there is, and no JSON.
+function reportUnfinished(s, { ref }) {
+  const said = { ...s, base: s.alone ? null : s.base || UNFINISHED, head: s.head || UNFINISHED };
+  console.log(labNotice(said));
+  printRows(s, [['base', 'main'], ['head', 'variant']]);
+  printCurve(s);
+  printRemote(s);
+  console.error(`cannot compare: ${[!s.alone && !s.base && `the simulator run of ${ref}`, !s.head && 'that of the working tree'].filter(Boolean).join(' and ')} did not finish`);
+  return 2;
 }
 
 // One side only: no verdict against a base, and the run passes or not on its own.
@@ -865,6 +910,16 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     }
     // Every run finishes before any verdict, so a base that did not finish gives exit 2 even if a head also failed.
     const results = await runPool(jobs, ticks, spawn, now, began, lab ? STOP_AFTER : undefined);
+    // A whole run beside one that was stopped can be compared with it up to there, whatever start it has.
+    if (lab && results.some((result) => !result)) {
+      results.forEach((result, i) => {
+        if (result && !result.curve && jobs[i].progress?.length) result.curve = { step: CURVE_STEP, energy: jobs[i].progress.map((p) => p.energy) };
+      });
+    }
+    const stoppedOf = (side, name) => {
+      const own = jobs.map((job, i) => ({ job, result: results[i] })).filter(({ job }) => !job.raid && !job.live && job.side === side);
+      return unfinished(own.map(({ job }) => job), own.map(({ result }) => result), name, Boolean(starts));
+    };
     const of = (side, m, start) => results[jobs.findIndex((j) => !j.raid && !j.live && j.side === side && j.map === m && j.start === start)];
     // Never the mean of the starts that did finish.
     const whole = (own) => (own.every(Boolean) ? (starts ? merge(own) : own[0]) : null);
@@ -872,7 +927,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       return reportPack(played.map(({ side, name }) => {
         const runs = (starts || [0]).map((start) => of(side, map, start));
         const why = jobs.find((j, i) => j.side === side && !j.raid && !results[i])?.why;
-        return { name: side === 'base' ? null : name, head: whole(runs), raid: results[jobs.findIndex((j) => j.raid && j.side === side)], runs, why, raiders: raiderLines.get(side) };
+        return { name: side === 'base' ? null : name, head: whole(runs), raid: results[jobs.findIndex((j) => j.raid && j.side === side)], runs, why, ...stoppedOf(side, 'variant'), raiders: raiderLines.get(side) };
       }), { ref, ticks, jsonOut, map, starts, warmUp });
     }
     sides = maps.map((m) => {
@@ -884,9 +939,13 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       sides[0].raid = { base: raidOf('base'), head: raidOf('head') };
     }
     if (plain) liveSides = ['base', 'head'].map((side) => results[jobs.findIndex((j) => j.live && j.side === side)]);
-    const unfinished = sides.filter((s) => !s.base && !alone).map((s) => mapLabel(s.map));
-    if (unfinished.length) {
-      throw new Error(`cannot compare: the simulator run of ${ref} did not finish${multi ? ` (${unfinished.join(', ')})` : ''}`);
+    if (lab && !multi && (!sides[0].head || (!alone && !sides[0].base))) {
+      const [main, variant] = [stoppedOf('base', 'main'), stoppedOf('head', 'variant')];
+      return reportUnfinished({ ...sides[0], alone, ended: { ...(main.ended && { main: main.ended }), ...(variant.ended && { variant: variant.ended }) }, stopped: [...main.stopped, ...variant.stopped] }, { ref });
+    }
+    const missing = sides.filter((s) => !s.base && !alone).map((s) => mapLabel(s.map));
+    if (missing.length) {
+      throw new Error(`cannot compare: the simulator run of ${ref} did not finish${multi ? ` (${missing.join(', ')})` : ''}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -1046,4 +1105,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_PACK_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PACK, MAX_PARALLEL, RAIDERS_TITLE, TICKS, controllerEnergy, labNotice, merge, meanHeld, packNotices, parseArgs, parseLab, rowsNotice, runPool, verdict, main };
+module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_PACK_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PACK, MAX_PARALLEL, RAIDERS_TITLE, STOP_AFTER, TICKS, controllerEnergy, labNotice, merge, meanHeld, packNotices, parseArgs, parseLab, rowsNotice, run, runPool, verdict, main };

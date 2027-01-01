@@ -22,8 +22,9 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { LAB_CURVE_TITLE, LAB_PACK_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, MAX_PACK, MAX_PARALLEL, RAIDERS_TITLE, parseLab } = require('../sim/compare.cjs');
+const { LAB_CURVE_TITLE, LAB_PACK_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, MAX_PACK, MAX_PARALLEL, RAIDERS_TITLE, STOP_AFTER, parseLab } = require('../sim/compare.cjs');
 const packages = require('./package.cjs');
+const { endedText } = require('../sim/ending.cjs');
 const { REMOTE_KEYS, topRaiders } = require('../sim/meter.cjs');
 
 const REPO = process.env.LAB_REPO || 'dapperdivers/screeps-colony';
@@ -46,18 +47,23 @@ const STOPPED = { ticks: 0, stopped: true }; // the Plan step refuses ticks belo
 
 // Between the names of a branch with several variants. No variant name has it.
 const JOINT = '_';
+// Before the starts of one part of a split run, `far.s3` or `far.s0-3`. No variant name has a dot either.
+const PART = '.s';
 
 // The minutes of a map job. PER_1000 is what 1,000 ticks of one run take beside no other: the slowest of the 284 Lab runs
-// up to 2026-12-31 10:00 UTC, less SETUP without the install, divided by SLOWER for the runs beside it. A setting that
-// isn't here counts as the slowest. SLOWER is how much longer that many runs side by side take than one.
-const LIMIT = 40; // the workflow kills a job after 45
+// up to 2026-12-31 10:00 UTC, less SETUP without the install, divided by SLOWER for the runs beside it. The three with
+// `from` are the slowest of the 332 after that, up to 2027-01-01 09:30 UTC; the grown start had no run over 10,000 ticks
+// there, so a longer one is extrapolated. A setting that isn't here counts as the slowest. SLOWER is how much longer that many runs side by side take than one.
+const STOP = STOP_AFTER / 60000; // sim/compare.cjs ends all runs of a job after this many minutes
+const LIMIT = 45; // and the workflow kills the whole job
 const INSTALL = 3; // npm ci, where the cache of node_modules is missing
 const SETUP = 1.5; // checkout, the raids
 const SLOWER = [0, 1, 1.15, 1.4, 1.6];
+const WARM_UP = 3000; // ticks played before a `from` start, which its PER_1000 counts too
 const PER_1000 = {
-  'from grown': 0.81,
-  'from live, gcl 3 or more': 0.77,
-  'from live': 0.62,
+  'from grown': 0.74,
+  'from live, gcl 3 or more': 0.8,
+  'from live': 0.67,
   'wide and deep': 0.67,
   wide: 0.62,
   'poor with keepers': 0.5,
@@ -66,7 +72,7 @@ const PER_1000 = {
   normal: 0.63, // without one job of 27 minutes, map 1 of b4b320b5: the same map took 6 to 16 in the others
 };
 // What changes nothing about the time, or is in the name of a setting.
-const TIMED = ['ticks', 'maps', 'starts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'detour', 'swamp', 'rough', 'narrow', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'market', 'bare', 'reserved', 'lapse', 'split'];
+const TIMED = ['ticks', 'maps', 'starts', 'allStarts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'detour', 'swamp', 'rough', 'narrow', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'market', 'bare', 'reserved', 'lapse', 'split'];
 
 const USAGE = 'usage: npm run lab -- <issue> [push <name> | push <name>=<commit> ... | rows <name> | package <name> [--wait] | stop <name> ... | clean | --wait], or npm run lab -- queue';
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -131,6 +137,37 @@ function parseNumbers(message) {
   }
 }
 
+/**
+ * How the sides of a map's run ended that have no result, { map, main, variant } as `ended` of sim/compare.cjs, or null.
+ * A notice from before that only says that there was no variant.
+ * @param {string | undefined} message @returns {any}
+ */
+function parseEnded(message) {
+  try {
+    const { map, variant, ended } = JSON.parse(message || '');
+    return ended ? { map, ...ended } : variant === null ? { map, variant: {} } : null;
+  } catch {
+    return null;
+  }
+}
+
+const mapOf = (list, map) => (list || []).find((m) => m && Number(m.map) === Number(map));
+
+/**
+ * A row without the maps where a side did not finish: the workflow gives them a score of 0 where they are not in `failed`,
+ * and that goes into no mean.
+ * @param {any} row with `lab` and `ended`
+ */
+function withoutUnfinished(row) {
+  const gone = row.lab ? row.lab.maps.filter(({ map }) => mapOf(row.ended, map)) : [];
+  if (!gone.length) return row;
+  const { main: _main, average: _average, change: _change, ...lab } = row.lab;
+  const maps = lab.maps.filter((m) => !gone.includes(m));
+  const mean = (key) => round(maps.reduce((sum, m) => sum + m[key], 0) / maps.length);
+  const means = maps.length ? { main: mean('main'), average: mean('variant') } : {};
+  return { ...row, lab: { ...lab, maps, failed: [...(lab.failed || []), ...gone.map((m) => m.map)], ...means, ...(maps.length && { change: pct(means.average, means.main) }), healthy: false, better: false } };
+}
+
 // Halves away from zero, as jq's round does in the Lab workflow, and never -0.
 const round = (value) => Math.sign(value) * Math.round(Math.abs(value)) || 0;
 const pct = (a, b) => (b > 0 ? round(((a - b) / b) * 1000) / 10 : 0);
@@ -148,7 +185,8 @@ function mainMissing(main, maps) {
     main.lab.maps.some((m) => m.map === map) &&
     (main.numbers || []).some((m) => m && Number(m.map) === Number(map) && m.variant);
   const failed = [...new Set([...maps, ...(main.lab.failed || [])])].filter((map) => !whole(map));
-  return failed.length ? `failed on map ${failed.join(', ')}` : null;
+  const why = (map) => (mapOf(main.ended, map)?.variant ? ` (${endedText(mapOf(main.ended, map).variant)})` : '');
+  return failed.length ? `failed on map ${failed.map((map) => `${map}${why(map)}`).join(', ')}` : null;
 }
 
 // A variant that was played alone and main's branch, each { lab, numbers }, as the { lab, numbers } of a run that played
@@ -258,7 +296,8 @@ function extraCells({ lab, numbers = [] }, columns) {
 // When the variant has paid for what it built, from the curves of its maps, or null for a run without them (tools/package.cjs
 // does the sums). `-` stands for a main whose curve is not there yet.
 function paysBack(row) {
-  if (!(row.curves || []).some(Boolean)) return null;
+  // Of other starts only a job with a run that did not finish has curves, and those say nothing about buildings.
+  if (!(row.curves || []).some((c) => c?.variant?.built)) return null;
   const { pay } = packages.measured(row) || {};
   if (!pay) return '-';
   if (pay.at !== undefined) return pay.at === 0 ? 'never behind' : `tick ${n(pay.at)}`;
@@ -314,10 +353,41 @@ function lowBucket({ numbers = [] }) {
   return numbers.some((m) => m && m.main.lowBucketTicks === 0 && m.variant && m.variant.lowBucketTicks > 0);
 }
 
+/** Why a map of a row has no score, for its cell. @param {any} row @param {number} map */
+function reasonOf({ lab, ended }, map) {
+  const { main, variant } = mapOf(ended, map) || {};
+  const from = (side) => (side.start === undefined ? '' : ` (start ${side.start})`);
+  if (variant) return `${endedText(variant)}${from(variant)}`;
+  if (main) return `main ${endedText(main)}${from(main)}`;
+  return (lab.failed || []).includes(map) ? 'did not finish' : '-';
+}
+
+/** How far the runs came that did not finish, and where the other side was at the last tick that both have. @param {any} row */
+function stoppedLines({ name, ended = [], curves = [] }) {
+  return ended.filter(Boolean).flatMap((entry) => {
+    const curve = mapOf(curves, entry.map) || {};
+    // A whole side is a mean over its starts, so it is beside a run only where there is one.
+    const other = (side, start) => (curve.stopped || []).find((s) => s.side === side && s.start === start) || (curve.drawn || []).find((s) => s.side === side && s.start === start) || (curve.single && curve[side] ? { ...curve[side], step: curve.step } : null);
+    const known = curve.stopped || [];
+    const silent = ['variant', 'main'].filter((side) => entry[side]?.tick && !known.some((s) => s.side === side)).map((side) => ({ side, ...entry[side], energy: [], step: 1 }));
+    return [...known, ...silent].map((run) => {
+      const { side, start, tick, step, energy } = run;
+      const at = (own, when) => own.energy[when / own.step - 1];
+      const last = energy.length * step;
+      const beside = other(side === 'main' ? 'variant' : 'main', start);
+      let both = beside ? Math.min(last, beside.energy.length * beside.step) : 0;
+      if (beside) while (both > 0 && (both % step || both % beside.step)) both -= Math.min(step, beside.step);
+      const pair = both > 0 && [at({ energy, step }, both), at(beside, both)];
+      const [own, theirs] = pair ? (side === 'main' ? [pair[1], pair[0]] : pair) : [];
+      return `${name}, map ${entry.map}${start === undefined ? '' : `, start ${start}`}: ${side === 'main' ? 'main ' : ''}${endedText(run)}, last seen at tick ${n(tick)}${energy.length ? `, energy ${n(energy.at(-1))} at tick ${n(last)}` : ''}${pair ? `; at tick ${n(both)}, the last that both sides have, ${n(own)} (main ${n(theirs)})` : ''}. Not a score`;
+    });
+  });
+}
+
 // One line per variant, best first. `rows` are { name, state, lab, numbers }: lab is the parsed notice once it has
 // finished, and numbers those of its maps, where there are any.
 function table(rows) {
-  const maps = [...new Set(rows.flatMap((r) => (r.lab ? r.lab.maps.map((m) => m.map) : [])))].sort((a, b) => a - b);
+  const maps = [...new Set(rows.flatMap((r) => (r.lab ? [...r.lab.maps.map((m) => m.map), ...(r.lab.failed || [])] : [])))].sort((a, b) => a - b);
   const done = rows.filter((r) => r.lab).sort((a, b) => (b.lab.average || 0) - (a.lab.average || 0));
   const head = ['variant', 'ticks', 'main', ...maps.map((m) => `map ${m}`), 'average', 'change', 'error', 'clear', 'healthy', 'better', 'raid energy', 'actions/tick', 'moves/tick', 'mean CPU', 'bucket min', 'low bucket ticks', 'raids', 'closed ticks', 'storage', 'decay/tick', 'late miner ticks', 'cores killed', 'core ticks', 'spawn busy', 'remote hauler parts', 'ticks ours', 'ticks others', 'rooms lost'];
   const extra = EXTRA_COLUMNS.filter(([, key, has]) => done.some(({ numbers = [] }) => numbers.some((m) => m && [m.main, m.variant].some((side) => side && has(side[key])))));
@@ -337,7 +407,7 @@ function table(rows) {
       const found = noise(v);
       return found ? [`${found.error.toFixed(2)}%`, found.clear ? 'yes' : 'no'] : ['-', '-'];
     };
-    const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid !== false ? '' : ' !'}` : '-');
+    const cell = (m) => (by[m] ? `${n(by[m].variant)}${by[m].pass && by[m].raid !== false ? '' : ' !'}` : reasonOf(variant, m));
     return [name, `${n(lab.ticks)}${times(variant)}${kind(variant)}${own(variant)}`, n(lab.main), ...maps.map(cell), n(lab.average), signed(lab.change), ...noiseCells(variant), lab.healthy === undefined ? '-' : lab.healthy ? 'yes' : 'NO', lab.better === undefined ? '-' : `${lab.better ? 'yes' : 'no'}${lowBucket(variant) ? ' (low bucket)' : ''}`, ...numberCells(variant), ...extraCells(variant, extra), ...(long ? [lastCell(variant)] : []), ...(pays ? [paysBack(variant) ?? '-'] : [])];
   });
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((r) => r[i].length)));
@@ -365,6 +435,7 @@ function table(rows) {
     if (cells) out.push(`${r.name}, closed ticks by reason: ${cells}`);
   }
   if (done.some(duel)) out.push('Closed ticks of a duel count each home and room: a second home counts the same room again.');
+  for (const r of rows) out.push(...stoppedLines(r));
   for (const r of done.filter((x) => x.why)) out.push(`${r.name}: no change shown, because main's run (${r.main}) is ${r.why}`);
   for (const r of done) for (const note of r.notes || []) out.push(`${r.name}: ${note}`);
   for (const r of rows.filter((x) => !x.lab)) out.push(`${r.name}: ${r.state}`);
@@ -430,23 +501,30 @@ function status(runs, notice, maps) {
   if (run.conclusion === 'cancelled') return { state: 'cancelled', started };
   const lab = notice(run.id);
   // The newest `Map <n>` check of each map: a job that ran again has several.
-  const jobs = lab || maps ? (maps || lab.maps.map((m) => m.map)).map((map) => newest.find((r) => r.name === `Map ${map}`)) : [];
+  const jobs = lab || maps ? (maps || [...lab.maps.map((m) => m.map), ...(lab.failed || [])]).map((map) => newest.find((r) => r.name === `Map ${map}`)) : [];
   const state = lab ? 'done' : cancelled ? 'cancelled' : 'finished without a result: read its check runs';
   return { state, lab, jobs, started };
 }
 
 function read(variant) {
   const file = labFile(variant.sha);
-  const { stopped, alone, main } = file;
+  const { stopped, alone, main, replaced, allStarts } = file;
   const names = namesOf(variant.name);
-  const own = { ...variant, ...(names.length > 1 && { pack: names }) };
+  const part = partOf(variant.name);
+  const own = { ...variant, ...(names.length > 1 && { pack: names }), ...(part && { part, allStarts }), ...(replaced && { replaced }) };
   if (stopped) return { ...own, state: 'stopped', started: [] };
   const maps = own.pack && settings(file).maps;
   return { ...own, ...status(checkRuns(variant.sha), (id) => parseNotice(message(id, 'Lab')), maps), ...(own.pack && { ticks: settings(file).ticks, maps }), ...(alone && { alone, main: String(main) }) };
 }
 
 // The variants of a branch: several where one job plays them all.
-const namesOf = (branch) => branch.split(JOINT);
+const namesOf = (branch) => branch.split(PART)[0].split(JOINT);
+
+/** The starts of a branch that is one part of a split run, or null. @param {string} branch */
+const partOf = (branch) => (branch.includes(PART) ? branch.split(PART)[1].split('-').map(Number) : null);
+
+/** The name of a branch without lab/<issue>/. @param {string[]} names @param {number[] | null} part */
+const branchName = (names, part) => `${names.join(JOINT)}${part ? `${PART}${part.join('-')}` : ''}`;
 
 // The lines of a job's `Lab pack` notices, in whatever order these came. A line that can't be read is left out.
 function parsePack(messages) {
@@ -478,8 +556,12 @@ function packSide(name, found, { ticks, maps }) {
     return [{ map, variant: Math.round(total(scores) / scores.length), pass: own.pass === true, ...(own.raid !== undefined && { raid: own.raid }) }];
   });
   const failed = maps.filter((map) => !good.some((m) => m.map === map));
-  const lost = `did not finish on map ${failed.map((map) => `${map} (${numbers[maps.indexOf(map)]?.why || 'its job has no result'})`).join(', ')}`;
-  if (!good.length) return { state: lost };
+  const reason = (own) => (own ? endedText(own.ended?.variant || own) : 'its job has no result');
+  const lost = `did not finish on map ${failed.map((map) => `${map} (${reason(numbers[maps.indexOf(map)])})`).join(', ')}`;
+  // `why` is all that a pack from before `ended` says.
+  const ended = numbers.map((own, i) => (own && !own.variant ? { map: maps[i], variant: own.ended?.variant || { why: own.why } } : null));
+  const curves = found.map((entries) => bodyOf(entries, name, LAB_CURVE_TITLE) || null);
+  if (!good.length) return { state: lost, failed, numbers, ended, curves };
   const unraided = good.filter((m) => m.raid === undefined).map((m) => m.map);
   const gone = maps.flatMap((map, i) => found[i].flatMap((e) => e.missing || []).filter(([own]) => own === name).map(([, title]) => `${title} of map ${map}`));
   const notes = [failed.length && lost, unraided.length && `the raid was not played to its end on map ${unraided.join(', ')}`, gone.length && `no room in the notices for ${gone.join(', ')}`].filter(Boolean);
@@ -487,9 +569,22 @@ function packSide(name, found, { ticks, maps }) {
     state: 'done',
     lab: { ticks, failed, maps: good, average: round(total(good.map((m) => m.variant)) / good.length) },
     numbers,
-    curves: found.map((entries) => bodyOf(entries, name, LAB_CURVE_TITLE) || null),
+    ended,
+    curves,
     ...(notes.length && { notes }),
   };
+}
+
+/** A side with main's: its scores, its curves, and how main's runs ended. @param {any} own @param {any} [main] */
+function besideMain(own, main) {
+  const curves = withMain(own.curves || [], main?.curves || []);
+  const told = (own.ended || []).filter(Boolean);
+  const theirs = (main?.ended || []).filter((m) => m?.variant);
+  const ended = [
+    ...told.map((entry) => ({ ...entry, ...(mapOf(theirs, entry.map) && { main: mapOf(theirs, entry.map).variant }) })),
+    ...theirs.filter(({ map }) => !mapOf(told, map)).map(({ map, variant }) => ({ map, main: variant })),
+  ];
+  return { ...own, ended, ...(own.lab && join(own, main)), curves: curves.some(Boolean) ? curves : undefined };
 }
 
 /**
@@ -498,25 +593,98 @@ function packSide(name, found, { ticks, maps }) {
  */
 function packRows(row, found, shared) {
   const main = row.alone ? shared : packSide(null, found, row);
-  return row.pack.map((name) => {
-    const own = { ...row, name, notes: undefined, ...packSide(name, found, row) };
-    if (!own.lab) return { ...own, lab: undefined };
-    const curves = withMain(own.curves, main?.curves || []);
-    return { ...own, main: row.alone ? row.main : 'in the same job', ...join(own, main), curves: curves.some(Boolean) ? curves : undefined };
-  });
+  return packApart(row, found).map((own) => besideMain({ ...own, main: row.alone ? row.main : 'in the same job' }, main));
 }
+
+// The same before main is joined.
+const packApart = (row, found) => row.pack.map((name) => ({ ...row, name, notes: undefined, lab: undefined, ...packSide(name, found, row) }));
 
 // The entries of a packed branch's jobs, one list per map.
 const packFound = (row) => row.jobs.map((job) => (job ? parsePack(messages(job.id, LAB_PACK_TITLE)) : []));
 
-function packedRows(row, main) {
-  const found = row.jobs ? packFound(row) : [];
-  if (!found.some((entries) => entries.length)) return row.pack.map((name) => ({ ...row, name, lab: undefined, state: row.lab ? 'finished without a result: read its map jobs' : row.state }));
-  return packRows(row, found, main && { ...withNumbers(main), ...(labFile(row.sha).from && { curves: curvesOf(main) }) });
+// Read once, for the table, and not every time that --wait looks whether the variants have finished.
+function withNumbers(row) {
+  const told = (row.jobs || []).map((job) => (job ? message(job.id, LAB_TITLE) : undefined));
+  return withoutUnfinished({ ...row, numbers: told.map(parseNumbers), ended: told.map(parseEnded) });
 }
 
-// Read once, for the table, and not every time that --wait looks whether the variants have finished.
-const withNumbers = (row) => ({ ...row, numbers: (row.jobs || []).map((job) => (job ? parseNumbers(message(job.id, LAB_TITLE)) : null)) });
+const NUMBER_OBJECTS = ['spent', 'decayedAt', 'roleCost'];
+
+/** The numbers of one side from several jobs as one, by the rules of merge() in sim/compare.cjs. @param {any[]} sides @param {number[]} counts the starts of each */
+function mergeNumbers(sides, counts) {
+  const all = total(counts);
+  const mean = (values) => Number((values.reduce((sum, value, i) => sum + value * counts[i], 0) / all).toFixed(3));
+  const out = /** @type {any} */ ({});
+  for (const key of Object.keys(sides[0])) {
+    const values = sides.map((side) => side[key]);
+    if (values.every(Number.isFinite)) out[key] = key === 'cpuMax' ? Math.max(...values) : key === 'bucketMin' ? Math.min(...values) : mean(values);
+    else if (NUMBER_OBJECTS.includes(key) && values.every(Boolean)) out[key] = Object.fromEntries([...new Set(values.flatMap(Object.keys))].map((own) => [own, mean(values.map((value) => value[own] || 0))]));
+  }
+  return out;
+}
+
+/**
+ * One side of a split run as if one job had played all its starts: { state, lab, numbers, ended, curves, notes }. A map
+ * where a part has no result has no score: never the mean of the starts that are left.
+ * @param {any[]} parts each with its starts as `part`, and with `numbers`, `ended` and `curves` once it has finished
+ */
+function joinParts(parts) {
+  const sorted = [...parts].sort((a, b) => a.part[0] - b.part[0]);
+  const starts = sorted.flatMap((p) => p.part);
+  const named = (list) => `start ${list.join(', ')}`;
+  const lost = (sorted[0].allStarts || []).filter((start) => !starts.includes(start));
+  if (sorted.some((p) => UNDER_WAY(p.state))) return { state: 'running' };
+  if (sorted.every((p) => p.state === 'stopped')) return { state: 'stopped' };
+  // A pack's side without any result has no `lab`, but says on which maps.
+  const silent = sorted.filter((p) => !p.lab && !p.failed);
+  if (silent.length || lost.length) return { state: [...silent.map((p) => `${named(p.part)} ${p.state}`), ...(lost.length ? [`${named(lost)} not pushed`] : [])].join('; ') };
+  const maps = [...new Set(sorted.flatMap((p) => [...(p.lab?.maps || []).map((m) => m.map), ...(p.lab?.failed || p.failed || [])]))].sort((a, b) => a - b);
+  const counts = sorted.map((p) => p.part.length);
+  const good = [];
+  const numbers = [];
+  const ended = [];
+  const curves = [];
+  for (const map of maps) {
+    const own = sorted.map((p) => mapOf(p.lab?.maps, map));
+    const told = sorted.map((p) => mapOf(p.numbers, map));
+    const whole = own.every(Boolean) && told.every((m) => m?.variant?.scores);
+    const open = sorted.map((p, i) => ({ p, i })).filter(({ i }) => !own[i] || !told[i]?.variant?.scores);
+    // The start, also where a part with only start 0 does not name it, or its job says nothing at all.
+    const reasons = open.map(({ p }) => ({ start: p.part[0], ...(mapOf(p.ended, map)?.variant || {}) }));
+    numbers.push(whole ? { ...told[0], starts, pass: undefined, variant: { ...mergeNumbers(told.map((m) => m.variant), counts), scores: told.flatMap((m) => m.variant.scores) } } : null);
+    ended.push(whole ? null : { map, variant: reasons.find((r) => r.kind && r.kind !== 'time') || reasons[0] });
+    if (whole) {
+      const { scores } = /** @type {any} */ (numbers.at(-1)).variant;
+      good.push({ map, variant: Math.round(total(scores) / scores.length), pass: own.every((m) => m.pass), ...(own.every((m) => m.raid !== undefined) && { raid: own.every((m) => m.raid) }) });
+    }
+    const drawn = sorted.map((p) => mapOf(p.curves, map));
+    const stopped = drawn.flatMap((c, i) => (c?.stopped || []).map((s) => ({ start: sorted[i].part[0], ...s })));
+    // Each start by itself, to set beside one of the other side that was stopped.
+    const alone = drawn.flatMap((c, i) => (c?.variant && sorted[i].part.length === 1 ? [{ side: 'variant', start: sorted[i].part[0], step: c.step, ...c.variant }] : []));
+    const lines = whole && drawn.every((c) => c?.variant?.built && c.variant.energy.length === drawn[0].variant.energy.length) ? drawn.map((c) => c.variant) : null;
+    const mean = (key) => lines?.[0][key].map((_, k) => Math.round(total(lines.map((line, i) => line[key][k] * counts[i])) / total(counts)));
+    curves.push(alone.length || lines || stopped.length ? { map, step: drawn.find(Boolean).step, ...(lines && { variant: { energy: mean('energy'), built: mean('built') } }), ...(alone.length && { drawn: alone }), ...(stopped.length && { stopped }) } : null);
+  }
+  const { ticks } = sorted[0].lab || sorted[0];
+  const notes = sorted.flatMap((p) => (p.notes || []).map((note) => `${named(p.part)}: ${note}`));
+  return {
+    state: 'done',
+    lab: { ticks, failed: maps.filter((map) => !good.some((m) => m.map === map)), maps: good, ...(good.length && { average: round(total(good.map((m) => m.variant)) / good.length) }) },
+    numbers: numbers.map((m) => m && JSON.parse(JSON.stringify(m))), ended, curves,
+    ...(notes.length && { notes }),
+  };
+}
+
+/** Rows of parts as one row per variant, joined with main's parts. @param {any[]} rows not joined @param {(branch: string) => any} mainOf main's row with its numbers */
+function partRows(rows, mainOf) {
+  return [...new Set(rows.map((row) => row.name))].map((name) => {
+    const parts = rows.filter((row) => row.name === name);
+    const mains = parts.map((row) => ({ ...mainOf(row.main), part: row.part }));
+    const main = mains.every((m) => m.state) ? joinParts(mains) : undefined;
+    const own = { ...parts[0], lab: undefined, numbers: undefined, ended: undefined, curves: undefined, notes: undefined, ...joinParts(parts), name, main: parts.map((row) => row.main).join(', ') };
+    return besideMain(own, main);
+  });
+}
 
 // The variants of the issue, and the branches of main that they are compared with, each read once.
 function readAll(issue, only = (/** @type {any} */ _variant) => true) {
@@ -528,10 +696,30 @@ function readAll(issue, only = (/** @type {any} */ _variant) => true) {
 }
 
 function show({ rows, mains }) {
-  const numbered = new Map([...mains].map(([branch, row]) => [branch, withNumbers(row)]));
-  // Only a start (`from`) has a curve: the others cost no request.
-  const curved = (row) => (row.lab && labFile(row.sha).from ? { curves: curvesOf(row, mains.get(row.main)) } : {});
-  const all = rows.flatMap((row) => (row.pack ? packedRows(row, mains.get(row.main)) : [{ ...withNumbers(row), ...curved(row), ...(row.alone && row.lab && join(withNumbers(row), numbered.get(row.main))) }]));
+  // Only a start (`from`) has a curve, and a run that did not finish: the others cost no request.
+  const curved = (row) => {
+    const full = withNumbers(row);
+    return row.jobs?.length && (labFile(row.sha).from || full.ended.some(Boolean)) ? { ...full, curves: curvesOf(row) } : full;
+  };
+  const read1 = new Map();
+  const mainOf = (branch) => {
+    if (!read1.has(branch)) read1.set(branch, mains.has(branch) ? curved(mains.get(branch)) : undefined);
+    return read1.get(branch);
+  };
+  // One per variant of the branch, without main's.
+  const apart = (row) => {
+    if (!row.pack) return [{ ...curved(row), name: namesOf(row.name)[0] }];
+    const found = row.jobs ? packFound(row) : [];
+    if (found.some((entries) => entries.length)) return packApart(row, found);
+    return row.pack.map((name) => ({ ...row, name, lab: undefined, state: row.lab ? 'finished without a result: read its map jobs' : row.state }));
+  };
+  const whole = (row) => {
+    if (!row.pack) return row.alone ? [besideMain(curved(row), mainOf(row.main))] : [curved(row)];
+    const found = row.jobs ? packFound(row) : [];
+    return found.some((entries) => entries.length) ? packRows(row, found, mainOf(row.main)) : apart(row);
+  };
+  const parts = rows.filter((row) => row.part && !row.replaced);
+  const all = [...rows.filter((row) => !row.part).flatMap(whole), ...partRows(parts.flatMap(apart), mainOf)];
   // A stopped variant that was pushed again is not of interest.
   return table(all.filter((row) => row.state !== 'stopped' || !all.some((other) => other !== row && other.name === row.name)));
 }
@@ -585,11 +773,18 @@ function rowsTable(found) {
   return out.join('\n').trimEnd();
 }
 
-// What `rows <name>` prints: the variant's rows, and those of main's own branch where the variant was played alone.
+// What `rows <name>` prints, for each part of a split run.
 function showRows(issue, name) {
   const all = variants(issue).filter((v) => namesOf(v.name).includes(name));
-  const variant = all.find((v) => !labFile(v.sha).stopped) || all[0];
-  if (!variant) throw new Error(`there is no lab/${issue}/${name}`);
+  const live = all.filter((v) => !labFile(v.sha).stopped);
+  if (!all.length) throw new Error(`there is no lab/${issue}/${name}`);
+  const parts = live.filter((v) => partOf(v.name)).sort((a, b) => (partOf(a.name) || [])[0] - (partOf(b.name) || [])[0]);
+  if (parts.length) return parts.map((v) => `start ${(partOf(v.name) || []).join(', ')}\n${rowsOf(issue, name, v)}`).join('\n\n');
+  return rowsOf(issue, name, live[0] || all[0]);
+}
+
+// A variant's rows, and those of main's own branch where the variant was played alone.
+function rowsOf(issue, name, variant) {
   const packs = new Map();
   const texts = (row, title, own = name) => {
     if (!row.pack) return (row.jobs || []).flatMap((job) => (job ? messages(job.id, title) : []));
@@ -709,13 +904,23 @@ function timedAs(lab) {
   return lab.gcl || lab.level || lab.market ? null : 'normal';
 }
 
-/** The minutes a map job may take at worst: { minutes, as }. @param {any} lab @param {number} [runs] its simulators */
+/**
+ * The minutes a map job may take at worst, `play` of them for the runs themselves: { minutes, play, as }.
+ * @param {any} lab @param {number} [runs] its simulators
+ */
 function estimate(lab, runs = simulators(lab)) {
   const as = timedAs(lab);
   const each = as ? PER_1000[as] : Math.max(...Object.values(PER_1000));
   // More runs than places wait for one: as if they came in full rounds.
   const slower = Math.floor(runs / MAX_PARALLEL) * SLOWER[MAX_PARALLEL] + SLOWER[runs % MAX_PARALLEL];
-  return { minutes: Math.round(INSTALL + SETUP + (settings(lab).ticks / 1000) * each * slower), as };
+  const play = ((settings(lab).ticks + (lab.from || !as ? WARM_UP : 0)) / 1000) * each * slower;
+  return { minutes: Math.round(INSTALL + SETUP + play), play, as };
+}
+
+/** Whether the runs end before they are stopped, and the job before it is killed. @param {any} lab @param {number} [runs] */
+function fits(lab, runs) {
+  const { minutes, play } = estimate(lab, runs);
+  return play <= STOP && minutes <= LIMIT;
 }
 
 /**
@@ -723,28 +928,42 @@ function estimate(lab, runs = simulators(lab)) {
  * @param {any} lab without `pack` @param {boolean} alone
  */
 function capacity(lab, alone) {
-  const fits = (count) => estimate({ ...lab, alone }, (lab.starts?.length || 1) * (count + (alone ? 0 : 1))).minutes <= LIMIT;
   let count = alone ? MAX_PACK : MAX_PACK - 1;
-  while (count && !fits(count)) count--;
+  while (count && !fits({ ...lab, alone }, (lab.starts?.length || 1) * (count + (alone ? 0 : 1)))) count--;
   return count;
 }
 
 /** Why a job is too long and what would fit. @param {any} lab @param {boolean} alone */
 function tooLong(lab, alone) {
-  const starts = settings(lab).starts || [0];
-  const own = { ...lab, starts, alone };
-  const says = `a map job could take ${estimate(own).minutes} minutes, and more than ${LIMIT} don't fit into the workflow's 45`;
-  if (starts.length > 1) {
-    for (let count = starts.length - 1; count; count--) {
-      if (estimate({ ...own, starts: starts.slice(0, count) }).minutes > LIMIT) continue;
-      const parts = Array.from({ length: Math.ceil(starts.length / count) }, (_, i) => JSON.stringify(starts.slice(i * count, (i + 1) * count)));
-      return `${says}. Push it once per part of the starts, each under a name of its own: "starts": ${parts.join(', ')}${alone ? ', with "alone": true' : ''}`;
-    }
-  }
-  if (!alone && lab.scenario !== 'duel' && estimate({ ...own, alone: true }).minutes <= LIMIT) return `${says}. Put "alone": true into lab.json: main then plays in a job of its own`;
-  const spare = LIMIT - estimate({ ...own, ticks: 0 }).minutes;
-  const ticks = Math.floor((settings(lab).ticks * spare) / (estimate(own).minutes - estimate({ ...own, ticks: 0 }).minutes) / 1000) * 1000;
+  const own = { ...lab, starts: settings(lab).starts || [0], alone };
+  const says = `the runs of a map job could take ${Math.ceil(estimate(own).play)} minutes, and all are ended after ${STOP}`;
+  if (!alone && lab.scenario !== 'duel' && planJobs({ ...lab, alone: true }, 1)) return `${says}. Put "alone": true into lab.json: main then plays in a job of its own`;
+  const one = alone ? { ...own, starts: [0] } : own;
+  const none = estimate({ ...one, ticks: 0 }).play;
+  const ticks = Math.floor((settings(lab).ticks * (STOP - none)) / (estimate(one).play - none) / 1000) * 1000;
   return `${says}. Up to ${n(ticks)} ticks fit`;
+}
+
+/**
+ * How `push` spreads that many variants over jobs: { alone, parts, groups }, or null when not even one run fits. `parts`
+ * are the starts of each job, [null] where a job plays all of them, and `groups` the places of the variants that share
+ * one. Only what is played alone is split, and the starts before the variants. Decided once from the lab.json that was
+ * asked for: a part with one start would play main beside it.
+ * @param {any} lab without `pack` @param {number} count
+ */
+function planJobs(lab, count) {
+  const alone = playsAlone(lab);
+  const places = Array.from({ length: count }, (_, i) => i);
+  const most = capacity(lab, alone);
+  if (most) return { alone, parts: [null], groups: spread(places, most) };
+  const { starts = [0] } = settings(lab);
+  if (!alone) return null;
+  for (let size = starts.length - 1; size; size--) {
+    const parts = spread(starts, size);
+    const room = Math.min(...parts.map((part) => capacity({ ...lab, starts: part }, alone)));
+    if (room) return { alone, parts, groups: spread(places, room) };
+  }
+  return null;
 }
 
 /** The items in as few groups of at most `most` as they need, as even as they can be. */
@@ -784,7 +1003,7 @@ function planStop(issue, names, branches) {
 // Sorted, so that the same settings hash the same: the defaults of the Lab workflow filled in, without `alone` and what
 // is left at its default. Nor `warmUp`: main plays its own warm-up either way, so both share its run.
 function settings(lab) {
-  const { alone: _alone, main: _main, package: _package, parts: _parts, pack: _pack, warmUp: _warmUp, ...rest } = lab;
+  const { alone: _alone, main: _main, package: _package, parts: _parts, pack: _pack, warmUp: _warmUp, allStarts: _allStarts, ...rest } = lab;
   const all = { ...rest, ticks: rest.ticks ?? 20000, maps: [...new Set(rest.maps ?? [1, 2, 3])].sort((a, b) => a - b) };
   if (all.starts) all.starts = [...all.starts].sort((a, b) => a - b);
   if (String(all.starts) === '0') delete all.starts;
@@ -867,54 +1086,89 @@ function push({ issue, name, items: asked }) {
   const why = items.length > 1 && cannotPack(items);
   if (why) throw new Error(why);
   const { lab } = items[0];
-  const alone = playsAlone(lab);
-  const most = capacity(lab, alone);
-  if (!most) throw new Error(tooLong(lab, alone));
-  const groups = spread(items, most);
-  const branches = groups.map((group) => group.map((item) => item.name).join(JOINT));
-  // A push to the same branch starts it again. Two branches with one name could not be told apart in the table.
-  for (const old of variants(issue)) {
-    const twice = !branches.includes(old.name) && namesOf(old.name).find((own) => items.some((item) => item.name === own));
-    if (twice && !labFile(old.sha).stopped) throw new Error(`lab/${issue}/${old.name} already has a variant ${twice}: take another name`);
+  const plan = planJobs(lab, items.length);
+  if (!plan) throw new Error(tooLong(lab, playsAlone(lab)));
+  const { alone, parts } = plan;
+  const groups = plan.groups.map((group) => group.map((i) => items[i]));
+  const branches = groups.flatMap((group) => parts.map((part) => branchName(group.map((item) => item.name), part)));
+  const { refuse, replaced = [] } = planReplace(issue, items.map((item) => item.name), branches, variants(issue).map((old) => ({ name: old.name, stopped: Boolean(labFile(old.sha).stopped), replaced: Boolean(labFile(old.sha).replaced) })));
+  if (refuse) throw new Error(refuse);
+  // Or the table would put old parts beside the new ones.
+  for (const old of variants(issue).filter((v) => replaced.includes(v.name))) {
+    pushStop(issue, old, { replaced: true });
+    console.log(`lab/${issue}/${old.name} makes way: the same variant is pushed with other starts`);
   }
+  let started = 0;
   for (const group of groups) {
-    const { minutes, as } = estimate({ ...lab, alone, pack: group });
-    if (group.length > 1) pushPack({ issue, items: group });
-    else pushVariant({ issue, ...group[0] });
-    console.log(`up to ${minutes} minutes for each map job${as ? '' : ', counted as the slowest setting: this one was never timed'}`);
+    for (const part of parts) {
+      // `allStarts` tells the table which parts there must be.
+      const own = part ? { ...lab, starts: part, allStarts: parts.flat(), alone } : lab;
+      const { minutes, as } = estimate({ ...own, alone, pack: group });
+      const made = group.length > 1 ? pushPack({ issue, part, items: group.map((item) => ({ ...item, lab: own })) }) : pushVariant({ issue, ...group[0], part, lab: own });
+      started += made ? 2 : 1;
+      console.log(`up to ${minutes} minutes for each map job${as ? '' : ', counted as the slowest setting: this one was never timed'}`);
+    }
   }
+  const { maps } = settings(lab);
+  if (parts[0]) console.log(`the starts don't fit into one job: one branch each for ${parts.map((part) => part.join(' and ')).join(', ')}. The table shows them as one, under the plain name`);
+  console.log(`started ${started * maps.length} map jobs, main's own included`);
   console.log(jobsLine());
 }
 
-// Main's own branch for variants that are played alone: its name.
+/**
+ * Which branches of the issue go when these are pushed: { replaced }, or { refuse } where a name is taken. A push to the
+ * same branch starts it again. Another branch with the same variant could not be told apart in the table, so it goes if
+ * one of the two is a part, and if it has no variant that isn't pushed again. A stopped part goes too: nobody can tell
+ * from it that its starts are no longer asked for.
+ * @param {string} issue @param {string[]} names @param {string[]} branches the new ones
+ * @param {{ name: string, stopped?: boolean, replaced?: boolean }[]} there
+ */
+function planReplace(issue, names, branches, there) {
+  const twice = there.filter((old) => !old.replaced && !branches.includes(old.name) && namesOf(old.name).some((own) => names.includes(own)));
+  const split = branches.some(partOf);
+  const gone = (old) => namesOf(old.name).every((own) => names.includes(own));
+  const taken = twice.find((old) => !old.stopped && (!(split || partOf(old.name)) || !gone(old)));
+  if (taken) return { refuse: `lab/${issue}/${taken.name} already has a variant ${namesOf(taken.name).find((own) => names.includes(own))}: take another name` };
+  return { replaced: twice.filter((old) => gone(old) && (!old.stopped || partOf(old.name))).map((old) => old.name) };
+}
+
+// Main's own branch for variants that are played alone: its name, and whether this started its run.
 function pushMain({ base, head, lab, ids }) {
   const main = mainBranch(base, lab, ids);
   const make = () => commit({ parent: base, from: head, files: SIM_PATHS, lab: { ...settings(lab), alone: true }, subject: `chore(lab): main for ${main}` });
-  console.log(ensureMain(main, make, settings(lab).maps));
-  return main;
+  const says = ensureMain(main, make, settings(lab).maps);
+  console.log(says);
+  return { main, started: !says.startsWith('main is shared') };
 }
 
 // Pushes several commits as one branch. They are its parents, so the job's checkout has them all, and the tree is the first's.
-function pushPack({ issue, items }) {
+// Returns whether that started a run of main's own.
+function pushPack({ issue, items, part = null }) {
   const [first] = items;
-  const branch = `lab/${issue}/${items.map((item) => item.name).join(JOINT)}`;
-  const lab = { ...first.lab, ...(playsAlone(first.lab) && { alone: true, main: pushMain(first) }), pack: items.map(({ name, head }) => ({ name, commit: head })) };
+  const branch = `lab/${issue}/${branchName(items.map((item) => item.name), part)}`;
+  const shared = playsAlone(first.lab) ? pushMain(first) : null;
+  const lab = { ...first.lab, ...(shared && { alone: true, main: shared.main }), pack: items.map(({ name, head }) => ({ name, commit: head })) };
   const sha = commit({ parent: first.head, others: items.map((item) => item.head), lab, subject: `chore(lab): ${branch}` });
   git('push', '--force', 'origin', `${sha}:refs/heads/${branch}`);
   console.log(`pushed ${items.map((item) => item.name).join(', ')} as ${branch}, ${items.length} variants in each map job. See them with: npm run lab -- ${issue} --wait`);
+  return Boolean(shared?.started);
 }
 
 // Pushes a commit as a variant, and main's own branch where the variant is played alone. `texts` replace files of it.
-function pushVariant({ issue, name, head, lab, texts }) {
-  const branch = `lab/${issue}/${name}`;
+// Returns whether that started a run of main's own.
+function pushVariant({ issue, name, head, lab, texts, part = null }) {
+  const branch = `lab/${issue}/${branchName([name], part)}`;
   let sha = head;
+  let started = false;
   if (playsAlone(lab)) {
     const base = git('merge-base', 'origin/main', head);
-    const main = pushMain({ base, head, lab, ids: SIM_PATHS.map((file) => git('ls-tree', head, '--', file)) });
+    const { main, started: own } = pushMain({ base, head, lab, ids: SIM_PATHS.map((file) => git('ls-tree', head, '--', file)) });
+    started = own;
     sha = commit({ parent: head, lab: { ...lab, alone: true, main }, texts, subject: `chore(lab): ${branch} alone` });
   }
   git('push', '--force', 'origin', `${sha}:refs/heads/${branch}`);
   console.log(`pushed ${git('rev-parse', '--short', head)} as ${branch}. See it with: npm run lab -- ${issue} --wait`);
+  return started;
 }
 
 // What `package <name>` measures: { head, base, lab, parts, code, print }, from HEAD if it changes src/, else from the
@@ -951,8 +1205,14 @@ function pushPackage({ issue, name }, { head, lab, parts, named, code, print }, 
   });
 }
 
-// The curves of a run's maps, each with main's: its own where the run played both sides, else that of main's branch.
-const withMain = (own, theirs) => own.map((curve) => curve && { ...curve, main: curve.main || theirs.find((c) => c && c.map === curve.map)?.variant });
+// The curves of a run's maps, each with main's: its own where the run played both sides, else that of main's branch, also
+// where main's run did not finish.
+const withMain = (own, theirs) => own.map((curve) => {
+  const other = curve && !curve.main && mapOf(theirs, curve.map);
+  const both = (key) => [...(curve?.[key] || []), ...((other && other[key]) || []).map((s) => ({ ...s, side: 'main' }))];
+  const [stopped, drawn] = [both('stopped'), both('drawn')];
+  return curve && { ...curve, ...((curve.single || (other && other.single)) && { single: true }), ...(drawn.length && { drawn }), main: curve.main || (other ? other.variant : undefined), ...(stopped.length && { stopped }) };
+});
 
 // The curves of a run's map jobs, with main's from its own branch. A finished job never changes, so it is read once.
 const curvesRead = new Map();
@@ -1018,9 +1278,9 @@ async function playPackage(opts) {
 }
 
 // Pushes a commit that the Plan step refuses: the workflow's concurrency group then cancels the old run.
-function pushStop(issue, row) {
+function pushStop(issue, row, extra = {}) {
   git('fetch', '--quiet', 'origin', row.ref);
-  const sha = commit({ parent: row.sha, lab: { ...STOPPED, ...(labFile(row.sha).package && { package: labFile(row.sha).package }) }, subject: `chore(lab): stop lab/${issue}/${row.name}` });
+  const sha = commit({ parent: row.sha, lab: { ...STOPPED, ...extra, ...(labFile(row.sha).package && { package: labFile(row.sha).package }) }, subject: `chore(lab): stop lab/${issue}/${row.name}` });
   git('push', `--force-with-lease=${row.ref}:${row.sha}`, 'origin', `${sha}:${row.ref}`);
   return sha;
 }
@@ -1121,4 +1381,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { LIMIT, SIM_PATHS, TOTAL_MS, cannotPack, capacity, commit, estimate, packRows, packSide, parsePack, planStop, queueTable, simulators, spread, tooLong, WAIT_MS, countJobs, findJobs, packageStep, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState, withMain };
+module.exports = { LIMIT, SIM_PATHS, TOTAL_MS, cannotPack, capacity, commit, estimate, partOf, planJobs, planReplace, packRows, packSide, parsePack, planStop, queueTable, simulators, spread, tooLong, WAIT_MS, countJobs, findJobs, packageStep, besideMain, join, joinParts, mainBranch, parseEnded, partRows, withoutUnfinished, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState, withMain };
