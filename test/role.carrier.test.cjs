@@ -20,7 +20,7 @@ function world(t, { level = 8, pile = 5000, east = {}, west = null, capacity = 1
   const room = (name, lvl, over) => ({ name, energyCapacityAvailable: capacity, controller: { my: true, level: lvl }, find: () => [], ...over });
   const others = { EAST: east, WEST: west };
   globalThis.Memory = { remote: { HOME: {} } };
-  globalThis.Game = { time: 7, creeps: {}, rooms: { HOME: room('HOME', level) }, map: { describeExits: () => ({}) }, getObjectById: () => null };
+  globalThis.Game = { time: 7, cpu: { bucket: 10000, limit: 20 }, creeps: {}, rooms: { HOME: room('HOME', level) }, map: { describeExits: () => ({}) }, getObjectById: () => null };
   for (const [name, other] of Object.entries(others)) {
     if (!other) continue;
     Memory.remote.HOME[name] = { seen: 1, taken: true, sources: {}, controller: route(48), ...other.record };
