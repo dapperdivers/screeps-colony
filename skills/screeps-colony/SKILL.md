@@ -548,13 +548,16 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   60,000 ticks, base 78aeccd). Without the forecast rule, wide map 3 lost 9.1% and deep poor map 3 lost 6.7%. Not judged:
   even splits, upgraders of 15 `WORK` and earlier far reservers, on `exp/creeps-307`. Try again if #48 shows live mining a
   room behind E58S49, or sources idle for want of CPU.
-- The same switched on by the brake on the neighbors' crews instead of the creep count (#356, `remote.rests()`; base 4013bff, start 0,
-  40,000 ticks, `gcl` 3, mean of maps 1 to 3). Detour map, per tick in the last 10,000 and total against `main`'s 64.93 and 2,517,158:
-  18 extensions by creep count 69.14, -0.8%; 26 by creep count 73.85, +2.6%; 26 after the brake kept a source idle for 500 ticks
-  73.77, +1.8%; that in one home at a time 74.66, +2.1%. The resting crews come back by themselves, no rule needed.
-  Deep poor: exactly `main`, also with 1,500 ticks. **Wide: -8.0%, -1.2%, 0%**, as it goes on at about tick 25,000 on map 1, where
-  the home's spawn is the limit. Three grown homes, 20,000 ticks: never on for maps 1 and 2, as the idle sources lie behind the
-  neighbors, where nothing is ordered anyway while the CPU is short (`further`); on map 3 only after tick 10,000 (-8.5%).
+- The same switched on by the brake on the neighbors' crews instead of the creep count (#356, `remote.rests()`, in `src/`):
+  the brake alone keeps a source without its miner for 1,500 ticks in one home; built in one home at a time. Base 4013bff,
+  40,000 ticks, `gcl` 3, start 0, maps 1 to 3 against `main`. Detour map: total +2.5% (2,517,130 to 2,579,707), per tick in the
+  last 10,000 64.9 to 74.9 (+15.4%), lowest bucket 7,764. Wide maps 1 to 3: exactly `main` (never on).
+  With 500 ticks: detour +2.1%, but wide -8.0%, -1.2%, 0% (on at about tick 25,000 on map 1, where the home's spawn is the
+  limit). No use: `shortOfTime` as a second condition (nothing changed on wide), and a limit on what the held back sources
+  would bring a tick over all homes, 500 ticks long: at 15 on only on detour map 1 (-0.5% in total), at 20 never. Before that,
+  the same rule against other ways: 18 extensions by creep count -0.8%, 26 by creep count +2.6%, 500 ticks with all homes
+  building at once +1.8%. The resting crews come back by themselves. Deep poor: exactly `main`. Three grown homes: the idle
+  sources lie behind the neighbors, where nothing is ordered while the CPU is short (`further`), so it goes on late or never.
 - Which start answers which question (#309): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
   tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
   "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.

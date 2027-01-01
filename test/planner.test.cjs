@@ -612,36 +612,24 @@ function colonyOf(levels, time = 1) {
   Object.assign(Game, { time, cpu: { limit: 20 }, creeps: {}, rooms: Object.fromEntries(Object.entries(levels).map(([name, level]) => [name, { name, controller: { my: true, level }, find: () => [spawn] }])) });
 }
 
-test('the switch goes on only after the brake has kept a source idle for 500 ticks, stays on, and goes off with two rooms', () => {
+test('the switch goes on only after the brake has kept a source idle for 1,500 ticks, stays on, and goes off with two rooms', () => {
   nextTo({ a: {}, b: {} }, () => {
     const three = { A: 5, B: 5, C: 5 };
     const at = (time, resting, home = 'A') => (colonyOf(three, time), remote.rests(home, resting), remote.cramped());
     assert.equal(at(100, true), false);
-    assert.equal(at(599, true), false);
-    assert.equal(at(600, false), false); // nothing held back: counted from the start again
-    assert.equal(at(700, true), false);
-    assert.equal(at(1100, false, 'B'), false); // another home's brake doesn't reset this one
-    colonyOf(three, 1250);
+    assert.equal(at(1599, true), false);
+    assert.equal(at(1600, false), false); // nothing held back: counted from the start again
+    assert.equal(at(1700, true), false);
+    assert.equal(at(3100, false, 'B'), false); // another home's brake doesn't reset this one
+    colonyOf(three, 3250);
     assert.equal(remote.cramped(), false); // nobody saw it held back that long
-    assert.equal(at(1251, true), true);
-    assert.equal(at(1300, false), true);
-    colonyOf({ A: 5, B: 5 }, 1400);
+    assert.equal(at(3251, true), true);
+    assert.equal(at(3300, false), true);
+    colonyOf({ A: 5, B: 5 }, 3400);
     assert.equal(remote.cramped(), false);
     assert.ok(!('cramped' in Memory));
     remote.rests('A', true);
     assert.ok(!('cramped' in Memory)); // never counted with two rooms
-  });
-});
-
-test('a home that is short of spawn time never turns the switch on', () => {
-  nextTo({ a: {}, b: {} }, () => {
-    colonyOf({ W35N35: 5, B: 5, C: 5 }, 100);
-    Memory.remote.W35N35.FAR = { seen: 1, taken: false, via: 'EAST', way: { via: 'EAST', path: '1' }, sources: { c: { distance: 90, made: 1 } } };
-    assert.ok(remote.shortOfTime(Game.rooms.W35N35));
-    remote.rests('W35N35', true);
-    Game.time = 5000;
-    remote.rests('W35N35', true);
-    assert.equal(remote.cramped(), false);
   });
 });
 

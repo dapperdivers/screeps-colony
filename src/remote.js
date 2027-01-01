@@ -102,7 +102,7 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
-const CRAMPED_TICKS = 500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
+const CRAMPED_TICKS = 1500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much more
@@ -1254,7 +1254,6 @@ function cramped() {
 
 // What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
 // one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
-// A home that is short of spawn time (shortOfTime) doesn't count: bigger creeps free no spawn, and wide map 1 lost 8% (#356).
 /**
  * @param {string} home
  * @param {boolean} resting
@@ -1262,7 +1261,7 @@ function cramped() {
 function rests(home, resting) {
   if (!crowded() || cramped()) return;
   const state = (Memory.cramped = Memory.cramped || { since: {} });
-  if (!resting || minesBehind(home, '')) delete state.since[home];
+  if (!resting) delete state.since[home];
   else if (!state.since[home]) state.since[home] = Game.time;
   else if (Game.time >= state.since[home] + CRAMPED_TICKS) Memory.cramped = { on: Game.time };
 }
