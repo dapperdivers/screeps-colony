@@ -13,6 +13,17 @@ const PAIRS = 6; // of these in a fighter: what the ten extensions of level 3 ca
 /** @type {BodyPartConstant[]} */
 const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_ATTACK, RANGED_ATTACK, RANGED_ATTACK, MOVE];
 const SHOOTER_COST = 800;
+// A pair of the game's small invaders is fought by one enemy at a time, and what the first fighter does to it stays, as the
+// shooter doesn't heal. So these are bodies that 750 can pay, and they need less of a margin (#373).
+const PAIR_MELEE = [MOVE, MOVE, MOVE, MOVE, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, MOVE]; // 730
+const PAIR_MELEE_SMALL = [MOVE, MOVE, MOVE, MOVE, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, MOVE]; // 650
+const PAIR_SHOOTER = SHOOTER.slice(5); // 750
+const PAIR_SHOOTER_COST = 750;
+// Below 0.6, what PAIR_SHOOTER has against a boosted shooter, and above 0.35, where PAIR_MELEE_SMALL loses to a boosted
+// pair with a boosted healer.
+const PAIR_MARGIN = 0.55;
+const SMALL_INVADER = 10; // parts of one of the game's small invaders. Big ones are treated as they come.
+const MAX_PAIR_FIGHTERS = 3; // against one pair: one for the melee one and two for the shooter
 // RANGED_ATTACK at most in a small shooter. It walks a tile per tick, so it stays with a shooter that steps back, which
 // SHOOTER, at half that pace, follows until it dies. Four with their MOVE cost as much as SHOOTER (#262).
 const SMALL_PAIRS = 4;
@@ -128,16 +139,24 @@ function assess(room, hostiles, record) {
   const hurt = fighting.every((c) => c.owner.username === INVADER || c.id in kept);
   const all = fighting.reduce((n, c) => n + damage(c), 0);
   const heal = healing(whole);
+  // Two of the game's small invaders, one of them may be a healer. The shooter left of such a pair looks like a lone one,
+  // so the mark is carried over from the record.
+  const crew = whole.filter((c) => c.body.some((p) => p.type === ATTACK || p.type === RANGED_ATTACK || p.type === HEAL));
+  const pair =
+    crew.length === 2 && crew.every((c) => c.owner.username === INVADER && c.body.length <= SMALL_INVADER)
+      ? true
+      : Boolean(!melee[0] && shooter && before?.shooter?.pair && before.shooter.id === shooter.id);
   return {
     id: first.id,
     hurt,
-    ...(melee[0] && { melee: { hits: Math.ceil(toughness(melee[0])), damage: all, heal } }),
+    ...(melee[0] && { melee: { hits: Math.ceil(toughness(melee[0])), damage: pair ? damage(melee[0]) : all, heal, ...(pair && { pair }) } }),
     ...(shooter && {
       shooter: {
         hits: Math.ceil(toughness(shooter)),
         damage: damage(shooter),
         heal,
         ...(shooter.owner.username !== INVADER && { player: true }),
+        ...(pair && { pair, id: shooter.id }),
       },
     }),
   };
@@ -174,11 +193,19 @@ function wins(enemy, power, size, margin = MARGIN) {
 
 // The body against a melee enemy, or null if none we can pay for clearly wins.
 /**
- * @param {{ hits: number, damage: number, heal: number }} enemy
+ * @param {{ hits: number, damage: number, heal: number, pair?: boolean }} enemy
  * @param {number} capacity
  * @returns {BodyPartConstant[] | null}
  */
 function meleeBody(enemy, capacity) {
+  if (enemy.pair) {
+    const body = [PAIR_MELEE, PAIR_MELEE_SMALL].find((parts) => {
+      const attacks = parts.filter((part) => part === ATTACK).length;
+      const cost = attacks * 80 + (parts.length - attacks) * 50;
+      return cost <= capacity && wins(enemy, attacks * ATTACK_POWER, parts.length, PAIR_MARGIN);
+    });
+    if (body) return body;
+  }
   const most = Math.min(Math.floor(capacity / PAIR), MAX_CREEP_SIZE / 2);
   for (const margin of [MARGIN, PAIRS_MARGIN]) {
     for (let pairs = Math.min(most, PAIRS); pairs > 0 && pairs <= most; pairs++) {
@@ -192,7 +219,7 @@ function meleeBody(enemy, capacity) {
 
 // The same against one that only shoots.
 /**
- * @param {{ hits: number, damage: number, heal: number, player?: boolean }} enemy
+ * @param {{ hits: number, damage: number, heal: number, player?: boolean, pair?: boolean }} enemy
  * @param {number} capacity
  * @returns {BodyPartConstant[] | null}
  */
@@ -205,6 +232,7 @@ function shooterBody(enemy, capacity) {
     }
   }
   const power = SHOOTER.filter((part) => part === RANGED_ATTACK).length * RANGED_ATTACK_POWER;
+  if (enemy.pair && capacity >= PAIR_SHOOTER_COST && wins(enemy, power, PAIR_SHOOTER.length, PAIR_MARGIN)) return PAIR_SHOOTER;
   const margin = enemy.player ? SHOOTER_MARGIN : MARGIN;
   return capacity >= SHOOTER_COST && wins(enemy, power, SHOOTER.length, margin) ? SHOOTER : null;
 }
@@ -215,7 +243,8 @@ function shooterBody(enemy, capacity) {
  * @param {number} capacity
  */
 function wanted({ threat, fighters = 0 }, capacity) {
-  if (!threat || !threat.hurt || fighters >= MAX_FIGHTERS) return null;
+  const most = threat?.melee?.pair || threat?.shooter?.pair ? MAX_PAIR_FIGHTERS : MAX_FIGHTERS;
+  if (!threat || !threat.hurt || fighters >= most) return null;
   const bodies = [];
   if (threat.melee) bodies.push(meleeBody(threat.melee, capacity));
   if (threat.shooter) bodies.push(shooterBody(threat.shooter, capacity));
