@@ -111,10 +111,22 @@ It is not the cause of the rot (#348): `inspect` (2,000 ticks, maps 1 to 3, star
 places with swamp: drop spots 1.05 -> 1.68 per tick, the rest of our rooms 0.86 -> 1.59, abroad 3.50 -> 4.27. Upgraders'
 ticks near the controller fall 9,308 -> 8,153.
 
-## Remote crews have slack (#348)
+## Slack in remote crews: measured, not shipped (#348)
 
-With several rooms `haulerFor()` sizes a remote crew for `HAUL_SLACK` (8) tiles more than the distance: `carryNeeded()`
-allows 4 ticks a round trip. Measured and dead, don't repeat (live-like `gcl` 2, nine paired runs each):
+Sizing a remote crew for 8 tiles more than the distance, with several rooms, gains but costs CPU on deep wide maps (`gcl` 2,
+level 5, 20,000 ticks, starts 0, 3, 7), so it is not in `src/`. Live-like `gcl` 2 +1.7% (error 0.42; `decayed abroad` 4.39
+-> 2.51), rival map +0.1% to +6.8% per start. Deep wide energy is level (-0.1%), and the lowest bucket of the three starts
+misses the limit of 300 under `main`'s, also with the slack only while the bucket is high:
+
+| Deep wide lowest bucket | Map 1 | Map 2 | Map 3 |
+|---|---|---|---|
+| `main` | 3,014 | 3,693 | 7,091 |
+| Slack always | 3,179 | 3,556 | 5,729 |
+| From bucket 9,000 | 2,391 | 3,725 | 6,307 |
+| From bucket 10,000 | 3,312 | 2,648 | 5,988 |
+
+Also dead: `LEFTOVER` 0 or 1, slack of 4, 12 or 10%, slack by swamp tiles, and these (live-like `gcl` 2, nine paired runs
+each):
 
 | Idea | Change (error) |
 |---|---|

@@ -43,10 +43,6 @@ const HELP_BUCKET = 10000;
 const SAVE_BUCKET = 9000;
 const HELP_CAPACITY = 300; // energy capacity from which a young home builds haulers for another one
 const LEFTOVER = 2; // CARRY parts missing at most that are not worth a creep beside a hauler
-// Tiles a way that a colony of several rooms sizes its remote crews for on top of the distance, as traffic and swamp take
-// longer than carryNeeded() allows (#348). In the lab 4 and 12 gained less.
-const HAUL_SLACK = 8;
-const SLACK_BUCKET = 9000; // below this CPU bucket the crews have no slack: its creeps cost CPU
 const ENERGY_PER_TICK = 5; // a source holds 1,500 per 300 ticks in a room nobody owns or reserved
 const RESERVED_PER_TICK = 10; // and 3,000 in one we reserved
 /** @type {BodyPartConstant[]} */
@@ -1258,10 +1254,10 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
  * @param {number} distance
  * @param {number} rate
  * @param {number} carry CARRY parts the source's haulers have
- * @param {boolean} spare whether the colony has several rooms: the crew has slack while the bucket is high, and a small leftover stays unserved
+ * @param {boolean} spare whether a small leftover stays unserved
  */
 function haulerFor(capacity, distance, rate, carry, spare) {
-  const missing = economy.carryNeeded(spare && Game.cpu.bucket >= SLACK_BUCKET ? distance + HAUL_SLACK : distance, rate) - carry;
+  const missing = economy.carryNeeded(distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }

@@ -101,19 +101,6 @@ test('one smaller than the order of today, or one the crew does not need, is not
   assert.deepEqual(spawn.renewed, []);
 });
 
-test('with several rooms a creep that only the bigger crew has use for is renewed', (t) => {
-  // 60 ticks away 10 per tick take 25 CARRY, 28 with the slack of several rooms: beside 25 others, only several rooms
-  // still have use for it.
-  for (const several of [false, true]) {
-    world();
-    t.mock.method(remote, 'spread', () => several);
-    const creep = hauler();
-    renew.run(creep);
-    assert.equal(renew.serve(spawn, abroad(38)), several);
-    assert.equal(Boolean(creep.memory.noRenew), !several);
-  }
-});
-
 test('it waits off the routes, and never takes the last free tile beside the spawn', () => {
   world();
   Memory.remote.HOME.EAST.sources.s0 = { path: [['HOME', '11101111']] };
