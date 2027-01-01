@@ -1,1 +1,1 @@
-{ "ticks": 3000, "maps": [20261228], "level": 4, "gcl": 2, "contest": 1000, "starts": [0, 1, 3, 5, 7] }
+{"ticks":3000,"maps":[20261228],"level":4,"gcl":2,"contest":1000,"starts":[0,1,3,5,7],"alone":true,"main":"lab/main/97f2f31b-2c5a71db48","pack":[{"name":"rivhome3","commit":"b8434ff15860851af540612eed2c606bfacf56e1"},{"name":"rivhome6","commit":"644fd1aef9e03be00d333aea25abbfae33c238ab"}]}
