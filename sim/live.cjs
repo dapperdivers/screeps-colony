@@ -196,7 +196,7 @@ async function playStart(server, bot, data, modules) {
   const memory = JSON.parse((await env.get(env.keys.MEMORY + bot.id)) || '{}');
   for (const [room, { left }] of Object.entries(data.neighbors)) {
     await db['rooms.objects'].update(controllerIn(room), { $set: { reservation: { user: bot.id, endTime: now + left } } });
-    for (const rooms of Object.values(memory.remote || {})) if (rooms[room]) rooms[room].reserved = now + left;
+    for (const rooms of Object.values(memory.remote || {})) if (rooms[room]) Object.assign(rooms[room], { reserved: now + left, rival: now });
   }
   await env.set(env.keys.MEMORY + bot.id, JSON.stringify(memory));
   // The driver makes a new isolate for code with a later time, so nothing in the old one's variables is left.
