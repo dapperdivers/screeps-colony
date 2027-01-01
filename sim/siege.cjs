@@ -188,4 +188,4 @@ function createSiege(world, room, { rooms = [room], bot = null, log = () => {} }
   return { tick, result };
 }
 
-module.exports = { BODIES, MIN_TICKS, WAVES, createSiege, describe };
+module.exports = { BODIES, BOOSTS, MIN_TICKS, WAVES, createSiege, describe, raider };
