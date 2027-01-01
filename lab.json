@@ -1,1 +1,1 @@
-{"from":"live","gcl":2,"maps":[1,2,3],"starts":[0,3,7],"ticks":4000}
+{"from":"live","gcl":2,"maps":[1,2,3],"starts":[0,3,7],"ticks":4000,"alone":true,"main":"lab/main/97f2f31b-3bec35171f","pack":[{"name":"scoopown","commit":"94c15de9b828605ef6730f019f4755cb7c035e5c"},{"name":"scoopall","commit":"95e9c649bc6113ab7e604d845dfbbfc991231b12"}]}
