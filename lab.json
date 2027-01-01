@@ -1,1 +1,1 @@
-{"ticks":10000,"from":"grown","starts":[0,3,7]}
+{"ticks":10000,"from":"grown","starts":[0,3,7],"alone":true,"main":"lab/main/8503031d-c08eea7620","pack":[{"name":"uplast","commit":"7465b34f13e552ca57d8e74898f03a38f69e55b9"},{"name":"slack","commit":"e84cad25a1736392d0ebc72ee9ca8d16391aecda"}]}
