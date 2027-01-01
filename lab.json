@@ -1,1 +1,1 @@
-{ "ticks": 4000, "maps": [1, 2, 3], "from": "live", "gcl": 2, "starts": [0, 3, 7] }
+{"ticks":4000,"maps":[1,2,3],"from":"live","gcl":2,"starts":[0,3,7],"alone":true,"main":"lab/main/97f2f31b-3bec35171f","pack":[{"name":"crew","commit":"7d0746b22814ae7b0722bee04c120fa23a997727"},{"name":"home3","commit":"96c3ce45a9678a02c018c7a3a34d2b7bbe1d3db4"},{"name":"home6","commit":"c23a3ca8a8ecb2c68b751881ac961e129984bb8c"}]}
