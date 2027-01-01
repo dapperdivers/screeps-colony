@@ -34,7 +34,10 @@ function choose(pile, container) {
  */
 function take(creep, from) {
   const result = 'store' in from ? creep.withdraw(from, RESOURCE_ENERGY) : creep.pickup(from);
-  if (result === ERR_NOT_IN_RANGE) creep.moveTo(from, { reusePath: 10 });
+  // An empty hauler is as fast in swamp as elsewhere: it weighs nothing.
+  const light = creep.memory.role === 'hauler' && creep.store[RESOURCE_ENERGY] === 0;
+  const several = light && Object.values(Game.rooms).filter((r) => r.controller && r.controller.my).length > 1;
+  if (result === ERR_NOT_IN_RANGE) creep.moveTo(from, { reusePath: 10, ...(several && { plainCost: 1, swampCost: 1 }) });
   return result;
 }
 
