@@ -667,7 +667,7 @@ const LAB_CURVE_TITLE = 'Lab curve'; // tools/package.cjs reads payback and the 
 // The energy into controllers and into buildings after every CURVE_STEP ticks, the means over the starts, of each side
 // that has them: { map, step, main, variant }, a side being { energy, built }. Apart from the numbers, which must not be cut.
 // `stopped` lists the runs that did not finish, never among the others, which are read as whole runs:
-// { side, start, tick, step, energy, built }, `tick` being the last one seen. `single` says that main and variant, where
+// { side, start, step, energy, built } with the kind, signal or code and tick of its `ended`. `single` says that main and variant, where
 // they are whole, are one run each and no mean.
 function curveBody(s) {
   const side = (name) => {
@@ -697,7 +697,7 @@ function unfinished(jobs, results, side, many) {
   const open = jobs.filter((job, i) => !results[i] && job.ended);
   const job = open.find((j) => j.ended.kind !== 'time') || open[0];
   const stopped = open.filter((j) => j.progress?.length).map((j) => ({
-    side, ...(many && { start: j.start }), tick: j.ended.tick, energy: j.progress.map((p) => p.energy), ...(j.progress.every((p) => 'built' in p) && { built: j.progress.map((p) => p.built) }),
+    side, ...(many && { start: j.start }), ...j.ended, energy: j.progress.map((p) => p.energy), ...(j.progress.every((p) => 'built' in p) && { built: j.progress.map((p) => p.built) }),
   }));
   return { ended: job && { ...job.ended, ...(many && { start: job.start }) }, stopped };
 }

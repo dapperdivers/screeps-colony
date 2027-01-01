@@ -101,7 +101,7 @@ test('the same in a pack, where the others keep their scores', async (t) => {
 test('a stopped run has its last tick and curve, apart from whole ones, and both sides at the last tick they share', async (t) => {
   const curve = { step: 1000, energy: [900, 1900, 3000, 4000], built: [1, 2, 3, 4] };
   const found = await played(t, { from: 'live' }, ({ side }) => (side === 'head' ? 'time' : result(4000, { curve })));
-  assert.deepEqual(found.curve, { map: '1', step: 1000, main: { energy: curve.energy, built: curve.built }, single: true, stopped: [{ side: 'variant', tick: 2250, step: 1000, energy: [2000, 4000], built: [0, 10] }] });
+  assert.deepEqual(found.curve, { map: '1', step: 1000, main: { energy: curve.energy, built: curve.built }, single: true, stopped: [{ side: 'variant', kind: 'time', tick: 2250, step: 1000, energy: [2000, 4000], built: [0, 10] }] });
   const text = table([rowOf(found)]);
   assert.match(text, /^far, map 1: stopped: time, last seen at tick 2,250, energy 4,000 at tick 2,000; at tick 2,000, the last that both sides have, 4,000 \(main 1,900\)\. Not a score$/m);
   // Main stopped: what the variant has is not lost, and it is no score either.
@@ -132,6 +132,10 @@ test('a run that was not started, and one of several starts where another crashe
   const found = await played(t, { alone: true, starts: [0, 3, 7] }, ({ start }) => ({ 0: 'time', 3: 'crash', 7: result(4000) })[start]);
   assert.deepEqual(JSON.parse(found.numbers).ended, { variant: { kind: 'crash', signal: 'SIGSEGV', tick: 3000, start: 3 } });
   assert.deepEqual(found.curve.stopped.map((s) => [s.start, s.tick]), [[0, 2250], [3, 3000]]);
+  // Each start with its own reason.
+  const text = table([rowOf(found)]);
+  assert.match(text, /^far, map 1, start 0: stopped: time, last seen at tick 2,250/m);
+  assert.match(text, /^far, map 1, start 3: crashed: SIGSEGV, last seen at tick 3,000/m);
 });
 
 test('a real process that the clock ends hands over what it had printed', async (t) => {
@@ -185,7 +189,7 @@ test('the parts of a split run are one row, as if one job had played all starts'
 
 test('a part that was stopped leaves its map without a score, and says which start', () => {
   const mains = { m0: part([0], [1000]), m3: part([3], [1000]), m7: part([7], [1000]) };
-  const curve = { map: '1', step: 1000, single: true, stopped: [{ side: 'variant', start: 3, tick: 31250, step: 1000, energy: [50, 70] }] };
+  const curve = { map: '1', step: 1000, single: true, stopped: [{ side: 'variant', start: 3, kind: 'time', tick: 31250, step: 1000, energy: [50, 70] }] };
   const open = part([3], [0], { lab: { ticks: 40000, failed: [1], maps: [] }, numbers: [null], ended: [{ map: 1, variant: { kind: 'time', tick: 31250, start: 3 } }], curves: [curve] });
   mains.m3.curves = [{ map: '1', step: 1000, variant: { energy: [40, 60, 80], built: [0, 0, 0] } }];
   const [row] = partRows([part([0], [1000]), open, part([7], [1600])], (branch) => mains[branch]);

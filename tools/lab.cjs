@@ -368,9 +368,10 @@ function stoppedLines({ name, ended = [], curves = [] }) {
     const curve = mapOf(curves, entry.map) || {};
     // A whole side is a mean over its starts, so it is beside a run only where there is one.
     const other = (side, start) => (curve.stopped || []).find((s) => s.side === side && s.start === start) || (curve.drawn || []).find((s) => s.side === side && s.start === start) || (curve.single && curve[side] ? { ...curve[side], step: curve.step } : null);
-    const known = (curve.stopped || []).map((s) => ({ ...s, told: entry[s.side] && (s.start === entry[s.side].start ? entry[s.side] : null) }));
-    const silent = ['variant', 'main'].filter((side) => entry[side]?.tick && !known.some((s) => s.side === side)).map((side) => ({ side, tick: entry[side].tick, start: entry[side].start, told: entry[side], energy: [], step: 1 }));
-    return [...known, ...silent].map(({ side, start, tick, step, energy, told }) => {
+    const known = curve.stopped || [];
+    const silent = ['variant', 'main'].filter((side) => entry[side]?.tick && !known.some((s) => s.side === side)).map((side) => ({ side, ...entry[side], energy: [], step: 1 }));
+    return [...known, ...silent].map((run) => {
+      const { side, start, tick, step, energy } = run;
       const at = (own, when) => own.energy[when / own.step - 1];
       const last = energy.length * step;
       const beside = other(side === 'main' ? 'variant' : 'main', start);
@@ -378,7 +379,7 @@ function stoppedLines({ name, ended = [], curves = [] }) {
       if (beside) while (both > 0 && (both % step || both % beside.step)) both -= Math.min(step, beside.step);
       const pair = both > 0 && [at({ energy, step }, both), at(beside, both)];
       const [own, theirs] = pair ? (side === 'main' ? [pair[1], pair[0]] : pair) : [];
-      return `${name}, map ${entry.map}${start === undefined ? '' : `, start ${start}`}: ${side === 'main' ? 'main ' : ''}${told ? endedText(told) : 'did not finish'}, last seen at tick ${n(tick)}${energy.length ? `, energy ${n(energy.at(-1))} at tick ${n(last)}` : ''}${pair ? `; at tick ${n(both)}, the last that both sides have, ${n(own)} (main ${n(theirs)})` : ''}. Not a score`;
+      return `${name}, map ${entry.map}${start === undefined ? '' : `, start ${start}`}: ${side === 'main' ? 'main ' : ''}${endedText(run)}, last seen at tick ${n(tick)}${energy.length ? `, energy ${n(energy.at(-1))} at tick ${n(last)}` : ''}${pair ? `; at tick ${n(both)}, the last that both sides have, ${n(own)} (main ${n(theirs)})` : ''}. Not a score`;
     });
   });
 }
