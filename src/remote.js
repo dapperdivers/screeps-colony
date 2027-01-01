@@ -1173,9 +1173,9 @@ function nextCreep(remote, capacity) {
   const due = spare && sources.find((s) => s.due);
   if (due) return miner(due);
   for (const source of sources) {
-    const { id, room, distance, rate, miners, carry } = source;
+    const { id, room, distance, rate, miners, carry, boxed } = source;
     if (miners === 0) return miner(source);
-    const body = haulerFor(capacity, distance, rate, carry, spare);
+    const body = haulerFor(capacity, distance, rate, carry, spare, boxed);
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
     // time per energy than another source does.
@@ -1322,9 +1322,10 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
  * @param {number} rate
  * @param {number} carry CARRY parts the source's haulers have
  * @param {boolean} spare whether the colony has several rooms: the crew has slack, and a small leftover stays unserved
+ * @param {boolean} [stored] whether a container stands at the source: nothing rots there, so the crew needs no slack
  */
-function haulerFor(capacity, distance, rate, carry, spare) {
-  const missing = economy.carryNeeded(spare ? distance + HAUL_SLACK : distance, rate) - carry;
+function haulerFor(capacity, distance, rate, carry, spare, stored) {
+  const missing = economy.carryNeeded(spare && !stored ? distance + HAUL_SLACK : distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }
@@ -1349,9 +1350,9 @@ function help(room) {
     if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
-    for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
+    for (const { id, room: name, distance, rate, miners, carry, boxed } of abroad.sources) {
       if (miners === 0 || abroad.third.has(name) || (!abroad.further && abroad.far.has(name))) continue;
-      const body = haulerFor(capacity, distance, rate, carry, spare);
+      const body = haulerFor(capacity, distance, rate, carry, spare, boxed);
       if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
     }
   }
