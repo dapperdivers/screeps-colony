@@ -891,6 +891,7 @@ function survey(room) {
         reservers.reduce((n, c) => n + parts(c, CLAIM) * (c.ticksToLive || CREEP_CLAIM_LIFE_TIME), 0),
       active,
       given: theirs,
+      held: places(name, controller) === 1 && reservers.some((c) => (c.ticksToLive || CREEP_CLAIM_LIFE_TIME) > 3 * RESERVER_BODY.length + controller.distance + 20),
       starting: reservers.length > 0 && !active,
       // Alive, or ordered since the reservation was last seen.
       waiting: Math.max(reservers.length, record.reservers || 0),
@@ -947,6 +948,13 @@ function retakes(room, name, record, creeps) {
   return attacker.ticksLeft(name, record, creeps) <= 3 * RESERVER_BODY.length + record.controller.distance;
 }
 
+function places(name, { x, y }) {
+  const terrain = Game.map.getRoomTerrain(name);
+  let n = 0;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && !(terrain.get(x + i, y + j) & TERRAIN_MASK_WALL)) n++;
+  return n;
+}
+
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
 /**
  * @param {{ distance?: number }[]} sources
@@ -995,8 +1003,8 @@ const slack = () => (spread() ? SLACK : 0);
  * @param {BodyPartConstant[]} body the reserver's
  * @param {number} margin
  */
-function runsOut(remote, { room, distance, lapsesIn, active, allowed, given }, body, margin) {
-  if (!active || !allowed || lapsesIn > 3 * body.length + distance + margin) return false;
+function runsOut(remote, { room, distance, lapsesIn, active, allowed, given, held }, body, margin) {
+  if (held || !active || !allowed || lapsesIn > 3 * body.length + distance + margin) return false;
   const mined = (s) => s.income > 0 || (spread() && s.miners > 0); // with one room a new miner's hauler goes first
   return given || remote.sources.some((s) => s.room === room && mined(s));
 }
@@ -1054,6 +1062,7 @@ function nextCreep(remote, capacity) {
       .filter(
         (r) =>
           r.active &&
+          !r.held &&
           r.allowed &&
           r.waiting < RIVAL_WAITING &&
           r.lapsesIn <= 3 * reserver.length + r.distance + RIVAL_MARGIN &&
