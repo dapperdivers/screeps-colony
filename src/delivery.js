@@ -130,6 +130,25 @@ function awaitLoad(creep, source) {
   else if (!creep.pos.inRangeTo(source, 3)) creep.moveTo(source, { range: 3, reusePath: 10 });
 }
 
+// An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
+// the tiles kept for haulers beside the controller's container it blocks every load (#338). With several rooms of ours it
+// walks towards the spawn until it is this far from the drop spot.
+const ASIDE = 4;
+
+// True when it is such a hauler: that is all for this tick. Not near an exit, where remote.act() moves it back in, and
+// not for a room of ours, where remote.act() hands it over.
+/** @param {Creep} creep */
+function standAside(creep) {
+  const { role, home, room } = creep.memory;
+  if (role !== 'remoteHauler' || creep.store[RESOURCE_ENERGY] > 0 || creep.room.name !== home) return false;
+  if (!remote.spread() || remote.owned(room) || remote.nearExit(creep.pos)) return false;
+  if (!Memory.remote?.[home]?.[room] || !remote.closedTo(home, room)) return false;
+  const spawn = economy.mainSpawn(creep.room);
+  if (!spawn) return false;
+  if (creep.pos.getRangeTo(economy.dropSpot(creep.room)) < ASIDE) creep.moveTo(spawn, { reusePath: 10 });
+  return true;
+}
+
 // Brings the upgraders of the creep's room its load: into the container on the drop spot, or onto the ground there while
 // no container stands.
 /** @param {Creep} creep */
@@ -223,4 +242,4 @@ function skipsSpawn(creep, container, added) {
   return creep.memory.role === 'remoteHauler' && canSkipSpawn(creep.room, added);
 }
 
-module.exports = { hungryTarget, deliver, unloaded, headToLoad, headToUnload, loadAt, awaitLoad, canSkipSpawn, skipsSpawn, stock, supplyLost, fed };
+module.exports = { hungryTarget, deliver, unloaded, headToLoad, headToUnload, standAside, loadAt, awaitLoad, canSkipSpawn, skipsSpawn, stock, supplyLost, fed };

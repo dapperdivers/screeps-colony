@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { act, store, loaded, hauling } = require('./fakes.cjs');
+const { act, store, loaded, hauling, position } = require('./fakes.cjs');
 const remote = require('remote');
 
 test('a tower is filled first while hostiles are in the room', () => {
@@ -100,4 +100,54 @@ test('after a lost supply the home haulers leave a hungry spawn for an almost em
   fed(room(2000));
   assert.equal(skips(room(2000)), false);
   Object.assign(globalThis, before);
+});
+
+// An empty remote hauler of W0N1 at (x, 10), the drop spot at 12,10 and the spawn at 30,10, its room closed to it. Returns
+// what it did through roles.run().
+function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2 } = {}) {
+  const economy = require('economy');
+  const before = { Game: globalThis.Game, Memory: globalThis.Memory };
+  t.after(() => Object.assign(globalThis, before));
+  const ours = Object.fromEntries(Array.from({ length: rooms }, (_, i) => [`W${i}N1`, { controller: { my: true } }]));
+  globalThis.Game = { time: 1, rooms: ours };
+  globalThis.Memory = { remote: { W0N1: { E0N1: {} } } };
+  t.mock.method(remote, 'closedTo', () => closed);
+  t.mock.method(economy, 'dropSpot', () => position(12, 10));
+  t.mock.method(economy, 'mainSpawn', () => (spawn ? { pos: position(30, 10) } : undefined));
+  const did = [];
+  t.mock.method(remote, 'act', () => (did.push('act'), true));
+  t.mock.method(require('renew'), 'run', () => false);
+  require('roles').run({
+    memory: { role: 'remoteHauler', home: 'W0N1', room: 'E0N1', working: energy > 0 },
+    room: { name: 'W0N1' },
+    pos: position(x, 10),
+    store: { energy, getFreeCapacity: () => 100 - energy },
+    moveTo: (target) => did.push(`move ${target.pos.x}`),
+  });
+  return did;
+}
+
+test('an empty remote hauler at home whose room is closed leaves the tiles beside the drop spot', (t) => {
+  assert.deepEqual(parkedRemote(t, 13), ['move 30']);
+  assert.deepEqual(parkedRemote(t, 15), ['move 30']);
+});
+
+test('it waits where it is once it is out of the way', (t) => {
+  assert.deepEqual(parkedRemote(t, 16), []);
+});
+
+test('a loaded one, or one with its room open, is left to remote.act()', (t) => {
+  assert.deepEqual(parkedRemote(t, 13, { energy: 100 }), ['act']);
+  assert.deepEqual(parkedRemote(t, 13, { closed: false }), ['act']);
+});
+
+test('without a main spawn, or with one room of ours, nothing changes', (t) => {
+  assert.deepEqual(parkedRemote(t, 13, { spawn: false }), ['act']);
+  assert.deepEqual(parkedRemote(t, 13, { rooms: 1 }), ['act']);
+});
+
+test('near an exit, or with its room claimed, it is left to remote.act()', (t) => {
+  assert.deepEqual(parkedRemote(t, 48), ['act']);
+  t.mock.method(remote, 'owned', () => true);
+  assert.deepEqual(parkedRemote(t, 13), ['act']);
 });

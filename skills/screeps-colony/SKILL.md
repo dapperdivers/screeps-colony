@@ -329,10 +329,16 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   container gets the `CARRY` it lacks and one more. Live-like start, `gcl` 2, 20,000 ticks, starts 0, 3 and 7, over `main`:
   +1.4% (error 0.22%). Alone: cost comes off +0.9%, with 1,000 +1.0%, full container +0.7%. Cutting the last upgrader to
   the missing `WORK` lost (-0.2%, 8,000 ticks, one start).
-- **From 1,500 waiting at the controller the creeps' cost no longer comes off** (#336, `FLOOD_PILE`): wide, level 4, `gcl`
-  2, 20,000 ticks, starts 0, 3 and 7: +1.0% (error 0.46%). Lifting from 2,100 +0.8%, from 2,500 +0.8% with
-  `SHARED_SPARE_PILE` 500, neither clear. Measure "wide" with `gcl` 2 at level 4, as the benchmark plays it: #330 measured
-  level 5 and missed a 1.3% loss.
+- **`FLOOD_PILE` is out again** (#336, #338): from 1,500 waiting at the controller the creeps' cost no longer came off the
+  upgraders' income. Wide, level 4, `gcl` 2, 20,000 ticks, starts 0, 3 and 7: +1.0% (error 0.46%); live-like 0% (0.38%),
+  wide level 5 -0.4% (0.43%), deep wide -0.2% (2.52%), deep poor -0.2% (0.39%), grown +0.1%. Beside a rival (map 20261228,
+  level 4, `gcl` 2, `--contest 1000`, 3,000 ticks): -25.9% and -24.4% from two starts, -0.8% to -3.8% from four others.
+  Measure "wide" with `gcl` 2 at level 4, as the benchmark plays it: #330 measured level 5 and missed a 1.3% loss.
+  **Play a rule for more upgraders beside a rival too (`--contest 1000`, five starts).**
+- What jammed there (#338): 2 of the 8 tiles beside the controller's container are the haulers' (`dropRing()`), and empty
+  remote haulers whose room was closed stood on both for good. Loaded haulers used free places of upgraders until more
+  upgraders took them: then nothing reached the container, and all upgraders stood dry. A closed room, from a rival, core,
+  raider or invaders, and a full ring are enough.
 - With several rooms, swamp counts in the home ways (#333): a miner is due by the larger of the plain lead and the real way
   from the spawn (a swamp tile is five), and haulers are sized with the loaded way slow. Live-like with swamp and old
   containers, `gcl` 2, 20,000 ticks, starts 0, 3 and 7: +4.3% (error 0.34%), mined at home 36.9 to 38.79. Adding the swamp
