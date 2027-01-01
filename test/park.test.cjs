@@ -17,25 +17,31 @@ const around = ({ x, y }) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => (
 let wall = (x, y) => y === 20 && x !== 25;
 const terrain = { get: (x, y) => (x < 1 || x > 48 || y < 1 || y > 48 || wall(x, y) ? 1 : 0) };
 
+globalThis.RoomPosition = class {
+  constructor(x, y) { Object.assign(this, { x, y }); }
+  getRangeTo(to) { return Math.max(Math.abs(this.x - to.x), Math.abs(this.y - to.y)); }
+};
+
 // A shortest way, as PathFinder.search finds it, with every tile costing the same.
 globalThis.PathFinder = {
-  CostMatrix: class { set() {} },
-  search(from, { pos: to, range }) {
+  CostMatrix: class { blocked = new Set(); set(x, y) { this.blocked.add(`${x},${y}`); } },
+  search(from, { pos: to, range }, { roomCallback } = {}) {
+    const blocked = roomCallback ? roomCallback().blocked : new Set();
     const back = new Map([[`${from.x},${from.y}`, null]]);
     const queue = [from];
     for (const at of queue) {
       if (Math.max(Math.abs(at.x - to.x), Math.abs(at.y - to.y)) <= range) {
         const way = [];
         for (let step = at; back.get(`${step.x},${step.y}`); step = back.get(`${step.x},${step.y}`)) way.unshift(step);
-        return { path: way };
+        return { path: way.map((p) => new RoomPosition(p.x, p.y)), incomplete: false };
       }
       for (const next of around(at)) {
-        if (back.has(`${next.x},${next.y}`) || terrain.get(next.x, next.y)) continue;
+        if (back.has(`${next.x},${next.y}`) || blocked.has(`${next.x},${next.y}`) || terrain.get(next.x, next.y)) continue;
         back.set(`${next.x},${next.y}`, at);
         queue.push(next);
       }
     }
-    return { path: [] };
+    return { path: [], incomplete: true };
   },
 };
 
@@ -46,13 +52,13 @@ let rooms = 0;
 
 // A room of a name of its own, as the list is kept by room, and an empty hauler in the gap.
 function setup(t, { memory = {}, others = [] } = {}) {
-  const spawn = { structureType: 'spawn', pos: { x: 25, y: 8, findClosestByPath: () => null } };
+  const spawn = { structureType: 'spawn', pos: Object.assign(new RoomPosition(25, 8), { findClosestByPath: () => null }) };
   const controller = { structureType: 'controller', pos: { x: 25, y: 40 } };
   const source = { pos: { x: 10, y: 10 } };
   const found = { structures: [spawn, controller], sites: [], sources: [source] };
   const room = { name: `W${rooms++}N1`, find: (what) => found[what] || [], getTerrain: () => terrain };
   globalThis.Game = { time: 1, creeps: Object.fromEntries(others.map((tile, i) => [i, { room, memory: { park: tile } }])) };
-  t.mock.method(economy, 'dropSpot', () => ({ x: 25, y: 38 }));
+  t.mock.method(economy, 'dropSpot', () => new RoomPosition(25, 38));
   const creep = { room, memory, pos: { x: 25, y: 20 } };
   return { creep, spawn };
 }
@@ -95,4 +101,42 @@ test('the gap is on a way, and a corner of the room is on none', (t) => {
   assert.equal(park.inWay(creep, spawn), true);
   creep.pos = { x: 45, y: 45 };
   assert.equal(park.inWay(creep, spawn), false);
+});
+
+// Whether the way is narrow with the terrain `walls`.
+function narrowWith(t, walls) {
+  const before = wall;
+  t.after(() => (wall = before));
+  wall = walls;
+  const { creep, spawn } = setup(t);
+  return park.narrow(creep.room, spawn);
+}
+
+test('a way through a gap of one or two tiles near the drop spot is narrow', (t) => {
+  assert.equal(narrowWith(t, (x, y) => y === 34 && x !== 25), true);
+  assert.equal(narrowWith(t, (x, y) => y === 34 && x !== 25 && x !== 26), true);
+});
+
+test('open ground is not narrow, nor is a wide gap, nor one far from the drop spot', (t) => {
+  assert.equal(narrowWith(t, () => false), false);
+  assert.equal(narrowWith(t, (x, y) => y === 34 && (x < 20 || x > 30)), false);
+  assert.equal(narrowWith(t, (x, y) => y === 20 && x !== 25), false);
+});
+
+test('asking whether the way is narrow searches no parking tiles, and the answer is kept for 500 ticks', (t) => {
+  const before = wall;
+  t.after(() => (wall = before));
+  wall = () => false;
+  const { creep, spawn } = setup(t);
+  const exits = t.mock.method(spawn.pos, 'findClosestByPath', () => null);
+  const search = t.mock.method(PathFinder, 'search');
+  assert.equal(park.narrow(creep.room, spawn), false);
+  assert.equal(exits.mock.callCount(), 0);
+  const searches = search.mock.callCount();
+  wall = (x, y) => y === 34 && x !== 25;
+  Game.time = 500;
+  assert.equal(park.narrow(creep.room, spawn), false);
+  assert.equal(search.mock.callCount(), searches);
+  Game.time = 501;
+  assert.equal(park.narrow(creep.room, spawn), true);
 });

@@ -123,8 +123,11 @@ ticks near the controller fall 9,308 -> 8,153.
 
 `--from live --gcl 2 --passage 1 --raiders 200 --raid-room W0S1`, maps 1 or 3, 800 ticks (75 s in a sandbox) shows it: haulers
 of a closed room stood on the only way to the controller, and `sinceRaid.W0N0` was 10.3 per tick on map 3 (now 22.8). Open
-maps never showed it. Those near the drop spot or on a way now wait on a tile out of it (`src/park.js`). Walking every idle one off lost 1.4% with
-`--cores 500` (error 0.65%); only those in the way: -0.3% (0.49%).
+maps never showed it. A hauler parks only where the way from the spawn to the drop spot is narrow (`park.narrow()`, #378):
+blocking a cross of five tiles 3 to 5 from the drop spot closes it or makes it over 5 steps longer. There, one near the
+drop spot or on a way waits on a tile out of it (`src/park.js`). Elsewhere it only walks 4 tiles off the drop spot: the
+walk to a parking tile gains nothing in open ground, and parking everywhere made Deploy refuse (-0.5%, one start). Walking
+every idle one off lost 1.4% with `--cores 500` (error 0.65%); only those in the way: -0.3% (0.49%).
 An idle creep that may stay where it is still has to be taken in from an exit tile first (`nearExit()`): left there, the game
 carries it back into the closed room every other tick (303 room changes in 700 ticks against 2).
 

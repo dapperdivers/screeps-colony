@@ -104,7 +104,7 @@ test('after a lost supply the home haulers leave a hungry spawn for an almost em
 
 // An empty remote hauler of W0N1 at (x, 10), the drop spot at 12,10 and the spawn at 30,10, its room closed to it. Returns
 // what it did through roles.run().
-function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2, role = 'remoteHauler', at = 'W0N1', record = true, tile = undefined, memory = {}, inWay = true } = {}) {
+function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2, role = 'remoteHauler', at = 'W0N1', record = true, tile = undefined, memory = {}, inWay = true, narrow = true } = {}) {
   const economy = require('economy');
   const before = { Game: globalThis.Game, Memory: globalThis.Memory };
   t.after(() => Object.assign(globalThis, before));
@@ -117,6 +117,7 @@ function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2
   const did = [];
   t.mock.method(require('park'), 'tileFor', () => tile);
   t.mock.method(require('park'), 'inWay', () => inWay);
+  t.mock.method(require('park'), 'narrow', () => narrow);
   t.mock.method(remote, 'act', () => (did.push('act'), true));
   t.mock.method(require('renew'), 'run', () => false);
   t.mock.method(require('boost'), 'carry', () => false);
@@ -189,4 +190,27 @@ test('on an exit tile, off every way and without a tile of its own, it is left t
   const tile = { x: 20, y: 25 };
   assert.deepEqual(parkedRemote(t, 48, { tile, inWay: false }), ['act']);
   assert.deepEqual(parkedRemote(t, 48, { tile, inWay: false, memory: { park: tile } }), ['move 20,25']);
+});
+
+test('where the way is open it waits 4 tiles off the drop spot and takes no tile', (t) => {
+  const tile = { x: 20, y: 25 };
+  for (const [x, did] of [[13, ['move 30']], [15, ['move 30']], [16, []], [20, []]]) {
+    const memory = {};
+    assert.deepEqual(parkedRemote(t, x, { narrow: false, tile, memory }), did);
+    assert.equal(memory.park, undefined);
+  }
+});
+
+test('one that parked in a room whose way is no longer narrow gives up its tile', (t) => {
+  const memory = { park: { x: 20, y: 25 } };
+  assert.deepEqual(parkedRemote(t, 20, { narrow: false, tile: memory.park, memory }), []);
+  assert.equal(memory.park, undefined);
+});
+
+test('on an exit tile an empty hauler is left to remote.act(), whether the way is narrow or open', (t) => {
+  for (const narrow of [true, false]) {
+    assert.deepEqual(parkedRemote(t, 48, { narrow, inWay: false }), ['act']);
+    // One that still has a tile from when the way was narrow.
+    if (!narrow) assert.deepEqual(parkedRemote(t, 48, { narrow, memory: { park: { x: 20, y: 25 } } }), ['act']);
+  }
 });
