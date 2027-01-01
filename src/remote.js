@@ -823,7 +823,7 @@ function costs(home, name) {
   if (!room) return matrix;
   const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
   for (const { pos, structureType } of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
-    if (obstacles.includes(structureType) || structureType === STRUCTURE_CONTAINER) matrix.set(pos.x, pos.y, 255);
+    if (obstacles.includes(structureType) || (structureType === STRUCTURE_CONTAINER && owned(name))) matrix.set(pos.x, pos.y, 255);
   }
   if (room === home) for (const { x, y } of economy.dropRing(room).places) matrix.set(x, y, 255);
   return matrix;
@@ -1419,7 +1419,10 @@ function act(creep) {
   if (role === 'remoteMiner') {
     const target = Game.getObjectById(/** @type {Id<Source>} */ (source));
     if (target && creep.pos.isNearTo(target)) {
+      const box = boxes(room) ? boxAt(target) : undefined;
       if (replaced(creep, target, record)) totals.suicide(creep);
+      else if (boxes(room) && tend(creep, target, box)) return true;
+      else if (box && creep.pos.isEqualTo(box.pos)) creep.harvest(target);
       else {
         creep.harvest(target);
         if (creep.store[RESOURCE_ENERGY] > 0 && !fills(creep, target)) {
@@ -1442,6 +1445,45 @@ function act(creep) {
   }
   collect(creep, route, plan, atHome);
   return true;
+}
+
+// Whether the sources of a neighbor get a container: once the crews are big, one that waits for its hauler leaves a pile.
+/** @param {string} name */
+const boxes = (name) => cramped() && !owned(name);
+
+/** @param {Source} source @returns {StructureContainer | undefined} */
+const boxAt = (source) => source.pos.findInRange(FIND_STRUCTURES, 1, { filter: (s) => s.structureType === STRUCTURE_CONTAINER })[0];
+
+// The miner builds a container under itself, stands on it and repairs it. True when that took its tick.
+/**
+ * @param {Creep} creep
+ * @param {Source} source
+ * @param {StructureContainer | undefined} box
+ */
+function tend(creep, source, box) {
+  const work = creep.getActiveBodyparts(WORK);
+  if (!creep.getActiveBodyparts(CARRY)) return false;
+  const [site] = box ? [] : source.pos.findInRange(FIND_MY_CONSTRUCTION_SITES, 1, { filter: (s) => s.structureType === STRUCTURE_CONTAINER });
+  const middle = box || site;
+  if (!middle) {
+    if (!nearExit(creep.pos)) creep.room.createConstructionSite(creep.pos.x, creep.pos.y, STRUCTURE_CONTAINER);
+    return false;
+  }
+  if (!creep.pos.isEqualTo(middle.pos)) {
+    if (middle.pos.lookFor(LOOK_CREEPS).length === 0) creep.moveTo(middle, { reusePath: 3, maxRooms: 1 });
+    return false;
+  }
+  if (site) {
+    const [pile] = creep.pos.lookFor(LOOK_ENERGY);
+    if (pile && creep.store.getFreeCapacity(RESOURCE_ENERGY) > 0) creep.pickup(pile);
+    return creep.store[RESOURCE_ENERGY] >= BUILD_POWER * work && creep.build(site) === OK;
+  }
+  if (!box || box.hits >= box.hitsMax * (source.energy === 0 ? 0.98 : 0.5)) return false;
+  if (creep.store[RESOURCE_ENERGY] < work) {
+    creep.withdraw(box, RESOURCE_ENERGY);
+    return false;
+  }
+  return creep.repair(box) === OK;
 }
 
 // Whether a miner beside a hauler keeps its energy, as at home: until its store can't take two more harvests, or the source is empty.
@@ -1597,6 +1639,20 @@ function collect(creep, route, plan, atHome) {
   }
   const target = new RoomPosition(plan.x, plan.y, creep.memory.room);
   if (creep.pos.roomName !== target.roomName || !creep.pos.inRangeTo(target, 3)) return follow(creep, route, 1);
+  const from = boxes(creep.memory.room) && Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+  const box = from ? boxAt(from) : undefined;
+  if (from && box && box.store[RESOURCE_ENERGY] > 0) {
+    if (!creep.pos.isNearTo(box)) return void creep.moveTo(box, { range: 1, reusePath: 3, maxRooms: 1 });
+    // It rots no faster when it waits: one withdrawal for a full load.
+    if (box.store[RESOURCE_ENERGY] < creep.store.getFreeCapacity(RESOURCE_ENERGY)) {
+      if (from.energy > 0 && worked(from)) return makeWay(creep);
+      creep.withdraw(box, RESOURCE_ENERGY);
+      return;
+    }
+    creep.withdraw(box, RESOURCE_ENERGY);
+    creep.memory.working = true;
+    return follow(creep, route, -1);
+  }
   // Usually the pile is at the end of the route. A second miner may have dropped it on another side.
   const [far] = target
     .findInRange(FIND_DROPPED_RESOURCES, 1, { filter: (r) => r.resourceType === RESOURCE_ENERGY })
