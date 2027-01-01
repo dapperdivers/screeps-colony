@@ -567,7 +567,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
   | Variant, maps | Last 10,000 | Total | Pays back | Lowest bucket |
   |---|---|---|---|---|
-  | **one home at a time, no slack (shipped), maps 1 to 3 (8 of 9 runs)** | **+1.09 (0.38)** | -0.3% (0.28) | about 48,000 | 6,051 |
+  | **one home at a time, no slack (shipped), maps 1 to 3** | **+0.93 (0.37)** | -0.4% (0.29) | about 55,000 | 6,051 |
   | the same, map 1 | +1.42 (0.63) | -0.4% | about 53,000 | 7,714 |
   | one home at a time with the haul slack, map 1 | -0.04 (1.32) | -1.0% | never | 7,714 |
   | the same, maps 1 to 3 (8 runs) | +0.31 (0.74) | -1.1% (0.42) | never | 6,051 |
