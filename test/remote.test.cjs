@@ -337,13 +337,13 @@ test('a hauler empties a container that already stands at its source', () => {
   let stored = 60;
   Pos.prototype.findInRange = function (type, range, opts) {
     if (type !== FIND_STRUCTURES) return findInRange.call(this, type, range, opts);
-    return [{ structureType: STRUCTURE_CONTAINER, pos: new Pos(this.x, this.y, this.roomName), store: { energy: stored } }].filter(opts.filter);
+    return [{ structureType: STRUCTURE_CONTAINER, pos: new Pos(8, 10, 'EAST'), x: 8, y: 10, store: { energy: stored } }].filter(opts.filter);
   };
   try {
     assert.deepEqual(act('remoteHauler', [7, 10, 'EAST']), ['withdraw', true]);
     stored = 150;
     assert.deepEqual(act('remoteHauler', [7, 10, 'EAST']), ['withdraw', 'step 6,10', true]);
-    assert.deepEqual(act('remoteHauler', [10, 10, 'EAST']), ['walk 9,10', true]);
+    assert.deepEqual(act('remoteHauler', [10, 10, 'EAST']), ['walk 8,10', true]);
     stored = 0;
     assert.deepEqual(act('remoteHauler', [7, 10, 'EAST'], { piles: [{ amount: 60 }] }), ['pickup', true]);
   } finally {
