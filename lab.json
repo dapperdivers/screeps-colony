@@ -1,1 +1,1 @@
-{"from":"live","gcl":2,"maps":[1,2,3],"starts":[0,3,7],"ticks":10000}
+{"from":"live","gcl":2,"maps":[1,2,3],"starts":[0,3,7],"ticks":10000,"alone":true,"main":"lab/main/97f2f31b-18b6957033","pack":[{"name":"near-live","commit":"dbbe38342d99815362f9e7e1947a940f97e544b3"},{"name":"home-live","commit":"f91bb309a9781a1cd571bc71e7a0893f303dc4d6"}]}
