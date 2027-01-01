@@ -10,6 +10,7 @@ const totals = require('totals');
 const MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE]; // empties a source
 /** @type {BodyPartConstant[]} */
 const BUILDER_BODY = [WORK, WORK, WORK, CARRY, CARRY, MOVE, MOVE, MOVE]; // builds 15 per tick, and a source gives 10
+const MINER_COST = 650; // what MINER_BODY costs: a home that can't pay for it is no help
 const BUILDERS = 1; // per source
 const TICKS_PER_TILE = 2; // the miner's, the slowest of them
 
@@ -37,6 +38,21 @@ function run(creep) {
 /** @param {CreepMemory} memory */
 const job = ({ role, as }) => ({ settler: as, remoteMiner: 'miner', remoteHauler: 'hauler' })[role] || role;
 
+// Ticks the slowest settler walks.
+/** @param {any} record */
+const walkTo = (record) => record.ticks ?? TICKS_PER_TILE * record.controller.distance;
+
+// CARRY parts for all that a source gives.
+/** @param {number} distance */
+const crewCarry = (distance) => economy.carryNeeded(distance, HARVEST_POWER * economy.MINER_WORK);
+
+// As few haulers as a full spawn can pay for, all of the same size.
+/** @param {number} capacity @param {number} need */
+function haulerBody(capacity, need) {
+  const biggest = Math.max(1, Math.floor(capacity / 100));
+  return economy.haulerBody(capacity, Math.ceil(need / Math.ceil(need / biggest)));
+}
+
 // The next one the crews miss, source by source, nearest to the spawn site first.
 /**
  * @param {string} room
@@ -45,7 +61,7 @@ const job = ({ role, as }) => ({ settler: as, remoteMiner: 'miner', remoteHauler
  * @param {number} capacity
  */
 function next(room, record, creeps, capacity) {
-  const walk = record.ticks ?? TICKS_PER_TILE * record.controller.distance;
+  const walk = walkTo(record);
   // One that dies before the next one arrives doesn't count.
   const lasting = creeps.filter((c) => !(c.ticksToLive <= 3 * c.body.length + walk));
   const order = (as, body, source) =>
@@ -54,14 +70,36 @@ function next(room, record, creeps, capacity) {
   for (const [i, { id, distance }] of sources.entries()) {
     const at = (as) => lasting.filter((c) => c.memory.source === id && job(c.memory) === as);
     if (at('miner').length === 0) return order('miner', MINER_BODY, id);
-    const need = economy.carryNeeded(distance, HARVEST_POWER * economy.MINER_WORK);
+    const need = crewCarry(distance);
     const carry = at('hauler').reduce((n, c) => n + c.body.filter((p) => p.type === CARRY).length, 0);
-    // As few as a full spawn can pay for, all of the same size.
-    const biggest = Math.max(1, Math.floor(capacity / 100));
-    if (carry < need) return order('hauler', economy.haulerBody(capacity, Math.ceil(need / Math.ceil(need / biggest))), id);
+    if (carry < need) return order('hauler', haulerBody(capacity, need), id);
     // Those the room still has count too: it may be settled again while some of its own live.
     const builders = lasting.filter((c) => (c.memory.settles === room || c.room?.name === room) && job(c.memory) === 'builder');
     if (builders.length < BUILDERS * (i + 1)) return order('builder', BUILDER_BODY);
+  }
+  return null;
+}
+
+// The next miner or hauler for a young home whose spawn stands, as big as the grown home that sends it can pay for: small
+// creeps cost the same CPU each. Counted is who works there and who is on the way, whichever home sent it.
+/**
+ * @param {string} room
+ * @param {any} record as in next()
+ * @param {ReturnType<typeof import('survey').needs>} sources
+ * @param {Creep[]} creeps
+ * @param {number} capacity
+ */
+function support(room, record, sources, creeps, capacity) {
+  const walk = walkTo(record);
+  const lasting = creeps.filter((c) => !(c.ticksToLive <= 3 * c.body.length + walk));
+  const parts = (list, type) => list.reduce((n, c) => n + c.body.filter((p) => p.type === type).length, 0);
+  for (const { id, haul, maxMiners } of sources) {
+    const at = (as) => lasting.filter((c) => c.memory.source === id && job(c.memory) === as);
+    const miners = at('miner');
+    const order = (as, body) => ({ role: 'settler', room, settles: room, as, body, source: id, help: true });
+    if (parts(miners, WORK) < economy.MINER_WORK && miners.length < maxMiners) return order('miner', MINER_BODY);
+    const need = crewCarry(haul);
+    if (parts(at('hauler'), CARRY) < need) return order('hauler', haulerBody(capacity, need));
   }
   return null;
 }
@@ -84,4 +122,4 @@ function distances(name) {
   return known[name].sources;
 }
 
-module.exports = { run, next };
+module.exports = { run, next, support, crewCarry, MINER_COST };

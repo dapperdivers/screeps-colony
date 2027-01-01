@@ -41,7 +41,7 @@ function run(room) {
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
   const seen = survey.survey(room, economy.mainSpawn(room));
   const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
-  const home = nextCreep({ ...seen, remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
+  const home = nextCreep({ ...seen, sources: relieved(room, seen.sources), remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   // With several rooms upgraders and builders wait for a reservation that runs out too: it is half of what a room gives,
@@ -134,6 +134,20 @@ function fit(next, energy) {
     }
   }
   return { ...next, body };
+}
+
+// What is missing at the home's sources, less what a grown home sends. If that can't be worked out, all of it is ordered here.
+/**
+ * @param {Room} room
+ * @param {ReturnType<typeof survey.survey>['sources']} sources
+ */
+function relieved(room, sources) {
+  try {
+    return settle.relieve(room, sources);
+  } catch (error) {
+    console.log(`spawning: ${error.stack || error}`);
+    return sources;
+  }
 }
 
 // No safe mode and no tower yet. If the facts can't be read, the orders are the usual ones.

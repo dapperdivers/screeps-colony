@@ -88,6 +88,22 @@ function haulDistance(ways, upgrading) {
   return upgrading ? Math.max(toSpawn, loaded(ways.spot)) : toSpawn;
 }
 
+// What the sources of a young home need, nearest first, for the grown home that sends their crews (settle.js): the same way
+// for the haulers as in survey(), so that both homes order by one number.
+/** @param {Room} room */
+function needs(room) {
+  const spawn = economy.mainSpawn(room);
+  const upgrading = room.find(FIND_MY_CREEPS).some((c) => c.memory.role === 'upgrader');
+  return room
+    .find(FIND_SOURCES)
+    .map((source) => {
+      const ways = sourceWays(room, spawn, source);
+      const maxMiners = Math.min(MAX_MINERS, economy.openAround(room, source.pos).length);
+      return { id: source.id, distance: sourceDistance(ways, upgrading), haul: haulDistance(ways, upgrading), maxMiners };
+    })
+    .sort((a, b) => a.distance - b.distance);
+}
+
 // Energy per tick that keeps a home's living creeps replaced: each body's cost over its lifetime.
 /** @param {string} home */
 function upkeep(home) {
@@ -168,4 +184,4 @@ function survey(room, spawn) {
   };
 }
 
-module.exports = { survey, replaceAhead };
+module.exports = { survey, needs, replaceAhead };

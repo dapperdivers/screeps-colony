@@ -13,6 +13,7 @@ const scouting = require('scouting');
 const situation = require('situation');
 const claimer = require('role.claimer');
 const settler = require('role.settler');
+const survey = require('survey');
 
 const MIN_LEVEL = 4; // of home's controller
 const MIN_BUCKET = 5000; // two rooms share the CPU of one, so there must be some saved up
@@ -22,6 +23,9 @@ const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is
 const RECHECK_TICKS = 5000;
 const SCOUT_TICKS = 3000; // that a claim waits for rooms the explorer may still find
 const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
+
+const HELP_UNTIL = 4; // controller level from which a young home orders all its creeps itself
+const HELP_LATE = 300; // ticks a young home waits for the same missing creep before it orders that itself
 
 // What each home wants, only for the tick it was worked out in.
 /** @type {Record<string, { tick: number, next: ReturnType<typeof choose> }>} */
@@ -40,7 +44,7 @@ function tendFar({ name, controller }) {
   const record = far.records()[name];
   if (!record) return;
   tend(name, record);
-  if (!record.settling) return;
+  if (!record.settling && !young(Game.rooms[name])) return;
   const homes = Object.keys(Game.rooms).filter((h) => remote.owned(h) && Game.rooms[h].controller.level >= MIN_LEVEL && economy.mainSpawn(Game.rooms[h]));
   far.measure(name, homes, controller.pos);
 }
@@ -60,6 +64,12 @@ function choose(room) {
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
   const beyond = Object.entries(far.records()).find(([name, r]) => r.home === room.name && r.settling && remote.owned(name) && !resting(r));
   if (beyond) return far.open(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
+  const helped = remote.crowded() && capacity >= settler.MINER_COST ? needy(room.name, rooms) : null;
+  if (helped) {
+    const [name, record] = helped;
+    record.help = { ...record.help, at: Game.time };
+    return settler.support(name, record, survey.needs(Game.rooms[name]), creeps, capacity);
+  }
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
@@ -74,6 +84,64 @@ function choose(room) {
   if (!name) return null;
   const next = claimer.next(name, capacity);
   return next && Memory.scouting ? { ...next, choice: known(name, record) } : next;
+}
+
+// Whether a room is a home whose crews a grown one still sends: in a crowded colony its own creeps, as small as its spawn can
+// pay for, take the CPU from the neighbors' crews (#365).
+/** @param {Room} room */
+const young = (room) => remote.crowded() && room.controller.level < HELP_UNTIL && room.find(FIND_MY_SPAWNS).length > 0;
+
+// The young home this one sends crews to, with its record, if the way is open.
+/**
+ * @param {string} home
+ * @param {Record<string, any>} rooms as around() gives them
+ * @returns {[string, any] | undefined}
+ */
+function needy(home, rooms) {
+  const helps = (name) => remote.owned(name) && young(Game.rooms[name]);
+  const near = Object.keys(rooms).find((name) => helps(name) && rooms[name].controller?.distance && remote.passable(rooms, name));
+  if (near) return [near, rooms[near]];
+  return Object.entries(far.records()).find(([name, r]) => r.home === home && helps(name) && far.open(r));
+}
+
+// What a young home's spawn goes by: its sources as survey.js saw them, with the creeps a grown home sent and, while one
+// helps, without what that will send. A source without a miner or a hauler in the room gets one of its own at once, and so
+// does what was missing for HELP_LATE ticks: the home never waits for creeps that don't come. Creeps on the way don't
+// count there, so nothing takes them for a supply (nextCreep in spawning.js).
+/**
+ * @param {Room} room
+ * @param {ReturnType<typeof survey.survey>['sources']} sources
+ */
+function relieve(room, sources) {
+  if (!remote.crowded()) return sources;
+  const records = [far.records()[room.name], ...Object.keys(Memory.remote || {}).map((home) => around(home)[room.name])];
+  const help = records.map((record) => record?.help).find((h) => h && Game.time - h.at <= 1);
+  const late = help ? (help.late = help.late || {}) : {};
+  const coming = Object.values(Game.creeps).filter((c) => c.memory.role === 'settler' && c.memory.settles === room.name);
+  if (!help && coming.length === 0) return sources;
+  const here = room.find(FIND_MY_CREEPS);
+  return sources.map((s) => {
+    const sent = (as) => coming.filter((c) => c.memory.source === s.id && c.memory.as === as);
+    const parts = (list, type) => list.reduce((n, c) => n + c.body.filter((p) => p.type === type).length, 0);
+    const present = (role) => here.some((c) => c.memory.source === s.id && (c.memory.role === role || (c.memory.role === 'settler' && c.memory.as === role)));
+    const next = { ...s };
+    if (present('miner')) {
+      next.miners += sent('miner').length;
+      next.missingWork = Math.max(0, s.missingWork - parts(sent('miner'), WORK));
+    }
+    if (present('hauler')) next.carry += parts(sent('hauler'), CARRY);
+    if (!help) return next;
+    // Each of the two by itself: a miner that is late must not bring small haulers too.
+    const waits = (role, missing) => {
+      const key = `${role}:${s.id}`;
+      if (!missing || !present(role)) delete late[key];
+      else late[key] = late[key] || Game.time;
+      return present(role) && !(Game.time >= late[key] + HELP_LATE);
+    };
+    if (waits('miner', next.miners === 0 || (next.missingWork > 0 && next.miners < s.maxMiners))) Object.assign(next, { miners: Math.max(1, next.miners), missingWork: 0 });
+    if (waits('hauler', next.carry < settler.crewCarry(s.haul))) next.carry = Infinity;
+    return next;
+  });
 }
 
 // The best room among those home knows by itself, or none while a better one may still turn up there.
@@ -165,6 +233,7 @@ function tend(name, record) {
     delete record.settling;
     delete record.crews;
     delete record.crewAt;
+    if (!young(Game.rooms[name])) delete record.help;
   } else if (!record.settling && deserted(name)) record.settling = true;
 }
 
@@ -257,9 +326,11 @@ function nextCreep(room) {
 // Called when a creep has been ordered.
 /**
  * @param {string} home
- * @param {{ role: string, room: string, choice?: any }} next
+ * @param {{ role: string, room: string, choice?: any, help?: boolean }} next
  */
 function ordered(home, next) {
+  // Crews are counted only until the spawn stands.
+  if (next.help) return;
   const record = far.of(home, next.room) || Memory.remote[home][next.room];
   if (next.choice) Memory.settle.choice = next.choice;
   if (next.role === 'settler') {
@@ -275,4 +346,4 @@ function ordered(home, next) {
   record.settling = true;
 }
 
-module.exports = { run, nextCreep, ordered };
+module.exports = { run, nextCreep, ordered, relieve };
