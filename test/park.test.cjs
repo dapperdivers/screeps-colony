@@ -89,3 +89,10 @@ test('a tile in a closed pocket of rock is none, and without any tile there is n
   assert.equal(park.tileFor(none.creep, none.spawn), undefined);
   assert.equal(none.creep.memory.park, undefined);
 });
+
+test('the gap is on a way, and a corner of the room is on none', (t) => {
+  const { creep, spawn } = setup(t);
+  assert.equal(park.inWay(creep, spawn), true);
+  creep.pos = { x: 45, y: 45 };
+  assert.equal(park.inWay(creep, spawn), false);
+});

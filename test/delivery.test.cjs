@@ -104,7 +104,7 @@ test('after a lost supply the home haulers leave a hungry spawn for an almost em
 
 // An empty remote hauler of W0N1 at (x, 10), the drop spot at 12,10 and the spawn at 30,10, its room closed to it. Returns
 // what it did through roles.run().
-function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2, role = 'remoteHauler', at = 'W0N1', record = true, tile = undefined, memory = {} } = {}) {
+function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2, role = 'remoteHauler', at = 'W0N1', record = true, tile = undefined, memory = {}, inWay = true } = {}) {
   const economy = require('economy');
   const before = { Game: globalThis.Game, Memory: globalThis.Memory };
   t.after(() => Object.assign(globalThis, before));
@@ -116,6 +116,7 @@ function parkedRemote(t, x, { energy = 0, closed = true, spawn = true, rooms = 2
   t.mock.method(economy, 'mainSpawn', () => (spawn ? { pos: position(30, 10) } : undefined));
   const did = [];
   t.mock.method(require('park'), 'tileFor', () => tile);
+  t.mock.method(require('park'), 'inWay', () => inWay);
   t.mock.method(remote, 'act', () => (did.push('act'), true));
   t.mock.method(require('renew'), 'run', () => false);
   t.mock.method(require('boost'), 'carry', () => false);
@@ -174,4 +175,12 @@ test('when its room opens again it goes back to work and gives up its tile', (t)
   const memory = { park: { x: 20, y: 25 } };
   assert.deepEqual(parkedRemote(t, 20, { closed: false, memory }), ['act']);
   assert.equal(memory.park, undefined);
+});
+
+test('one far from the drop spot and off every way stays where it is, until it has a tile', (t) => {
+  const tile = { x: 20, y: 25 };
+  assert.deepEqual(parkedRemote(t, 20, { tile, inWay: false }), []);
+  assert.deepEqual(parkedRemote(t, 20, { tile, inWay: true }), ['move 20,25']);
+  assert.deepEqual(parkedRemote(t, 13, { tile, inWay: false }), ['move 20,25']);
+  assert.deepEqual(parkedRemote(t, 20, { tile, inWay: false, memory: { park: tile } }), ['move 20,25']);
 });
