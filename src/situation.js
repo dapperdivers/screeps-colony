@@ -197,9 +197,10 @@ function current(room) {
 function spends() {
   const { bucket, limit } = Game.cpu;
   const forecast = Object.keys(Game.creeps).length * CREEP_CPU;
-  if (bucket >= SPEND_UNTIL && forecast <= limit) {
+  const most = Memory.cramped?.on ? limit * 1 : limit;
+  if (bucket >= SPEND_UNTIL && forecast <= most) {
     if (Game.time < Memory.spending + SPEND_TICKS) return true;
-    if (bucket >= SPEND_FROM && forecast <= limit * SPEND_ROOM) {
+    if (bucket >= SPEND_FROM && forecast <= limit * (Memory.cramped?.on ? 1 : SPEND_ROOM)) {
       Memory.spending = Game.time;
       return true;
     }
@@ -211,6 +212,6 @@ function spends() {
 // Whether a crew that spending has started is kept complete: only while the bucket is nearly full and the living creeps fit
 // into the CPU. spends() starts from fewer creeps than a colony has with that crew, so by it alone the crew would come and go.
 /** @param {number} least the bucket it takes */
-const sustains = (least) => Game.cpu.bucket >= least && Object.keys(Game.creeps).length * CREEP_CPU <= Game.cpu.limit;
+const sustains = (least) => Game.cpu.bucket >= least && Object.keys(Game.creeps).length * CREEP_CPU <= Game.cpu.limit * (Memory.cramped?.on ? 1 : 1);
 
 module.exports = { THREAT_RANGE, spends, sustains, armed, danger, read, posture, assess, current };
