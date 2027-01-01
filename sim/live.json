@@ -25,7 +25,8 @@
   "keepers": { "near": "W1N1", "room": "W2N1", "behind": "W3N1" },
   "beyondSource": "only with --beyond: the free rooms behind E58S49 in #48. Nobody has seen them, so their sources and exits are made up. None leads to E58S48, which #48 lists without an exit there",
   "beyond": {
-    "W1S1": { "live": "E57S49", "sources": 1, "exits": ["W0S1"] },
+    "W1S2": { "live": "E57S50", "sources": 0, "exits": ["W0S2"] },
+    "W1S1": { "live": "E57S49", "sources": 1, "exits": ["W1S2"] },
     "W1S0": { "live": "E57S48", "sources": 2, "exits": ["W1S1"] },
     "W2S1": { "live": "E56S49", "sources": 2, "exits": ["W1S1"] }
   }
