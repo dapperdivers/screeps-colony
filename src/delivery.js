@@ -131,8 +131,8 @@ function awaitLoad(creep, source) {
 }
 
 // An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
-// the tiles kept for haulers beside the controller's container it blocks every load (#338). With several rooms of ours it
-// walks towards the spawn until it is this far from the drop spot.
+// the tiles kept for haulers beside the controller's container it blocks every load (#338). So it walks towards the
+// spawn until it is this far from the drop spot.
 const ASIDE = 4;
 
 // True when it is such a hauler: that is all for this tick. Not near an exit, where remote.act() moves it back in, and
@@ -141,7 +141,7 @@ const ASIDE = 4;
 function standAside(creep) {
   const { role, home, room } = creep.memory;
   if (role !== 'remoteHauler' || creep.store[RESOURCE_ENERGY] > 0 || creep.room.name !== home) return false;
-  if (!remote.spread() || remote.owned(room) || remote.nearExit(creep.pos)) return false;
+  if (remote.owned(room) || remote.nearExit(creep.pos)) return false;
   if (!Memory.remote?.[home]?.[room] || !remote.closedTo(home, room)) return false;
   const spawn = economy.mainSpawn(creep.room);
   if (!spawn) return false;
