@@ -123,7 +123,8 @@ ticks near the controller fall 9,308 -> 8,153.
 
 `--from live --gcl 2 --passage 1 --raiders 200 --raid-room W0S1`, maps 1 or 3, 800 ticks (75 s in a sandbox) shows it: haulers
 of a closed room stood on the only way to the controller, and `sinceRaid.W0N0` was 10.3 per tick on map 3 (now 22.8). Open
-maps never showed it. They now wait on a tile out of the way (`src/park.js`); use `park.tileFor` for any creep that idles at home.
+maps never showed it. Those near the drop spot or on a way now wait on a tile out of it (`src/park.js`). Walking every idle one off lost 1.4% with
+`--cores 500` (error 0.65%); only those in the way: -0.3% (0.49%).
 
 ## Slack in remote crews (#348, shipped with #350)
 
