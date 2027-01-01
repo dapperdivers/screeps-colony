@@ -1,1 +1,1 @@
-{ "ticks": 10000, "from": "live", "gcl": 3, "beyond": true }
+{ "ticks": 10000, "from": "live", "gcl": 3, "beyond": true, "warmUp": "own" }

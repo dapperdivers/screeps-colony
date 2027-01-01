@@ -128,7 +128,7 @@ function decide(home, rooms) {
 const around = (home) => Object.fromEntries(Object.entries(Memory.remote?.[home] || {}).filter(([, record]) => !record.ring));
 
 // Rooms nobody has ever seen that the explorer can still get to.
-const unseen = () => scouting.targets().filter((name) => !Memory.scouting?.[name]?.seen);
+const unseen = () => [...new Set([...scouting.targets(), ...Object.keys(Game.rooms).filter((name) => !remote.owned(name))])].filter((name) => !Memory.scouting?.[name]?.seen);
 
 // Sources of a room nearby that no miner of ours works at.
 /** @param {string} name @param {string} home */
