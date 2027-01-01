@@ -1462,7 +1462,7 @@ function act(creep) {
     const target = Game.getObjectById(/** @type {Id<Source>} */ (source));
     if (target && creep.pos.isNearTo(target)) {
       if (replaced(creep, target, record)) totals.suicide(creep);
-      else if (!owned(room) && box.mine(creep, target, boxes(home, room), !nearExit(creep.pos))) return true;
+      else if (!owned(room) && box.mine(creep, target, boxes(home, room) && record.reserved > Game.time, !nearExit(creep.pos))) return true;
       else {
         creep.harvest(target);
         if (creep.store[RESOURCE_ENERGY] > 0 && !fills(creep, target)) {
