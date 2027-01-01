@@ -139,7 +139,7 @@ Live-like `gcl` 2, 10,000 ticks, starts 0, 3 and 7: +1.0% (error 0.37). Without 
 or 3 at the controller changed nothing. With one room too: -0.5% from level 1 and -0.6% poor, raid failed on map 2, so it is off there.
 **Where the piles come from** (2,000 ticks, maps 1 to 3, energy landing in our rooms away from sources and controller): 97% to 98% from
 home haulers that die loaded of old age (their tombstone drops it), the rest from remote haulers' tombstones. Taking no new load under 50 or
-100 ticks to live: +1.4% and +1.2% against +1.3% without it (one start), not in `src/`.
+100 ticks to live: +1.1% (error 0.34) and +0.3% against +1.0% without it (starts 0, 3 and 7), not in `src/`.
 
 ## Where the code is
 
