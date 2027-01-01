@@ -8,7 +8,7 @@
 // unless that has no `energyAt` entry for those ticks.
 // Then one that starts like the live colony, with LIVE_GCL and the made-up rooms beyond (`"from":"live","beyond":true`,
 // sim/live.json, #299), second so that it is never the one cut off, the same without those rooms (#325), one from three
-// grown homes (sim/grown.json: the steady income of three rooms) and one from live as it is now, with TWO_ROOMS and no
+// grown homes (sim/grown.json, with GROWN_GCL: they claim a fourth room, #376) and one from live as it is now, with TWO_ROOMS and no
 // rooms beyond. These four are START_TICKS long whatever ticks are asked for (#309), and the lines of the last three are
 // trimmed by START_DROP (the second keeps `roomsAt`). The live-like ones without the made-up rooms are also played on
 // MORE_SEEDS, MORE_TICKS long, after the wide and the rich line, with lines of only LIVE_KEEP: one map alone swings by
@@ -89,6 +89,7 @@ const LONG_DROP = ['containers', 'buildings', 'scouted', 'storage', 'storageStar
 // All that their lines say, and of each of `homes`: four of them must fit into the notices.
 const LIVE_KEEP = ['seed', 'from', 'beyond', 'detour', 'rough', 'gcl', 'ticks', 'seconds', 'creeps', 'bucketMin', 'homes', 'minedHome', 'minedAway', 'levelAt', 'roomsAt', 'errors', 'controllerEnergy', 'lastPerTick', 'pass'];
 const HOME_KEEP = ['level', 'energy', 'levelAt', 'unmined', 'mending'];
+const GROWN_GCL = 4; // of the grown line: a fourth room, where the colony claims one (#376)
 const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
 const DAILY_TICKS = 40000; // of the lines of a scheduled run (#366)
 const DAILY_LAST = 10000; // the ticks at their end that the second mean is over
@@ -273,7 +274,7 @@ function mergeQueue(ticks, maps, derive) {
     // The same without the made-up rooms, as live is (#325).
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, drop: LIVE_DROP },
     // The same colony when it has grown, and live as it is now.
-    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'grown', trim: true },
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'grown', gcl: GROWN_GCL, trim: true },
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: TWO_ROOMS, trim: true },
     { seed: LEVEL_SEED, ticks: Math.min(ticks, WIDE_TICKS), level: WIDE_LEVEL, wide: true, gcl: GCL },
     { seed: RICH_SEED, ticks: Math.min(ticks, PAIR_TICKS), level: WIDE_LEVEL, gcl: GCL, rich: true },

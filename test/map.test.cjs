@@ -379,7 +379,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['10000', '--map', '1', '--from', 'live', '--beyond', '--detour', '--gcl', '3'],
     ['10000', '--map', '1', '--from', 'live', '--gcl', '3'],
     // Three grown homes, and live as it is now.
-    ['10000', '--map', '1', '--from', 'grown'],
+    ['10000', '--map', '1', '--from', 'grown', '--gcl', '4'],
     ['10000', '--map', '1', '--from', 'live', '--gcl', '2'],
     ['8000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
     ['10000', '--map', '20261228', '--level', '4', '--gcl', '2'],
@@ -591,7 +591,7 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
   assert.equal(finished, 27);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( live( beyond detour)? gcl [23]| grown| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 28); // one more: map 1, read off the long line
+  assert.equal(printed.match(/map \d+( live( beyond detour)? gcl [23]| grown gcl 4| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 28); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
@@ -682,7 +682,7 @@ test('the lines from three grown homes and from live with two rooms say what the
   const crashed = await printed({ line: (args) => (args.includes('--from') ? '' : 'RESULT {"pass":true}\n') });
   const never = await printed({ hangs: (args) => args[0] === '300' }, 20);
   for (const [text, why] of [[crashed, 'crashed'], [never, 'timedOut']]) {
-    assert.ok(text.includes(`map 1 grown\nRESULT {"seed":"1","from":"grown","ticks":10000,"pass":false,"${why}":true}\n`), why);
+    assert.ok(text.includes(`map 1 grown gcl 4\nRESULT {"seed":"1","from":"grown","gcl":4,"ticks":10000,"pass":false,"${why}":true}\n`), why);
     assert.ok(text.includes(`map 1 live gcl 2\nRESULT {"seed":"1","from":"live","gcl":2,"ticks":10000,"pass":false,"${why}":true}\n`), why);
   }
 });

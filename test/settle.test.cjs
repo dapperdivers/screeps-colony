@@ -302,7 +302,7 @@ test('home\'s miners in the claimed room are counted, and what home can\'t pay f
   assert.equal(wish(), null);
 });
 
-test('a third room is claimed once every room of ours is at level 4 with a spawn, and no fourth at 20 CPU', () => {
+test('a third room is claimed once every room of ours is at level 4 with a spawn, and at 20 CPU no fourth while the big crews are off', () => {
   for (const limit of [20, 30]) {
     world();
     Game.gcl.level = 5;
@@ -321,6 +321,59 @@ test('a third room is claimed once every room of ours is at level 4 with a spawn
   }
   owned('THIRD', { level: 3 });
   assert.equal(wish(), null);
+});
+
+// Three grown homes at 20 CPU with the big crews on, and all their extensions.
+function grownThree() {
+  world();
+  Game.gcl.level = 8;
+  Game.cpu.limit = 20;
+  owned('SECOND');
+  owned('THIRD');
+  Memory.cramped = { on: 1, done: { HOME: true, SECOND: true, THIRD: true } };
+}
+
+test('at 20 CPU a fourth room is claimed once the big crews are on and every home has its extensions for them', () => {
+  const none = {
+    'the big crews off': () => (Memory.cramped = { since: {} }),
+    'nothing known of them': () => delete Memory.cramped,
+    'a home still building': () => delete Memory.cramped.done.THIRD,
+    'no home done': () => delete Memory.cramped.done,
+    'a home below level 4': () => owned('THIRD', { level: 3 }),
+    'a home without a spawn': () => owned('THIRD', { spawn: false }),
+    'the global level': () => (Game.gcl.level = 3),
+  };
+  for (const [name, spoil] of Object.entries(none)) {
+    grownThree();
+    assert.equal(wish().room, 'FAR');
+    spoil();
+    assert.equal(wish(), null, name);
+  }
+  // A home whose level gives no more for them has nothing to build (level 7).
+  grownThree();
+  delete Memory.cramped.done.THIRD;
+  owned('THIRD', { level: 7 });
+  assert.equal(wish().room, 'FAR');
+});
+
+test('at 20 CPU no fifth room is claimed, with more CPU it is', () => {
+  grownThree();
+  owned('FOURTH');
+  Memory.cramped.done.FOURTH = true;
+  assert.equal(wish(), null);
+  Game.cpu.limit = 30;
+  assert.equal(wish().room, 'FAR');
+});
+
+test('a claimed fourth room gets its settlers though no fourth would be claimed any more', () => {
+  claimed();
+  Game.gcl.level = 8;
+  Game.cpu.limit = 20;
+  owned('SECOND');
+  owned('THIRD');
+  assert.equal(remote.complete(), true);
+  assert.equal(wish().role, 'settler');
+  assert.equal(wish().room, 'FAR');
 });
 
 test('a third room that is ours already gets its settlers at 20 CPU', () => {

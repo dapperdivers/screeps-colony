@@ -85,8 +85,9 @@ Then map 1 `--from live --gcl 3 --beyond --detour`, with `"from":"live"`, `"beyo
 (#299): it starts like the live colony, with three made-up rooms nobody has seen ("Rooms beyond the neighbors"), plays 10,000 ticks whatever tick count is given (20,000 until #309), and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
 change in `src/`. Right after it comes the same without `--beyond` (`map 1 live gcl 3`, no `"beyond"` in its line, #325), as
-live is while it lists none of those rooms. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown`
-(`map 1 grown`), three homes that have grown, and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
+live is while it lists none of those rooms. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown --gcl 4`
+(`map 1 grown gcl 4`), three homes that have grown and may claim a fourth room (#376; before, the line
+said `"gcl":3`, and no colony claimed a fourth room at 20 CPU), and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
 two rooms, without `--beyond` since #325. **Don't compare the live-like lines without `"beyond"` with older ones**, which all
 had the made-up rooms. Nor the `beyond` line with one from before #354, which had no `"detour"`. Compare, `"beyond": true` in `lab.json` and
 `--from grown` keep those rooms. `--from grown` takes the detour to them (#361).

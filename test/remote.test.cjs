@@ -2697,7 +2697,7 @@ test('a crowded colony mines behind its neighbors while there is CPU for it, wha
   for (const [over, others] of [[{ sources: {} }, two], [{ sources: two }, two], [{ sources: {} }, {}]]) {
     crowd(over, farRecord(), others);
     assert.equal(nextAt().room, 'FAR');
-    assert.ok(remote.crowded()); // still no fourth room (settle.js)
+    assert.ok(remote.crowded());
   }
   Game.cpu.bucket = 4999;
   Game.cpu.bucket = 5000;
