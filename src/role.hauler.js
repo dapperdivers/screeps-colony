@@ -7,6 +7,41 @@ const { deliver, headToLoad, headToUnload, loadAt, awaitLoad, skipsSpawn, stock 
 
 const BACKLOG_CARRY = 1; // CARRY a source with a full container gets on top of what it needs
 const SMALL_CARRY = 2; // CARRY of the smallest hauler ordered for a full container
+const STRAY_SOURCE = 2; // a pile this close to a source belongs to its crew
+const STRAY_CONTROLLER = 5; // and one this close to the controller is where haulers put energy down
+
+// A hauler with room to spare takes the small stray pile beside it as it passes: each loses at least 1 per tick, and
+// no creep walks for it. Only in rooms of ours, with several of them (#351). main.js calls this before the creep's role,
+// whose own pickup replaces it.
+/** @param {Creep} creep */
+function scoop(creep) {
+  const { memory, room, pos, store } = creep;
+  if (memory.role !== 'hauler' && memory.role !== 'remoteHauler') return;
+  if (creep.spawning || store.getFreeCapacity() === 0 || !room.controller?.my || !remote.spread()) return;
+  const pile = room.find(FIND_DROPPED_RESOURCES).find((r) => r.resourceType === RESOURCE_ENERGY && pos.isNearTo(r));
+  if (!pile || pile.pos.inRangeTo(room.controller, STRAY_CONTROLLER)) return;
+  if (room.find(FIND_SOURCES).some((s) => pile.pos.inRangeTo(s, STRAY_SOURCE))) return;
+  if (keepsEmpty(creep)) return;
+  creep.pickup(pile);
+}
+
+// Whether a hauler that isn't delivering has to stay empty: with a crumb it counts as loaded, and would give up what an
+// empty one does next. It turns round where nothing lies at its source, drops a trip to the terminal, or, as a remote
+// hauler, isn't recycled when too old or carries the crumb to the controller although its room is closed (#338).
+/** @param {Creep} creep */
+function keepsEmpty(creep) {
+  const { role, home, room, source, working, fetch } = creep.memory;
+  // One that just unloaded everything is still `working`, until its role runs.
+  if (working && creep.store[RESOURCE_ENERGY] > 0) return false;
+  if (fetch) return true;
+  if (role === 'hauler') {
+    const mine = Game.getObjectById(/** @type {Id<Source>} */ (source));
+    return Boolean(mine) && !loadAt(mine);
+  }
+  const record = Memory.remote?.[home]?.[room];
+  if (!record) return false;
+  return creep.ticksToLive < 2 * record.sources?.[source]?.distance || remote.closedTo(home, room);
+}
 
 // Fill up from what the miner left at this hauler's source.
 /** @param {Creep} creep */
@@ -96,4 +131,4 @@ function next(s, budget, split, capacity, spare = false) {
   return { role: 'hauler', source: s.id, body: economy.haulerBody(budget, size) };
 }
 
-module.exports = { collect, haul, next };
+module.exports = { scoop, collect, haul, next };
