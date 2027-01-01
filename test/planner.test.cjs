@@ -7,7 +7,7 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
-  Game: { map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { cpu: { limit: 100 }, map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_MY_STRUCTURES: 'structures', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
@@ -173,7 +173,7 @@ test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
 // One neighbor to the east, with as many sources as given.
 function nextTo(sources, run) {
   const { Game, Memory } = globalThis;
-  globalThis.Game = { map: { describeExits: () => ({ 3: 'EAST' }) } };
+  globalThis.Game = { cpu: { limit: 100 }, map: { describeExits: () => ({ 3: 'EAST' }) } };
   globalThis.Memory = { remote: { W35N35: { EAST: { seen: 1, taken: false, sources } } } };
   try {
     run();
@@ -588,4 +588,34 @@ test('a source container does not take the last tile beside an extension', () =>
   assert.deepEqual(beside({ isWall, blocked }), { x: 11, y: 24 });
   const kept = beside({ isWall, blocked, keep: [extension] });
   assert.ok(kept && !(kept.x === 11 && kept.y === 24));
+});
+
+test('a colony short of CPU builds 20 extensions at level 4 and 26 at 5 and 6, also beside poor neighbors, and a young home the usual', (t) => {
+  t.mock.method(remote, 'cramped', () => true);
+  nextTo({ a: {}, b: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 10, 20, 26, 26, 50]));
+  nextTo({ a: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 7, 20, 26, 26, 50]));
+});
+
+test('extensions beyond the limit stay when the colony is no longer short of CPU', () => {
+  const r = fakeRoom(5, extensions(26), [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }]);
+  run(r);
+  assert.equal(r.created.filter((c) => c.type === 'extension').length, 0);
+});
+
+test('the crowded numbers count only in three rooms whose creeps need the CPU, and then stay while there are three', () => {
+  nextTo({ a: {}, b: {} }, () => {
+    const owned = (n) => Object.fromEntries(['W35N35', 'W1N1', 'W2N2'].slice(0, n).map((name) => [name, { controller: { my: true } }]));
+    const ask = (rooms, creeps) => {
+      Object.assign(Game, { cpu: { limit: 20 }, rooms: owned(rooms), creeps: Object.fromEntries(Array.from({ length: creeps }, (_, i) => [i, {}])) });
+      return [4, 5].map(placedAt);
+    };
+    assert.deepEqual(ask(3, 64), [10, 10]); // 17.9 of 18 CPU
+    assert.deepEqual(ask(2, 90), [10, 10]);
+    assert.ok(!Memory.cramped);
+    assert.deepEqual(ask(3, 65), [20, 26]);
+    assert.deepEqual(ask(3, 40), [20, 26]); // bigger creeps are fewer
+    assert.deepEqual(ask(2, 40), [10, 10]);
+    assert.ok(!('cramped' in Memory));
+    assert.deepEqual(ask(3, 40), [10, 10]);
+  });
 });

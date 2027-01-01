@@ -665,3 +665,9 @@ test('the brake on the neighbors holds up no creep of the home itself and no set
   assert.deepEqual(spawned(t, colony({ upgraders: 0 })).map((m) => m.role), ['upgrader']);
   assert.deepEqual(spawned(t, rear(), { settling: crew }).map((m) => m.settles), ['NORTH']);
 });
+
+test('with 26 extensions standing, no creeps and 200 energy, the first order costs 200 at most', () => {
+  const next = nextCreep(dead({ energy: 200 }), 1600);
+  assert.equal(next.role, 'harvester');
+  assert.ok(cost(next.body) <= 200);
+});

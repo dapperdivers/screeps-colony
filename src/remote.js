@@ -1243,6 +1243,15 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 // Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js).
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
+// Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js). Three rooms
+// alone don't say so: with 40 to 50 creeps nothing waits for the CPU. Decided once and kept while crowded, as the bigger
+// creeps bring the number down themselves (#307). In Memory, so a new upload keeps it.
+function cramped() {
+  if (!crowded()) delete Memory.cramped;
+  else if (!situation.fits()) Memory.cramped = true;
+  return Boolean(Memory.cramped);
+}
+
 // Whether CPU is there for creeps the colony could do without: those behind the neighbors, for another home, or renewed.
 // A crowded colony goes by one rule for all of them (situation.js), as the bucket is still full when its last room is
 // claimed and can't tell what is coming (#222). With fewer rooms that rule left CPU unused and cost 2% to 5% on the deep
@@ -1729,5 +1738,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
 };

@@ -192,6 +192,9 @@ function current(room) {
   return done && done.tick === Game.time ? done.posture : undefined;
 }
 
+// Whether the living creeps need less of the CPU than spending starts at. Over it, CPU is what limits the colony.
+const fits = () => Object.keys(Game.creeps).length * CREEP_CPU <= Game.cpu.limit * SPEND_ROOM;
+
 // Whether CPU is there for creeps the colony could do without. Judged by the living creeps and the bucket, never by
 // Game.cpu.getUsed(), which is real time in the simulator and never the same twice. In Memory, so a new upload keeps it.
 function spends() {
@@ -199,7 +202,7 @@ function spends() {
   const forecast = Object.keys(Game.creeps).length * CREEP_CPU;
   if (bucket >= SPEND_UNTIL && forecast <= limit) {
     if (Game.time < Memory.spending + SPEND_TICKS) return true;
-    if (bucket >= SPEND_FROM && forecast <= limit * SPEND_ROOM) {
+    if (bucket >= SPEND_FROM && fits()) {
       Memory.spending = Game.time;
       return true;
     }
@@ -213,4 +216,4 @@ function spends() {
 /** @param {number} least the bucket it takes */
 const sustains = (least) => Game.cpu.bucket >= least && Object.keys(Game.creeps).length * CREEP_CPU <= Game.cpu.limit;
 
-module.exports = { THREAT_RANGE, spends, sustains, armed, danger, read, posture, assess, current };
+module.exports = { THREAT_RANGE, fits, spends, sustains, armed, danger, read, posture, assess, current };
