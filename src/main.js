@@ -13,6 +13,7 @@ const forget = require('forget');
 const stay = require('stay');
 const totals = require('totals');
 const scouting = require('scouting');
+const hauler = require('role.hauler');
 
 module.exports.loop = function () {
   // Before the memory of the dead is deleted: it counts the creeps we lost.
@@ -39,6 +40,8 @@ module.exports.loop = function () {
   guard('prices', () => market.look());
   guard('scouting', () => scouting.run());
   for (const name in Game.creeps) {
+    // In a guard of its own: a throw here must not cost the creep its turn.
+    guard(name, () => hauler.scoop(Game.creeps[name]));
     guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
   guard('totals', () => totals.end());
