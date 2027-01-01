@@ -86,8 +86,8 @@ function firstTower(colony, capacity, supplied) {
  */
 function more(colony, capacity, plenty) {
   // A young home's builders are small, and in a crowded colony each costs CPU that the neighbors' crews need (#365).
-  const small = colony.level < 4 && remote.crowded();
-  if (!(colony.hasSites && colony.builders < (plenty && !small ? PLENTY_BUILDERS : MAX_BUILDERS))) return null;
+  const many = plenty && !(colony.level < 4 && remote.crowded());
+  if (!(colony.hasSites && colony.builders < (many ? PLENTY_BUILDERS : MAX_BUILDERS))) return null;
   return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
 }
 
