@@ -8,11 +8,11 @@ const SPARE_PILE = 200; // as in role.upgrader.js: less than this at the control
 const PLENTY = 1000; // as in spawning.js: this much waiting there is more than is being used
 // With as many rooms as the CPU can feed the bucket is spent on purpose (spends): from full, for a while, as long as the
 // forecast fits into the CPU we get.
-const SPEND_FROM = 10000;
+const SPEND_FROM = 9000;
 const SPEND_UNTIL = 5000;
 const SPEND_TICKS = 1500; // a creep's life: the bucket shows only then what the crews ordered cost
 const CREEP_CPU = 0.28; // per living creep: 0.1 for itself and 0.2 for each of its 0.9 actions
-const SPEND_ROOM = 0.9; // share of the CPU the forecast may take when spending starts: the crews ordered need the rest
+const SPEND_ROOM = 1; // share of the CPU the forecast may take when spending starts: the crews ordered need the rest
 const WAIT = 5; // ticks without a reason before the posture goes down to a less safe one
 
 /**
