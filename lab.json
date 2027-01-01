@@ -1,1 +1,1 @@
-{ "from": "grown", "ticks": 10000, "maps": [1, 2, 3], "starts": [0, 3, 7] }
+{"from":"grown","ticks":10000,"maps":[1,2,3],"starts":[0,3,7],"alone":true,"main":"lab/main/8503031d-c08eea7620","pack":[{"name":"turn","commit":"c563e27e931d660d3094ea7e6eca42604a900698"},{"name":"reserved","commit":"4078a9c3417db0d2d06a87105789eba6b09a7776"}]}
