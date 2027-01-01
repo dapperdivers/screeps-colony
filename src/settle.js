@@ -144,6 +144,20 @@ function relieve(room, sources) {
   });
 }
 
+// Whether a young home leaves its builders to a grown one, for HELP_LATE ticks at most while some are missing.
+/** @param {Room} room */
+function builds(room) {
+  if (!remote.crowded()) return false;
+  const records = [far.records()[room.name], ...Object.keys(Memory.remote || {}).map((home) => around(home)[room.name])];
+  const help = records.map((record) => record?.help).find((h) => h && Game.time - h.at <= 1);
+  if (!help) return false;
+  const late = (help.late = help.late || {});
+  const work = settler.builders(room.name, Object.values(Game.creeps)).reduce((n, c) => n + c.body.filter((p) => p.type === WORK).length, 0);
+  if (work >= settler.BUILDER_WORK || room.find(FIND_MY_CONSTRUCTION_SITES).length === 0) delete late.builder;
+  else late.builder = late.builder || Game.time;
+  return !(Game.time >= late.builder + HELP_LATE);
+}
+
 // The best room among those home knows by itself, or none while a better one may still turn up there.
 /** @param {Record<string, any>} rooms Memory.remote of the home */
 function nearby(rooms) {
@@ -346,4 +360,4 @@ function ordered(home, next) {
   record.settling = true;
 }
 
-module.exports = { run, nextCreep, ordered, relieve };
+module.exports = { run, nextCreep, ordered, relieve, builds };

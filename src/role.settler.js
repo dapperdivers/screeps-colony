@@ -11,6 +11,7 @@ const MINER_BODY = [WORK, WORK, WORK, WORK, WORK, MOVE, MOVE, MOVE]; // empties 
 /** @type {BodyPartConstant[]} */
 const BUILDER_BODY = [WORK, WORK, WORK, CARRY, CARRY, MOVE, MOVE, MOVE]; // builds 15 per tick, and a source gives 10
 const MINER_COST = 650; // what MINER_BODY costs: a home that can't pay for it is no help
+const BUILDER_WORK = 6; // of the builders a young home gets: as many as six of its own
 const BUILDERS = 1; // per source
 const TICKS_PER_TILE = 2; // the miner's, the slowest of them
 
@@ -52,6 +53,10 @@ function haulerBody(capacity, need) {
   const biggest = Math.max(1, Math.floor(capacity / 100));
   return economy.haulerBody(capacity, Math.ceil(need / Math.ceil(need / biggest)));
 }
+
+// The builders in a room and on the way there.
+/** @param {string} room @param {Creep[]} creeps */
+const builders = (room, creeps) => creeps.filter((c) => (c.memory.settles === room || c.room?.name === room) && job(c.memory) === 'builder');
 
 // The next one the crews miss, source by source, nearest to the spawn site first.
 /**
@@ -101,6 +106,9 @@ function support(room, record, sources, creeps, capacity) {
     const need = crewCarry(haul);
     if (parts(at('hauler'), CARRY) < need) return order('hauler', haulerBody(capacity, need));
   }
+  if (Game.rooms[room].find(FIND_MY_CONSTRUCTION_SITES).length > 0 && parts(builders(room, lasting), WORK) < BUILDER_WORK) {
+    return { role: 'settler', room, settles: room, as: 'builder', body: BUILDER_BODY, help: true };
+  }
   return null;
 }
 
@@ -122,4 +130,4 @@ function distances(name) {
   return known[name].sources;
 }
 
-module.exports = { run, next, support, crewCarry, MINER_COST };
+module.exports = { run, next, support, builders, crewCarry, BUILDER_WORK, MINER_COST };

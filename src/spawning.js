@@ -41,7 +41,7 @@ function run(room) {
   const income = abroad.sources.reduce((n, s) => n + s.income, 0) + carried;
   const seen = survey.survey(room, economy.mainSpawn(room));
   const several = Object.keys(Game.rooms || {}).filter(remote.owned).length > 1;
-  const home = nextCreep({ ...seen, sources: relieved(room, seen.sources), remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
+  const home = nextCreep({ ...seen, sources: relieved(room, seen.sources), manned: settle.builds(room), remoteIncome: income, carried, several, unprotected: seen.towerSite && unprotected(room) }, capacity);
   // Home comes first, also while its next creep is not affordable yet. Only an upgrader for the second row waits for the
   // second room and the neighbors: ordered before them, it let reservations run out (#153).
   // With several rooms upgraders and builders wait for a reservation that runs out too: it is half of what a room gives,
@@ -165,7 +165,7 @@ function unprotected(room) {
 // colony comes from survey.survey(). Bodies are sized for a full spawn, so something must always be
 // bringing energy in. That is what the first rule guarantees.
 /**
- * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, several?: boolean, unprotected?: boolean }} colony
+ * @param {ReturnType<typeof survey.survey> & { remoteIncome?: number, carried?: number, several?: boolean, manned?: boolean, unprotected?: boolean }} colony
  * @param {number} capacity
  */
 function nextCreep(colony, capacity) {
@@ -194,7 +194,7 @@ function nextCreep(colony, capacity) {
   const plenty = colony.remoteIncome > 0 && colony.pile >= PLENTY;
   return (
     upgrader.first(colony, capacity) ||
-    builder.more(colony, capacity, plenty) ||
+    (!colony.manned && builder.more(colony, capacity, plenty)) ||
     upgrader.more(colony, capacity, mined, plenty)
   );
 }
