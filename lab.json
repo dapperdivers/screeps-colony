@@ -1,1 +1,1 @@
-{ "from": "live", "gcl": 3, "beyond": true, "detour": true, "warmUp": "own", "ticks": 40000, "maps": [2, 3], "starts": [0, 3, 7] }
+{"from":"live","gcl":3,"beyond":true,"detour":true,"warmUp":"own","ticks":40000,"maps":[2,3],"starts":[0],"allStarts":[0,3,7],"alone":true,"main":"lab/main/8503031d-70d9dea39a"}
