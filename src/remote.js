@@ -102,7 +102,8 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
-const CRAMPED_TICKS = 500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
+const CRAMPED_INCOME = 15; // energy per tick the sources held back by the brake would bring, over all homes (cramped)
+const CRAMPED_TICKS = 500; // ticks that much has to lie idle before the crowded numbers count
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much more
@@ -1245,26 +1246,28 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
 // Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js): the brake has
-// kept a source without its miner for CRAMPED_TICKS (rests). Neither three rooms nor many creeps say so: where the spawn is
-// the limit, bigger creeps are only a cost (#307). Kept while crowded, as they bring the sources back themselves.
+// kept sources worth CRAMPED_INCOME a tick without miners for CRAMPED_TICKS (rests). Neither three rooms nor many creeps say
+// so: where the spawn is the limit, bigger creeps are only a cost (#307). Nor does one idle source: wide map 1 lost 8% (#356).
+// Kept while crowded, as they bring the sources back themselves.
 function cramped() {
   if (!crowded()) delete Memory.cramped;
   return Boolean(Memory.cramped?.on);
 }
 
-// What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
-// one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
-// A home that is short of spawn time (shortOfTime) doesn't count: bigger creeps free no spawn, and wide map 1 lost 8% (#356).
+// What spawning.js saw when a home had a spawn free for its neighbors: what the sources the brake alone holds back would
+// bring. Each home's last word stands until its next, and they are added up. Ticks nobody saw count only between two that were.
 /**
  * @param {string} home
- * @param {boolean} resting
+ * @param {number} idle energy per tick
  */
-function rests(home, resting) {
+function rests(home, idle) {
   if (!crowded() || cramped()) return;
-  const state = (Memory.cramped = Memory.cramped || { since: {} });
-  if (!resting || minesBehind(home, '')) delete state.since[home];
-  else if (!state.since[home]) state.since[home] = Game.time;
-  else if (Game.time >= state.since[home] + CRAMPED_TICKS) Memory.cramped = { on: Game.time };
+  const state = (Memory.cramped = Memory.cramped || { idle: {} });
+  state.idle[home] = idle;
+  const total = Object.keys(state.idle).filter(owned).reduce((n, name) => n + state.idle[name], 0);
+  if (total < CRAMPED_INCOME) delete state.since;
+  else if (!state.since) state.since = Game.time;
+  else if (Game.time >= state.since + CRAMPED_TICKS) Memory.cramped = { on: Game.time };
 }
 
 // Whether CPU is there for creeps the colony could do without: those behind the neighbors, for another home, or renewed.

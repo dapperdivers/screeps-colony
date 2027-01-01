@@ -612,35 +612,34 @@ function colonyOf(levels, time = 1) {
   Object.assign(Game, { time, cpu: { limit: 20 }, creeps: {}, rooms: Object.fromEntries(Object.entries(levels).map(([name, level]) => [name, { name, controller: { my: true, level }, find: () => [spawn] }])) });
 }
 
-test('the switch goes on only after the brake has kept a source idle for 500 ticks, stays on, and goes off with two rooms', () => {
+test('the switch goes on only after sources worth 15 a tick have rested for 500 ticks, stays on, and goes off with two rooms', () => {
   nextTo({ a: {}, b: {} }, () => {
     const three = { A: 5, B: 5, C: 5 };
-    const at = (time, resting, home = 'A') => (colonyOf(three, time), remote.rests(home, resting), remote.cramped());
-    assert.equal(at(100, true), false);
-    assert.equal(at(599, true), false);
-    assert.equal(at(600, false), false); // nothing held back: counted from the start again
-    assert.equal(at(700, true), false);
-    assert.equal(at(1100, false, 'B'), false); // another home's brake doesn't reset this one
-    colonyOf(three, 1250);
-    assert.equal(remote.cramped(), false); // nobody saw it held back that long
-    assert.equal(at(1251, true), true);
-    assert.equal(at(1300, false), true);
-    colonyOf({ A: 5, B: 5 }, 1400);
+    const at = (time, idle, home = 'A') => (colonyOf(three, time), remote.rests(home, idle), remote.cramped());
+    assert.equal(at(100, 20), false);
+    assert.equal(at(599, 20), false);
+    assert.equal(at(600, 10), false); // too little: counted from the start again
+    assert.equal(at(700, 10), false);
+    assert.equal(at(1300, 10), false); // one idle source is never enough
+    assert.equal(at(1400, 5, 'B'), false); // the homes add up to 15
+    assert.equal(at(1899, 10), false);
+    assert.equal(at(1900, 10), true);
+    assert.equal(at(2000, 0), true);
+    colonyOf({ A: 5, B: 5 }, 2100);
     assert.equal(remote.cramped(), false);
     assert.ok(!('cramped' in Memory));
-    remote.rests('A', true);
+    remote.rests('A', 30);
     assert.ok(!('cramped' in Memory)); // never counted with two rooms
   });
 });
 
-test('a home that is short of spawn time never turns the switch on', () => {
+test('a home that is no longer ours adds nothing to what rests', () => {
   nextTo({ a: {}, b: {} }, () => {
-    colonyOf({ W35N35: 5, B: 5, C: 5 }, 100);
-    Memory.remote.W35N35.FAR = { seen: 1, taken: false, via: 'EAST', way: { via: 'EAST', path: '1' }, sources: { c: { distance: 90, made: 1 } } };
-    assert.ok(remote.shortOfTime(Game.rooms.W35N35));
-    remote.rests('W35N35', true);
+    colonyOf({ A: 5, B: 5, C: 5 }, 100);
+    Memory.cramped = { idle: { GONE: 40 } };
+    remote.rests('A', 5);
     Game.time = 5000;
-    remote.rests('W35N35', true);
+    remote.rests('A', 5);
     assert.equal(remote.cramped(), false);
   });
 });
