@@ -23,7 +23,7 @@ const SPLIT_CAPACITY = 650; // energy capacity from which this is done
 const WAITING = ['upgrader', 'builder']; // home roles that wait for a reservation about to run out
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
-const SHED_BUCKET = 7000; // below it a colony with as many rooms as its CPU can feed lets crews for the neighbors run out
+const SHED_BUCKET = 7000; // the least with which a colony with as many rooms as its CPU can feed keeps all crews for the neighbors
 
 // What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
 const SPARE_PARTS = { remoteMiner: [CARRY], upgrader: [WORK], remoteHauler: [CARRY, MOVE], hauler: [CARRY, MOVE] };
@@ -80,12 +80,13 @@ function run(room) {
 }
 
 // With as many rooms as the CPU can feed, a new crew for a neighbor is ordered only while CPU is spent on purpose. What is
-// at work is kept up, but below SHED_BUCKET no miner that died is replaced: its source rests until the bucket is back. A young
-// third home needs up to 27 small haulers of its own, more than 20 CPU feed beside all the neighbors (#354).
+// at work is kept up, but with more creeps than the CPU feeds, or below SHED_BUCKET, no miner that died is replaced: its source
+// rests. A young third home needs up to 27 small haulers of its own, more than 20 CPU feed beside all the neighbors, and by the
+// bucket alone that was seen too late: it fell to 4,367 (#354).
 /** @param {ReturnType<typeof remote.survey>} abroad */
 function braked(abroad) {
   if (!remote.crowded() || situation.spends()) return abroad;
-  const keeps = Game.cpu.bucket >= SHED_BUCKET;
+  const keeps = situation.sustains(SHED_BUCKET);
   const sources = abroad.sources.filter((s) => s.miners > 0 || (keeps && s.due));
   const rooms = new Set(sources.map((s) => s.room));
   return { ...abroad, sources, reservations: abroad.reservations.filter((r) => r.given || rooms.has(r.room)) };

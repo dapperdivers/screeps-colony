@@ -565,7 +565,8 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   every map claims a one-source room we mined before; 6 and 8 give W1S0, W2S1 and W2S1, two new sources, at ticks 300, 330 and 280. The slowest settler
   walked 428 to 483 ticks (reckoned 491 to 510), so a limit of 500 rules out maps 2 and 3 and 600 none. Energy against `main`'s 498,081, and the lowest bucket:
   without a brake +10.8%, 0; no new neighbor crews unless `spends()` +10.3%, 0 (only in homes below level 4: +10.1%, 0); that, and below a bucket of 7,000 no
-  neighbor miner that died is replaced (in `src/`) +7.9%, 5,919. What empties it is the young third home at 300 capacity: 27 small haulers and 6 builders,
+  neighbor miner that died is replaced +7.9%, 5,919, but 4,367 over starts 0, 3 and 7 on 0049fff; below 9,000 +3.8%, 6,151; below 7,000 or with more than 71 creeps
+  (in `src/`, `braked()`) +8.1%, 6,273. What empties it is the young third home at 300 capacity: 27 small haulers and 6 builders,
   91 creeps about 4,000 ticks after the claim, where 20 CPU feed about 71. A limit of 7,000 on the claim can't help: the bucket is full then.
 - Waiting for a better room instead of claiming a one-source room we mine (`exp/third-room-wait`, live-like, `gcl` 3, no `--beyond`, 40,000 ticks, start 0): -2.4%.
 - That claim needs #302's one CPU rule for all homes: without it the lowest bucket of the live-like start over 40,000 ticks was

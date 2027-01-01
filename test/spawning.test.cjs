@@ -627,8 +627,8 @@ test('the explorer comes after the second room and before the neighbors, never b
 });
 
 // What the neighbors are asked for by a home of a colony with as many rooms as its CPU can feed, or with fewer.
-function wanted(t, { crowded = true, spends = false, bucket = 10000 } = {}) {
-  globalThis.Game = { time: 1, rooms: {}, creeps: {}, cpu: { bucket, limit: 20 } };
+function wanted(t, { crowded = true, spends = false, bucket = 10000, creeps = 60 } = {}) {
+  globalThis.Game = { time: 1, rooms: {}, creeps: Object.fromEntries(Array.from({ length: creeps }, (_, i) => [i, {}])), cpu: { bucket, limit: 20 } };
   t.mock.method(remote, 'crowded', () => crowded);
   t.mock.method(situation, 'spends', () => spends);
   const sources = [
@@ -650,10 +650,11 @@ test('with as many rooms as the CPU can feed, a new crew for a neighbor waits fo
   assert.deepEqual(wanted(t), [['kept', 'due'], ['K', 'D', 'G']]);
 });
 
-test('below a bucket of 7,000 a miner for a neighbor is not replaced, and its haulers and reserver neither', (t) => {
+test('below a bucket of 7,000, or with more creeps than the CPU feeds, no miner of a neighbor is replaced, nor its haulers and reserver', (t) => {
   const kept = [['kept'], ['K', 'G']];
   assert.deepEqual(wanted(t, { bucket: 6999 }), kept);
-  assert.deepEqual(wanted(t, { bucket: 7000 }), [['kept', 'due'], ['K', 'D', 'G']]);
+  assert.deepEqual(wanted(t, { creeps: 72 }), kept); // at 0.28 CPU each, 71 fit into 20
+  assert.deepEqual(wanted(t, { bucket: 7000, creeps: 71 }), [['kept', 'due'], ['K', 'D', 'G']]);
 });
 
 test('the brake on the neighbors holds up no creep of the home itself and no settler', (t) => {
