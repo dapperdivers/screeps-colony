@@ -238,6 +238,7 @@ test('the miner comes first, then haulers for 5 energy per tick over the round t
 });
 
 test('with several rooms a crew has room for 8 tiles more per way, and a small leftover stays unserved', () => {
+  world();
   const carry = (distance, have, several) => {
     const body = remote.haulerFor(5600, distance, 5, have, several);
     return body ? body.filter((p) => p === 'carry').length : 0;
@@ -247,6 +248,17 @@ test('with several rooms a crew has room for 8 tiles more per way, and a small l
   assert.deepEqual([carry(50, 0, false), carry(50, 0, true)], [11, 12]);
   assert.deepEqual([carry(60, 11, false), carry(60, 12, false), carry(60, 13, false)], [2, 1, 0]);
   assert.deepEqual([carry(60, 11, true), carry(60, 12, true), carry(60, 14, true)], [3, 0, 0]);
+});
+
+test('the slack of several rooms is there while the bucket is high', () => {
+  world();
+  const carry = (bucket, several) => {
+    Game.cpu.bucket = bucket;
+    return remote.haulerFor(5600, 48, 10, 0, several).filter((p) => p === 'carry').length;
+  };
+  // 10 * (2 * 56 + 4) / 50 = 23.2, so 24 with 8 tiles of slack (7 would give 23) and 20 without.
+  assert.deepEqual([carry(10000, true), carry(8999, true)], [24, 20]);
+  assert.deepEqual([carry(10000, false), carry(8999, false)], [20, 20]);
 });
 
 test('the nearest source comes first', () => {
