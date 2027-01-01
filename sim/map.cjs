@@ -263,6 +263,8 @@ function generateMap(seed, { wide = false, deep = false, poor = false, reserved 
     rooms[far] = mineable(wideRng, wideRng, third.exit);
     rooms[SIDES[exit.side].last] = mineable(wideRng, wideRng, addOuterExit(wideRng, rooms[far], third.exit).exit);
   }
+  // Not the room main claims on 20261228.
+  for (const [name, room] of Object.entries(rooms)) if (name !== HOME && name !== 'W1N1' && room.objects.some((o) => o.type === 'controller')) oneTile(room);
   return { spawn: { x: spawn.x, y: spawn.y }, rooms };
 }
 
@@ -440,6 +442,7 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers },
     rooms[name] = room;
   }
   if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);
+  for (const name of Object.keys(neighbors)) oneTile(rooms[name]);
   // Last: the room is drawn with the others first, so that leaving it out doesn't move every room after it.
   if (options.keepers) addLiveKeepers(random(`${seed}/live/keepers`), rooms, exits, keepers);
   return { spawn: spawns[0].spawn, homes: spawns, rooms, ...(options.keepers && { keepers: keepers.room }) };
@@ -465,6 +468,19 @@ function addLiveKeepers(rng, rooms, exits, { near, room, behind }) {
     return;
   }
   throw new Error('no place for a second exit of the keeper room');
+}
+
+function oneTile(room) {
+  const c = room.objects.find((o) => o.type === 'controller');
+  const tiles = [...room.terrain];
+  const open = (x, y) => tiles[y * SIZE + x] !== '1';
+  const around = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && open(c.x + i, c.y + j)) around.push([c.x + i, c.y + j]);
+  // keep the tile with most open tiles around it that are not beside the controller
+  const ways = ([x, y]) => { let n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.max(Math.abs(x + i - c.x), Math.abs(y + j - c.y)) > 1 && open(x + i, y + j)) n++; return n; };
+  around.sort((a, b) => ways(b) - ways(a));
+  for (const [x, y] of around.slice(1)) tiles[y * SIZE + x] = '1';
+  room.terrain = tiles.join('');
 }
 
 const RING = [3, 6]; // tiles from a source
