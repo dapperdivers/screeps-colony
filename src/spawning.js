@@ -92,9 +92,8 @@ function braked(abroad) {
   return { ...abroad, sources, reservations: abroad.reservations.filter((r) => r.given || rooms.has(r.room)) };
 }
 
-// The next creep for the neighbors, behind the brake. In a crowded colony remote.js hears how much the sources would bring
-// whose miners the brake alone keeps from being ordered now: not those nextCreep() skips anyway, behind the neighbors while
-// `further` is false, or in the third ring. Another order before such a miner tells nothing.
+// The next creep for the neighbors, behind the brake. In a crowded colony remote.js hears whether the brake alone keeps a
+// miner from being ordered now. Another order before that miner tells neither.
 /**
  * @param {Room} room
  * @param {ReturnType<typeof remote.survey>} abroad
@@ -105,11 +104,8 @@ function nextAbroad(room, abroad, capacity) {
   if (remote.crowded() && !remote.cramped()) {
     const kept = new Set(left.sources.map((s) => s.id));
     const free = kept.size < abroad.sources.length ? remote.nextCreep(abroad, capacity) : null;
-    if (!free) remote.rests(room.name, 0);
-    else if (free.role === 'remoteMiner' && !kept.has(free.source)) {
-      const wanted = (s) => !abroad.third?.has(s.room) && (abroad.further || !abroad.far?.has(s.room));
-      remote.rests(room.name, abroad.sources.filter((s) => !kept.has(s.id) && s.miners === 0 && wanted(s)).reduce((n, s) => n + s.rate, 0));
-    }
+    if (!free) remote.rests(room.name, false);
+    else if (free.role === 'remoteMiner' && !kept.has(free.source)) remote.rests(room.name, true);
   }
   return remote.nextCreep(left, capacity);
 }
