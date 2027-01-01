@@ -64,7 +64,7 @@ function choose(room) {
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
   const grown = mine.every((r) => r.controller.level >= MIN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0);
-  if (Game.gcl.level <= mine.length || !grown || remote.crowded()) {
+  if (Game.gcl.level <= mine.length || !grown || remote.complete()) {
     // The room after this one is waited for afresh.
     for (const record of Object.values(rooms)) delete record.waitedFrom;
     reset();
@@ -199,7 +199,9 @@ function worth(rooms, name) {
   const record = rooms[name];
   // A room the invaders have reserved is closed. Their core may stand in one that is still ours.
   if (remote.closed(rooms, record) || record.core || !record.controller || !record.controller.distance || givenUp(record)) return false;
-  return count(record) >= MIN_SOURCES || (count(record) > 0 && staying(rooms, name) >= KEEP_SOURCES);
+  if (count(record) >= MIN_SOURCES) return true;
+  // With one source the fourth home at 20 CPU cost more than it saved (#376), so that claim waits for a better room.
+  return !remote.crowded() && count(record) > 0 && staying(rooms, name) >= KEEP_SOURCES;
 }
 
 // The sources home can still mine once it has given this room away: of its free neighbors, those with a known way.

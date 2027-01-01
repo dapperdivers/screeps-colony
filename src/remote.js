@@ -35,8 +35,9 @@ const FAR_BUCKET = 5000; // with less CPU saved up nothing is ordered for them: 
 const RING_BUCKET = 9000; // below it even the crews of the third ring that are there get no successors (nextRing)
 const RING_LEAST = 4; // energy per tick a source there has to leave after its crew is paid
 const CLAIM_TICKS = 5000; // that the third ring waits for a claim that is allowed (Memory.settle.since)
-const SMALL_LIMIT = 20; // CPU per tick up to which SMALL_ROOMS are the most (#222)
+const SMALL_LIMIT = 20; // CPU per tick up to which a colony of SMALL_ROOMS is crowded (#222)
 const SMALL_ROOMS = 3;
+const MOST_ROOMS = 4; // and the most it claims there, the last only once the homes before it have their big crews (#376)
 // A helper's hauler walks for 1,500 ticks, so the bucket shows late what it costs: only a full one will do.
 const HELP_BUCKET = 10000;
 // Below this bucket haulers and miners wait for full loads (savesActions). Waiting leaves piles to decay, so it costs
@@ -1256,8 +1257,17 @@ function nextRing(remote, capacity) {
 // room, leaving a small leftover unserved lost energy on the poor maps.
 const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 
-// Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js).
+// Whether the colony has as many rooms as its CPU can feed beside all their neighbors, so that it has to choose.
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
+
+// Whether no further room is claimed (settle.js). A crowded colony has the CPU for one more only once it spends less of it
+// on the same energy: with the big crews on and in every home the extensions for them, or its turn to build them over. In the lab such a fourth
+// home gave 11% more energy per tick where its room has two sources, and less where it has one (settle.js asks for two).
+function complete() {
+  if (!crowded()) return false;
+  const homes = Object.keys(Game.rooms).filter(owned);
+  return homes.length >= MOST_ROOMS || !cramped() || !homes.every(extended);
+}
 
 // Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js): the brake has
 // kept a source without its miner for CRAMPED_TICKS (rests). Neither three rooms nor many creeps say so: where the spawn is
@@ -1825,5 +1835,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, complete, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
 };
