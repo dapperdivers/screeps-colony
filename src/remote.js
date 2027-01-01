@@ -1187,7 +1187,7 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
  * @param {boolean} spare whether a small leftover stays unserved
  */
 function haulerFor(capacity, distance, rate, carry, spare) {
-  const missing = economy.carryNeeded(distance, rate) - carry;
+  const missing = economy.carryNeeded(distance + (spread() ? 8 : 0), rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }
