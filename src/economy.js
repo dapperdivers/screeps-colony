@@ -229,7 +229,7 @@ function dropSpot(room) {
       const pos = new RoomPosition(center.x + dx, center.y + dy, room.name);
       if (isBlocked(pos)) continue;
       let score = 0;
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (open(pos.x + i, pos.y + j)) score++;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (open(pos.x + i, pos.y + j)) score += terrain.get(pos.x + i, pos.y + j) & TERRAIN_MASK_SWAMP ? 0.6 : 1;
       if (spawn) score -= pos.getRangeTo(spawn) / 100;
       if (!best || score > best.score) best = { score, pos };
     }
