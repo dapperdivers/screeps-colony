@@ -26,6 +26,7 @@ Object.assign(globalThis, {
   RoomPosition: Pos,
 });
 const economy = require('economy');
+const strategy = require('strategy');
 const survey = require('survey');
 const remote = require('remote');
 const totals = require('totals');
@@ -308,7 +309,6 @@ function act(role, at, { energy = 0, working = energy > 0, ticksToLive = 1000, p
     move: (to) => did.push(`step ${to}`),
     moveTo: (to) => did.push(`walk ${to.x},${to.y}`),
     pickup: () => did.push('pickup'),
-    withdraw: () => did.push('withdraw'),
     harvest: () => did.push('harvest'),
     suicide: () => did.push('suicide'),
   };
@@ -329,26 +329,6 @@ test('a hauler walks out, fills up, turns back in the same tick and unloads at h
   assert.deepEqual(act('remoteHauler', [5, 10, 'EAST'], { energy: 100 }), ['step 4,10', true]);
   assert.deepEqual(act('remoteHauler', [48, 10, 'HOME'], { energy: 100 }), ['step 47,10', true]);
   assert.deepEqual(act('remoteHauler', [47, 10, 'HOME'], { energy: 100 }), [false]);
-});
-
-test('a hauler empties a container that already stands at its source', () => {
-  world();
-  const { findInRange } = Pos.prototype;
-  let stored = 60;
-  Pos.prototype.findInRange = function (type, range, opts) {
-    if (type !== FIND_STRUCTURES) return findInRange.call(this, type, range, opts);
-    return [{ structureType: STRUCTURE_CONTAINER, pos: new Pos(8, 10, 'EAST'), x: 8, y: 10, store: { energy: stored } }].filter(opts.filter);
-  };
-  try {
-    assert.deepEqual(act('remoteHauler', [7, 10, 'EAST']), ['withdraw', true]);
-    stored = 150;
-    assert.deepEqual(act('remoteHauler', [7, 10, 'EAST']), ['withdraw', 'step 6,10', true]);
-    assert.deepEqual(act('remoteHauler', [10, 10, 'EAST']), ['walk 8,10', true]);
-    stored = 0;
-    assert.deepEqual(act('remoteHauler', [7, 10, 'EAST'], { piles: [{ amount: 60 }] }), ['pickup', true]);
-  } finally {
-    Pos.prototype.findInRange = findInRange;
-  }
 });
 
 test('a remote hauler that unloaded sets out in the same tick, unless it is too old for another trip', () => {
@@ -1675,7 +1655,7 @@ test('the miner harvests and, in the same tick, hands what it holds to an empty 
     const did = [];
     const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ getActiveBodyparts: fit, memory: { role, working }, store: { getFreeCapacity: () => free } });
     const near = others.map(hauler);
-    Game.getObjectById = () => ({ id: 's', energy: left, pos: { x: 9, y: 10 } });
+    Game.getObjectById = () => ({ id: 's', energy: left, pos: { x: 9, y: 10, findInRange: () => [] } });
     remote.act({
       getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy, getFreeCapacity: () => free }, body: body(['work', 3], ['move', 2]),
       pos: { isNearTo: () => true, findInRange: (what, range, { filter }) => (range === 1 ? near.filter(filter) : []) },
@@ -3247,4 +3227,135 @@ test('from 1,300 capacity the wait for the next reserver allows for the bigger b
   assert.equal(next(1300).role, 'reserver');
   dueAt(1, [102]);
   assert.equal(next(800), null);
+});
+
+// Three rooms of ours after the brake, and EAST seen with its source and what stands beside it.
+function crowdedWorld({ done = { HOME: true }, beside = [], on = true } = {}) {
+  world();
+  Game.cpu.limit = 20;
+  own('HOME', 'TWO', 'THREE');
+  Memory.cramped = on ? { on: 1, done } : { since: {} };
+  const pos = { x: 9, y: 10, findInRange: (what) => (what === 'allStructures' ? beside : []) };
+  Game.getObjectById = () => ({ id: 's', energy: 100, pos });
+}
+
+test('the miner places a container once three rooms have grown, and its home has its extensions', () => {
+  const placed = (over) => {
+    crowdedWorld(over);
+    const sites = [];
+    remote.act({
+      getActiveBodyparts: () => 1, body: [], memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' },
+      room: { name: 'EAST', createConstructionSite: (x, y) => sites.push(`${x},${y}`) }, store: { energy: 0, getFreeCapacity: () => 50 },
+      pos: { x: 8, y: 10, isNearTo: () => true, findInRange: () => [] }, harvest: () => {}, moveTo: () => {},
+    });
+    return sites;
+  };
+  const { extensions } = strategy.of(home());
+  const { of } = strategy;
+  strategy.of = () => ({ extensions, crowdedExtensions: extensions + 6, poorExtensions: extensions, crowdedPoorExtensions: extensions + 6 });
+  try {
+    assert.deepEqual(placed(), ['8,10']);
+    assert.deepEqual(placed({ on: false }), []);
+    assert.deepEqual(placed({ done: {} }), []);
+    strategy.of = () => ({ extensions: 20, crowdedExtensions: 20, poorExtensions: 20, crowdedPoorExtensions: 20 });
+    assert.deepEqual(placed({ done: {} }), ['8,10']); // planner.js never notes a home with no more to build
+  } finally {
+    strategy.of = of;
+  }
+});
+
+test('a route may end on the container of its own source, and on no other', () => {
+  world({ seen: 990, scouts: 0, taken: false, sources: { a: { x: 9, y: 10 } } }, { time: 1001 });
+  Object.assign(globalThis, { OBSTACLE_OBJECT_TYPES: ['constructedWall'], FIND_CONSTRUCTION_SITES: 'allSites' });
+  const found = {
+    allStructures: [{ structureType: 'container', pos: { x: 8, y: 10 } }, { structureType: 'container', pos: { x: 30, y: 30 } }],
+    allSites: [], sources: [{ id: 'a', pos: { x: 9, y: 10 } }],
+  };
+  Game.rooms.EAST = { name: 'EAST', find: (what) => found[what] || [], getEventLog: () => [] };
+  const blocked = [];
+  const { dropSpot } = economy;
+  economy.dropSpot = () => new Pos(40, 10, 'HOME');
+  const { PathFinder } = globalThis;
+  globalThis.PathFinder = {
+    CostMatrix: class { set(x, y) { blocked.push(`${x},${y}`); } },
+    search: (from, goal, { roomCallback }) => (roomCallback('EAST'), { path: [new Pos(1, 9, 'EAST')], cost: 1, incomplete: false }),
+  };
+  try {
+    remote.run(home());
+    assert.deepEqual(blocked, ['30,30']);
+  } finally {
+    economy.dropSpot = dropSpot;
+    globalThis.PathFinder = PathFinder;
+  }
+});
+
+// A miner beside its source at 8,10, and where it places a site.
+function placedBy(home) {
+  const sites = [];
+  remote.act({
+    getActiveBodyparts: () => 1, body: [], memory: { role: 'remoteMiner', home, room: 'EAST', source: 's' },
+    room: { name: 'EAST', createConstructionSite: (x, y) => sites.push(`${x},${y}`) }, store: { energy: 0, getFreeCapacity: () => 50 },
+    pos: { x: 8, y: 10, isNearTo: () => true, findInRange: () => [] }, harvest: () => {}, moveTo: () => {},
+  });
+  return sites;
+}
+
+test('one home more builds its containers every 2,500 ticks from the brake on, by name', () => {
+  crowdedWorld({ done: { HOME: true, TWO: true, THREE: true } });
+  Memory.remote.TWO = Memory.remote.THREE = rooms;
+  const building = (time) => {
+    Game.time = time;
+    rooms.EAST.seen = time - 10;
+    return ['HOME', 'THREE', 'TWO'].filter((home) => placedBy(home).length > 0);
+  };
+  assert.deepEqual(building(1), ['HOME']);
+  assert.deepEqual(building(2500), ['HOME']);
+  assert.deepEqual(building(2501), ['HOME', 'THREE']);
+  assert.deepEqual(building(5001), ['HOME', 'THREE', 'TWO']);
+});
+
+test('a miner whose home is gone places no container', () => {
+  crowdedWorld();
+  delete Game.rooms.HOME;
+  Memory.remote.HOME = rooms;
+  own('FOUR'); // still three rooms of ours
+  assert.deepEqual(placedBy('HOME'), []);
+});
+
+test('a hauler takes a full load at a container and turns for home, also after the brake', () => {
+  world();
+  assert.equal(remote.cramped(), false);
+  const container = { pos: new Pos(8, 10, 'EAST'), store: { energy: 800 } };
+  const miner = { memory: { role: 'remoteMiner' } };
+  const pos = Object.assign(new Pos(9, 10, 'EAST'), {
+    findInRange: (what, range, { filter = () => true } = {}) => (what === 'allStructures' ? [container] : [miner].filter(filter)),
+  });
+  Game.getObjectById = () => ({ id: 's', energy: 100, pos });
+  const did = [];
+  const creep = {
+    getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', working: false },
+    pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
+    store: { energy: 0, getFreeCapacity: () => 400 },
+    withdraw: (from) => did.push(from === container ? 'withdraw' : 'withdraw elsewhere'),
+    move: (to) => did.push(`step ${to}`),
+  };
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  try {
+    assert.equal(remote.act(creep), true);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  assert.deepEqual(did, ['withdraw', 'step 6,10']);
+  assert.equal(creep.memory.working, true);
+});
+
+test('a crew gets no slack where a container stands at its source, also after the brake', () => {
+  const missing = (carry, boxed) => remote.haulerFor(2000, 60, 10, carry, true, boxed);
+  assert.ok(missing(economy.carryNeeded(60, 10), false));
+  assert.equal(missing(economy.carryNeeded(60, 10), true), null);
+  crowdedWorld({ on: false, beside: [{}] });
+  assert.equal(remote.survey(home()).sources[0].boxed, true);
+  crowdedWorld();
+  assert.equal(remote.survey(home()).sources[0].boxed, undefined);
 });
