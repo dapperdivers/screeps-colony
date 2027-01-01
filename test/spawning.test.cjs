@@ -681,3 +681,39 @@ test('run() asks the neighbors through the brake: crowded and short of CPU, a so
   run({ name: 'HOME', controller: { level: 4, safeMode: 20000 }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] });
   assert.deepEqual(calls.filter((m) => m.room === 'N'), []);
 });
+
+test('with 26 extensions standing, no creeps and 200 energy, the first order costs 200 at most', () => {
+  const next = nextCreep(dead({ energy: 200 }), 1600);
+  assert.equal(next.role, 'harvester');
+  assert.ok(cost(next.body) <= 200);
+});
+
+test('the brake is reported only for a source whose miner it alone holds back', (t) => {
+  globalThis.Game = { time: 1, rooms: {}, creeps: {}, cpu: { bucket: 10000, limit: 20 } };
+  const reports = [];
+  const spawn = { spawning: null, spawnCreep: () => OK };
+  const idle = { id: 'new', room: 'N', miners: 0, due: false, income: 50 };
+  const ask = (order, { sources = [idle], spends = false } = {}) => {
+    t.mock.restoreAll();
+    reports.length = 0;
+    t.mock.method(remote, 'crowded', () => true);
+    t.mock.method(remote, 'cramped', () => false);
+    t.mock.method(remote, 'rests', (home, resting) => reports.push([home, resting]));
+    t.mock.method(situation, 'spends', () => spends);
+    t.mock.method(survey, 'survey', () => colony({ upgraders: 3, upgraderWork: 15 }));
+    t.mock.method(remote, 'survey', () => ({ sources, reservations: [] }));
+    t.mock.method(remote, 'ordered', () => {});
+    t.mock.method(remote, 'help', () => null);
+    t.mock.method(remote, 'nextRing', () => null);
+    t.mock.method(settle, 'nextCreep', () => null);
+    t.mock.method(remote, 'nextCreep', (abroad) => (abroad.sources.includes(idle) ? order : null));
+    run({ name: 'HOME', controller: { level: 4, safeMode: 20000 }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] });
+    return reports;
+  };
+  const miner = { role: 'remoteMiner', body: ['work', 'move'], room: 'N', source: 'new' };
+  assert.deepEqual(ask(miner), [['HOME', true]]);
+  assert.deepEqual(ask(null), [['HOME', false]]); // behind the neighbors, where nothing is ordered now
+  assert.deepEqual(ask(miner, { spends: true }), [['HOME', false]]);
+  assert.deepEqual(ask(miner, { sources: [{ ...idle, id: 'kept', miners: 1 }] }), [['HOME', false]]);
+  assert.deepEqual(ask({ role: 'remoteHauler', body: ['carry', 'move'], room: 'K', source: 'kept' }), []); // can't tell
+});

@@ -7,7 +7,7 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
-  Game: { map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { cpu: { limit: 100 }, map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_MY_STRUCTURES: 'structures', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
@@ -173,7 +173,7 @@ test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
 // One neighbor to the east, with as many sources as given.
 function nextTo(sources, run) {
   const { Game, Memory } = globalThis;
-  globalThis.Game = { map: { describeExits: () => ({ 3: 'EAST' }) } };
+  globalThis.Game = { cpu: { limit: 100 }, map: { describeExits: () => ({ 3: 'EAST' }) } };
   globalThis.Memory = { remote: { W35N35: { EAST: { seen: 1, taken: false, sources } } } };
   try {
     run();
@@ -588,4 +588,43 @@ test('a source container does not take the last tile beside an extension', () =>
   assert.deepEqual(beside({ isWall, blocked }), { x: 11, y: 24 });
   const kept = beside({ isWall, blocked, keep: [extension] });
   assert.ok(kept && !(kept.x === 11 && kept.y === 24));
+});
+
+test('a colony short of CPU builds 20 extensions at level 4 and 26 at 5 and 6, also beside poor neighbors, and a young home the usual', (t) => {
+  t.mock.method(remote, 'cramped', () => true);
+  nextTo({ a: {}, b: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 10, 20, 26, 26, 50]));
+  nextTo({ a: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 7, 20, 26, 26, 50]));
+});
+
+test('extensions beyond the limit stay when the colony is no longer short of CPU', () => {
+  const r = fakeRoom(5, extensions(26), [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }]);
+  run(r);
+  assert.equal(r.created.filter((c) => c.type === 'extension').length, 0);
+});
+
+// Rooms of ours by name, with a level each, at a tick. remote.owned() reads them, and so does the planner's turn.
+function colonyOf(levels, time = 1) {
+  const spawn = { pos: { x: 25, y: 25 } };
+  Object.assign(Game, { time, cpu: { limit: 20 }, creeps: {}, rooms: Object.fromEntries(Object.entries(levels).map(([name, level]) => [name, { name, controller: { my: true, level }, find: () => [spawn] }])) });
+}
+
+test('the switch goes on only after the brake has kept a source idle for 500 ticks, stays on, and goes off with two rooms', () => {
+  nextTo({ a: {}, b: {} }, () => {
+    const three = { A: 5, B: 5, C: 5 };
+    const at = (time, resting, home = 'A') => (colonyOf(three, time), remote.rests(home, resting), remote.cramped());
+    assert.equal(at(100, true), false);
+    assert.equal(at(599, true), false);
+    assert.equal(at(600, false), false); // nothing held back: counted from the start again
+    assert.equal(at(700, true), false);
+    assert.equal(at(1100, false, 'B'), false); // another home's brake doesn't reset this one
+    colonyOf(three, 1250);
+    assert.equal(remote.cramped(), false); // nobody saw it held back that long
+    assert.equal(at(1251, true), true);
+    assert.equal(at(1300, false), true);
+    colonyOf({ A: 5, B: 5 }, 1400);
+    assert.equal(remote.cramped(), false);
+    assert.ok(!('cramped' in Memory));
+    remote.rests('A', true);
+    assert.ok(!('cramped' in Memory)); // never counted with two rooms
+  });
 });
