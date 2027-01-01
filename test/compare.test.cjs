@@ -445,7 +445,7 @@ test('alone plays only the working tree and its raid, says so in the notice, and
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alone-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'out.json');
-  for (const [head, code, energy] of [[result(2, 100), 0, 300], [null, 1, 0]]) {
+  for (const [head, code, energy] of [[result(2, 100), 0, 300], [null, 2, 0]]) {
     const found = await asked(t, ['HEAD', '--map', '1', '--json', out], [head, result(2, 100)], '{"alone":true}');
     assert.equal(found.code, code);
     // The variant and its raid, nothing of main.
@@ -453,8 +453,11 @@ test('alone plays only the working tree and its raid, says so in the notice, and
     assert.equal(found.notice.alone, true);
     assert.equal('main' in found.notice, false);
     assert.equal(found.notice.variant && found.notice.variant.scores[0], head ? energy : null);
-    const json = JSON.parse(fs.readFileSync(out, 'utf8'));
-    assert.deepEqual([json.baseEnergy, json.headEnergy, json.head.pass], [0, energy, Boolean(head)]);
+    // Without a result there is no file, or the workflow would take the 0 for a score.
+    const json = fs.existsSync(out) && JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.deepEqual(json && [json.baseEnergy, json.headEnergy, json.head.pass], head && [0, energy, true] || false);
+    assert.deepEqual(found.notice.ended, head ? undefined : { variant: { kind: 'exit', code: 1, tick: 0 } });
+    fs.rmSync(out, { force: true });
   }
   assert.throws(() => parseArgs([], '{"alone":true}'), /alone.*--map/);
   assert.throws(() => parseArgs(['--map', '1'], '{"alone":true,"scenario":"duel","bot":"tooangel"}'), /duel/);
@@ -846,7 +849,7 @@ test('a duel that dies from a signal fails, with its result written or not, and 
       if (written) fs.writeFileSync(args.at(-1), JSON.stringify({ ticks: 500, seed: '1', safe: 0, control: [], sides: [{ history: [], errorKinds: [] }, { history: [], errorKinds: [] }] }));
       return { status: null, signal: 'SIGSEGV', stdout: '' };
     };
-    await assert.rejects(() => main(['HEAD', '--map', '1'], spawn, labFile, {}, async () => 'bot-src'), /did not finish/);
+    assert.equal(await main(['HEAD', '--map', '1'], spawn, labFile, {}, async () => 'bot-src'), 2);
     assert.ok(error.mock.calls.some((c) => c.arguments[0].includes(`the duel did not finish (died from SIGSEGV ${when})`)), when);
   }
 });

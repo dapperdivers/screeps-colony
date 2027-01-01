@@ -1105,4 +1105,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_PACK_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PACK, MAX_PARALLEL, RAIDERS_TITLE, STOP_AFTER, TICKS, controllerEnergy, labNotice, merge, meanHeld, packNotices, parseArgs, parseLab, rowsNotice, runPool, verdict, main };
+module.exports = { duelResult, DEFAULT_MAPS, LAB_CURVE_TITLE, LAB_PACK_TITLE, LAB_REMOTE_TITLE, LAB_ROWS_TITLE, LAB_TITLE, LEVEL_COST, MAX_DROP, MAX_PACK, MAX_PARALLEL, RAIDERS_TITLE, STOP_AFTER, TICKS, controllerEnergy, labNotice, merge, meanHeld, packNotices, parseArgs, parseLab, rowsNotice, run, runPool, verdict, main };

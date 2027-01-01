@@ -296,7 +296,8 @@ function extraCells({ lab, numbers = [] }, columns) {
 // When the variant has paid for what it built, from the curves of its maps, or null for a run without them (tools/package.cjs
 // does the sums). `-` stands for a main whose curve is not there yet.
 function paysBack(row) {
-  if (!(row.curves || []).some(Boolean)) return null;
+  // Of other starts only a job with a run that did not finish has curves, and those say nothing about buildings.
+  if (!(row.curves || []).some((c) => c?.variant?.built)) return null;
   const { pay } = packages.measured(row) || {};
   if (!pay) return '-';
   if (pay.at !== undefined) return pay.at === 0 ? 'never behind' : `tick ${n(pay.at)}`;
@@ -557,7 +558,7 @@ function packSide(name, found, { ticks, maps }) {
   const reason = (own) => (own ? endedText(own.ended?.variant || own) : 'its job has no result');
   const lost = `did not finish on map ${failed.map((map) => `${map} (${reason(numbers[maps.indexOf(map)])})`).join(', ')}`;
   // `why` is all that a pack from before `ended` says.
-  const ended = numbers.map((own) => (own && !own.variant ? { map: Number(own.map), variant: own.ended?.variant || { why: own.why } } : null));
+  const ended = numbers.map((own, i) => (own && !own.variant ? { map: maps[i], variant: own.ended?.variant || { why: own.why } } : null));
   const curves = found.map((entries) => bodyOf(entries, name, LAB_CURVE_TITLE) || null);
   if (!good.length) return { state: lost, failed, numbers, ended, curves };
   const unraided = good.filter((m) => m.raid === undefined).map((m) => m.map);
@@ -712,7 +713,7 @@ function show({ rows, mains }) {
     return row.pack.map((name) => ({ ...row, name, lab: undefined, state: row.lab ? 'finished without a result: read its map jobs' : row.state }));
   };
   const whole = (row) => {
-    if (!row.pack) return row.alone ? [besideMain(curved(row), mainOf(row.main))] : [besideMain(curved(row))];
+    if (!row.pack) return row.alone ? [besideMain(curved(row), mainOf(row.main))] : [curved(row)];
     const found = row.jobs ? packFound(row) : [];
     return found.some((entries) => entries.length) ? packRows(row, found, mainOf(row.main)) : apart(row);
   };
@@ -1379,4 +1380,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { LIMIT, SIM_PATHS, TOTAL_MS, cannotPack, capacity, commit, estimate, partOf, planJobs, planReplace, packRows, packSide, parsePack, planStop, queueTable, simulators, spread, tooLong, WAIT_MS, countJobs, findJobs, packageStep, join, joinParts, mainBranch, parseEnded, partRows, withoutUnfinished, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState, withMain };
+module.exports = { LIMIT, SIM_PATHS, TOTAL_MS, cannotPack, capacity, commit, estimate, partOf, planJobs, planReplace, packRows, packSide, parsePack, planStop, queueTable, simulators, spread, tooLong, WAIT_MS, countJobs, findJobs, packageStep, besideMain, join, joinParts, mainBranch, parseEnded, partRows, withoutUnfinished, noise, parseArgs, parseNotice, parseNumbers, parseRemote, parseRows, playsAlone, remoteTable, rowsTable, settings, status, table, waitState, withMain };
