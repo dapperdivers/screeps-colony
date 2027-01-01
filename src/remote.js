@@ -1283,7 +1283,7 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
  * @param {boolean} spare whether the colony has several rooms: the crew has slack, and a small leftover stays unserved
  */
 function haulerFor(capacity, distance, rate, carry, spare) {
-  const missing = economy.carryNeeded(spare ? distance + HAUL_SLACK : distance, rate) - carry;
+  const missing = economy.carryNeeded(spare && !cramped() ? distance + HAUL_SLACK : distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }
