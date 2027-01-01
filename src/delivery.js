@@ -132,9 +132,9 @@ function awaitLoad(creep, source) {
 }
 
 // An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
-// the tiles kept for haulers beside the controller's container it blocks every load (#338), as on a narrow way (#372). So
-// one that is near the drop spot or on a way waits on a tile out of it (park.js). Where the room has none, it walks
-// towards the spawn until it is this far from the drop spot.
+// the tiles kept for haulers beside the controller's container it blocks every load (#338). So it walks towards the spawn
+// until it is ASIDE from the drop spot. Where the way between them is narrow (park.narrow), that is not enough (#372):
+// there, one that is near the drop spot or on a way parks on a tile out of it, or walks off as above if the room has none.
 const ASIDE = 4;
 
 // True when it is such a hauler: that is all for this tick. Not for a room of ours, where remote.act() hands it over.
