@@ -79,7 +79,7 @@ live is while it lists none of those rooms. Two more of 10,000 ticks follow, wit
 (`map 1 grown`), three homes that have grown, and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
 two rooms, without `--beyond` since #325. **Don't compare the live-like lines without `"beyond"` with older ones**, which all
 had the made-up rooms. Nor the `beyond` line with one from before #354, which had no `"detour"`. Compare, `"beyond": true` in `lab.json` and
-`--from grown` keep those rooms.
+`--from grown` keep those rooms. `--from grown` takes the detour to them (#361).
 Both live-like lines without `--beyond` are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
 (`map 2 live gcl 3`). Judge a change by the mean of the three maps: one alone has moved by 3.6% without a reason. When all runs have ended,
 one line per global level has it at the tick where the short runs end, `live-like gcl 2 at tick 4000 without the made-up rooms: mean 271234; map 1 ..., map 2 ..., map 3 ...`,
@@ -337,7 +337,7 @@ from each home source, at least 5 from the spawn. It is off by default and no li
 `--rough <share>` (`run`, `compare` and `inspect`; `"rough": 0.18` in `lab.json`), with `--from live` only, paints round
 patches of swamp in every room until that share of its open tiles is swamp (0 to 0.5), from random numbers of their own:
 walls, exits, objects, the spawn's tile and everything else on the map stay, and a room that has more stays as it is.
-`"rough"` in `sim/live.json` is its default, and `--rough 0` turns it off. `--from grown` refuses it and keeps its map.
+`"rough"` in `sim/live.json` is its default, and `--rough 0` turns it off. `--from grown` refuses it and always has that default.
 `--narrow` (`"narrow": true`), with `--from live` only, walls all but one tile beside each neighbor's controller; that
 tile, every object and every exit of the room stay reachable. It is off by default.
 In `homes` of `RESULT`, `mending` counts the ticks in which a source with energy was not harvested because its miner
@@ -353,14 +353,17 @@ already acts before the run starts, such as one that opens a room: with the defa
 `--beyond` (`"beyond": true`) adds three rooms behind E58S49, where #48 shows free ones: nobody has seen those, so their sources are made up.
 `--detour` beside it (`"detour": true`; `run`, `compare` and `inspect`) closes the way there from E58S49, as live's seems to be
 closed, and leads to the same rooms round by the highway S50, two steps longer (#354). The benchmark's line plays it;
-Compare's live-like part and `--from grown` keep the old way. `built` in
+Compare's live-like part keeps the old way; `--from grown` always takes the detour. `built` in
 `RESULT` is the energy that went into construction sites. `main` (9e7a182) gives 49, 52 and 53 energy per tick on maps 1, 2 and 3 over 20,000 ticks;
 the live rows of that evening have 45, and 50 in their last hour.
 
-`--from grown` (`"from": "grown"`) starts on the same maps as `--from live --beyond`, tile for tile, where `main` is some 20,000
-ticks later: three homes at levels 6, 5 and 4 with 800, 800 and 650 capacity, in `sim/grown.json`. It always has the rooms
-beyond and three rooms of global level, so `--beyond` with it is an error, as is a `--gcl` below 3. The warm-up throws when a home
-lacks a building of the file or has no creeps, or the bucket is below 5,000. Use it for what three rooms earn in the long run.
+`--from grown` (`"from": "grown"`) starts on the same maps as `--from live --beyond --detour`, tile for tile and with the
+swamp of `sim/live.json`, where `main` is 40,000 ticks later: three homes at levels 6, 5 and 5 with 1,600 capacity, in
+`sim/grown.json`. The colony has switched to its big crews (`"cramped"`: `Memory.cramped` is set before the warm-up and again
+at tick 0; code that doesn't know it never reads it). It always has the rooms beyond, the detour and three rooms of global
+level, so `--beyond` with it is an error, as is a `--gcl` below 3. The warm-up throws when a home lacks a building of the file
+or has no creeps, or the bucket is below 5,000. Use it for what three rooms earn once grown. **Don't compare its scores with
+those from before #361.**
 
 ### Start with a full terminal
 
