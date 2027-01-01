@@ -440,6 +440,8 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers },
     rooms[name] = room;
   }
   if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);
+  if (process.env.ROUGH) for (const name of Object.keys(rooms)) roughen(random(`${seed}/live/rough/${name}`), rooms[name], Number(process.env.ROUGH));
+  if (process.env.ONE) for (const name of Object.keys(neighbors)) oneTile(rooms[name]);
   // Last: the room is drawn with the others first, so that leaving it out doesn't move every room after it.
   if (options.keepers) addLiveKeepers(random(`${seed}/live/keepers`), rooms, exits, keepers);
   return { spawn: spawns[0].spawn, homes: spawns, rooms, ...(options.keepers && { keepers: keepers.room }) };
@@ -465,6 +467,33 @@ function addLiveKeepers(rng, rooms, exits, { near, room, behind }) {
     return;
   }
   throw new Error('no place for a second exit of the keeper room');
+}
+
+function roughen(rng, room, share) {
+  const tiles = [...room.terrain];
+  const open = tiles.filter((t) => t !== '1').length;
+  let wet = tiles.filter((t) => t === '2').length;
+  for (let n = 0; n < 500 && wet < share * open; n++) {
+    const x = between(rng, 2, 47), y = between(rng, 2, 47), r = between(rng, 2, 4);
+    for (let i = Math.max(1, x - r); i <= Math.min(48, x + r); i++) for (let j = Math.max(1, y - r); j <= Math.min(48, y + r); j++) {
+      const at = j * SIZE + i;
+      if ((i - x) ** 2 + (j - y) ** 2 <= r * r && tiles[at] === String(PLAIN)) { tiles[at] = String(SWAMP); wet++; }
+    }
+  }
+  room.terrain = tiles.join('');
+}
+
+function oneTile(room) {
+  const c = room.objects.find((o) => o.type === 'controller');
+  const tiles = [...room.terrain];
+  const open = (x, y) => tiles[y * SIZE + x] !== '1';
+  const around = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && open(c.x + i, c.y + j)) around.push([c.x + i, c.y + j]);
+  // keep the tile with most open tiles around it that are not beside the controller
+  const ways = ([x, y]) => { let n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.max(Math.abs(x + i - c.x), Math.abs(y + j - c.y)) > 1 && open(x + i, y + j)) n++; return n; };
+  around.sort((a, b) => ways(b) - ways(a));
+  for (const [x, y] of around.slice(1)) tiles[y * SIZE + x] = '1';
+  room.terrain = tiles.join('');
 }
 
 const RING = [3, 6]; // tiles from a source
