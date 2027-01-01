@@ -334,6 +334,8 @@ async function main() {
           curve.built.push(built);
         }
       }
+      // For a run that is stopped before its end: sim/compare.cjs publishes how far it came.
+      if (i % live.CURVE_STEP === 0) console.log(`PROGRESS ${JSON.stringify({ tick: i, energy: Math.round((await levels.energySpent(server, bot)) - energyAtStart), ...(start && { built }) })}`);
       if (played) await played.tick(i);
       if (raiders) await raiders.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
