@@ -23,6 +23,7 @@ const REPAIR_MISSING = 2000; // hits the container at the controller lacks befor
 const LONG_WAY = 48;
 // From this level on the controller takes CONTROLLER_MAX_UPGRADE_PER_TICK energy and no more, whoever brings it.
 const CAPPED_LEVEL = 8;
+const LEAST_WORK = 5; // of an upgrader that is cut to what the income still needs
 
 // Stands on one of the upgraders' places and refills in the same tick as it upgrades.
 /** @param {Creep} creep */
@@ -148,7 +149,9 @@ function more(colony, capacity, mined, plenty) {
   const spare = colony.upkeep === undefined ? SPARE_PILE : SHARED_SPARE_PILE;
   const waits = colony.pile >= (colony.upgraders < colony.places ? spare : REAR_PILE);
   if (waits && colony.upgraderWork < income && colony.upgraders < most) {
-    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, takes - colony.upgraderWork, colony.mostWork) };
+    // With several rooms the last one is no bigger than the income still needs: 15 WORK overshoot by 7 on average.
+    const missing = colony.upkeep === undefined ? takes - colony.upgraderWork : Math.max(LEAST_WORK, Math.ceil(income - colony.upgraderWork));
+    const order = { role: 'upgrader', body: upgraderBody(capacity, colony.way, missing, colony.mostWork) };
     if (colony.upgraders < colony.places) return order;
     // One for the second row only when the income feeds all of it, all that is mined: the reduction gained nothing here
     // (#241). Marked, because it waits for the other rooms (spawning.js).
