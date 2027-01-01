@@ -157,6 +157,10 @@ function dropRing(room) {
   const spawn = mainSpawn(room);
   const far = (t) => (spawn ? (t.x - spawn.pos.x) ** 2 + (t.y - spawn.pos.y) ** 2 : 0);
   const ring = openAround(room, spot).sort((a, b) => far(b) - far(a));
+  // A loaded hauler stands 5 ticks on swamp: of the four tiles nearest to the spawn the plain ones go to the haulers.
+  const terrain = room.getTerrain();
+  const wet = (t) => Number(Boolean(terrain.get(t.x, t.y) & TERRAIN_MASK_SWAMP));
+  if (spawn) ring.push(...ring.splice(-4).sort((a, b) => wet(b) - wet(a) || far(b) - far(a)));
   const places = ring.slice(0, -HAULER_TILES);
   // In a ring this small the upgrader takes the spot itself, and haulers drop beside it.
   return { haulers: ring.slice(-HAULER_TILES), places: places.length > 0 ? places : [spot] };
