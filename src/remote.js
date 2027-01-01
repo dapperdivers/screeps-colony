@@ -1158,7 +1158,7 @@ function nextCreep(remote, capacity) {
   for (const source of sources) {
     const { id, room, distance, rate, miners, carry } = source;
     if (miners === 0) return miner(source);
-    const body = haulerFor(capacity, distance, rate, carry, spare);
+    const body = haulerFor(capacity, distance + (spare && !remote.far.has(room) ? 8 : 0), rate, carry, spare);
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
     // time per energy than another source does.
