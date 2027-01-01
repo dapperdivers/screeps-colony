@@ -592,8 +592,12 @@ test('a source container does not take the last tile beside an extension', () =>
 
 test('a colony short of CPU builds 20 extensions at level 4 and 26 at 5 and 6, also beside poor neighbors, and a young home the usual', (t) => {
   t.mock.method(remote, 'cramped', () => true);
-  nextTo({ a: {}, b: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 10, 20, 26, 26, 50]));
-  nextTo({ a: {} }, () => assert.deepEqual([2, 3, 4, 5, 6, 7].map(placedAt), [5, 7, 20, 26, 26, 50]));
+  const placed = () => {
+    Memory.cramped = { on: 1, done: { W35N35: true } };
+    return [2, 3, 4, 5, 6, 7].map(placedAt);
+  };
+  nextTo({ a: {}, b: {} }, () => assert.deepEqual(placed(), [5, 10, 20, 26, 26, 50]));
+  nextTo({ a: {} }, () => assert.deepEqual(placed(), [5, 7, 20, 26, 26, 50]));
 });
 
 test('extensions beyond the limit stay when the colony is no longer short of CPU', () => {
@@ -626,5 +630,65 @@ test('the switch goes on only after the brake has kept a source idle for 500 tic
     assert.ok(!('cramped' in Memory));
     remote.rests('A', true);
     assert.ok(!('cramped' in Memory)); // never counted with two rooms
+  });
+});
+
+// Runs the planner in rooms of the given levels while the CPU is the limit, and gives the home whose turn it is then.
+function turns(t, levels, { haulers = {}, standing = {}, sites = {}, spawnless = [], full = [] } = {}) {
+  const rooms = Object.fromEntries(Object.entries(levels).map(([name, level]) => {
+    const towers = [{ structureType: 'tower', pos: { x: 23, y: 23 } }, { structureType: 'tower', pos: { x: 27, y: 27 } }];
+    const home = fakeRoom(level, extensions(standing[name] ?? 10), [...towers, ...(sites[name] || [])]);
+    Object.assign(home, { name });
+    home.controller.my = true;
+    if (spawnless.includes(name)) home.find(FIND_MY_SPAWNS).length = 0;
+    // Walls everywhere but on the way from the spawn to the source.
+    if (full.includes(name)) home.getTerrain = () => ({ get: (x, y) => (y === 25 && x > 10 && x < 26 ? 0 : 1) });
+    return [name, home];
+  }));
+  Object.assign(Game, { cpu: { limit: 20 }, rooms, creeps: Object.fromEntries(Object.entries(haulers).flatMap(([home, n]) => Array.from({ length: n }, (_, i) => [home + i, { memory: { role: 'remoteHauler', home } }]))) });
+  Object.values(rooms).forEach(run);
+  return Memory.cramped.turn?.home;
+}
+
+test('the crowded numbers are built in one home at a time, first where most remote haulers are, until they stand', (t) => {
+  nextTo({ a: {}, b: {} }, () => {
+    Game.time = 1;
+    Memory.cramped = { on: 1 };
+    const three = { A: 5, B: 5, C: 4 };
+    assert.equal(turns(t, three, { haulers: { A: 2, B: 5, C: 3 } }), 'B');
+    assert.deepEqual(['A', 'B', 'C'].map((name) => Game.rooms[name].created.filter((c) => c.type === 'extension').length), [0, 16, 0]);
+    assert.equal(turns(t, three, { haulers: { A: 9, B: 1, C: 3 }, standing: { B: 20 } }), 'B'); // kept though the count changed
+    turns(t, three, { haulers: { A: 2, C: 3 }, standing: { B: 26 } });
+    assert.equal(turns(t, three, { haulers: { A: 2, C: 3 }, standing: { B: 26 } }), 'C');
+    assert.deepEqual(Memory.cramped.done, { B: true });
+    // What is done keeps its number: a lost one is replaced.
+    turns(t, three, { standing: { B: 25 } });
+    assert.equal(Game.rooms.B.created.filter((c) => c.type === 'extension').length, 1);
+  });
+});
+
+test('no home blocks the next one: below level 4, without a spawn, without a tile left, or after 5,000 ticks', (t) => {
+  nextTo({ a: {}, b: {} }, () => {
+    const haulers = { A: 9, B: 1 };
+    const start = (levels, options) => {
+      Game.time = 1;
+      Memory.cramped = { on: 1 };
+      return turns(t, levels, { haulers, ...options });
+    };
+    assert.equal(start({ A: 3, B: 5, C: 7 }), 'B');
+    assert.equal(start({ A: 5, B: 5, C: 7 }, { spawnless: ['A'] }), 'B');
+    start({ A: 5, B: 5, C: 7 }, { full: ['A'] });
+    assert.ok(Memory.cramped.done.A);
+    assert.equal(turns(t, { A: 5, B: 5, C: 7 }, { haulers, full: ['A'] }), 'B');
+    assert.equal(start({ A: 5, B: 5, C: 7 }), 'A');
+    Game.time = 5000;
+    assert.equal(turns(t, { A: 5, B: 5, C: 7 }, { haulers }), 'A');
+    Game.time = 5001;
+    turns(t, { A: 5, B: 5, C: 7 }, { haulers });
+    assert.ok(Memory.cramped.done.A);
+    assert.equal(turns(t, { A: 5, B: 5, C: 7 }, { haulers }), 'B');
+    // A spawn lost in the middle of its turn.
+    assert.equal(start({ A: 5, B: 5, C: 7 }), 'A');
+    assert.equal(turns(t, { A: 5, B: 5, C: 7 }, { haulers, spawnless: ['A'] }), 'B');
   });
 });

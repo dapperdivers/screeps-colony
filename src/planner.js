@@ -9,6 +9,7 @@ const MAX_RANGE = 10;
 // Energy waiting at the controller from which extensions start while a container is still being built: the upgraders
 // can't use it, and it decays.
 const EXTENSIONS_BESIDE = 1000;
+const TURN_TICKS = 5000; // the most a home's turn to build the crowded numbers takes (hasTurn)
 
 const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const key = (x, y) => y * 50 + x;
@@ -184,11 +185,54 @@ function limit(type, room) {
   if (type === STRUCTURE_TERMINAL) return level >= 6 && (market.builds(room.name) || market.sells(room)) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
+  const { usual, crowded } = numbers(room);
+  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.cramped() && hasTurn(room) ? crowded : usual);
+}
+
+// The extensions of a home's row, and those while the CPU is the limit (remote.cramped).
+/** @param {Room} room */
+function numbers(room) {
   const row = strategy.of(room);
   const poor = remote.poorNeighbors(room.name);
-  const usual = poor ? row.poorExtensions : row.extensions;
-  const crowded = poor ? row.crowdedPoorExtensions : row.crowdedExtensions;
-  return Math.min(CONTROLLER_STRUCTURES[type][level], remote.cramped() ? crowded : usual);
+  return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
+}
+
+// The crowded numbers are built in one home at a time, as together they cost three homes 135,000 energy: first where the
+// most remote haulers are at work. The turn stays until that home is done (handOn), as the count changes while it builds.
+// A home without a spawn, or whose level has no more extensions to give, gets none. In Memory.cramped with the switch.
+/** @param {Room} room */
+function hasTurn(room) {
+  const state = Memory.cramped;
+  state.done = state.done || {};
+  if (state.done[room.name]) return true;
+  const waits = (name) => {
+    const home = Game.rooms[name];
+    if (state.done[name] || !remote.owned(name) || !economy.mainSpawn(home)) return false;
+    const { usual, crowded } = numbers(home);
+    return crowded > usual;
+  };
+  if (!state.turn || !waits(state.turn.home)) {
+    const haulers = (name) => Object.values(Game.creeps).filter((c) => c.memory.role === 'remoteHauler' && c.memory.home === name).length;
+    const [home] = Object.keys(Game.rooms).filter(waits).sort((a, b) => haulers(b) - haulers(a));
+    if (home) state.turn = { home, since: Game.time };
+    else delete state.turn;
+  }
+  return state.turn?.home === room.name;
+}
+
+// Ends a home's turn once its extensions stand, no tile is left for the rest, or it took TURN_TICKS: nothing that goes wrong
+// in one home may keep the others waiting.
+/**
+ * @param {Room} room
+ * @param {number} standing
+ * @param {boolean} full whether no tile is left for another one
+ */
+function handOn(room, standing, full) {
+  const turn = Memory.cramped?.turn;
+  if (turn?.home !== room.name) return;
+  if (!full && standing < limit(STRUCTURE_EXTENSION, room) && Game.time < turn.since + TURN_TICKS) return;
+  Memory.cramped.done[room.name] = true;
+  delete Memory.cramped.turn;
 }
 
 // The tiles for the lab and the terminal, { lab, terminal }, or null. The lab goes beside the way of a new upgrader from
@@ -316,6 +360,8 @@ function run(room) {
     const placed = [...structures, ...sites].filter((s) => s.structureType === type).length;
     return { type, count: limit(type, room) - placed };
   }).filter(({ count }) => count > 0);
+  const built = (list) => list.filter((s) => s.structureType === STRUCTURE_EXTENSION).length;
+  handOn(room, built(structures), false);
   if (missing.length === 0 && sites.length === 0) industry(room, structures);
   if (missing.length === 0 && (building || (!spotEmpty && bare.length === 0))) return;
 
@@ -372,6 +418,7 @@ function run(room) {
       keep: loaded,
       count,
     });
+    if (type === STRUCTURE_EXTENSION && positions.length === 0 && built(sites) === 0) handOn(room, built(structures), true);
     for (const { x, y } of positions) {
       room.createConstructionSite(x, y, type);
       blocked.add(key(x, y));
