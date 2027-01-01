@@ -323,16 +323,23 @@ npm run compare -- origin/main --map 1 --from live --ticks 2000
 
 Use `--from live` (`run` and `compare`, with `--map`; `"from": "live"` in `lab.json`) for anything that has a price: a
 building, a road, a bigger body. `--level` gives away what the planner wants; here nothing is. The start is in
-`sim/live.json`, taken from [#48](https://github.com/dapperdivers/screeps-colony/issues/48): homes at levels 5 and 4 with 800
+`sim/live.json`, taken from [#48](https://github.com/dapperdivers/screeps-colony/issues/48): homes at levels 6 and 5 with 800
 capacity, no storage and no links, five reserved neighbors, and rooms that lie as the real ones do. The seed draws their terrain.
 The base's code plays a warm-up of `warmUp` ticks for both sides (`--start-src`), and at tick 0 the code under test takes over,
 `Memory` left as it is, like a deploy. To renew the start, change the file; the ticks a reservation has left are not in #48
 and were chosen. A home that would level up during the warm-up is set back. It can't be combined with `--level`, another kind of map, enemies or `--scenario`.
-The homes start with the points of 2026-12-31 18:50 UTC, so that levels 6 and 5 come within 10,000 ticks (#317).
+The homes start with the levels and points of 2026-12-31 23:50 UTC (#342). **Don't compare a live-like score from before
+that with one from after it.**
 The containers beside the home sources start with `containerHits` (0.61) of their hits, as old as live's: the first decay
 takes one to where its miner repairs it (#332). `sim/grown.json` has no such key and keeps full ones.
 `--swamp` (`run`, `compare` and `inspect`; `"swamp": true` in `lab.json`), with `--from live` only, puts swamp 3 to 6 tiles
 from each home source, at least 5 from the spawn. It is off by default and no line of the benchmark has it.
+`--rough <share>` (`run`, `compare` and `inspect`; `"rough": 0.18` in `lab.json`), with `--from live` only, paints round
+patches of swamp in every room until that share of its open tiles is swamp (0 to 0.5), from random numbers of their own:
+walls, exits, objects, the spawn's tile and everything else on the map stay, and a room that has more stays as it is.
+`"rough"` in `sim/live.json` is its default, and `--rough 0` turns it off. `--from grown` refuses it and keeps its map.
+`--narrow` (`"narrow": true`), with `--from live` only, walls all but one tile beside each neighbor's controller; that
+tile, every object and every exit of the room stay reachable. It is off by default.
 In `homes` of `RESULT`, `mending` counts the ticks in which a source with energy was not harvested because its miner
 repaired, and `unmined` those in which nobody harvested it for another reason, summed over the home's sources: each is
 10 energy. Over 10,000 ticks with `gcl` 2 on maps 1 to 3 (#332), `minedHome` was 39.6 to 39.8 with neither, 39.1 to 39.3 with old
@@ -466,7 +473,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
-- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond` needs it. `--from grown` starts them from three grown homes.
+- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond`, `--keepers`, `--rough` and `--narrow` go with it. `--from grown` starts them from three grown homes.
 - `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
