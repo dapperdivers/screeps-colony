@@ -859,7 +859,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond, detour, swamp, rough, narrow, warmUp, pack } = opts;
+  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond, detour, swamp, rough, narrow, warmUp, pack } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -902,7 +902,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
           label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
           srcDir,
           jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
-          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, gcl, scenario, notices: lab && saysRaiders(side), ...duelled, ...(from && { from, beyond, detour, swamp, rough, narrow, startSrc: warmUp ? srcDir : baseSrc }),
+          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, notices: lab && saysRaiders(side), ...duelled, ...(from && { from, beyond, detour, swamp, rough, narrow, startSrc: warmUp ? srcDir : baseSrc }),
         })),
       ),
     );
@@ -973,7 +973,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     s.v = verdict(s.base, s.head);
     const { base, head, v } = s;
     console.log('');
-    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, raiders from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}${beyond ? ' and beyond' : ''}${detour ? ', detour' : ''}${swamp ? ', swamp' : ''}${rough !== undefined ? `, rough ${rough}` : ''}${narrow ? ', narrow' : ''}${warmUp ? ', each side after its own warm-up' : ''}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
+    console.log(`each side ran for ${ticks} ticks on ${mapLabel(s.map)}${s.map && wide ? ', wide' : ''}${s.map && poor ? ', poor' : ''}${s.map && deep ? ', deep' : ''}${s.map && keepers ? ', keepers' : ''}${s.map && reserved ? ', reserved' : ''}${s.map && lapse ? ', lapse' : ''}${s.map && contest ? `, contest from tick ${contest}` : ''}${s.map && split ? ', split' : ''}${s.map && cores ? `, cores from tick ${cores}` : ''}${s.map && raiders ? `, ${invaders ? `invaders ${invaders}` : 'raiders'} from tick ${raiders}` : ''}${level ? `, from level ${level}` : ''}${stock ? `, with ${stock} in the terminal` : ''}${market ? `, a market with ${market}` : ''}${book ? `, a book of ${book}` : ''}${gcl ? `, with gcl ${gcl}` : ''}${from ? `, from ${from}${beyond ? ' and beyond' : ''}${detour ? ', detour' : ''}${swamp ? ', swamp' : ''}${rough !== undefined ? `, rough ${rough}` : ''}${narrow ? ', narrow' : ''}${warmUp ? ', each side after its own warm-up' : ''}` : ''}${scenario === 'duel' ? `, a duel against ${bot} with ${safe} ticks of safe mode` : scenario ? `, the ${scenario}` : ''}`);
     console.log(row('', 'base', 'working tree', 'difference'));
     const times = starts && starts.length > 1 ? ` x${starts.length}` : '';
     console.log(row('ticks', `${base.ticks}${times}`, `${head.ticks}${times}`, head.ticks - base.ticks));
@@ -1071,6 +1071,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       ...(s.map && split && { split }),
       ...(s.map && cores && { cores }),
       ...(s.map && raiders && { raiders }),
+      ...(s.map && invaders && { invaders }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: prices(parseMarket(market, marketLevel(from, level))) }),

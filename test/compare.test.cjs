@@ -683,6 +683,18 @@ test('--invaders and "invaders" in lab.json name the game\'s bodies, and need --
   assert.throws(() => parseArgs(['--map', '1'], '{"raiders":200,"invaders":true}'), /--invaders needs/);
 });
 
+test('--invaders reaches the simulator runs of both sides', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const started = [];
+  const sim = fakeSim([result(2, 100), result(2, 100)], []);
+  await main(['HEAD', '--map', '1', '--raiders', '200', '--invaders', 'pairs'], (cmd, args) => {
+    started.push(args[args.indexOf('--invaders') + 1]);
+    return sim(cmd, args);
+  });
+  assert.deepEqual(started, ['pairs', 'pairs']);
+});
+
 test('one side of a duel keeps the raiders that no body beats', () => {
   const closedRaiders = [['shooter 900/30/24', 5]];
   assert.deepEqual(duelResult({ ticks: 10, closedWhy: {}, closedRaiders, sides: [{ energy: 1, spawns: 1 }] }).closedRaiders, closedRaiders);
