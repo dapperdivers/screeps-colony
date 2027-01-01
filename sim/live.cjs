@@ -37,6 +37,25 @@ const checkSwamp = ({ swamp, from }) => {
   if (swamp && from !== 'live') throw new Error('--swamp needs --from live');
 };
 
+const MAX_ROUGH = 0.5; // the share of swamp: much more, and the patches can't reach it around walls and exits
+
+/** The share of --rough as a number. Throws unless it is one from 0, which is off, to MAX_ROUGH. @param {any} value */
+function parseRough(value, name = '--rough') {
+  const share = typeof value === 'string' && /^(\d+(\.\d*)?|\.\d+)$/.test(value) ? Number(value) : value;
+  if (typeof share !== 'number' || !(share >= 0 && share <= MAX_ROUGH)) throw new Error(`${name} needs a share of the open tiles from 0 to ${MAX_ROUGH}, got ${JSON.stringify(value)}`);
+  return share;
+}
+
+// --rough and --narrow change the map of --from live only: the grown start keeps its map.
+const checkTerrain = ({ rough, narrow, from }) => {
+  if (from === 'live') return;
+  if (rough !== undefined) throw new Error('--rough needs --from live');
+  if (narrow) throw new Error('--narrow needs --from live');
+};
+
+/** The share of swamp of a run: --rough, without it `rough` of the start's file. None is 0. @param {string | null} from @param {number} [asked] */
+const roughOf = (from, asked) => (from === 'live' ? (asked ?? readStart(from).rough ?? 0) : 0);
+
 // What the start sets by itself, or what was made for another map.
 const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers'];
 const TRADES = 'live'; // the start that goes with a market all the same (#317)
@@ -254,4 +273,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, playStart, prepareStart, readStart, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };

@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, gclOf, lastPart, mapOf, marketLevel, readStart, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -490,4 +490,101 @@ test('keepers reaches both sides of a live-like start, and not the raid', async 
   assert.equal(runs.length, 2);
   for (const args of runs) assert.ok(args.includes('--keepers'));
   for (const args of calls.filter((a) => a.includes('--scenario'))) assert.equal(args.includes('--keepers'), false);
+});
+
+const draw = (seed, options) => generateLive(seed, data, { beyond: true, keepers: true, ...options });
+const count = (terrain, tile) => [...terrain].filter((t) => t === tile).length;
+
+test('--rough makes that share of the open tiles swamp and leaves walls, exits, objects and the spawn alone', () => {
+  for (const seed of ['1', '2', '3']) {
+    const plain = draw(seed);
+    for (const share of [0.12, 0.18, 0.25, 0.5]) {
+      const map = draw(seed, { rough: share });
+      assert.deepEqual(map.homes, plain.homes);
+      for (const [room, old] of Object.entries(plain.rooms)) {
+        const now = map.rooms[room];
+        const open = 2500 - count(old.terrain, '1');
+        const got = count(now.terrain, '2') / open;
+        assert.ok(Math.abs(got - Math.max(share, count(old.terrain, '2') / open)) <= 0.01, `${seed} ${room} ${share}: ${got}`);
+        assert.deepEqual(now.objects, old.objects, room);
+        const spawn = plain.homes.find((h) => h.room === room)?.spawn;
+        const taken = new Set([...old.objects, ...(spawn ? [spawn] : [])].map(({ x, y }) => y * 50 + x));
+        for (let i = 0; i < 2500; i++) {
+          if (now.terrain[i] === old.terrain[i]) continue;
+          const [x, y] = [i % 50, Math.floor(i / 50)];
+          assert.deepEqual([old.terrain[i], now.terrain[i], taken.has(i), x % 49 === 0 || y % 49 === 0], ['0', '2', false, false], `${seed} ${room} ${x},${y}`);
+        }
+      }
+    }
+  }
+});
+
+test('--narrow leaves one free tile at each neighbor controller, reachable like every object and exit, and changes no other room', () => {
+  for (const seed of ['1', '2', '3']) {
+    const plain = draw(seed);
+    const map = draw(seed, { narrow: true });
+    for (const [room, old] of Object.entries(plain.rooms)) {
+      const now = map.rooms[room];
+      assert.deepEqual(now.objects, old.objects, room);
+      if (!(room in data.neighbors)) {
+        assert.equal(now.terrain, old.terrain, room);
+        continue;
+      }
+      const taken = new Set(now.objects.map(({ x, y }) => `${x},${y}`));
+      const wall = (x, y) => now.terrain[y * 50 + x] === '1';
+      const beside = ({ x, y }) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [x + dx, y + dy]))
+        .filter(([a, b]) => (a !== x || b !== y) && a >= 0 && b >= 0 && a < 50 && b < 50);
+      const controller = now.objects.find((o) => o.type === 'controller');
+      const free = beside(controller).filter(([x, y]) => !wall(x, y) && !taken.has(`${x},${y}`));
+      assert.equal(free.length, 1, `${seed} ${room}`);
+      const exits = [];
+      for (let i = 0; i < 2500; i++) if ((i % 50 % 49 === 0 || Math.floor(i / 50) % 49 === 0) && now.terrain[i] !== '1') exits.push([i % 50, Math.floor(i / 50)]);
+      const seen = new Set([String(exits[0])]);
+      const queue = [exits[0]];
+      for (let head = 0; head < queue.length; head++) {
+        for (const [x, y] of beside({ x: queue[head][0], y: queue[head][1] })) {
+          if (seen.has(`${x},${y}`) || wall(x, y) || taken.has(`${x},${y}`)) continue;
+          seen.add(`${x},${y}`);
+          queue.push([x, y]);
+        }
+      }
+      for (const tile of [free[0], ...exits]) assert.ok(seen.has(String(tile)), `${seed} ${room} ${tile}`);
+      for (const o of now.objects) if (o !== controller) assert.ok(beside(o).some((t) => seen.has(String(t))), `${seed} ${room} ${o.type}`);
+    }
+  }
+});
+
+test('--rough and --narrow need --from live, and rough is a share from 0 to 0.5', () => {
+  assert.doesNotThrow(() => checkTerrain({ rough: 0.25, narrow: true, from: 'live' }));
+  assert.doesNotThrow(() => checkTerrain({ from: 'grown' }));
+  for (const from of [null, undefined, 'grown']) {
+    assert.throws(() => checkTerrain({ rough: 0, from }), /--rough needs --from live/);
+    assert.throws(() => checkTerrain({ narrow: true, from }), /--narrow needs --from live/);
+  }
+  for (const [value, share] of [['0', 0], ['0.25', 0.25], ['.5', 0.5]]) assert.equal(parseRough(value), share);
+  for (const value of ['-0.1', '0.6', '1', '25', '', 'x', undefined]) assert.throws(() => parseRough(value), /from 0 to 0.5/);
+  for (const args of [['--rough', '0.2'], ['--narrow']]) {
+    assert.throws(() => parseArgs(['--map', '1', ...args]), /needs --from live/);
+    assert.throws(() => parseArgs(['--map', '1', '--from', 'grown', ...args]), /needs --from live/);
+  }
+  assert.deepEqual([parseLab('{"rough":0.2,"narrow":true}').rough, parseLab('{"narrow":true}').narrow], [0.2, true]);
+  assert.throws(() => parseLab('{"rough":"0.2"}'), /rough in lab.json/);
+  assert.throws(() => parseLab('{"rough":2}'), /rough in lab.json/);
+  assert.throws(() => parseLab('{"narrow":1}'), /narrow in lab.json/);
+});
+
+test("the file's rough is the default of --from live, --rough wins over it, 0 turns it off, and grown takes none", () => {
+  assert.equal(roughOf('live'), data.rough ?? 0);
+  assert.equal(roughOf('live', 0), 0);
+  assert.equal(roughOf('live', 0.3), 0.3);
+  for (const from of ['grown', null]) assert.equal(roughOf(from), 0);
+  assert.deepEqual(draw('1', {}), generateLive('1', { ...data, rough: 0.25 }, { beyond: true, keepers: true }));
+});
+
+test('--rough and --narrow reach both sides, also --rough 0', async (t) => {
+  const { calls, lines } = await played(t, ['HEAD', '--map', '1', '--rough', '0', '--narrow'], { from: 'live' });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.deepEqual([args[args.indexOf('--rough') + 1], args.includes('--narrow')], ['0', true]);
+  assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from live, rough 0, narrow')));
 });
