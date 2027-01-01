@@ -583,7 +583,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
   | Variant | Energy | Remote miners | All creeps |
   |---|---|---|---|
-  | help until 650 capacity | +21.1% | 5.5 | 71.2 |
+  | help until 650 capacity (played for 15,000 ticks only) | +21.1% | 5.5 | 71.2 |
   | help until level 4, builders sent too | +18.6% | 5.3 | 71.8 |
   | help until level 4 | +17.5% | 5.4 | 71.2 |
   | help until 550 capacity | +16.0% | 5.5 | 70.7 |
@@ -592,11 +592,13 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   | `main` | | 5.1 | 69.7 |
 
   Help until level 4 with at most 4 builders, 40,000 ticks, starts 0 and 3 (six pairs): total -2.9% (1.3), last 10,000 67.5 per tick against 75.0
-  (-7.5, 2.5), ahead until about tick 26,000 to 39,000 on four pairs. There the brake kept no source idle for 1,500 ticks in a row, so the 26 extensions
-  and the containers (`Memory.cramped`) came at tick 33,000 or later instead of 5,000 to 6,000. The early lead is that unpaid bill (56,000 built against 190,000
-  at tick 15,000). On the two pairs where they came at 6,000 to 7,000, nearly as with `main`, the total was still -1.6% and -1.2%. The creeps saved at home
-  became upgraders and remote haulers, not remote miners. So **don't judge a change to the young third home by the benchmark's 10,000-tick line**: this one
-  gained 15% there on six pairs. Play 40,000 and look at when `built` in the `Lab curve` passes 60,000.
+  (-7.5, 2.5), ahead until about tick 26,000 to 39,000 on four pairs. On those four the switch for the 26 extensions and the containers (`Memory.cramped`)
+  never came on within the 40,000 ticks: the homes stayed at 800, 800 and 650 capacity at tick 39,560, where all of `main`'s had 1,600 (theirs were over
+  800 by tick 5,160). So their gap in the last 10,000 ticks (9 to 14 per tick) would not close. The early lead is that unpaid bill (56,000 built against
+  190,000 at tick 15,000). On the other two pairs the homes were over 800 by tick 5,160, as with `main`, and the total was still -1.6% and -1.2%. The creeps
+  saved at home became upgraders and remote haulers, not remote miners. So **don't judge a change to the young third home by the benchmark's 10,000-tick
+  line**: this one gained 15% there on six pairs. Play 40,000 and look in `Lab rows` for the grown homes' capacity rising over 800. Energy built doesn't
+  show it: these four passed 60,000 without the switch, by about 5,000 as the third home reached level 5 (its second tower, by the amount).
 - Which start answers which question (#309, #361): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
   tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
   "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.
