@@ -107,8 +107,34 @@ Lab, `gcl` 2, maps 1 to 3, 10,000 ticks, mean (mined home / away, controllers, c
 Where the first home, W0N1, loses with swamp (2,000 ticks, maps 1 to 3, points of W0N1: 53,207 without, 44,156 with 0.25):
 **the remote haulers' ways through W0N1**. Swamp in W0N1 only loses 87% as much; with none on those ways (43 to 85 tiles a
 map) 73% comes back (within 4 of the controller 43%, ways from the sources to the controller 22%; the pieces overlap).
-`inspect` with 0.25: energy rotting at drop spots 1,647 -> 3,482, upgraders' ticks near the controller 9,308 -> 8,153;
-with the ways cleared 2,350 and 8,789. This is the lead for the next home economy issue.
+It is not the cause of the rot (#348): `inspect` (2,000 ticks, maps 1 to 3, start 0) has it grow by about as much in three
+places with swamp: drop spots 1.05 -> 1.68 per tick, the rest of our rooms 0.86 -> 1.59, abroad 3.50 -> 4.27. Upgraders'
+ticks near the controller fall 9,308 -> 8,153.
+
+## Slack in remote crews: measured, not shipped (#348)
+
+Sizing a remote crew for 8 tiles more than the distance, with several rooms, gains but costs CPU on deep wide maps (`gcl` 2,
+level 5, 20,000 ticks, starts 0, 3, 7), so it is not in `src/`. Live-like `gcl` 2 +1.7% (error 0.42; `decayed abroad` 4.39
+-> 2.51), rival map +0.1% to +6.8% per start. Deep wide energy is level (-0.1%), and the lowest bucket of the three starts
+misses the limit of 300 under `main`'s, also with the slack only while the bucket is high:
+
+| Deep wide lowest bucket | Map 1 | Map 2 | Map 3 |
+|---|---|---|---|
+| `main` | 3,014 | 3,693 | 7,091 |
+| Slack always | 3,179 | 3,556 | 5,729 |
+| From bucket 9,000 | 2,391 | 3,725 | 6,307 |
+| From bucket 10,000 | 3,312 | 2,648 | 5,988 |
+
+Also dead: `LEFTOVER` 0 or 1, slack of 4, 12 or 10%, slack by swamp tiles, and these (live-like `gcl` 2, nine paired runs
+each):
+
+| Idea | Change (error) |
+|---|---|
+| Empty home haulers walk straight through swamp | +0.8% (0.8) |
+| Remote routes count a swamp tile as 3 instead of 5 | +0.2% (0.8) |
+| Both | -0.8% (0.6) |
+| A drop spot with less swamp around it (a new container, 5,000) | -0.8% (1.1) |
+| The plainest tiles at the drop spot for haulers | exactly `main` |
 
 ## Where the code is
 
