@@ -869,7 +869,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, boxed?: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -945,8 +945,6 @@ function survey(room) {
         due: staffed === 0 && (miners.length > 0 || carry > 0),
         carry,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
-        // Only a room we see: without a creep there, the miner is ordered first anyway.
-        ...(boxed(name, /** @type {Id<Source>} */ (id)) && { boxed: true }),
       });
     }
     const { controller } = record;
@@ -1284,13 +1282,6 @@ function extensions(room) {
   const row = strategy.of(room);
   const poor = poorNeighbors(room.name);
   return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
-}
-
-// Whether a container stands at a neighbor's source.
-/** @param {string} name @param {Id<Source>} id */
-function boxed(name, id) {
-  const source = !owned(name) && Game.getObjectById(id);
-  return Boolean(source) && Boolean(box.at(source));
 }
 
 // What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
