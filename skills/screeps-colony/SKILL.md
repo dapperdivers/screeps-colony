@@ -155,6 +155,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Reading the room for the spawn | `survey.js` |
 | Drop spot, containers, hauler size | `economy.js` |
 | Neighbor rooms; fighters; who destroys invader cores | `remote.js`; `fighter.js`; `role.attacker.js` |
+| Containers at the neighbor sources (#363); `remote.js` says when one is built | `box.js` |
 | The third ring: rooms three steps out, mined only with two rooms of ours and CPU to spare | `ring.js`; `nextRing` in `remote.js` |
 | What the rooms up to 6 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
 | One more room: which one, when; who goes there; one that is far from home (`Memory.settle`) | `settle.js`; `role.claimer.js`, `role.settler.js`; `far.js` |
