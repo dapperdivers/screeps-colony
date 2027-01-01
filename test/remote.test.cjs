@@ -942,8 +942,8 @@ test('a melee invader with a healer takes one fighter that outdoes the healing',
 test('against a melee invader with a shooter one fighter of each kind goes, one after the other', () => {
   world();
   meet([invader(), shooter()]);
-  assert.equal(next(799), null); // the second one could not be paid for, so the first would be wasted
-  assert.ok(next(800).body.includes('attack'));
+  assert.equal(next(749), null); // the second one could not be paid for, so the first would be wasted
+  assert.ok(next(750).body.includes('attack'));
   remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
   const first = add('fighter');
   assert.equal(next(800), null);
@@ -954,13 +954,47 @@ test('against a melee invader with a shooter one fighter of each kind goes, one 
   remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
   add('fighter', { body: second.body.map((type) => ({ type, hits: 100 })) });
   assert.equal(next(800), null);
-  // Both are lost. One more of the second kind, then no more.
+  // Both are lost. One more of the second kind, then no more: three for one pair of invaders (#373).
   creeps = Game.creeps = {};
   assert.equal(next(800).role, 'fighter');
   remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
   meet([shooter()]);
   assert.equal(next(800), null);
   assert.ok(first);
+});
+
+test('a pair of invaders gets three fighters at most, also when the first and the melee one die in the same tick', () => {
+  world();
+  meet([invader(), shooter()]);
+  assert.equal(next(750).body.filter((p) => p === 'attack').length, 6);
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  // Both dead with nobody there to see: the melee one stays on record, and another one of the same kind goes.
+  Game.rooms = {};
+  assert.ok(next(750).body.includes('attack'));
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  meet([shooter()]);
+  assert.equal(rooms.EAST.fighters, 2);
+  assert.ok(next(750).body.includes('tough'));
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  for (let i = 0; i < 3; i++) {
+    meet([shooter()]);
+    assert.equal(next(750), null);
+  }
+  // Clear, then a new pair starts at zero.
+  meet([]);
+  meet([invader(), shooter()]);
+  assert.equal(rooms.EAST.fighters, undefined);
+  assert.ok(next(750).body.includes('attack'));
+});
+
+test("the count starts again when the first of a player's pair is dead, and the pair gets two of each kind", () => {
+  world();
+  const hit = { creeps: [{ id: 'ours', memory: { role: 'remoteMiner' } }], events: ['foe', 'other'].map((objectId) => ({ event: 1, objectId, data: { targetId: 'ours' } })) };
+  const second = { ...foreign('ranged_attack', 'move'), id: 'other' };
+  meet([foreign('attack', 'move'), second], hit);
+  remote.ordered('HOME', { role: 'fighter', room: 'EAST' });
+  meet([second], hit);
+  assert.equal(rooms.EAST.fighters, undefined);
 });
 
 test('a fighter that has lost its weapons does not hold up the next one', () => {

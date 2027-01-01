@@ -1,16 +1,31 @@
 // A player's raiders in the neighbor rooms we mine (#259, `--raiders <tick>`). The player is Rival, who on poor and
 // contest maps already owns a room (sim/world.cjs). No random numbers: the same code meets the same raiders.
+// With `--invaders` the game's own creeps come instead, in the same way (#373).
 //
 // Bodies and behaviour follow Mirroar/hivemind (MIT), commit dcad7a7: creep/body-builder.ts with the weights of
 // spawn-role/brawler.ts, creep/combat-manager.ts and role/brawler.ts. A short version: no structures, squads or boosts.
 // Unlike there, no edge tile is ever a goal or a step, as that would carry a raider out of the room.
 const { addCreeps, entrances } = require('./raid.cjs');
 const { roomPlace } = require('./meter.cjs');
+const { BODIES, raider } = require('./siege.cjs');
 
 const LIFE = 1500; // ticks a raider stays: a creep's life
 const INTERVAL = 1500; // ticks from one that came to the next
 const LATELY = 300; // ticks since a creep of ours harvested in a room that is still mined: a source's regeneration
 const RIVAL = 'rival';
+const INVADER = '2'; // the server's user of its own creeps, whom the engine moves with no code of ours (`--invaders`)
+
+// `--invaders pairs`: every pair of small invaders with a melee and a ranged one, those with a boosted shooter first.
+const PAIRS = ['smallMelee,smallRanged+', 'smallMelee+,smallRanged+', 'smallMelee,smallRanged', 'smallMelee+,smallRanged'];
+
+/** The groups that `--invaders` sends in turn: lists of names from the siege's BODIES, `+` for a boosted one. */
+function invaderGroups(text) {
+  const groups = (text === 'pairs' ? PAIRS : [text]).map((group) => String(group).split(','));
+  for (const kind of groups.flat()) {
+    if (!Object.hasOwn(BODIES, kind.replace(/\+$/, ''))) throw new Error(`--invaders needs "pairs" or names of ${Object.keys(BODIES).join(', ')}, got "${text}"`);
+  }
+  return groups;
+}
 
 const parts = (text) => [...text].map((c) => ({ A: 'attack', R: 'ranged_attack', H: 'heal', M: 'move' })[c]);
 
@@ -183,7 +198,9 @@ function arrivalTiles(terrain, room, homes, count, turn, taken = new Set()) {
  *   colony's user id, and `from` the tick of the run from which raiders come. With `only` they come to that room and no
  *   other: while it isn't mined they wait
  */
-function createRaiders(world, { home, rooms, bot, from, only = null }) {
+function createRaiders(world, { home, rooms, bot, from, invaders, only = null }) {
+  const groups = invaders ? invaderGroups(invaders) : null;
+  const owner = groups ? INVADER : RIVAL;
   const mined = new Map(); // room -> the tick a creep of ours last harvested there
   const arrivals = [];
   let next = from;
@@ -202,13 +219,14 @@ function createRaiders(world, { home, rooms, bot, from, only = null }) {
   async function enter(i, room, homes) {
     const { db, env } = await world.load();
     // Again at each arrival: the engine stops running a player who has had nothing in the world for a while.
-    await added(db, env);
+    if (!groups) await added(db, env);
     const n = arrivals.length;
-    const { label, bodies } = RAIDERS[n % RAIDERS.length];
+    const group = groups && groups[n % groups.length];
+    const { label, bodies } = group ? { label: `invaders ${group.join(',')}`, bodies: group.map((kind) => raider(kind).body) } : RAIDERS[n % RAIDERS.length];
     const taken = new Set((await world.roomObjects(room)).map((o) => `${o.x},${o.y}`));
     const tiles = arrivalTiles((await world.getTerrain(room)).serialize(), room, homes, bodies.length, n, taken);
     const names = bodies.map((_, k) => `raider-${n}-${k}`); // -0 leads, -1 follows
-    await addCreeps(world, room, { _id: RIVAL }, tiles, bodies.map((body, k) => ({ name: names[k], body })));
+    await addCreeps(world, room, { _id: owner }, tiles, bodies.map((body, k) => (group ? raider(group[k], names[k]) : { name: names[k], body })));
     arrivals.push({ tick: i, room, label, names, killed: new Set(), gone: null, closed: 0, after: 0, open: true });
   }
 
@@ -216,9 +234,9 @@ function createRaiders(world, { home, rooms, bot, from, only = null }) {
     const { db } = await world.load();
     const creeps = await db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot }] });
     for (const c of creeps) if (c.actionLog && c.actionLog.harvest) mined.set(c.room, i);
-    const theirs = new Set((await db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: RIVAL }] })).map((c) => c.name));
+    const theirs = new Set((await db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: owner }] })).map((c) => c.name));
     // One that dies with more than a tick to live was killed: one that is removed leaves no tombstone.
-    const graves = await db['rooms.objects'].find({ $and: [{ type: 'tombstone' }, { user: RIVAL }] });
+    const graves = await db['rooms.objects'].find({ $and: [{ type: 'tombstone' }, { user: owner }] });
     for (const a of arrivals) {
       for (const g of graves) if (g.creepTicksToLive > 1 && a.names.includes(g.creepName)) a.killed.add(g.creepName);
     }
@@ -226,7 +244,7 @@ function createRaiders(world, { home, rooms, bot, from, only = null }) {
       const left = a.names.filter((name) => theirs.has(name));
       // The engine doesn't age creeps in a room where nothing happens, so what is left is removed here.
       if (left.length && i >= a.tick + LIFE) {
-        for (const name of left) await db['rooms.objects'].removeWhere({ type: 'creep', user: RIVAL, name });
+        for (const name of left) await db['rooms.objects'].removeWhere({ type: 'creep', user: owner, name });
         a.gone = i;
       }
       if (!left.length) a.gone = i;
@@ -272,4 +290,4 @@ function createRaiders(world, { home, rooms, bot, from, only = null }) {
   return { tick, read, result, lines };
 }
 
-module.exports = { INTERVAL, LIFE, RAIDERS, RAIDER_CODE, arrivalTiles, createRaiders };
+module.exports = { INTERVAL, LIFE, PAIRS, RAIDERS, RAIDER_CODE, arrivalTiles, createRaiders, invaderGroups };

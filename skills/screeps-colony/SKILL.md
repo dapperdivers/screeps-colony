@@ -595,6 +595,18 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   time still building. Rot abroad fell from 7.8 to 1.9 per tick. Two rooms are exactly `main`. Pays back is the tick where the total
   catches up at the rate of the last 20,000. A `Lab curve` notice holds the mean over its job's starts; `main` of a run split by start is
   one `lab/main/` branch per start, named in the variant's `lab.json`.
+- **The containers stay (#367).** The benchmark's 10,000-tick three-grown-homes line fell with them, but `"from": "grown"`, `"warmUp": "own"`,
+  40,000 ticks, maps 1 to 3, starts 0, 3 and 7, `main` 5bbe971 against itself with 1d6c9de's `src/` reverted (a hauler still emptying a standing
+  container) has `main` ahead. Energy into controllers per tick, `main` less the variant, eight whole pairs (standard error):
+
+  | Ticks | 0-5k | 5-10k | 10-15k | 15-20k | 20-25k | 25-30k | 30-35k | 35-40k |
+  |---|---|---|---|---|---|---|---|---|
+  | Gain | +0.28 (0.21) | -1.31 (0.76) | +1.27 (0.35) | +1.60 (0.54) | +1.22 (0.39) | +2.10 (0.68) | +1.38 (0.46) | +0.76 (0.59) |
+
+  From tick 10,000 on +1.39 (0.33); the limit set before was 0.57 and twice the error. Rot abroad 3.89 against 7.88 per tick, repairs 5.00
+  against 1.25. Judge them at 40,000 ticks, not by the 10,000-tick line, where they are still being paid for.
+- A `Lab curve` notice has only the mean of the starts in one job: for pairs by start, push one start per variant name. Both sides of a 40,000-tick
+  grown start in one job can reach the time limit (one of six maps stopped at tick 39,750).
 - The grown homes send the young third home's miners and haulers after its spawn stands (#365, not in `src/`, the code is on
   `exp/grown-homes-help-365`): **it wins 15,000 ticks by up to 21% and loses 40,000**. Live-like with the detour, `gcl` 3, `"warmUp": "own"`, base
   1d6c9de, maps 1 to 3. 15,000 ticks, start 0, `main` 727,454; remote miners and all creeps are means of the rows from tick 3,440 to 10,320:
@@ -669,6 +681,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   ticks. A room nobody clears stays closed for about 1,500 ticks (#70).
   The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` runs from what is closer than 3 tiles,
   so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
+- A pair of the game's small invaders is fought one at a time (#373, `PAIR_*` in `src/fighter.js`): 6 `ATTACK` 5 `MOVE`
+  (730), then shooters for 750, three fighters at most. The shooter has no `HEAL`, so damage stays. `--raiders 200
+  --invaders pairs` (`"invaders"` in `lab.json`) sends such pairs; big, lone and players' creeps are fought as before.
 - One small invader wipes out a young room without a tower (#252): deep poor map 1, the whole colony fell from 62 creeps to
   26, as `needsSafeMode()` only looks near the spawn. A grown home sends a fighter there. Safe mode is not the answer: the
   room's charge would leave the main home without for 20,000 ticks, and the simulator can't show that. A fighter from the

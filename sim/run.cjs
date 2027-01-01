@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
 // [--leftovers] [--late 0-30] [--from live|grown [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
@@ -22,7 +22,8 @@
 // owns (sim/world.cjs). Not with --poor or --scenario.
 // --cores, with --map, puts an invader core into one neighbor after the other from that tick of the run on, one every 500 ticks.
 // --raiders, with --map, has another player's raiders walk into a neighbor room we mine from that tick of the run on, the
-// next 1,500 ticks after the last (sim/raiders.cjs). Not with --scenario or --cores.
+// next 1,500 ticks after the last (sim/raiders.cjs). Not with --scenario or --cores. With --invaders the game's own
+// invaders come instead: `pairs`, or names of sim/siege.cjs's bodies, `+` for boosted.
 // --level starts at that controller level, after a warm-up that <ticks> doesn't include (sim/level.cjs).
 // --stock, from level 6 on, starts the run with a terminal and a lab, and that compound in the terminal (sim/level.cjs).
 // --market, with --map and from level 5 on, gives a neighbor room an NPC terminal that sells those compounds and buys
@@ -63,7 +64,7 @@ const live = require('./live.cjs');
 const { createSpending, spendingResult, keeperResult, roomReader } = require('./spent.cjs');
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
-const { createRaiders } = require('./raiders.cjs');
+const { createRaiders, invaderGroups } = require('./raiders.cjs');
 const { createStall } = require('./stall.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { bucketOk, lastPerTick, onCurve, rowLines, startMeter } = require('./meter.cjs');
@@ -140,6 +141,16 @@ const raidersFrom = args.includes('--raiders') ? opt('--raiders', '') : null;
 if (raidersFrom !== null && (!/^[1-9]\d*$/.test(raidersFrom || '') || seed === null || args.includes('--scenario') || coresFrom !== null)) {
   console.error(!/^[1-9]\d*$/.test(raidersFrom || '') ? '--raiders needs a tick, a whole number from 1 up' : seed === null ? '--raiders needs --map: the default room has no neighbors' : `--raiders cannot be combined with ${coresFrom !== null ? '--cores' : '--scenario'}`);
   process.exit(2);
+}
+const invaders = args.includes('--invaders') ? opt('--invaders', '') : null;
+if (invaders !== null) {
+  try {
+    if (raidersFrom === null) throw new Error('--invaders needs --raiders <tick>');
+    invaderGroups(invaders);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(2);
+  }
 }
 let from = null;
 const beyond = args.includes('--beyond');
@@ -318,7 +329,7 @@ async function main() {
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), only: raidRoom });
+    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders, only: raidRoom });
     if (raidRoom && !rooms.includes(raidRoom)) throw new Error(`--raid-room ${raidRoom}: the map has no such room`);
     const stall = raidRoom && createStall(server, Object.keys(start ? start.homes : { [ROOM]: 1 }), Number(raidersFrom));
     const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl || start), rows: Boolean(gcl || start), homeLevels: Boolean(start), keepers: keeperRoom, ...(raiders && { orders: src }) });
@@ -398,6 +409,7 @@ async function main() {
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
       ...(stall && { raidRoom, sinceRaid: stall.result() }),
+      ...(invaders && { invaders }),
       ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }) }),
       ...(level && { level }),
       ...(stock && { stock }),

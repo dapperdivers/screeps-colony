@@ -67,6 +67,10 @@ const RIVAL_STARTS = [0, 3, 7]; // --late of the three contest lines
 // What a contest line has no place for: three of them must fit beside the other lines (tools/notice.cjs).
 const CONTEST_DROP = ['containers', 'buildings', 'actionsByRole', 'spawnParts', 'scouted', 'homes', 'reservedAt', 'reservedShare', 'roomSources', 'carryPerMined', 'renewTicks', 'storage', 'storageStart', 'decayPerTick', 'progress'];
 const CORES_FROM = 500; // the tick from which invader cores take the neighbors, on LEVEL_SEED from WIDE_LEVEL (#51)
+const PAIR_SEED = '3';
+const PAIR_FIGHT_TICKS = 1800;
+const PAIR_FROM = 200;
+const PAIR_KINDS = 'smallMelee,smallRanged+';
 const RAIDERS_FROM = 1000; // the tick from which a player's raiders come into the neighbors, on LEVEL_SEED from WIDE_LEVEL (#259)
 const RAIDER_TICKS = 10000; // long enough for all five bodies
 const STOCK_LEVEL = 6;
@@ -167,13 +171,13 @@ function dailyMean(runs) {
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock, out) {
-  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, from, beyond, detour, late, trim, brief, daily, passage, raidRoom, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
-  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(raidRoom ? ['--raid-room', raidRoom] : []), ...(passage ? ['--passage', String(passage)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
+  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, invaders, rich, long, gcl, market, sale, from, beyond, detour, late, trim, brief, daily, passage, raidRoom, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
+  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(invaders ? ['--invaders', invaders] : []), ...(raidRoom ? ['--raid-room', raidRoom] : []), ...(passage ? ['--passage', String(passage)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
   // Only the daily lines and the live-like and grown lines of LEVEL_SEED keep `spent`: elsewhere counting it would cost time for nothing.
   if (!(daily || (from && seed === LEVEL_SEED && !brief))) args.push('--no-spent');
-  const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${passage ? ` passage ${passage}` : ''}${rich ? ' rich' : ''}${daily ? ' daily' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
+  const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? (invaders ? ' invaders' : ' raiders') : ''}${passage ? ` passage ${passage}` : ''}${rich ? ' rich' : ''}${daily ? ' daily' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
-  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(passage && { passage, raidRoom }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(daily && { daily }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
+  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(invaders && { invaders }), ...(passage && { passage, raidRoom }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(daily && { daily }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
     out(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
@@ -291,7 +295,8 @@ function mergeQueue(ticks, maps, derive) {
     ...RIVAL_STARTS.map((late) => ({ seed: RICH_SEED, ticks: RIVAL_TICKS, level: WIDE_LEVEL, gcl: GCL, contest: CONTEST_FROM, late })),
     // A drop spot behind a way one tile wide, with a raider next door from tick 200: idle haulers must not block it (#372).
     { seed: PASSAGE_SEED, ticks: PASSAGE_TICKS, from: 'live', gcl: TWO_ROOMS, passage: 1, raiders: PASSAGE_RAIDERS, raidRoom: PASSAGE_ROOM, brief: true },
-    // What hardly ever moves.
+    // What hardly ever moves. First, a pair of invaders whose shooter is boosted (#373): read `closedTicks`.
+    { seed: PAIR_SEED, ticks: PAIR_FIGHT_TICKS, level: WIDE_LEVEL, raiders: PAIR_FROM, invaders: PAIR_KINDS },
     { seed: LEVEL_SEED, ticks: LEVEL_TICKS, level: WIDE_LEVEL, cores: CORES_FROM },
     ...maps.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),
     ...RAID_ONLY_SEEDS.map((seed) => ({ seed, ticks: RAID_TICKS, raid: true })),

@@ -754,8 +754,9 @@ function look(room, record) {
     const quiet = !record.via && !controller?.my && !record.wary && record.threat && !threats.some((c) => fighter.foe(c, record));
     if (quiet) delete record.hostile;
     else record.hostile = Game.time;
-    // The first of a pair is dead. The other one takes another kind of fighter.
-    if (before && before.melee && record.threat && !record.threat.melee) delete record.fighters;
+    // The first of a pair is dead. The other one takes another kind of fighter. A pair of the game's small invaders has
+    // one count for both (#373).
+    if (before && before.melee && record.threat && !record.threat.melee && !record.threat.shooter?.pair) delete record.fighters;
   } else if (record.hostile || record.threat !== undefined) {
     delete record.threat;
     delete record.armed;

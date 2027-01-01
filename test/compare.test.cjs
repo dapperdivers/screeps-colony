@@ -675,6 +675,26 @@ test('--raiders and "raiders" in lab.json take a tick, need a map, and go withou
   assert.match(notice('Scores', arrival), /raider came: head on map 1/);
 });
 
+test('--invaders and "invaders" in lab.json name the game\'s bodies, and need --raiders', () => {
+  assert.equal(parseArgs(['--map', '1', '--raiders', '200', '--invaders', 'pairs']).invaders, 'pairs');
+  assert.equal(parseArgs(['--map', '1'], '{"raiders":200,"invaders":"smallMelee,smallRanged+"}').invaders, 'smallMelee,smallRanged+');
+  assert.throws(() => parseArgs(['--map', '1', '--invaders', 'pairs']), /--invaders needs --raiders/);
+  assert.throws(() => parseArgs(['--map', '1', '--raiders', '200', '--invaders', 'smallMele']), /--invaders needs "pairs" or names/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"raiders":200,"invaders":true}'), /--invaders needs/);
+});
+
+test('--invaders reaches the simulator runs of both sides', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const started = [];
+  const sim = fakeSim([result(2, 100), result(2, 100)], []);
+  await main(['HEAD', '--map', '1', '--raiders', '200', '--invaders', 'pairs'], (cmd, args) => {
+    started.push(args[args.indexOf('--invaders') + 1]);
+    return sim(cmd, args);
+  });
+  assert.deepEqual(started, ['pairs', 'pairs']);
+});
+
 test('one side of a duel keeps the raiders that no body beats', () => {
   const closedRaiders = [['shooter 900/30/24', 5]];
   assert.deepEqual(duelResult({ ticks: 10, closedWhy: {}, closedRaiders, sides: [{ energy: 1, spawns: 1 }] }).closedRaiders, closedRaiders);

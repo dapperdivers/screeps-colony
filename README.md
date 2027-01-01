@@ -115,6 +115,8 @@ the lists about buildings, homes and rooms and the storage figures (`CONTEST_DRO
 contest score can't be compared with older ones, which were one run of 12,000 ticks.
 Then the passage line (#372): map 3, live-like with `--gcl 2 --passage 1`, a raider in W0S1 from tick 200, 800 ticks
 (`map 3 live raiders passage 1 gcl 2`). Its `sinceRaid` has each home's energy per tick into the controller from tick 200 on.
+Then 1,800 ticks on map 3 from level 4 with `--raiders 200 --invaders smallMelee,smallRanged+` (`"invaders"`, `map 3 level 4
+invaders`, #373): a pair whose shooter is boosted; read `closedTicks`.
 Then 5,000 ticks on map 1 from level 4 with `--cores 500`
 (`"cores":true`, `map 1 level 4 cores`).
 Last the raid (2,000 ticks, whatever tick count is given), one more `RESULT` line per map with `"scenario":"raid"` and a
@@ -224,6 +226,10 @@ reservation, summed over the neighbors. It doesn't go with `--scenario`.
 ```
 node sim/run.cjs 1500 --map 1 --level 4 --raiders 300
 ```
+
+With `--invaders` (`"invaders"` in `lab.json`) the game's own invaders come instead, with their bodies, boosts and code: `pairs`
+for the four pairs of a melee and a ranged one in turn, those with a boosted shooter first, or names of `sim/siege.cjs`'s bodies, `+`
+for boosted (`smallMelee,smallRanged+`).
 
 `--raiders <tick>` (`run`, `compare` and `inspect`, with `--map`; `"raiders": <tick>` in `lab.json`) has creeps of the player
 `Rival` walk into a neighbor room we mine, from that tick of the run on, the warm-up of `--level` not counted. The rooms take
