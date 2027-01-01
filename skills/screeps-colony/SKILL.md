@@ -569,6 +569,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   Renew `sim/grown.json` when `main` builds other extensions or crews, holds other rooms or takes another way to them: levels,
   progress, extensions and neighbors at tick 40,000 of `--from live --gcl 3 --beyond --detour`, then check `main` from it against that
   run's ticks 30,000 to 40,000 (energy per tick within 3% in the mean and 8% on each map, mined and creep cost within 5%).
+- The grown start of #361 against `main` 1b885b5's long run (`--from live --gcl 3 --beyond --detour`), ticks 30,000 to 40,000,
+  start 0, maps 1 to 3, 10,000 ticks: energy per tick of the last 5,000 72.1 / 73.2 / 77.1 against 70.9 / 74.2 / 79.7 (-1.1%),
+  mined 135.6 against 135.5, creep cost 48.5 against 47.0 (+3.2%); starts 3 and 7: 71.1 / 72.8 / 78.3 against 68.0 / 73.0 /
+  78.8. A third home by map, as the long run has it: 72.1 / 76.8 / 79.0 (+1.4%), so one home serves. Without the swamp:
+  80.6 / 78.2 / 79.8 (+6.2%). Handing over `Memory.cramped` changed nothing, to the digit: with the extensions built, the
+  switch has nothing left to do in `main`.
 - From the start of #317 (points of 2026-12-31 11:55, `gcl` 2, 20,000 ticks, maps 1 to 3, start 0) the homes reach levels 6 and 5 between ticks 5,200 and 7,700, and the
   only thing built after that is the second home's second tower. Energy per tick in steps of 5,000: 56.4, 49.7, 51.0, 53.7, so level 6 brings nothing by itself. With live's market every number is the same: at
   0.33 energy per unit of fee a unit of energy brings 0.75, and neither a boost nor the sale of the mineral pays.
