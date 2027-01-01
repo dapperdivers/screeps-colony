@@ -165,9 +165,9 @@ test('near an exit, or with its room claimed, it is left to remote.act()', (t) =
   assert.deepEqual(parkedRemote(t, 13), ['act']);
 });
 
-test('with a tile to wait on it walks there, also from beside an exit, and stays', (t) => {
+test('with a tile to wait on it walks there, from beside an exit only once remote.act() has taken it in, and stays', (t) => {
   assert.deepEqual(parkedRemote(t, 13, { tile: { x: 20, y: 25 } }), ['move 20,25']);
-  assert.deepEqual(parkedRemote(t, 48, { tile: { x: 20, y: 25 } }), ['move 20,25']);
+  assert.deepEqual(parkedRemote(t, 48, { tile: { x: 20, y: 25 } }), ['act']);
   assert.deepEqual(parkedRemote(t, 20, { tile: { x: 20, y: 10 } }), []);
 });
 
