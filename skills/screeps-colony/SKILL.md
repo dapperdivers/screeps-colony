@@ -561,6 +561,22 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   the same rule against other ways: 18 extensions by creep count -0.8%, 26 by creep count +2.6%, 500 ticks with all homes
   building at once +1.8%. The resting crews come back by themselves. Deep poor: exactly `main`. Three grown homes: the idle
   sources lie behind the neighbors, where nothing is ordered while the CPU is short (`further`), so it goes on late or never.
+- Containers at the neighbor sources once three rooms have grown (#363, `src/box.js`): built in one home at a time (`BOX_TURN`), and no
+  haul slack where one stands. Live-like with the detour, `gcl` 3, `"warmUp": "own"`, 40,000 ticks, starts 0, 3 and 7, each run against
+  `main` 8503031's of the same map and start; energy per tick, mean change (standard error of the paired runs):
+
+  | Variant, maps | Last 10,000 | Total | Pays back | Lowest bucket |
+  |---|---|---|---|---|
+  | **one home at a time, no slack (shipped), maps 1 to 3 (8 of 9 runs)** | **+1.09 (0.38)** | -0.3% (0.28) | about 48,000 | 6,051 |
+  | the same, map 1 | +1.42 (0.63) | -0.4% | about 53,000 | 7,714 |
+  | one home at a time with the haul slack, map 1 | -0.04 (1.32) | -1.0% | never | 7,714 |
+  | the same, maps 1 to 3 (8 runs) | +0.31 (0.74) | -1.1% (0.42) | never | 6,051 |
+  | all at once without slack, map 1 | +0.51 (1.56) | -1.0% | | 7,714 |
+
+  Grown, 10,000 ticks, maps 1 to 3, starts 0, 3 and 7, last 5,000 (`main` 74.09): all at once +1.51, without slack +1.16, one home at a
+  time still building. Rot abroad fell from 7.8 to 1.9 per tick. Two rooms are exactly `main`. Pays back is the tick where the total
+  catches up at the rate of the last 20,000. A `Lab curve` notice holds the mean over its job's starts; `main` of a run split by start is
+  one `lab/main/` branch per start, named in the variant's `lab.json`.
 - Which start answers which question (#309, #361): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
   tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
   "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.
