@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live|grown [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
+// [--leftovers] [--late 0-30] [--from live|grown [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
 // leaves all four out.
@@ -39,7 +39,9 @@
 // (sim/market.cjs). --beyond adds made-up rooms further out, --detour leads to them round by the highway, and --swamp, with --from live only, swamp 3 to 6 tiles from
 // each home source (sim/map.cjs). --rough, with --from live only, makes that share of each room's open tiles swamp (0 to 0.5;
 // without it `rough` of sim/live.json, and 0 turns that off), and --narrow leaves one free tile at each neighbor's
-// controller. --start-src is the code that plays
+// controller. --passage, with --from live and map 1 or 3, leaves a way 1 or 2 tiles wide to a drop spot. --raid-room
+// sends the raiders to that room only, and RESULT gets `sinceRaid`, per home the energy per tick into its controller from
+// the --raiders tick on and the longest stall (sim/stall.cjs). --start-src is the code that plays
 // its warm-up, so that two versions of the code get the same start; the default is --src.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
@@ -63,6 +65,7 @@ const { createSpending, spendingResult, keeperResult, roomReader } = require('./
 const markets = require('./market.cjs');
 const { addCores } = require('./invaders.cjs');
 const { createRaiders, invaderGroups } = require('./raiders.cjs');
+const { createStall } = require('./stall.cjs');
 const { neighborsOf } = require('./map.cjs');
 const { bucketOk, lastPerTick, onCurve, rowLines, startMeter } = require('./meter.cjs');
 const raids = require('./raid.cjs');
@@ -154,6 +157,17 @@ const beyond = args.includes('--beyond');
 const detour = args.includes('--detour');
 const swamp = args.includes('--swamp');
 const narrow = args.includes('--narrow');
+let passage;
+let raidRoom;
+try {
+  if (args.includes('--passage')) passage = live.parsePassage(opt('--passage', ''));
+  if (args.includes('--raid-room')) raidRoom = opt('--raid-room', '');
+  live.checkRaidRoom({ raidRoom, raiders: raidersFrom });
+  live.checkPassage({ passage, from: args.includes('--from') ? opt('--from') : null });
+} catch (err) {
+  console.error(err.message);
+  process.exit(2);
+}
 let rough;
 const startSrc = path.resolve(opt('--start-src', src));
 if (args.includes('--from') || args.includes('--start-src') || beyond || detour || swamp || narrow || args.includes('--rough')) {
@@ -284,7 +298,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond, detour, swamp, rough, narrow, worldSize: from && market ? markets.FAR.worldSize : null });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond, detour, swamp, rough, narrow, passage, worldSize: from && market ? markets.FAR.worldSize : null });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -315,7 +329,9 @@ async function main() {
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders });
+    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders, only: raidRoom });
+    if (raidRoom && !rooms.includes(raidRoom)) throw new Error(`--raid-room ${raidRoom}: the map has no such room`);
+    const stall = raidRoom && createStall(server, Object.keys(start ? start.homes : { [ROOM]: 1 }), Number(raidersFrom));
     const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl || start), rows: Boolean(gcl || start), homeLevels: Boolean(start), keepers: keeperRoom, ...(raiders && { orders: src }) });
     const curve = start && { step: live.CURVE_STEP, energy: [], built: [] }; // after every step, from the start on
     const builtSoFar = start && live.siteMeter(server, bot);
@@ -349,6 +365,7 @@ async function main() {
       if (i % live.CURVE_STEP === 0) console.log(`PROGRESS ${JSON.stringify({ tick: i, energy: Math.round((await levels.energySpent(server, bot)) - energyAtStart), ...(start && { built }) })}`);
       if (played) await played.tick(i);
       if (raiders) await raiders.tick(i);
+      if (stall) await stall.tick(i);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
       const memory = JSON.parse((await bot.memory) || '{}');
       const sample = i % 10 === 0 || i === ticks;
@@ -391,8 +408,9 @@ async function main() {
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
+      ...(stall && { raidRoom, sinceRaid: stall.result() }),
       ...(invaders && { invaders }),
-      ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }) }),
+      ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }) }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),

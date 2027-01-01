@@ -411,6 +411,7 @@ function sideTowards(a, b) {
 // `keepers` the room of the file's `keepers` is one of source keepers (addLiveKeepers), and `keepers` in the result names it.
 // With `narrow` the controller of each neighbor has one free tile (narrowController), and with `rough` that share of the
 // open tiles of each room is swamp (roughen). Both come from the options only: the grown start draws the same data.
+// With `passage`, 1 or 2, the way to a drop spot is that many tiles wide (addPassage).
 function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers }, options = {}) {
   const rng = random(`${seed}/live`);
   const mineralRng = random(`${seed}/live/minerals`);
@@ -452,6 +453,8 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers },
       roughen(random(`${seed}/live/rough/${name}`), room, options.rough, spawn ? [...room.objects, spawn] : room.objects);
     }
   }
+  // Very last: rock, which nothing above may paint over.
+  if (options.passage) addPassage(seed, options.passage, rooms, spawns);
   return { spawn: spawns[0].spawn, homes: spawns, rooms, ...(options.keepers && { keepers: keepers.room }) };
 }
 
@@ -475,6 +478,28 @@ function addLiveKeepers(rng, rooms, exits, { near, room, behind }) {
     return;
   }
   throw new Error('no place for a second exit of the keeper room');
+}
+
+// --passage, by map seed: every tile PASSAGE_RANGE from `drop`, the drop spot of `room`, turns into rock but those of the
+// width asked for (#372). The map is drawn before the code picks the drop spot, so test/passage.test.cjs holds `drop` against it.
+const PASSAGE_RANGE = 4;
+const PASSAGES = {
+  1: { room: 'W0N0', drop: { x: 20, y: 34 }, tiles: { 1: [[18, 30]], 2: [[18, 30], [19, 30]] } },
+  3: { room: 'W0N0', drop: { x: 15, y: 32 }, tiles: { 1: [[19, 30]], 2: [[19, 30], [19, 31]] } },
+};
+
+// Never onto an object, the spawn or an exit.
+function addPassage(seed, width, rooms, spawns) {
+  const passage = PASSAGES[seed];
+  if (!passage) throw new Error(`--passage knows maps ${Object.keys(PASSAGES).join(' and ')} only, not ${seed}`);
+  const room = rooms[passage.room];
+  const spawn = spawns.find((s) => s.room === passage.room).spawn;
+  const kept = new Set([...room.objects, spawn].map(({ x, y }) => `${x},${y}`).concat(passage.tiles[width].map(String)));
+  room.terrain = [...room.terrain].map((tile, i) => {
+    const at = { x: i % SIZE, y: Math.floor(i / SIZE) };
+    const edge = at.x === 0 || at.y === 0 || at.x === SIZE - 1 || at.y === SIZE - 1;
+    return distance(passage.drop, at) === PASSAGE_RANGE && !edge && !kept.has(`${at.x},${at.y}`) ? String(WALL) : tile;
+  }).join('');
 }
 
 // Round patches of swamp until `share` of the open tiles, those that are no wall, are swamp. A room with more stays as it
@@ -564,4 +589,4 @@ function addBeyond(rng, rooms, exits, beyond) {
 /** Those of a map's rooms that border the home room. @param {string[]} rooms */
 const neighborsOf = (rooms) => rooms.filter((name) => Object.values(SIDES).some(({ room }) => room === name));
 
-module.exports = { HOME, generateArena, generateLive, generateMap, neighborsOf };
+module.exports = { HOME, PASSAGES, generateArena, generateLive, generateMap, neighborsOf };

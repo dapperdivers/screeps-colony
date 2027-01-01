@@ -241,8 +241,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn, undefined, undefined, out), 1);
-  // The long run comes first, then the live-like one, the grown one, live with two rooms, the runs with GCL, live on maps 2 and 3 with three rooms and with two, then the maps that aren't fixed, the sale, level 8 on map 1, the wide map 1 from level 7, the player's raiders on map 1 and on deep poor map 1, the rich map with a rival, then (what hardly moves) the invaders, the cores, the raids and the raids on maps 8, 9 and 10.
-  assert.deepEqual(started, ['1', '1', '1', '1', '1', '1', '20261228', '2', '3', '2', '3', 'bad', 'good', '1', '1', '1', '1', '1', '20261228', '20261228', '20261228', '3', '1', 'bad', 'good', '8', '9', '10']);
+  // The long run comes first, then the live-like one, the grown one, live with two rooms, the runs with GCL, live on maps 2 and 3 with three rooms and with two, then the maps that aren't fixed, the sale, level 8 on map 1, the wide map 1 from level 7, the player's raiders on map 1 and on deep poor map 1, the rich map with a rival, the passage on map 3, then (what hardly moves) the invaders, the cores, the raids and the raids on maps 8, 9 and 10.
+  assert.deepEqual(started, ['1', '1', '1', '1', '1', '1', '20261228', '2', '3', '2', '3', 'bad', 'good', '1', '1', '1', '1', '1', '20261228', '20261228', '20261228', '3', '3', '1', 'bad', 'good', '8', '9', '10']);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":5000,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -392,6 +392,8 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['10000', '--map', '1', '--level', '4', '--raiders', '1000'],
     ['10000', '--map', '1', '--level', '5', '--poor', '--deep', '--raiders', '1000', '--gcl', '2'],
     ...['0', '3', '7'].map((late) => ['3000', '--map', '20261228', '--level', '4', '--contest', '1000', '--gcl', '2', '--late', late]),
+    // A way one tile wide to a drop spot, with a raider next door (#372).
+    ['800', '--map', '3', '--from', 'live', '--raiders', '200', '--raid-room', 'W0S1', '--passage', '1', '--gcl', '2'],
     // A pair of invaders with a boosted shooter (#373).
     ['1800', '--map', '3', '--level', '4', '--raiders', '200', '--invaders', 'smallMelee,smallRanged+'],
     ['5000', '--map', '1', '--level', '4', '--cores', '500'],
@@ -452,8 +454,8 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.equal(sims.length, 3);
   assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
   const results = resultsOf(out);
-  // 26 runs and the line read off the long one.
-  assert.equal(results.length, 27);
+  // 27 runs and the line read off the long one.
+  assert.equal(results.length, 28);
   assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
   assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
@@ -589,9 +591,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
-  assert.equal(finished, 27);
+  assert.equal(finished, 28);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( live( beyond detour)? gcl [23]| grown| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 28); // one more: map 1, read off the long line
+  assert.equal(printed.match(/map \d+( live( beyond detour| raiders passage 1)? gcl [23]| grown| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 29); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
@@ -693,7 +695,7 @@ test('the two new lines are trimmed, and keep what they are read for', async (t)
   const line = (args) => `RESULT ${JSON.stringify({ from: args.includes('--from') ? args[args.indexOf('--from') + 1] : '', gcl: Number(args.at(-1)), held: {}, containers: [1], actionsByRole: {}, spawnParts: {}, buildings: {}, ...kept })}\n`;
   await main(100, ['1'], fakeSim({ line }).start, undefined, undefined, out);
   const [first, plain, grown, two, ...more] = resultsOf(out).filter((r) => r.from);
-  assert.equal(more.length, 4);
+  assert.equal(more.length, 5);
   assert.deepEqual(first.held, {});
   // Without the made-up rooms it is trimmed as the two others, but says when it claimed its rooms.
   assert.deepEqual(Object.keys(plain).filter((key) => !(key in two)), []);
@@ -724,7 +726,7 @@ test('the live-like lines of maps 2 and 3 are short, and the mean of the three m
   const text = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.doesNotMatch(text, /CURVE/);
   const lines = resultsOf(out).filter((r) => r.from === 'live');
-  assert.equal(lines.length, 7);
+  assert.equal(lines.length, 8);
   for (const r of lines) assert.deepEqual([r.levelAt, r.homes.W0N1.levelAt], [{ 6: 7000 }, { 6: 7000 }]);
   const brief = lines.filter((r) => r.seed !== '1');
   assert.ok(brief.every((r) => !r.beyond));
@@ -970,7 +972,7 @@ test('a scheduled run plays the long lines, marked daily, and counts spent on ea
 test('only a scheduled run has another list: a push, a manual run and none at all play the same', () => {
   const queue = (event) => queueFor(event, 20000, ['1', '2'], true);
   for (const event of ['push', 'workflow_dispatch']) assert.deepEqual(queue(event), queue(undefined));
-  assert.equal(queue(undefined).length, 26);
+  assert.equal(queue(undefined).length, 27);
   assert.ok(queue(undefined).every((job) => !job.daily));
   assert.equal(queue('schedule').length, DAILY.length);
 });

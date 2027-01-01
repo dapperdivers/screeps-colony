@@ -1570,7 +1570,7 @@ function handOver(creep, route) {
   if (!role || (!there && creep.store[RESOURCE_ENERGY] > 0) || !passable(roomsOf(memory.home), memory.room)) return false;
   if (there && !nearExit(creep.pos)) {
     memory.role = role;
-    for (const name of ['home', 'room', 'last', 'before', 'stuck', 'detour', 'at', 'pushed']) delete memory[name];
+    for (const name of ['home', 'room', 'last', 'before', 'stuck', 'detour', 'at', 'pushed', 'park']) delete memory[name];
   } else follow(creep, route, 1);
   return true;
 }

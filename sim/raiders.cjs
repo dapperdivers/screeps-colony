@@ -194,10 +194,11 @@ function arrivalTiles(terrain, room, homes, count, turn, taken = new Set()) {
  * Lets the raiders come. Call `tick` after every tick of the run, `read` with Memory after it, and `result` and `lines`
  * at its end.
  * @param {any} world the mockup's
- * @param {{ home: string, rooms: string[], bot: string, from: number }} run `rooms` are all of the world, `bot` is the
- *   colony's user id, and `from` the tick of the run from which raiders come
+ * @param {{ home: string, rooms: string[], bot: string, from: number, only?: string | null }} run `rooms` are all of the world, `bot` is the
+ *   colony's user id, and `from` the tick of the run from which raiders come. With `only` they come to that room and no
+ *   other: while it isn't mined they wait
  */
-function createRaiders(world, { home, rooms, bot, from, invaders }) {
+function createRaiders(world, { home, rooms, bot, from, invaders, only = null }) {
   const groups = invaders ? invaderGroups(invaders) : null;
   const owner = groups ? INVADER : RIVAL;
   const mined = new Map(); // room -> the tick a creep of ours last harvested there
@@ -251,7 +252,7 @@ function createRaiders(world, { home, rooms, bot, from, invaders }) {
     if (i < next) return;
     const ours = (await db['rooms.objects'].find({ $and: [{ type: 'controller' }, { user: bot }] })).map((c) => c.room);
     const homes = [...new Set([home, ...ours])];
-    const names = rooms.filter((room) => !homes.includes(room) && i - mined.get(room) <= LATELY).sort();
+    const names = rooms.filter((room) => (!only || room === only) && !homes.includes(room) && i - mined.get(room) <= LATELY).sort();
     const room = names.find((name) => turn === null || name > turn) || names[0];
     if (!room) return; // the next tick at which one is mined
     turn = room;
