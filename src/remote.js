@@ -15,6 +15,7 @@ const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
+const box = require('box');
 const situation = require('situation');
 const ring = require('ring');
 const scouting = require('scouting');
@@ -799,7 +800,8 @@ function search(room, target, plan, from, via = [], range = 1) {
     plainCost: 1,
     swampCost: 5,
     maxOps: 6000 * (1 + via.length),
-    roomCallback: (name) => (name === room.name || name === target || via.includes(name) ? costs(room, name) : false),
+    roomCallback: (name) =>
+      name === room.name || name === target || via.includes(name) ? costs(room, name, name === target ? goal.pos : undefined) : false,
   });
   if (incomplete || path.length === 0) return;
   // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
@@ -812,18 +814,27 @@ function search(room, target, plan, from, via = [], range = 1) {
   }
 }
 
-// Keeps routes off buildings and away from the tiles where miners and upgraders stand.
+// Keeps routes off buildings and away from the tiles where miners and upgraders stand. The container at the source a route
+// leads to is open in a room that isn't ours: its miner stands on it. Those of other sources stay blocked.
 /**
  * @param {Room} home
  * @param {string} name
+ * @param {RoomPosition} [goal] where the route ends, if in this room
  */
-function costs(home, name) {
+function costs(home, name, goal) {
   const matrix = new PathFinder.CostMatrix();
   const room = Game.rooms[name];
   if (!room) return matrix;
   const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+  const beside = (pos) => Math.max(Math.abs(pos.x - goal.x), Math.abs(pos.y - goal.y)) <= 1;
+  let source;
+  const own = (pos) => {
+    if (!goal || owned(name) || !beside(pos)) return false;
+    source = source ?? room.find(FIND_SOURCES).some((s) => s.pos.x === goal.x && s.pos.y === goal.y);
+    return source;
+  };
   for (const { pos, structureType } of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
-    if (obstacles.includes(structureType) || structureType === STRUCTURE_CONTAINER) matrix.set(pos.x, pos.y, 255);
+    if (obstacles.includes(structureType) || (structureType === STRUCTURE_CONTAINER && !own(pos))) matrix.set(pos.x, pos.y, 255);
   }
   if (room === home) for (const { x, y } of economy.dropRing(room).places) matrix.set(x, y, 255);
   return matrix;
@@ -858,7 +869,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, boxed?: boolean }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -934,6 +945,8 @@ function survey(room) {
         due: staffed === 0 && (miners.length > 0 || carry > 0),
         carry,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
+        // Only a room we see: without a creep there, the miner is ordered first anyway.
+        ...(boxed(name, /** @type {Id<Source>} */ (id)) && { boxed: true }),
       });
     }
     const { controller } = record;
@@ -1252,6 +1265,34 @@ function cramped() {
   return Boolean(Memory.cramped?.on);
 }
 
+// Whether the sources of a neighbor get a container (box.js): once the crews are big, and after the home's extensions, so
+// that the income doesn't fall while the third room grows.
+/** @param {string} home @param {string} name */
+const boxes = (home, name) => cramped() && !owned(name) && extended(home);
+
+// Whether a home has its crowded number of extensions. planner.js notes it, but not where that is no higher than the usual one.
+/** @param {string} home */
+function extended(home) {
+  if (Memory.cramped.done?.[home]) return true;
+  const { usual, crowded } = extensions(Game.rooms[home]);
+  return crowded <= usual;
+}
+
+// The extensions of a home's row, and those while the CPU is the limit.
+/** @param {Room} room */
+function extensions(room) {
+  const row = strategy.of(room);
+  const poor = poorNeighbors(room.name);
+  return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
+}
+
+// Whether a container stands at a neighbor's source.
+/** @param {string} name @param {Id<Source>} id */
+function boxed(name, id) {
+  const source = !owned(name) && Game.getObjectById(id);
+  return Boolean(source) && Boolean(box.at(source));
+}
+
 // What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
 // one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
 /**
@@ -1420,6 +1461,7 @@ function act(creep) {
     const target = Game.getObjectById(/** @type {Id<Source>} */ (source));
     if (target && creep.pos.isNearTo(target)) {
       if (replaced(creep, target, record)) totals.suicide(creep);
+      else if (!owned(room) && box.mine(creep, target, boxes(home, room), !nearExit(creep.pos))) return true;
       else {
         creep.harvest(target);
         if (creep.store[RESOURCE_ENERGY] > 0 && !fills(creep, target)) {
@@ -1586,6 +1628,8 @@ function collect(creep, route, plan, atHome) {
     creep.memory.working = true;
     return follow(creep, route, -1);
   }
+  const target = new RoomPosition(plan.x, plan.y, creep.memory.room);
+  if (fromBox(creep, route, target)) return;
   // Only in its own room: on the way through a neighbor it would empty the pile of the miner there and turn around.
   const [pile] = creep.room.name === creep.memory.room ? economy.pilesBeside(creep.pos) : [];
   if (pile) {
@@ -1595,7 +1639,6 @@ function collect(creep, route, plan, atHome) {
     creep.memory.working = true;
     return follow(creep, route, -1);
   }
-  const target = new RoomPosition(plan.x, plan.y, creep.memory.room);
   if (creep.pos.roomName !== target.roomName || !creep.pos.inRangeTo(target, 3)) return follow(creep, route, 1);
   // Usually the pile is at the end of the route. A second miner may have dropped it on another side.
   const [far] = target
@@ -1607,6 +1650,27 @@ function collect(creep, route, plan, atHome) {
   });
   if (miner && !creep.pos.isNearTo(miner)) return void creep.moveTo(miner, { range: 1, reusePath: 3, maxRooms: 1 });
   makeWay(creep);
+}
+
+// A hauler near a source with a container takes its load there (box.js). False when there is none, or nothing is in it or
+// beside it: then it looks for piles as elsewhere.
+/**
+ * @param {Creep} creep
+ * @param {ReturnType<typeof routeOf>} route
+ * @param {RoomPosition} target the source
+ */
+function fromBox(creep, route, target) {
+  if (creep.pos.roomName !== target.roomName || !creep.pos.inRangeTo(target, 3) || owned(target.roomName)) return false;
+  const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
+  const container = source && box.at(source);
+  if (!container) return false;
+  const did = box.load(creep, source, container, worked(source));
+  if (did === 'waits') makeWay(creep);
+  if (did === 'full') {
+    creep.memory.working = true;
+    follow(creep, route, -1);
+  }
+  return Boolean(did);
 }
 
 // Whether a hauler beside a pile that doesn't fill it leaves it lying: each pickup costs the same CPU, however little it
@@ -1752,5 +1816,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
 };

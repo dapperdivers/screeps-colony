@@ -17,7 +17,7 @@ class Pos {
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
-  TERRAIN_MASK_WALL: 1, FIND_STRUCTURES: 'allStructures', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTROLLER: 'controller', OBSTACLE_OBJECT_TYPES: ['constructedWall', 'controller', 'spawn'],
+  TERRAIN_MASK_WALL: 1, FIND_STRUCTURES: 'allStructures', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTAINER: 'container', STRUCTURE_CONTROLLER: 'controller', OBSTACLE_OBJECT_TYPES: ['constructedWall', 'controller', 'spawn'],
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, EVENT_HARVEST: 5, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
@@ -1654,7 +1654,7 @@ test('the miner harvests and, in the same tick, hands what it holds to an empty 
     const did = [];
     const hauler = ({ role = 'remoteHauler', working = false, free = 100 }) => ({ getActiveBodyparts: fit, memory: { role, working }, store: { getFreeCapacity: () => free } });
     const near = others.map(hauler);
-    Game.getObjectById = () => ({ id: 's', energy: left, pos: { x: 9, y: 10 } });
+    Game.getObjectById = () => ({ id: 's', energy: left, pos: { x: 9, y: 10, findInRange: () => [] } });
     remote.act({
       getActiveBodyparts: fit, memory: { role: 'remoteMiner', home: 'HOME', room: 'EAST', source: 's' }, room: { name: 'EAST' }, store: { energy, getFreeCapacity: () => free }, body: body(['work', 3], ['move', 2]),
       pos: { isNearTo: () => true, findInRange: (what, range, { filter }) => (range === 1 ? near.filter(filter) : []) },
