@@ -15,8 +15,7 @@ const SHOOTER = [...new Array(10).fill(TOUGH), MOVE, MOVE, MOVE, MOVE, RANGED_AT
 const SHOOTER_COST = 800;
 // A pair of the game's small invaders is fought by one enemy at a time, and what the first fighter does to it stays, as the
 // shooter doesn't heal. So these are bodies that 750 can pay, and they need less of a margin (#373).
-const PAIR_MELEE = [MOVE, MOVE, MOVE, MOVE, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, MOVE]; // 730
-const PAIR_MELEE_SMALL = [MOVE, MOVE, MOVE, MOVE, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, MOVE]; // 650
+const PAIR_ATTACKS = [6, 5]; // ATTACK parts against its melee one, with 5 MOVE: 730 energy, else 650
 const PAIR_SHOOTER = SHOOTER.slice(5); // 750
 const PAIR_SHOOTER_COST = 750;
 // Below 0.6, what PAIR_SHOOTER has against a boosted shooter, and above 0.35, where PAIR_MELEE_SMALL loses to a boosted
@@ -199,12 +198,8 @@ function wins(enemy, power, size, margin = MARGIN) {
  */
 function meleeBody(enemy, capacity) {
   if (enemy.pair) {
-    const body = [PAIR_MELEE, PAIR_MELEE_SMALL].find((parts) => {
-      const attacks = parts.filter((part) => part === ATTACK).length;
-      const cost = attacks * 80 + (parts.length - attacks) * 50;
-      return cost <= capacity && wins(enemy, attacks * ATTACK_POWER, parts.length, PAIR_MARGIN);
-    });
-    if (body) return body;
+    const attacks = PAIR_ATTACKS.find((n) => n * 80 + 5 * 50 <= capacity && wins(enemy, n * ATTACK_POWER, n + 5, PAIR_MARGIN));
+    if (attacks) return [...new Array(4).fill(MOVE), ...new Array(attacks).fill(ATTACK), MOVE];
   }
   const most = Math.min(Math.floor(capacity / PAIR), MAX_CREEP_SIZE / 2);
   for (const margin of [MARGIN, PAIRS_MARGIN]) {

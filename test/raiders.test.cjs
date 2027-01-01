@@ -10,7 +10,7 @@ test('the bodies are the ones the duel report names, as fighter.js of src writes
   game.time = 100;
   const room = { getEventLog: () => [], find: () => [] };
   for (const { label, bodies } of RAIDERS) {
-    const hostiles = bodies.map((body, i) => ({ id: `${i}`, owner: { username: 'Invader' }, body: body.map((type) => ({ type, hits: 100 })) }));
+    const hostiles = bodies.map((body, i) => ({ id: `${i}`, owner: { username: 'rival' }, body: body.map((type) => ({ type, hits: 100 })) }));
     const { melee, shooter } = fighter.assess(room, hostiles, {});
     const { hits, damage, heal } = melee || shooter;
     assert.equal(`${melee ? 'melee' : 'shooter'} ${hits}/${damage}/${heal}`, label);
