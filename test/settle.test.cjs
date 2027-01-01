@@ -531,7 +531,7 @@ test('home starts the reservation of a room it gave away, and keeps the room whi
   assert.deepEqual(staffing(), ['HOME']);
   assert.deepEqual([wants()?.role, wants()?.room], ['remoteMiner', 'FAR']);
   add('remoteMiner', { body: Array(5).fill({ type: 'work' }), room: { name: 'HOME' }, getActiveBodyparts: () => 5 }, { home: 'HOME', room: 'FAR', source: 's' });
-  add('remoteHauler', { body: Array(20).fill({ type: 'carry' }), room: { name: 'HOME' }, getActiveBodyparts: () => 20 }, { home: 'HOME', room: 'FAR', source: 's' });
+  add('remoteHauler', { body: Array(25).fill({ type: 'carry' }), room: { name: 'HOME' }, getActiveBodyparts: () => 25 }, { home: 'HOME', room: 'FAR', source: 's' });
   assert.equal(wants(), null);
   rooms.FAR.reserved = 1100;
   assert.equal(wants()?.role, 'reserver');
