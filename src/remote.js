@@ -103,6 +103,7 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
+const BOX_TURN = 2500; // ticks after which one more home builds its containers (turn)
 const CRAMPED_TICKS = 1500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
@@ -1264,15 +1265,21 @@ function cramped() {
 }
 
 // Whether the sources of a neighbor get a container (box.js): once the crews are big, and after the home's extensions, so
-// that the income doesn't fall while the third room grows.
+// that the income doesn't fall while the third room grows. One home after another starts, as together they cost too much.
 /** @param {string} home @param {string} name */
-const boxes = (home, name) => cramped() && !owned(name) && extended(home);
+const boxes = (home, name) => cramped() && !owned(name) && extended(home) && turn(home);
+
+// Whether a home's turn to build has come: one more home every BOX_TURN ticks from the brake on, by room name.
+/** @param {string} home */
+const turn = (home) => Object.keys(Game.rooms).filter(owned).sort().indexOf(home) <= (Game.time - Memory.cramped.on) / BOX_TURN;
 
 // Whether a home has its crowded number of extensions. planner.js notes it, but not where that is no higher than the usual one.
 /** @param {string} home */
 function extended(home) {
+  const room = Game.rooms[home];
+  if (!room) return false;
   if (Memory.cramped.done?.[home]) return true;
-  const { usual, crowded } = extensions(Game.rooms[home]);
+  const { usual, crowded } = extensions(room);
   return crowded <= usual;
 }
 
