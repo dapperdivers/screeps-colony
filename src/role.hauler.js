@@ -87,7 +87,7 @@ function haul(creep) {
 function next(s, budget, split, capacity, spare = false) {
   const biggest = Math.min(25, Math.floor(capacity / 100)); // CARRY in the biggest hauler
   const clearing = spare && s.full && s.carry > 0;
-  const need = economy.carryNeeded(s.haul ?? s.distance, s.energyPerTick) + (clearing ? BACKLOG_CARRY : 0);
+  const need = economy.carryNeeded((s.haul ?? s.distance) + (spare ? 3 : 0), s.energyPerTick) + (clearing ? BACKLOG_CARRY : 0);
   const lacking = need - s.carry;
   if (lacking <= 0 || (spare && !clearing && s.carry > 0 && lacking <= 1)) return null;
   // Little is missing from a full source: a small hauler, not another share of the whole need.
