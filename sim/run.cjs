@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live|grown [--beyond] [--swamp] [--rough share] [--narrow] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// [--leftovers] [--late 0-30] [--from live|grown [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
 // leaves all four out.
@@ -35,7 +35,7 @@
 // --from live, with --map, starts from a colony like the real one (sim/live.cjs, sim/live.json): two homes at levels 6 and 5
 // that hold their neighbors. grown: three homes at levels 6, 5 and 4 on the map of live with --beyond (sim/grown.json).
 // Not with --level, --scenario or another kind of map. live goes with --market: nothing is given, and the fees are as on live
-// (sim/market.cjs). --beyond adds made-up rooms further out, and --swamp, with --from live only, swamp 3 to 6 tiles from
+// (sim/market.cjs). --beyond adds made-up rooms further out, --detour leads to them round by the highway, and --swamp, with --from live only, swamp 3 to 6 tiles from
 // each home source (sim/map.cjs). --rough, with --from live only, makes that share of each room's open tiles swamp (0 to 0.5;
 // without it `rough` of sim/live.json, and 0 turns that off), and --narrow leaves one free tile at each neighbor's
 // controller. --start-src is the code that plays
@@ -140,15 +140,17 @@ if (raidersFrom !== null && (!/^[1-9]\d*$/.test(raidersFrom || '') || seed === n
 }
 let from = null;
 const beyond = args.includes('--beyond');
+const detour = args.includes('--detour');
 const swamp = args.includes('--swamp');
 const narrow = args.includes('--narrow');
 let rough;
 const startSrc = path.resolve(opt('--start-src', src));
-if (args.includes('--from') || args.includes('--start-src') || beyond || swamp || narrow || args.includes('--rough')) {
+if (args.includes('--from') || args.includes('--start-src') || beyond || detour || swamp || narrow || args.includes('--rough')) {
   try {
     if (args.includes('--rough')) rough = live.parseRough(opt('--rough'));
     from = opt('--from');
     live.checkBeyond({ from, beyond });
+    live.checkDetour({ detour, beyond, from });
     live.checkSwamp({ swamp, from });
     live.checkTerrain({ rough, narrow, from });
     const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => [a.slice(2), true]));
@@ -271,7 +273,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond, swamp, rough, narrow, worldSize: from && market ? markets.FAR.worldSize : null });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond, detour, swamp, rough, narrow, worldSize: from && market ? markets.FAR.worldSize : null });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -376,7 +378,7 @@ async function main() {
       ...(leftovers && { leftovers: left }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
-      ...(from && { from, built, ...(beyond && { beyond }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }) }),
+      ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }) }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),
