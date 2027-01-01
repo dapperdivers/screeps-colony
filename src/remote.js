@@ -87,7 +87,7 @@ const RIVAL_MARGIN = 1100;
 // With several rooms no more reservers live than tiles are free beside the controller (#343): with one tile the level
 // can't rise, and the second one only stands and waits. The next one is ordered so that it arrives this many ticks before
 // the present one dies.
-const EARLY_TICKS = 20;
+const EARLY_TICKS = 60;
 const RIVAL_WAITING = 2; // reservers on their way at most: the third one lost gives the room up (MAX_RESERVERS)
 const LAPSED_TICKS = 1500; // how long after its end a reservation of ours still comes back before anything new
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
