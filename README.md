@@ -514,15 +514,21 @@ duel; `push` says what differs. A name can be used once per issue. One variant t
 without a raid played to its end has `-` for `healthy` and `better`. The results of a job are the notices `Lab pack` (at most 10): where they are
 full, fewer `rows` are shown, and whatever is missing is named.
 
-`push` says how long a map job may take, from the slowest job seen in each setting with 3 minutes for an install, and refuses more than 40, with what would
-fit instead: the workflow kills a job after 45. As a second guard `compare` ends in the lab what still runs 38 minutes after its start,
-says that it did not finish and publishes the rest. Minutes at worst for 20,000 ticks, all runs of the job counted:
+`push` says how long a map job may take, from the slowest job seen in each setting with 3 minutes for an install. In the lab `compare` ends
+what still runs 38 minutes after its start (`STOP_AFTER`), as the workflow kills a job after 45, so `push` refuses a job whose runs could take longer and says what
+would fit. Starts that don't fit into one job are split by `push` itself (40,000 ticks with three rooms from starts 0, 3 and 7: a branch each,
+`lab/37/far.s0`, `far.s3` and `far.s7`, each with its own run of `main`). The table shows them as one variant, the mean over all
+starts with its `error`, and `rows`, `stop` and `clean` take the plain name; a push of the same name with other starts stops the old parts. With `"alone": false` nothing is split.
+
+A run that did not finish has no score, goes into no mean and is never `better`. Its map's cell says why, `stopped: time`, `crashed: <signal>` or `failed: exit <code>` (a colony
+that failed has a score, with ` !`), and a line below the table how far it came, and where the other side was at the last tick both have, which is
+no score. Notices from before #358 say `did not finish (no reason recorded)`. Minutes at worst for 20,000 ticks, all runs of the job counted:
 
 | Setting | 1 run | 2 | 3 | 4 | 6 |
 |---|---|---|---|---|---|
-| live-like, `gcl` 3 or more | 20 | 22 | 26 | 29 | 47 |
-| three grown homes | 21 | 23 | 27 | 30 | 49 |
-| live-like, `gcl` 2 | 17 | 19 | 22 | 24 | 39 |
+| live-like, `gcl` 3 or more | 23 | 26 | 30 | 34 | 55 |
+| three grown homes | 22 | 24 | 28 | 32 | 51 |
+| live-like, `gcl` 2 | 20 | 22 | 26 | 29 | 47 |
 | wide and deep | 18 | 20 | 23 | 26 | 41 |
 | wide | 17 | 19 | 22 | 24 | 39 |
 | normal, from level 1 | 17 | 19 | 22 | 25 | 39 |

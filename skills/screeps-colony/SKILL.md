@@ -182,11 +182,13 @@ npm run lab -- <issue> --wait          # one table when all have finished, best 
 - Each variant is played against the commit of `main` it branched from, on maps 1, 2 and 3 for 20,000 ticks, with the
   raid on each map. `better: yes` means it would pass Deploy's check.
 - **One command per round, not one branch per idea.** We share 20 runners, and a job has four cores: four runs in it take about 1.6 times
-  as long as one. `push` spreads the variants over as few jobs as fit, says how many minutes one may take, and refuses more than 40 with
-  what would fit. So never split starts by hand: `"starts": [0, 3, 7]` in one push, unless it says so. All commits of a push need the
+  as long as one. `push` spreads the variants over as few jobs as fit, says how many minutes one may take, and refuses runs of more than 38 (`STOP_AFTER`) with
+  what would fit. Never split starts by hand: `"starts": [0, 3, 7]` in one push, which splits them itself where they don't fit (#358; 40,000 ticks with three rooms: one job per
+  start, `far.s0` and so on, one row in the table). All commits of a push need the
   same base, `sim/`, `tools/` and `lab.json`; a base from before #313 can't share a job (`take main in first`).
-- Minutes a map job may take at worst (install and raids included), 20,000 ticks, by simulators in it (1 / 2 / 3 / 4 / 6): live-like, `gcl` 3 or more 20 / 22 / 26 / 29 / 47; three grown homes 21 / 23 / 27 / 30 / 49; live-like, `gcl` 2 17 / 19 / 22 / 24 / 39; wide and deep 18 / 20 / 23 / 26 / 41; wide 17 / 19 / 22 / 24 / 39; normal, from level 1 17 / 19 / 22 / 25 / 39; poor with keepers 15 / 16 / 19 / 21 / 32; poor, deep or not 13 / 14 / 16 / 18 / 27; level 4 with a rival or raiders 13 / 14 / 16 / 18 / 28.
+- Minutes a map job may take at worst (install and raids included), 20,000 ticks, by simulators in it (1 / 2 / 3 / 4 / 6): live-like, `gcl` 3 or more 23 / 26 / 30 / 34 / 55; three grown homes 22 / 24 / 28 / 32 / 51; live-like, `gcl` 2 20 / 22 / 26 / 29 / 47; wide and deep 18 / 20 / 23 / 26 / 41; wide 17 / 19 / 22 / 24 / 39; normal, from level 1 17 / 19 / 22 / 25 / 39; poor with keepers 15 / 16 / 19 / 21 / 32; poor, deep or not 13 / 14 / 16 / 18 / 27; level 4 with a rival or raiders 13 / 14 / 16 / 18 / 28.
   An unknown setting counts as the slowest.
+- `stopped: time` in a cell is the clock, not the colony; `crashed: <signal>` is the simulator, and ` !` a colony that failed. A line below the table says how far such a run came: never use it as a score.
 - `stop <name> ...` ends variants nobody needs any more; it wants the names of all that share the job. `clean` stops what still runs, too.
 - From two starts on, `main` is played once, on `lab/main/<base>-<hash>`, which variants with the same base and settings
   share; the variant is played alone (`"alone": true`, added by `push`; `false` plays both in one job). The table shows no
