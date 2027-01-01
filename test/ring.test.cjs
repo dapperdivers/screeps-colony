@@ -281,7 +281,7 @@ test('a hostile room in the middle of the way cuts the crew off: the miner keeps
       rooms[name].hostile = 995;
       const { creep, did } = walker(role, 'C', 10, { memory: { source: 'near' } });
       creep.pos = Object.assign(new Pos(10, 10, 'C'), { findInRange: () => [] });
-      Game.getObjectById = () => ({ id: 'near', energy: 100, pos: Object.assign(new Pos(11, 10, 'C'), { findInRange: () => [] }) });
+      Game.getObjectById = () => ({ id: 'near', energy: 100, pos: new Pos(11, 10, 'C') });
       assert.equal(remote.act(creep), true);
       assert.deepEqual(did, role === 'remoteMiner' ? ['harvest'] : [], `${role} ${name}`);
     }

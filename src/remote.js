@@ -15,7 +15,6 @@ const economy = require('economy');
 const defense = require('defense');
 const fighter = require('fighter');
 const attacker = require('role.attacker');
-const box = require('box');
 const situation = require('situation');
 const ring = require('ring');
 const scouting = require('scouting');
@@ -103,7 +102,6 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
-const BOX_TURN = 2500; // ticks after which one more home builds its containers (turn)
 const CRAMPED_TICKS = 1500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
@@ -801,8 +799,7 @@ function search(room, target, plan, from, via = [], range = 1) {
     plainCost: 1,
     swampCost: 5,
     maxOps: 6000 * (1 + via.length),
-    roomCallback: (name) =>
-      name === room.name || name === target || via.includes(name) ? costs(room, name, name === target ? goal.pos : undefined) : false,
+    roomCallback: (name) => (name === room.name || name === target || via.includes(name) ? costs(room, name) : false),
   });
   if (incomplete || path.length === 0) return;
   // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
@@ -815,27 +812,18 @@ function search(room, target, plan, from, via = [], range = 1) {
   }
 }
 
-// Keeps routes off buildings and away from the tiles where miners and upgraders stand. The container at the source a route
-// leads to is open in a room that isn't ours: its miner stands on it. Those of other sources stay blocked.
+// Keeps routes off buildings and away from the tiles where miners and upgraders stand.
 /**
  * @param {Room} home
  * @param {string} name
- * @param {RoomPosition} [goal] where the route ends, if in this room
  */
-function costs(home, name, goal) {
+function costs(home, name) {
   const matrix = new PathFinder.CostMatrix();
   const room = Game.rooms[name];
   if (!room) return matrix;
   const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
-  const beside = (pos) => Math.max(Math.abs(pos.x - goal.x), Math.abs(pos.y - goal.y)) <= 1;
-  let source;
-  const own = (pos) => {
-    if (!goal || owned(name) || !beside(pos)) return false;
-    source = source ?? room.find(FIND_SOURCES).some((s) => s.pos.x === goal.x && s.pos.y === goal.y);
-    return source;
-  };
   for (const { pos, structureType } of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
-    if (obstacles.includes(structureType) || (structureType === STRUCTURE_CONTAINER && !own(pos))) matrix.set(pos.x, pos.y, 255);
+    if (obstacles.includes(structureType) || structureType === STRUCTURE_CONTAINER) matrix.set(pos.x, pos.y, 255);
   }
   if (room === home) for (const { x, y } of economy.dropRing(room).places) matrix.set(x, y, 255);
   return matrix;
@@ -870,7 +858,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, boxed?: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -946,8 +934,6 @@ function survey(room) {
         due: staffed === 0 && (miners.length > 0 || carry > 0),
         carry,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
-        // Only a room we see: without a creep there, the miner is ordered first anyway.
-        ...(boxed(name, /** @type {Id<Source>} */ (id)) && { boxed: true }),
       });
     }
     const { controller } = record;
@@ -1174,9 +1160,9 @@ function nextCreep(remote, capacity) {
   const due = spare && sources.find((s) => s.due);
   if (due) return miner(due);
   for (const source of sources) {
-    const { id, room, distance, rate, miners, carry, boxed } = source;
+    const { id, room, distance, rate, miners, carry } = source;
     if (miners === 0) return miner(source);
-    const body = haulerFor(capacity, distance, rate, carry, spare, boxed);
+    const body = haulerFor(capacity, distance, rate, carry, spare);
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
     // time per energy than another source does.
@@ -1266,40 +1252,6 @@ function cramped() {
   return Boolean(Memory.cramped?.on);
 }
 
-// Whether the sources of a neighbor get a container (box.js): once the crews are big, and after the home's extensions, so
-// that the income doesn't fall while the third room grows. One home after another starts, as together they cost too much.
-/** @param {string} home @param {string} name */
-const boxes = (home, name) => cramped() && !owned(name) && extended(home) && turn(home);
-
-// Whether a home's turn to build has come: one more home every BOX_TURN ticks from the brake on, by room name.
-/** @param {string} home */
-const turn = (home) => Object.keys(Game.rooms).filter(owned).sort().indexOf(home) <= (Game.time - Memory.cramped.on) / BOX_TURN;
-
-// Whether a home has its crowded number of extensions. planner.js notes it, but not where that is no higher than the usual one.
-/** @param {string} home */
-function extended(home) {
-  const room = Game.rooms[home];
-  if (!room) return false;
-  if (Memory.cramped.done?.[home]) return true;
-  const { usual, crowded } = extensions(room);
-  return crowded <= usual;
-}
-
-// The extensions of a home's row, and those while the CPU is the limit.
-/** @param {Room} room */
-function extensions(room) {
-  const row = strategy.of(room);
-  const poor = poorNeighbors(room.name);
-  return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
-}
-
-// Whether a container stands at a neighbor's source.
-/** @param {string} name @param {Id<Source>} id */
-function boxed(name, id) {
-  const source = !owned(name) && Game.getObjectById(id);
-  return Boolean(source) && Boolean(box.at(source));
-}
-
 // What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
 // one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
 /**
@@ -1329,10 +1281,9 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
  * @param {number} rate
  * @param {number} carry CARRY parts the source's haulers have
  * @param {boolean} spare whether the colony has several rooms: the crew has slack, and a small leftover stays unserved
- * @param {boolean} [stored] whether a container stands at the source: nothing rots there, so the crew needs no slack
  */
-function haulerFor(capacity, distance, rate, carry, spare, stored) {
-  const missing = economy.carryNeeded(spare && !stored ? distance + HAUL_SLACK : distance, rate) - carry;
+function haulerFor(capacity, distance, rate, carry, spare) {
+  const missing = economy.carryNeeded(spare ? distance + HAUL_SLACK : distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }
@@ -1357,9 +1308,9 @@ function help(room) {
     if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
-    for (const { id, room: name, distance, rate, miners, carry, boxed } of abroad.sources) {
+    for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
       if (miners === 0 || abroad.third.has(name) || (!abroad.further && abroad.far.has(name))) continue;
-      const body = haulerFor(capacity, distance, rate, carry, spare, boxed);
+      const body = haulerFor(capacity, distance, rate, carry, spare);
       if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
     }
   }
@@ -1469,7 +1420,6 @@ function act(creep) {
     const target = Game.getObjectById(/** @type {Id<Source>} */ (source));
     if (target && creep.pos.isNearTo(target)) {
       if (replaced(creep, target, record)) totals.suicide(creep);
-      else if (!owned(room) && box.mine(creep, target, boxes(home, room), !nearExit(creep.pos))) return true;
       else {
         creep.harvest(target);
         if (creep.store[RESOURCE_ENERGY] > 0 && !fills(creep, target)) {
@@ -1636,8 +1586,7 @@ function collect(creep, route, plan, atHome) {
     creep.memory.working = true;
     return follow(creep, route, -1);
   }
-  const target = new RoomPosition(plan.x, plan.y, creep.memory.room);
-  if (fromBox(creep, route, target)) return;
+  if (fromContainer(creep, route, plan)) return;
   // Only in its own room: on the way through a neighbor it would empty the pile of the miner there and turn around.
   const [pile] = creep.room.name === creep.memory.room ? economy.pilesBeside(creep.pos) : [];
   if (pile) {
@@ -1647,6 +1596,7 @@ function collect(creep, route, plan, atHome) {
     creep.memory.working = true;
     return follow(creep, route, -1);
   }
+  const target = new RoomPosition(plan.x, plan.y, creep.memory.room);
   if (creep.pos.roomName !== target.roomName || !creep.pos.inRangeTo(target, 3)) return follow(creep, route, 1);
   // Usually the pile is at the end of the route. A second miner may have dropped it on another side.
   const [far] = target
@@ -1660,25 +1610,31 @@ function collect(creep, route, plan, atHome) {
   makeWay(creep);
 }
 
-// A hauler near a source with a container takes its load there (box.js). False when there is none, or nothing is in it or
-// beside it: then it looks for piles as elsewhere.
+// A container that already stands at the source (#367: none is built any more) is emptied like a pile, or what is in it
+// would stay there. False when there is none with energy within reach.
 /**
  * @param {Creep} creep
  * @param {ReturnType<typeof routeOf>} route
- * @param {RoomPosition} target the source
+ * @param {any} plan
  */
-function fromBox(creep, route, target) {
-  if (creep.pos.roomName !== target.roomName || !creep.pos.inRangeTo(target, 3) || owned(target.roomName)) return false;
-  const source = Game.getObjectById(/** @type {Id<Source>} */ (creep.memory.source));
-  const container = source && box.at(source);
+function fromContainer(creep, route, plan) {
+  if (creep.room.name !== creep.memory.room) return false;
+  const source = new RoomPosition(plan.x, plan.y, creep.memory.room);
+  if (!creep.pos.inRangeTo(source, 3)) return false;
+  const [container] = /** @type {StructureContainer[]} */ (source.findInRange(FIND_STRUCTURES, 1, {
+    filter: (s) => s.structureType === STRUCTURE_CONTAINER && s.store[RESOURCE_ENERGY] > 0,
+  }));
   if (!container) return false;
-  const did = box.load(creep, source, container, worked(source));
-  if (did === 'waits') makeWay(creep);
-  if (did === 'full') {
-    creep.memory.working = true;
-    follow(creep, route, -1);
+  if (!creep.pos.isNearTo(container)) creep.moveTo(container, { range: 1, reusePath: 3, maxRooms: 1 });
+  else {
+    const full = container.store[RESOURCE_ENERGY] >= creep.store.getFreeCapacity(RESOURCE_ENERGY);
+    creep.withdraw(container, RESOURCE_ENERGY);
+    if (full) {
+      creep.memory.working = true;
+      follow(creep, route, -1);
+    }
   }
-  return Boolean(did);
+  return true;
 }
 
 // Whether a hauler beside a pile that doesn't fill it leaves it lying: each pickup costs the same CPU, however little it
@@ -1824,5 +1780,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
 };

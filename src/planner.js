@@ -185,8 +185,16 @@ function limit(type, room) {
   if (type === STRUCTURE_TERMINAL) return level >= 6 && (market.builds(room.name) || market.sells(room)) ? 1 : 0;
   if (INDUSTRY.includes(/** @type {any} */ (type))) return level >= 6 && market.builds(room.name) ? 1 : 0;
   if (type !== STRUCTURE_EXTENSION) return CONTROLLER_STRUCTURES[type][level];
-  const { usual, crowded } = remote.extensions(room);
+  const { usual, crowded } = numbers(room);
   return Math.min(CONTROLLER_STRUCTURES[type][level], remote.cramped() && hasTurn(room) ? crowded : usual);
+}
+
+// The extensions of a home's row, and those while the CPU is the limit (remote.cramped).
+/** @param {Room} room */
+function numbers(room) {
+  const row = strategy.of(room);
+  const poor = remote.poorNeighbors(room.name);
+  return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
 }
 
 // The crowded numbers are built in one home at a time, as together they cost three homes 135,000 energy: first where the
@@ -200,7 +208,7 @@ function hasTurn(room) {
   const waits = (name) => {
     const home = Game.rooms[name];
     if (state.done[name] || !remote.owned(name) || !economy.mainSpawn(home)) return false;
-    const { usual, crowded } = remote.extensions(home);
+    const { usual, crowded } = numbers(home);
     return crowded > usual;
   };
   if (!state.turn || !waits(state.turn.home)) {
