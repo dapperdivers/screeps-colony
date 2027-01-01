@@ -666,3 +666,18 @@ test('the brake on the neighbors holds up no creep of the home itself and no set
   assert.deepEqual(spawned(t, colony({ upgraders: 0 })).map((m) => m.role), ['upgrader']);
   assert.deepEqual(spawned(t, rear(), { settling: crew }).map((m) => m.settles), ['NORTH']);
 });
+
+test('run() asks the neighbors through the brake: crowded and short of CPU, a source without a crew is not ordered', (t) => {
+  globalThis.Game = { time: 1, rooms: {}, creeps: {}, cpu: { bucket: 10000, limit: 20 } };
+  const calls = [];
+  const spawn = { spawning: null, spawnCreep: (body, name, { memory }) => (calls.push(memory), 0) };
+  t.mock.method(remote, 'crowded', () => true);
+  t.mock.method(situation, 'spends', () => false);
+  t.mock.method(survey, 'survey', () => colony({ upgraders: 3, upgraderWork: 15 }));
+  t.mock.method(remote, 'survey', () => ({ sources: [{ id: 'new', room: 'N', miners: 0, due: false, income: 50 }], reservations: [] }));
+  t.mock.method(remote, 'ordered', () => {});
+  t.mock.method(settle, 'nextCreep', () => null);
+  t.mock.method(remote, 'nextCreep', (abroad) => (abroad.sources.length ? { role: 'remoteMiner', body: ['work', 'move'], room: 'N' } : null));
+  run({ name: 'HOME', controller: { level: 4, safeMode: 20000 }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] });
+  assert.deepEqual(calls.filter((m) => m.room === 'N'), []);
+});

@@ -148,10 +148,10 @@ test('a room of another player, reserved, closed or behind another player is not
 });
 
 // The way to r(3) is 200 tiles: the settlers' miner takes 2 ticks for each and 7 more for each of swamp.
-test('a far room is taken while the slowest settler walks 600 ticks at most, so the claimer keeps one MOVE', () => {
-  for (const [tiles, walk, room] of [[28, 596, r(3)], [29, 603, r(1)]]) {
+test('a far room is taken while the slowest settler walks 800 ticks at most, so the claimer keeps one MOVE', () => {
+  for (const [tiles, walk, room] of [[7, 799, r(3)], [8, 806, r(1)]]) {
     world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
-    Game.map.getRoomTerrain = (name) => ({ get: (x) => (name === r(1) && x < tiles ? 2 : 0) });
+    Game.map.getRoomTerrain = (name) => ({ get: (x) => (name === r(1) || (name === r(2) && x < tiles) ? 2 : 0) });
     const next = wish();
     assert.equal(Memory.settle.rooms[r(3)].ticks, walk);
     assert.deepEqual([next.room, next.body], [room, ['claim', 'move']]);
