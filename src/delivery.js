@@ -149,6 +149,9 @@ function standAside(creep) {
     delete creep.memory.park; // its tile is free for others
     return false;
   }
+  // One that is out of everybody's way where it stands stays: walking off and back costs it for nothing.
+  const near = creep.pos.getRangeTo(economy.dropSpot(creep.room)) <= ASIDE;
+  if (!creep.memory.park && !near && !park.inWay(creep, spawn)) return true;
   const at = park.tileFor(creep, spawn);
   if (at) {
     if (creep.pos.x !== at.x || creep.pos.y !== at.y) creep.moveTo(at.x, at.y, { reusePath: 10, maxRooms: 1 });

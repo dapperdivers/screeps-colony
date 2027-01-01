@@ -7,7 +7,7 @@ const EDGE = 6; // and from the edge of the room
 const LIST_TICKS = 500; // the list is searched again after this long: terrain never changes, buildings seldom
 
 /** @typedef {{ x: number, y: number }} Tile */
-/** @type {Record<string, { tick: number, tiles: Tile[], keys: Set<number> }>} */
+/** @type {Record<string, { tick: number, tiles: Tile[], keys: Set<number>, ways: Set<number> }>} */
 const lists = {};
 
 const key = ({ x, y }) => x * 50 + y;
@@ -46,12 +46,13 @@ function search(room, spawn) {
     way(spot, exit);
   }
   const apart = [...structures.filter((s) => s.structureType !== STRUCTURE_ROAD), ...sites, ...sources].map((o) => o.pos);
-  return reached(room.getTerrain(), spawn.pos, new Set(blocked.map(key))).filter(
+  const tiles = reached(room.getTerrain(), spawn.pos, new Set(blocked.map(key))).filter(
     (tile) =>
       tile.x >= EDGE && tile.x < 50 - EDGE && tile.y >= EDGE && tile.y < 50 - EDGE && !taken.has(key(tile)) &&
       room.getTerrain().get(tile.x, tile.y) === 0 &&
       apart.every((o) => Math.max(Math.abs(o.x - tile.x), Math.abs(o.y - tile.y)) >= APART),
   );
+  return { tiles, ways: taken };
 }
 
 // Every tile a creep can walk to from `start`: one in a closed pocket of rock would leave it standing in the way for good.
@@ -73,15 +74,25 @@ function reached(terrain, start, blocked) {
   return tiles.slice(1);
 }
 
+/** @param {Room} room @param {StructureSpawn} spawn */
+function listOf(room, spawn) {
+  let list = lists[room.name];
+  if (!list || Game.time >= list.tick + LIST_TICKS) {
+    const { tiles, ways } = search(room, spawn);
+    list = lists[room.name] = { tick: Game.time, tiles, ways, keys: new Set(tiles.map(key)) };
+  }
+  return list;
+}
+
+// Whether the creep stands on or beside a way.
+/** @param {Creep} creep @param {StructureSpawn} spawn */
+const inWay = (creep, spawn) => listOf(creep.room, spawn).ways.has(key(creep.pos));
+
 // The tile the creep keeps while it waits, the nearest one nobody else has. Undefined where the room has none.
 /** @param {Creep} creep @param {StructureSpawn} spawn @returns {Tile | undefined} */
 function tileFor(creep, spawn) {
   const { room, memory } = creep;
-  let list = lists[room.name];
-  if (!list || Game.time >= list.tick + LIST_TICKS) {
-    const tiles = search(room, spawn);
-    list = lists[room.name] = { tick: Game.time, tiles, keys: new Set(tiles.map(key)) };
-  }
+  const list = listOf(room, spawn);
   if (memory.park && list.keys.has(key(memory.park))) return memory.park;
   const used = new Set();
   for (const other of Object.values(Game.creeps)) {
@@ -95,4 +106,4 @@ function tileFor(creep, spawn) {
   return memory.park;
 }
 
-module.exports = { tileFor };
+module.exports = { tileFor, inWay };
