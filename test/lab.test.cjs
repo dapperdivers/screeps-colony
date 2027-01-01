@@ -518,3 +518,9 @@ test('the table has what the remote rooms lacked, also beside a main without it,
   assert.match(lines[1], /^remote room +sources +mined +lapsed +closed +unreserved +onWay +none$/);
   assert.match(lines[2], /^W0N2 +1 +9,000 +20 +0 +5 +7 +0$/);
 });
+
+test("two values of rough, and narrow, never share a run of main", () => {
+  const names = [{ from: 'live' }, { from: 'live', rough: 0.12 }, { from: 'live', rough: 0.25 }, { from: 'live', narrow: true }]
+    .map((lab) => mainBranch('a'.repeat(40), lab, ['x']));
+  assert.equal(new Set(names).size, names.length);
+});

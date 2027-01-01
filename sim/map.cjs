@@ -409,6 +409,8 @@ function sideTowards(a, b) {
 // that touch have an exit to each other. `homes` in the result has each home with its spawn. With `beyond` the rooms of
 // that list are there too (addBeyond). With `swamp` each home source has a ring of swamp around it (addSwamp). With
 // `keepers` the room of the file's `keepers` is one of source keepers (addLiveKeepers), and `keepers` in the result names it.
+// With `narrow` the controller of each neighbor has one free tile (narrowController), and with `rough` that share of the
+// open tiles of each room is swamp (roughen). Both come from the options only: the grown start draws the same data.
 function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers }, options = {}) {
   const rng = random(`${seed}/live`);
   const mineralRng = random(`${seed}/live/minerals`);
@@ -440,8 +442,16 @@ function generateLive(seed, { homes, neighbors, owned, empty, beyond, keepers },
     rooms[name] = room;
   }
   if (options.beyond) addBeyond(random(`${seed}/live/beyond`), rooms, exits, beyond);
-  // Last: the room is drawn with the others first, so that leaving it out doesn't move every room after it.
+  // The room is drawn with the others first, so that leaving it out doesn't move every room after it.
   if (options.keepers) addLiveKeepers(random(`${seed}/live/keepers`), rooms, exits, keepers);
+  if (options.narrow) for (const name of Object.keys(neighbors)) narrowController(rooms[name]);
+  // Last, so that the keeper room gets patches too. Random numbers of their own for each room: nothing else moves.
+  if (options.rough) {
+    for (const [name, room] of Object.entries(rooms)) {
+      const spawn = spawns.find((s) => s.room === name)?.spawn;
+      roughen(random(`${seed}/live/rough/${name}`), room, options.rough, spawn ? [...room.objects, spawn] : room.objects);
+    }
+  }
   return { spawn: spawns[0].spawn, homes: spawns, rooms, ...(options.keepers && { keepers: keepers.room }) };
 }
 
@@ -465,6 +475,52 @@ function addLiveKeepers(rng, rooms, exits, { near, room, behind }) {
     return;
   }
   throw new Error('no place for a second exit of the keeper room');
+}
+
+// Round patches of swamp until `share` of the open tiles, those that are no wall, are swamp. A room with more stays as it
+// is. Walls, the exits at the edge and the tiles of `taken` stay.
+function roughen(rng, room, share, taken) {
+  const tiles = [...room.terrain].map(Number);
+  const kept = new Set(taken.map(({ x, y }) => y * SIZE + x));
+  const enough = share * tiles.filter((tile) => tile !== WALL).length;
+  let wet = tiles.filter((tile) => tile === SWAMP).length;
+  for (let patch = 0; patch < 1000 && wet < enough; patch++) {
+    const x = between(rng, 2, SIZE - 3);
+    const y = between(rng, 2, SIZE - 3);
+    const r = between(rng, 2, 4);
+    for (let i = Math.max(1, x - r); i <= Math.min(SIZE - 2, x + r); i++) {
+      for (let j = Math.max(1, y - r); j <= Math.min(SIZE - 2, y + r); j++) {
+        const at = j * SIZE + i;
+        if (wet >= enough || (i - x) ** 2 + (j - y) ** 2 > r * r || tiles[at] !== PLAIN || kept.has(at)) continue;
+        tiles[at] = SWAMP;
+        wet++;
+      }
+    }
+  }
+  room.terrain = tiles.join('');
+}
+
+// Walls around the controller but for one tile, the one with the most open tiles beside it that are not at the
+// controller. That tile, every object and every exit of the room stay reachable, or the next best tile is taken.
+function narrowController(room) {
+  const terrain = [...room.terrain].map(Number);
+  const controller = room.objects.find((o) => o.type === 'controller');
+  const blocked = new Set(room.objects.map(({ x, y }) => y * SIZE + x));
+  const edge = (i) => i % SIZE === 0 || i % SIZE === SIZE - 1 || i < SIZE || i >= SIZE * (SIZE - 1);
+  const exitTiles = terrain.flatMap((tile, i) => (edge(i) && tile !== WALL ? [i] : []));
+  const free = around(controller.x, controller.y).filter(([x, y]) => terrain[y * SIZE + x] !== WALL && !blocked.has(y * SIZE + x));
+  const ways = ([x, y]) => around(x, y).filter(([ax, ay]) => terrain[ay * SIZE + ax] !== WALL && distance(controller, { x: ax, y: ay }) > 1).length;
+  for (const keep of [...free].sort((a, b) => ways(b) - ways(a))) {
+    const tiles = [...terrain];
+    for (const [x, y] of free) if (x !== keep[0] || y !== keep[1]) tiles[y * SIZE + x] = WALL;
+    const seen = flood(tiles, blocked, [exitTiles[0] % SIZE, Math.floor(exitTiles[0] / SIZE)]);
+    const reached = seen.has(keep[1] * SIZE + keep[0]) && exitTiles.every((i) => seen.has(i)) &&
+      room.objects.every((o) => o === controller || around(o.x, o.y).some(([x, y]) => seen.has(y * SIZE + x)));
+    if (!reached) continue;
+    room.terrain = tiles.join('');
+    return;
+  }
+  throw new Error('no tile beside the controller leaves the room reachable');
 }
 
 const RING = [3, 6]; // tiles from a source

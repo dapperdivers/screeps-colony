@@ -81,7 +81,7 @@ const MORE_TICKS = 4000; // of these: with 5,000 the four lines would take a qua
 // What the live-like line of map 1 with LIVE_GCL has no place for, since four more lines came (#317).
 const LONG_DROP = ['containers', 'buildings', 'scouted', 'storage', 'storageStart', 'decayPerTick', 'progress', 'renewTicks', 'spawnParts', 'actionsByRole', 'lateMinerTicks', 'cutTicks'];
 // All that their lines say, and of each of `homes`: four of them must fit into the notices.
-const LIVE_KEEP = ['seed', 'from', 'beyond', 'gcl', 'ticks', 'seconds', 'creeps', 'bucketMin', 'homes', 'minedHome', 'minedAway', 'levelAt', 'roomsAt', 'errors', 'controllerEnergy', 'lastPerTick', 'pass'];
+const LIVE_KEEP = ['seed', 'from', 'beyond', 'rough', 'gcl', 'ticks', 'seconds', 'creeps', 'bucketMin', 'homes', 'minedHome', 'minedAway', 'levelAt', 'roomsAt', 'errors', 'controllerEnergy', 'lastPerTick', 'pass'];
 const HOME_KEEP = ['level', 'energy', 'levelAt', 'unmined', 'mending'];
 const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
