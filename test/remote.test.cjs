@@ -237,6 +237,25 @@ test('the miner comes first, then haulers for 5 energy per tick over the round t
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 4);
 });
 
+test('with several rooms a crew has room for 8 tiles more per way, and a small leftover stays unserved', () => {
+  const carry = (distance, have, several) => {
+    const body = remote.haulerFor(5600, distance, 5, have, several);
+    return body ? body.filter((p) => p === 'carry').length : 0;
+  };
+  // 5 * (2 * 60 + 4) / 50 = 12.4 with one room, 5 * (2 * 68 + 4) / 50 = 14 with several.
+  assert.deepEqual([carry(60, 0, false), carry(60, 0, true)], [13, 14]);
+  assert.deepEqual([carry(50, 0, false), carry(50, 0, true)], [11, 12]);
+  assert.deepEqual([carry(60, 11, false), carry(60, 12, false), carry(60, 13, false)], [2, 1, 0]);
+  assert.deepEqual([carry(60, 11, true), carry(60, 12, true), carry(60, 14, true)], [3, 0, 0]);
+});
+
+test('the slack is 8 tiles, not 7', () => {
+  // At 10 per tick 58 tiles take 10 * (2 * 66 + 4) / 50 = 27.2, so 28 CARRY; with 7 tiles of slack it would be 27.
+  // One body holds 25, so the crew has 8 already and 20 are missing.
+  const body = remote.haulerFor(5600, 58, 10, 8, true);
+  assert.equal(body.filter((p) => p === 'carry').length, 20);
+});
+
 test('the nearest source comes first', () => {
   world();
   rooms.EAST.sources.near = { ...plan(), distance: 40 };
@@ -445,7 +464,7 @@ function unreserved(lacks, { ours = ['HOME', 'OTHER'] } = {}) {
   world(claimable());
   rooms.WEST = claimable({ controller: undefined, sources: { w: { ...plan(), distance: 40 } } });
   own(...ours);
-  staff(25, 5);
+  staff(28, 5);
   const role = lacks === 'remoteMiner' ? 'remoteHauler' : 'remoteMiner';
   add(role, { memory: { role, home: 'HOME', room: 'WEST', source: 'w' } });
 }
@@ -478,7 +497,7 @@ test('the first reserver of a room behind the neighbors does not come first', ()
 
 test('a reserver is replaced once, in time for the walk', () => {
   world(claimable({ reserved: 1002 }));
-  staff(25, 5);
+  staff(28, 5);
   // 6 ticks to spawn, 70 to walk and 100 to spare: 176, of which the reservation itself still lasts 2.
   const old = add('reserver', { ticksToLive: 175 });
   assert.equal(next(800), null);
@@ -488,7 +507,7 @@ test('a reserver is replaced once, in time for the walk', () => {
   assert.equal(next(800), null);
   // A reserve that was built up needs nobody there.
   creeps = Game.creeps = {};
-  staff(25, 5);
+  staff(28, 5);
   rooms.EAST.reserved = 1177;
   assert.equal(next(800), null);
   rooms.EAST.reserved = 1176;
@@ -523,7 +542,7 @@ const orderedBy = (ticks, { rooms: ours = ['OTHER', 'HOME'], colony = {} } = {})
 const reservedRoom = (id) => claimable({ reserved: 1170, sources: { [id]: plan() } });
 const crewFor = (room, id, roles = ['remoteMiner', 'remoteHauler']) => {
   if (roles.includes('remoteMiner')) add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source: id }, body: body(['work', 5], ['move', 3]) });
-  if (roles.includes('remoteHauler')) add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source: id }, body: body(['carry', 25], ['move', 25]) });
+  if (roles.includes('remoteHauler')) add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source: id }, body: body(['carry', 28], ['move', 28]) });
 };
 
 test('a second home with three reservations about to end renews all of them before its next upgrader and remote miner', () => {
@@ -543,14 +562,14 @@ test('with several rooms a reservation gets its next reserver with 400 ticks to 
     for (const [left, role] of [[most, 'reserver'], [most + 1, undefined]]) {
       world(claimable({ reserved: 1000 + left }));
       own(...ours);
-      staff(25, 5);
+      staff(28, 5);
       assert.equal(next(800)?.role, role, `${ours}, ${left} left`);
     }
   }
   // One that is on its way counts with its whole life.
   world(claimable({ reserved: 1300 }));
   own('HOME', 'OTHER');
-  staff(25, 5);
+  staff(28, 5);
   add('reserver', { ticksToLive: undefined });
   assert.equal(next(800), null);
 });
@@ -562,7 +581,7 @@ test('the reserve is built up after the crews of the room itself and before thos
   assert.deepEqual([next(800).role, next(800).room], ['remoteMiner', 'EAST']);
   add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
   assert.deepEqual([next(800).role, next(800).room], ['remoteHauler', 'EAST']);
-  add('remoteHauler', { body: body(['carry', 25], ['move', 25]) });
+  add('remoteHauler', { body: body(['carry', 28], ['move', 28]) });
   assert.deepEqual([next(800).role, next(800).room], ['reserver', 'EAST']);
   // About to run out it doesn't wait for them.
   rooms.EAST.reserved = 1100;
@@ -664,7 +683,7 @@ const rivaled = (over = {}) => claimable({ reserved: 2176, rival: 900, ...over }
 
 test('with a rival the reservation is built up to 1,100 ticks, without one it only has to last', () => {
   world(rivaled());
-  staff(25, 5);
+  staff(28, 5);
   assert.deepEqual(next(800), { role: 'reserver', room: 'EAST', body: ['claim', 'move'] });
   rooms.EAST.reserved = 2177;
   assert.equal(next(800), null);
@@ -680,7 +699,7 @@ test('with a rival the reservation is built up to 1,100 ticks, without one it on
 test('a rival seen in one neighbor counts for the reservations of the others', () => {
   world(claimable({ reserved: 2176 }));
   rooms.WEST = { seen: 990, scouts: 0, taken: true, claimed: false, until: 3000, rival: 900, sources: {} };
-  staff(25, 5);
+  staff(28, 5);
   assert.equal(next(800).room, 'EAST');
 });
 
@@ -702,14 +721,14 @@ test('the reserve goes before a missing miner, only in a room with income and wi
 
 test('without a rival a missing miner goes before any reserve', () => {
   world(rivaled({ rival: undefined }));
-  staff(25, 5);
+  staff(28, 5);
   rooms.EAST.sources.t = { ...plan(), distance: 61 };
   assert.equal(next(800).role, 'remoteMiner');
 });
 
 test('two reservers on their way are enough for the reserve, so the room is not given up', () => {
   world(rivaled({ reserved: 1500 }));
-  staff(25, 5);
+  staff(28, 5);
   for (let i = 0; i < 2; i++) {
     assert.equal(next(800).role, 'reserver');
     remote.ordered('HOME', { role: 'reserver', room: 'EAST' });
@@ -725,7 +744,7 @@ test('two reservers on their way are enough for the reserve, so the room is not 
 
 test('a room whose first reserver is still on its way gets no second one for the reserve', () => {
   world(rivaled({ reserved: 900 }));
-  staff(25, 5);
+  staff(28, 5);
   add('reserver', { ticksToLive: undefined });
   assert.equal(next(800), null);
 });
@@ -1720,7 +1739,7 @@ let raceTests = 0;
 
 const crew = (room, source) => {
   add('remoteMiner', { memory: { role: 'remoteMiner', home: 'HOME', room, source } });
-  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source }, body: body(['carry', 25], ['move', 25]) });
+  add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room, source }, body: body(['carry', 28], ['move', 28]) });
 };
 // EAST has two sources 60 and 80 steps away, WEST one further off.
 function neighbors(east = {}, west = {}) {
@@ -1774,7 +1793,7 @@ test('renewing a reservation and building it up against a rival come before the 
   for (const [east, over] of [[{ reserved: 1100 }, {}], [{ reserved: 2000, rival: 900 }, {}]]) {
     neighbors(east, over);
     add('remoteMiner', { body: body(['work', 5], ['move', 3]) });
-    add('remoteHauler', { body: body(['carry', 25], ['move', 25]) });
+    add('remoteHauler', { body: body(['carry', 28], ['move', 28]) });
     crew('WEST', 'w');
     assert.deepEqual(reserverFor(), ['reserver', 'EAST', undefined]);
   }
@@ -2354,8 +2373,8 @@ test('with two rooms a source with a hauler gets no second one for 1 or 2 missin
   world();
   own('HOME', 'YOUNG');
   add('remoteMiner');
-  const hauled = add('remoteHauler'); // 13 CARRY is the whole need
-  const short = (by) => (hauled.body = body(['carry', 13 - by], ['move', 13 - by]));
+  const hauled = add('remoteHauler'); // 14 CARRY is the whole need, with the slack
+  const short = (by) => (hauled.body = body(['carry', 14 - by], ['move', 14 - by]));
   for (const by of [1, 2]) {
     short(by);
     assert.equal(next(5600), null);
@@ -2363,8 +2382,8 @@ test('with two rooms a source with a hauler gets no second one for 1 or 2 missin
   short(3);
   assert.equal(next(5600).body.filter((p) => p === 'carry').length, 3);
   delete creeps[Object.keys(creeps)[1]];
-  // 2 tiles need 1 CARRY, 20 tiles 5: nothing is there, so both are served.
-  for (const [distance, carry] of [[2, 1], [20, 5]]) {
+  // With the slack 2 tiles need 3 CARRY, 20 tiles 6: nothing is there, so both are served.
+  for (const [distance, carry] of [[2, 3], [20, 6]]) {
     rooms.EAST.sources.s.distance = distance;
     assert.equal(next(5600).body.filter((p) => p === 'carry').length, carry);
   }
@@ -2417,6 +2436,15 @@ test('a young home builds no hauler for what another home holds back behind its 
   assert.equal(remote.help(young).room, 'FAR');
   Game.cpu.bucket = 4999;
   assert.equal(remote.help(young), null);
+});
+
+test('a hauler built for another home is sized as that home would order it, with the slack', () => {
+  const { young } = helping({ capacity: 5600, energy: 5600 });
+  Memory.remote.HOME.EAST.sources.s.distance = 58;
+  // Both homes are ours, so 5 per tick over 66 tiles: 13.6, so 14 CARRY. Without the slack 12.
+  const carry = (body) => body.filter((p) => p === 'carry').length;
+  assert.equal(carry(remote.help(young).body), 14);
+  assert.equal(carry(remote.haulerFor(5600, 58, 5, 0, true)), 14);
 });
 
 test('a spawn that is off does not count as free', () => {
@@ -3124,7 +3152,7 @@ function dueAt(free, lives, { ours = ['HOME', 'OTHER'], rival, reserved = 1050 }
   world(claimable({ reserved, ...(rival && { rival }) }));
   own(...ours);
   narrow(free);
-  staff(25, 5);
+  staff(28, 5);
   for (const ticksToLive of lives) add('reserver', { ticksToLive });
 }
 

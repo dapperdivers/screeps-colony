@@ -111,19 +111,14 @@ It is not the cause of the rot (#348): `inspect` (2,000 ticks, maps 1 to 3, star
 places with swamp: drop spots 1.05 -> 1.68 per tick, the rest of our rooms 0.86 -> 1.59, abroad 3.50 -> 4.27. Upgraders'
 ticks near the controller fall 9,308 -> 8,153.
 
-## Slack in remote crews: measured, not shipped (#348)
+## Slack in remote crews (#348, shipped with #350)
 
-Sizing a remote crew for 8 tiles more than the distance, with several rooms, gains but costs CPU on deep wide maps (`gcl` 2,
-level 5, 20,000 ticks, starts 0, 3, 7), so it is not in `src/`. Live-like `gcl` 2 +1.7% (error 0.42; `decayed abroad` 4.39
--> 2.51), rival map +0.1% to +6.8% per start. Deep wide energy is level (-0.1%), and the lowest bucket of the three starts
-misses the limit of 300 under `main`'s, also with the slack only while the bucket is high:
-
-| Deep wide lowest bucket | Map 1 | Map 2 | Map 3 |
-|---|---|---|---|
-| `main` | 3,014 | 3,693 | 7,091 |
-| Slack always | 3,179 | 3,556 | 5,729 |
-| From bucket 9,000 | 2,391 | 3,725 | 6,307 |
-| From bucket 10,000 | 3,312 | 2,648 | 5,988 |
+With several rooms, `haulerFor()` sizes a remote crew for `HAUL_SLACK` = 8 tiles more than the distance. Live-like `gcl` 2
++1.7% (error 0.42; `decayed abroad` 4.39 -> 2.51), rival map +0.1% to +6.8% per start, three rooms level (`gcl` 3 +0.9%,
+error 0.45; three grown homes -0.5%, error 0.50). #348 did not ship it, as the lowest bucket on deep wide maps missed a
+limit of 300 under `main`'s. That limit measured noise. The same runs (level 5, `gcl` 2, 20,000 ticks, starts 0, 3, 7):
+actions per tick +0.05%, ticks below 5,000 19,980 -> 15,229, energy -0.1%, lowest bucket 3,014 -> 3,179. A gate on the
+bucket (from 9,000 or 10,000) gained nothing.
 
 Also dead: `LEFTOVER` 0 or 1, slack of 4, 12 or 10%, slack by swamp tiles, and these (live-like `gcl` 2, nine paired runs
 each):
@@ -793,6 +788,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   or a bucket near 0). Two-room results from before #158 may differ by up to 1% through the machine.
 - `npm run inspect` says where energy rots (drop spot, rest of the home room, other rooms) and how often upgraders near the
   controller had no energy; `--every` has both per window.
+- Judge CPU by what the creeps do in every tick: `actionsPerTick` and `lowBucketTicks` first. `bucketMin` is one tick of
+  the run and swung by 1,000 between versions that were nearly the same (#348), so hold it only against a floor (a run
+  below 2,000, say), never against a margin under `main`'s.
 - `remoteRaids` and `closedTicks` say how often invaders closed a neighbor room and for how many ticks in all.
 - To judge a change for a level above 4, use `--level`. A type missing from `buildings` is one the planner doesn't place yet;
   `progress` stays 0 at level 8, so compare `controllerPerTick`.
