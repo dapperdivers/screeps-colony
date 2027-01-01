@@ -9,6 +9,7 @@ Object.assign(globalThis, {
   MOVE: 'move', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough', ATTACK_POWER: 30,
   RANGED_ATTACK_POWER: 10, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, FIND_HOSTILE_CREEPS: 'hostiles',
   CREEP_LIFE_TIME: 1500, FIND_MY_CREEPS: 'creeps', FIND_TOMBSTONES: 'tombstones',
+  BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } },
   RoomPosition: class {
     constructor(x, y, roomName) { Object.assign(this, { x, y, roomName }); }
   },
@@ -137,4 +138,63 @@ test("one SHOOTER goes against a player's shooter of 1000/30/24, not against an 
 test('six pairs are not ordered at about 0.7 of the margin', () => {
   // 12 parts last 6.3 ticks against 190 damage, and need 9.0 to kill 1,400 hits that heal 24.
   assert.equal(against({ melee: melee(1400, 190, 24) }, 800), null);
+});
+
+// The game's own invaders, with the bodies and boosts of the server. `+` marks a boosted one.
+const { BODIES, raider: invaderOf } = require('../sim/siege.cjs');
+const creepOf = (kind, id = kind) => {
+  const { body, boosts = {} } = invaderOf(kind);
+  return { id, owner: { username: 'Invader' }, body: body.map((type) => ({ type, hits: 100, ...(boosts[type] && { boost: boosts[type] }) })) };
+};
+const seen = (kinds, record = {}) => {
+  const threat = fighter.assess({}, kinds.map((kind) => creepOf(kind)), record);
+  return Object.assign(record, { threat: threat && { ...threat, hurt: true } });
+};
+const price = (body) => body.reduce((n, part) => n + { attack: 80, ranged_attack: 150, move: 50, tough: 10 }[part], 0);
+const MELEE = ['smallMelee', 'smallMelee+'];
+const SECOND = ['smallRanged', 'smallRanged+', 'smallHealer', 'smallHealer+'];
+
+test('each pair of small invaders gets a fighter that 750 can pay, at 750 and at 800', () => {
+  for (const first of MELEE) {
+    for (const second of SECOND) {
+      for (const capacity of [750, 800]) {
+        const record = seen([first, second]);
+        const body = fighter.wanted(record, capacity);
+        assert.ok(body && body.includes('attack') && price(body) <= 750, `${first} ${second} ${capacity}`);
+      }
+    }
+  }
+});
+
+test('the shooter left over from a pair gets its fighter, a lone one the body of before', () => {
+  for (const first of MELEE) {
+    for (const second of ['smallRanged', 'smallRanged+']) {
+      for (const capacity of [750, 800]) {
+        const record = seen([second], seen([first, second]));
+        const body = fighter.wanted(record, capacity);
+        assert.deepEqual([tough(body), price(body)], [5, 750], `${first} ${second} ${capacity}`);
+        // The mark stays on a second look.
+        assert.equal(tough(fighter.wanted(seen([second], record), capacity)), 5);
+      }
+    }
+  }
+  assert.equal(fighter.wanted(seen(['smallRanged']), 750), null);
+  assert.equal(tough(fighter.wanted(seen(['smallRanged']), 800)), 10);
+  assert.equal(fighter.wanted(seen(['smallRanged+']), 800), null);
+});
+
+test('a lone melee invader gets the body of before', () => {
+  const attacks = (kind) => [550, 650, 750, 800].map((c) => fighter.wanted(seen([kind]), c)?.filter((p) => p === 'attack').length ?? null);
+  assert.deepEqual(attacks('smallMelee'), [4, 5, 5, 6]);
+  assert.deepEqual(attacks('smallMelee+'), [null, 5, 5, 6]);
+});
+
+test('a big pair, two shooters, and a pair gets no more than three fighters', () => {
+  assert.equal(BODIES.bigMelee.length, 50);
+  for (const capacity of [800, 2300]) assert.equal(fighter.wanted(seen(['bigMelee', 'bigRanged']), capacity), null);
+  assert.equal(seen(['bigMelee', 'bigRanged']).threat.melee.pair, undefined);
+  assert.equal(seen(['smallRanged', 'smallRanged']).threat.shooter.pair, undefined);
+  const record = seen(['smallMelee', 'smallRanged']);
+  assert.ok(fighter.wanted({ ...record, fighters: 2 }, 750));
+  assert.equal(fighter.wanted({ ...record, fighters: 3 }, 750), null);
 });

@@ -672,6 +672,9 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   ticks. A room nobody clears stays closed for about 1,500 ticks (#70).
   The first invader of a raid is always a melee one. One with only `RANGED_ATTACK` runs from what is closer than 3 tiles,
   so a melee creep never catches it, but it stands still at 3 and loses to a tough shooter (`src/fighter.js`).
+- A pair of the game's small invaders is fought one at a time (#373, `PAIR_*` in `src/fighter.js`): 6 `ATTACK` 5 `MOVE`
+  (730), then shooters for 750, three fighters at most. The shooter has no `HEAL`, so damage stays. `--raiders 200
+  --invaders pairs` (`"invaders"` in `lab.json`) sends such pairs; big, lone and players' creeps are fought as before.
 - One small invader wipes out a young room without a tower (#252): deep poor map 1, the whole colony fell from 62 creeps to
   26, as `needsSafeMode()` only looks near the spawn. A grown home sends a fighter there. Safe mode is not the answer: the
   room's charge would leave the main home without for 20,000 ticks, and the simulator can't show that. A fighter from the
