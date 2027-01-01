@@ -2,7 +2,8 @@
 // builds. Usage: node test/live.child.cjs <dir of the code under test> [ticks]. The warm-up is short: the start is the same
 // for both sides at any length. With `rise` as the third argument the second home gets to the next
 // level in tick RISE of the warm-up and the first some progress: `held` is the level and progress of both one tick later.
-// With `grown` it is the start with three grown homes, and the code under test plays the warm-up too.
+// With `grown` it is the start with three grown homes, and the code under test plays the warm-up too: `cramped` is
+// Memory.cramped as the code under test finds it at tick 0, `later` after `ticks` ticks of its own.
 const fs = require('fs');
 const path = require('path');
 const { playStart, readStart, siteMeter, snapshot } = require('../sim/live.cjs');
@@ -36,13 +37,15 @@ async function main(dir, ticks, mode) {
   }
   try {
     await playStart(server, bot, start, loadModules(dir));
+    const cramped = async () => JSON.parse((await bot.memory) || '{}').cramped;
+    if (grown) out.cramped = await cramped();
     Object.assign(out, { start: await snapshot(server, bot, rooms), sites: 0, built: 0, extensions: 10 });
     const built = siteMeter(server, bot);
     // Where the energy of these ticks goes, with both homes (#325).
     const read = roomReader(server, rooms);
     const spending = createSpending((await read()).objects, { running: true, user: bot.id });
     let ran = 0;
-    for (let i = 1; i <= ticks && out.extensions === 10; i++) {
+    for (let i = 1; i <= ticks && (grown || out.extensions === 10); i++) {
       await server.tick();
       const { objects: all, events } = await read();
       spending.tick(all, events);
@@ -53,6 +56,7 @@ async function main(dir, ticks, mode) {
       out.storageSite ||= objects.some((o) => o.structureType === 'storage');
       out.extensions = standing(objects).buildings.extension;
     }
+    if (grown) out.later = await cramped();
     if (ran) out.decay = { total: spending.used().decayed, at: spending.decayedAt, perTick: spendingResult(spending, ran) };
     out.storage = Boolean(standing(await server.world.roomObjects('W0N1')).buildings.storage);
     const result = JSON.stringify({ ...out, errors });

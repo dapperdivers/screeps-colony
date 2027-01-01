@@ -80,11 +80,13 @@ test('both sides start with the same buildings, creeps, energy and reservations,
   assert.ok(Math.abs(sum(perTick.decayedAt) - perTick.spent.decayed) <= 0.025, JSON.stringify(perTick));
 });
 
-test('the grown start has three homes with what its file says, also where the planner wants more extensions than the table', async (t) => {
+test('the grown start has three homes with what its file says, also where the planner wants more extensions than the table, and hands over the switch', async (t) => {
   const dir = copied(t);
   // The planner's own idea of a row, past the columns that the warm-up pins.
   fs.appendFileSync(path.join(dir, 'strategy.js'), '\nconst own = module.exports.of;\nmodule.exports.of = (room) => Object.fromEntries(Object.entries(own(room)).map(([key, value]) => [key, /extensions$/i.test(key) ? 26 : value]));\n');
-  const { start, errors } = out(await runScript([path.join(__dirname, 'live.child.cjs'), dir, '0', 'grown']));
+  const { start, errors, cramped, later } = out(await runScript([path.join(__dirname, 'live.child.cjs'), dir, '20', 'grown']));
+  // Set at tick 0, and the code under test keeps it.
+  for (const state of [cramped, later]) assert.deepEqual([state.on > 0, Object.keys(state.done).sort()], [true, Object.keys(grown.homes).sort()]);
   const things = (room, type) => start[room].map((o) => JSON.parse(o)).filter((o) => o.type === type);
   for (const [room, { level, progress, extensions, buildings }] of Object.entries(grown.homes)) {
     assert.deepEqual([things(room, 'controller')[0].level, things(room, 'controller')[0].progress], [level, progress], room);
@@ -99,6 +101,19 @@ test('the grown start has three homes with what its file says, also where the pl
   }
   assert.equal(grown.containerHits, undefined);
   for (const [room, { left }] of Object.entries(grown.neighbors)) assert.equal(things(room, 'controller')[0].left, left, room);
+  assert.deepEqual(errors, []);
+});
+
+test('the grown start works for code without the switch', async (t) => {
+  const dir = copied(t);
+  // Code from before the switch never reads the key: here it goes by another one, which nothing sets.
+  for (const file of fs.readdirSync(dir)) fs.writeFileSync(path.join(dir, file), fs.readFileSync(path.join(dir, file), 'utf8').replaceAll('Memory.cramped', 'Memory.unheard'));
+  const { start, errors } = out(await runScript([path.join(__dirname, 'live.child.cjs'), dir, '20', 'grown']));
+  for (const [room, { extensions }] of Object.entries(grown.homes)) {
+    const things = start[room].map((o) => JSON.parse(o));
+    assert.equal(things.filter((o) => o.type === 'extension').length, extensions, room);
+    assert.ok(things.some((o) => o.type === 'creep'), room);
+  }
   assert.deepEqual(errors, []);
 });
 
@@ -137,12 +152,29 @@ const BEYOND = {
   3: 'd2ce1faf9f56ebeb71c7ea08dec79c2bb72316289bad947ff6cb57060f94dc59',
 };
 
-test('the grown start has the maps of --from live --beyond, tile for tile', () => {
-  for (const [start, options] of [[grown, false], [data, true]]) {
-    const drawn = mapOf(start, options);
-    for (const [seed, hash] of Object.entries(BEYOND)) assert.equal(createHash('sha256').update(JSON.stringify(generateLive(seed, drawn.data, { beyond: drawn.beyond }))).digest('hex'), hash, `map ${seed}`);
-  }
+test('--from live --beyond has the maps it had', () => {
+  const drawn = mapOf(data, true);
+  for (const [seed, hash] of Object.entries(BEYOND)) assert.equal(createHash('sha256').update(JSON.stringify(generateLive(seed, drawn.data, { beyond: drawn.beyond }))).digest('hex'), hash, `map ${seed}`);
   assert.deepEqual(mapOf(data), { data, beyond: false });
+});
+
+// Taken from 1b885b5: the maps of the benchmark's line with --beyond --detour and its swamp.
+const DETOUR = {
+  1: '44dd36255a0a28f63ed3452cb351b87a80e74c2098e9e326bc2a3dd832bda155',
+  2: '2ed6b5ccb5f89a9dab24953e76a7a6a4cd46086097bd46c98313879f9f95b752',
+  3: 'e99e38795f028df5fd0d28ed9b07f57dd3dda0fea411c21cbaa4707f1a74f21a',
+};
+
+test('--from live --beyond --detour has the maps it had', () => {
+  const drawn = mapOf(data, true, true);
+  for (const [seed, hash] of Object.entries(DETOUR)) assert.equal(createHash('sha256').update(JSON.stringify(generateLive(seed, drawn.data, { beyond: drawn.beyond, rough: roughOf('live') }))).digest('hex'), hash, `map ${seed}`);
+});
+
+test('the grown start has the maps of --from live --beyond --detour, tile for tile, with its swamp', () => {
+  assert.equal(roughOf('grown'), data.rough);
+  const [own, live] = [mapOf(grown), mapOf(data, true, true)];
+  assert.deepEqual(own, live);
+  for (const seed of ['1', '2', '3']) assert.deepEqual(generateLive(seed, own.data, { beyond: own.beyond, rough: roughOf('grown') }), generateLive(seed, live.data, { beyond: live.beyond, rough: roughOf('live') }), `map ${seed}`);
 });
 
 test('--beyond adds rooms with their sources and only the exits of the file, and changes nothing else', () => {
@@ -393,10 +425,11 @@ test('the warm-up asks for the extensions of the file, and code without a strate
 });
 
 test('the warm-up pins every column of extensions, also one that a later version of the table adds', () => {
-  const { strategy } = startModules({ strategy: 'module.exports = { LEVELS: { 4: { extensions: 1, crowdedExtensions: 26, crowdedPoorExtensions: 20, minerWork: 5 }, 5: { extensions: 2 }, 6: { extensions: 3, crowdedExtensions: 26 } } };' }, grown);
+  const homes = { homes: { a: { level: 4, extensions: 7 }, b: { level: 5, extensions: 8 }, c: { level: 6, extensions: 9 } } };
+  const { strategy } = startModules({ strategy: 'module.exports = { LEVELS: { 4: { extensions: 1, crowdedExtensions: 26, crowdedPoorExtensions: 20, minerWork: 5 }, 5: { extensions: 2 }, 6: { extensions: 3, crowdedExtensions: 26 } } };' }, homes);
   const module = { exports: {} };
   new Function('module', strategy)(module);
-  const of = Object.fromEntries(Object.values(grown.homes).map(({ level, extensions }) => [level, extensions]));
+  const of = { 4: 7, 5: 8, 6: 9 };
   assert.deepEqual(module.exports.LEVELS, {
     4: { extensions: of[4], crowdedExtensions: of[4], crowdedPoorExtensions: of[4], minerWork: 5 },
     5: { extensions: of[5] },
@@ -577,7 +610,7 @@ test("the file's rough is the default of --from live, --rough wins over it, 0 tu
   assert.equal(roughOf('live'), data.rough ?? 0);
   assert.equal(roughOf('live', 0), 0);
   assert.equal(roughOf('live', 0.3), 0.3);
-  for (const from of ['grown', null]) assert.equal(roughOf(from), 0);
+  assert.equal(roughOf(null), 0);
   assert.deepEqual(draw('1', {}), generateLive('1', { ...data, rough: 0.25 }, { beyond: true, keepers: true }));
 });
 
