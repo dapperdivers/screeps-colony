@@ -633,6 +633,18 @@ test('the switch goes on only after the brake has kept a source idle for 500 tic
   });
 });
 
+test('a home that is short of spawn time never turns the switch on', () => {
+  nextTo({ a: {}, b: {} }, () => {
+    colonyOf({ W35N35: 5, B: 5, C: 5 }, 100);
+    Memory.remote.W35N35.FAR = { seen: 1, taken: false, via: 'EAST', way: { via: 'EAST', path: '1' }, sources: { c: { distance: 90, made: 1 } } };
+    assert.ok(remote.shortOfTime(Game.rooms.W35N35));
+    remote.rests('W35N35', true);
+    Game.time = 5000;
+    remote.rests('W35N35', true);
+    assert.equal(remote.cramped(), false);
+  });
+});
+
 // Runs the planner in rooms of the given levels while the CPU is the limit, and gives the home whose turn it is then.
 function turns(t, levels, { haulers = {}, standing = {}, sites = {}, spawnless = [], full = [] } = {}) {
   const rooms = Object.fromEntries(Object.entries(levels).map(([name, level]) => {
