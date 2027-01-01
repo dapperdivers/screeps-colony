@@ -72,7 +72,7 @@ const PER_1000 = {
   normal: 0.63, // without one job of 27 minutes, map 1 of b4b320b5: the same map took 6 to 16 in the others
 };
 // What changes nothing about the time, or is in the name of a setting.
-const TIMED = ['ticks', 'maps', 'starts', 'allStarts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'detour', 'swamp', 'rough', 'narrow', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'invaders', 'market', 'bare', 'reserved', 'lapse', 'split'];
+const TIMED = ['ticks', 'maps', 'starts', 'allStarts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'beyond', 'detour', 'swamp', 'rough', 'narrow', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'invaders', 'passage', 'raidRoom', 'market', 'bare', 'reserved', 'lapse', 'split'];
 
 const USAGE = 'usage: npm run lab -- <issue> [push <name> | push <name>=<commit> ... | rows <name> | package <name> [--wait] | stop <name> ... | clean | --wait], or npm run lab -- queue';
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;

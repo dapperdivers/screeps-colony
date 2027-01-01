@@ -1,6 +1,7 @@
 // Where a loaded creep takes its energy, and where it goes next: haulers, remote haulers and the harvester.
 const economy = require('economy');
 const remote = require('remote');
+const park = require('park');
 const { claim, choose } = require('energy');
 
 // Room a tower needs before it draws haulers in peace. It spends 10 at a time on repairs, and if that were enough,
@@ -131,20 +132,35 @@ function awaitLoad(creep, source) {
 }
 
 // An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
-// the tiles kept for haulers beside the controller's container it blocks every load (#338). So it walks towards the
-// spawn until it is this far from the drop spot.
+// the tiles kept for haulers beside the controller's container it blocks every load (#338), as on a narrow way (#372). So
+// one that is near the drop spot or on a way waits on a tile out of it (park.js). Where the room has none, it walks
+// towards the spawn until it is this far from the drop spot.
 const ASIDE = 4;
 
-// True when it is such a hauler: that is all for this tick. Not near an exit, where remote.act() moves it back in, and
-// not for a room of ours, where remote.act() hands it over.
+// True when it is such a hauler: that is all for this tick. Not for a room of ours, where remote.act() hands it over.
 /** @param {Creep} creep */
 function standAside(creep) {
   const { role, home, room } = creep.memory;
-  if (role !== 'remoteHauler' || creep.store[RESOURCE_ENERGY] > 0 || creep.room.name !== home) return false;
-  if (remote.owned(room) || remote.nearExit(creep.pos)) return false;
-  if (!Memory.remote?.[home]?.[room] || !remote.closedTo(home, room)) return false;
-  const spawn = economy.mainSpawn(creep.room);
-  if (!spawn) return false;
+  if (role !== 'remoteHauler') return false;
+  const idle = creep.store[RESOURCE_ENERGY] === 0 && creep.room.name === home && !remote.owned(room) &&
+    Boolean(Memory.remote?.[home]?.[room]) && remote.closedTo(home, room);
+  const spawn = idle && economy.mainSpawn(creep.room);
+  if (!spawn) {
+    delete creep.memory.park; // its tile is free for others
+    return false;
+  }
+  // On an exit tile the game would move it out of the room: remote.act() takes it further in.
+  if (!creep.memory.park && remote.nearExit(creep.pos)) return false;
+  // One that is out of everybody's way where it stands stays: walking off and back costs it for nothing.
+  const near = creep.pos.getRangeTo(economy.dropSpot(creep.room)) <= ASIDE;
+  if (!creep.memory.park && !near && !park.inWay(creep, spawn)) return true;
+  const at = park.tileFor(creep, spawn);
+  if (at) {
+    if (creep.pos.x !== at.x || creep.pos.y !== at.y) creep.moveTo(at.x, at.y, { reusePath: 10, maxRooms: 1 });
+    return true;
+  }
+  // On an exit tile the game would move it out of the room: remote.act() takes it further in.
+  if (remote.nearExit(creep.pos)) return false;
   if (creep.pos.getRangeTo(economy.dropSpot(creep.room)) < ASIDE) creep.moveTo(spawn, { reusePath: 10 });
   return true;
 }

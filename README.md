@@ -114,6 +114,8 @@ lines, `--late 0`, `3` and `7`, 3,000 ticks each whatever tick count is given, w
 the rival's first tick is close to chance, so read the mean of the three. To leave room in the notices, these lines lack
 the lists about buildings, homes and rooms and the storage figures (`CONTEST_DROP` in `sim/bench.cjs`). From #305 on the
 contest score can't be compared with older ones, which were one run of 12,000 ticks.
+Then the passage line (#372): map 3, live-like with `--gcl 2 --passage 1`, a raider in W0S1 from tick 200, 800 ticks
+(`map 3 live raiders passage 1 gcl 2`). Its `sinceRaid` has each home's energy per tick into the controller from tick 200 on.
 Then 1,800 ticks on map 3 from level 4 with `--raiders 200 --invaders smallMelee,smallRanged+` (`"invaders"`, `map 3 level 4
 invaders`, #373): a pair whose shooter is boosted; read `closedTicks`.
 Then 5,000 ticks on map 1 from level 4 with `--cores 500`
@@ -241,6 +243,11 @@ exactly. `RESULT` has `raiders` (the tick), `raidersCame` and `raidersKilled` (c
 died or was removed, the ticks the room was closed, and how many of them after it was gone. It doesn't go with `--scenario`
 or `--cores`.
 
+Of the starts, only `--from live` takes `--raiders`. `--raid-room <room>` (`"raidRoom"`) sends them to that neighbor only:
+while it isn't mined they wait. `RESULT` then has `sinceRaid`: per home `perTick`, the energy into its controller from the
+`--raiders` tick on, and `longestStall`, the longest stretch of ticks with nothing for it while 500 or more waited at its
+sources (`sim/stall.cjs`).
+
 ### Rooms beyond the neighbors
 
 ```
@@ -357,6 +364,8 @@ walls, exits, objects, the spawn's tile and everything else on the map stay, and
 `"rough"` in `sim/live.json` is its default, and `--rough 0` turns it off. `--from grown` refuses it and always has that default.
 `--narrow` (`"narrow": true`), with `--from live` only, walls all but one tile beside each neighbor's controller; that
 tile, every object and every exit of the room stay reachable. It is off by default.
+`--passage 1` or `2` (`"passage"`), with `--from live` and map 1 or 3, turns every tile 4 from W0N0's drop spot into rock
+but a way that wide: an idle creep that stands in it cuts the controller off (#372).
 In `homes` of `RESULT`, `mending` counts the ticks in which a source with energy was not harvested because its miner
 repaired, and `unmined` those in which nobody harvested it for another reason, summed over the home's sources: each is
 10 energy. Over 10,000 ticks with `gcl` 2 on maps 1 to 3 (#332), `minedHome` was 39.6 to 39.8 with neither, 39.1 to 39.3 with old
