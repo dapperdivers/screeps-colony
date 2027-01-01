@@ -1245,7 +1245,7 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
 const READY_TICKS = 6000; // the most the next claim waits for the crowded numbers of the homes there are
-const READY_LEVEL = 5; // of every home that builds them before the claim
+const READY_LEVEL = 6; // of every home that builds them before the claim
 
 // Whether the next room makes the colony a crowded one and may be claimed: the homes then build the crowded numbers first.
 const readies = () => {
