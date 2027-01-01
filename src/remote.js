@@ -102,6 +102,7 @@ const RECHECK_TICKS = 5000; // when a room another player owns is looked at agai
 // And one somebody only reserved: that lasts 5,000 ticks at most, and often ends much sooner.
 const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
+const CRAMPED_TICKS = 1500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much more
@@ -1243,6 +1244,28 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 // Whether the colony has as many rooms as its CPU can feed: no further one is claimed then (settle.js).
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
+// Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js): the brake has
+// kept a source without its miner for CRAMPED_TICKS (rests). Neither three rooms nor many creeps say so: where the spawn is
+// the limit, bigger creeps are only a cost (#307). Kept while crowded, as they bring the sources back themselves.
+function cramped() {
+  if (!crowded()) delete Memory.cramped;
+  return Boolean(Memory.cramped?.on);
+}
+
+// What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
+// one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
+/**
+ * @param {string} home
+ * @param {boolean} resting
+ */
+function rests(home, resting) {
+  if (!crowded() || cramped()) return;
+  const state = (Memory.cramped = Memory.cramped || { since: {} });
+  if (!resting) delete state.since[home];
+  else if (!state.since[home]) state.since[home] = Game.time;
+  else if (Game.time >= state.since[home] + CRAMPED_TICKS) Memory.cramped = { on: Game.time };
+}
+
 // Whether CPU is there for creeps the colony could do without: those behind the neighbors, for another home, or renewed.
 // A crowded colony goes by one rule for all of them (situation.js), as the bucket is still full when its last room is
 // claimed and can't tell what is coming (#222). With fewer rooms that rule left CPU unused and cost 2% to 5% on the deep
@@ -1729,5 +1752,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
 };

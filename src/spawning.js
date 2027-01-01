@@ -51,7 +51,7 @@ function run(room) {
   const settling = first || held ? null : settle.nextCreep(room);
   // One explorer costs 50 energy, and behind the remote creeps a spawn that is always busy would never order it.
   const looking = first || held || settling ? null : explorer.next(room);
-  const away = first || looking ? null : held || settling || remote.nextCreep(braked(abroad), capacity) || carrier.next(room);
+  const away = first || looking ? null : held || settling || nextAbroad(room, abroad, capacity) || carrier.next(room);
   const own = looking || away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
@@ -90,6 +90,24 @@ function braked(abroad) {
   const sources = abroad.sources.filter((s) => s.miners > 0 || (keeps && s.due));
   const rooms = new Set(sources.map((s) => s.room));
   return { ...abroad, sources, reservations: abroad.reservations.filter((r) => r.given || rooms.has(r.room)) };
+}
+
+// The next creep for the neighbors, behind the brake. In a crowded colony remote.js hears whether the brake alone keeps a
+// miner from being ordered now. Another order before that miner tells neither.
+/**
+ * @param {Room} room
+ * @param {ReturnType<typeof remote.survey>} abroad
+ * @param {number} capacity
+ */
+function nextAbroad(room, abroad, capacity) {
+  const left = braked(abroad);
+  if (remote.crowded() && !remote.cramped()) {
+    const kept = new Set(left.sources.map((s) => s.id));
+    const free = kept.size < abroad.sources.length ? remote.nextCreep(abroad, capacity) : null;
+    if (!free) remote.rests(room.name, false);
+    else if (free.role === 'remoteMiner' && !kept.has(free.source)) remote.rests(room.name, true);
+  }
+  return remote.nextCreep(left, capacity);
 }
 
 // An order for a full spawn doesn't wait for its last extension: the creep comes a little smaller. The order itself
