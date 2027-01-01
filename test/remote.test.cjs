@@ -3176,3 +3176,26 @@ test('a wall seen beside the controller takes a tile until it is gone', () => {
   assert.equal(rooms.EAST.blocked, undefined);
   assert.equal(next(800).role, 'reserver');
 });
+
+test('a rampart beside the controller takes a tile only when it is foreign and not public', () => {
+  dueAt(2, [300]);
+  const blocked = (over) => {
+    visible({ controller: {}, allStructures: [{ structureType: 'rampart', pos: { x: 9, y: 19 }, ...over }] });
+    remote.run({ ...home(), controller: { level: 2 } });
+    delete Game.rooms.EAST;
+    return rooms.EAST.blocked;
+  };
+  assert.equal(blocked({ my: true, isPublic: false }), undefined);
+  assert.equal(blocked({ my: false, isPublic: true }), undefined);
+  assert.deepEqual(blocked({ my: false, isPublic: false }), ['9,19']);
+});
+
+test('from 1,300 capacity the wait for the next reserver allows for the bigger body', () => {
+  // 4 parts take 12 ticks to spawn: 102 ticks of life are enough for a successor, not 96.
+  dueAt(1, [103]);
+  assert.equal(next(1300), null);
+  dueAt(1, [102]);
+  assert.equal(next(1300).role, 'reserver');
+  dueAt(1, [102]);
+  assert.equal(next(800), null);
+});

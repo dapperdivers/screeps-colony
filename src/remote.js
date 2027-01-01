@@ -1013,7 +1013,7 @@ function full(room, name, record, reservers) {
   const body = economy.reachableCapacity(room) >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
   const arrives = 3 * body.length + record.controller.distance + EARLY_TICKS;
   const staying = reservers.filter((c) => (c.ticksToLive || CREEP_CLAIM_LIFE_TIME) > arrives).length;
-  return staying > 0 && staying >= places(name, record);
+  return staying >= places(name, record);
 }
 
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.

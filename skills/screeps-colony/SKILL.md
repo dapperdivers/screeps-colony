@@ -707,6 +707,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   / +8.4% (one start), reservers alive 9.7 to 5.8, creep cost 31.2 to 27.6 per tick. Beside a rival (map 20261228, 3,000
   ticks, starts 0, 3 and 7): +7.9% / +10.8% / +4.8%. Ordering the successor ahead of upgraders and miners too scored the
   same as without, so it is not in `src/`.
+  **The price:** with one tile the reserve drains. At 20,000 ticks live-like, ticks not reserved rose 37% (56,442 to
+  77,523, maps 1 to 3), at 10,000 ticks (starts 3 and 7) rooms were without our reservation 0.8% of the time against 0.4%,
+  with +6.3% energy; no more rooms were lost. A rival that comes at tick 8,000, when the reserve has drained (starts 0, 3
+  and 7): +8.3% energy, 3 rooms lost on both sides. An early rival, 5 starts: 2.8 rooms lost against 2.6. Whoever changes
+  `EARLY_TICKS` should measure these. A `spare` fallback variant scored exactly as 20 ticks did on five starts.
 
 ## Rebuilding a spawn
 
