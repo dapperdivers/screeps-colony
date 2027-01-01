@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
-// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]]
+// energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]]
 // [--gcl 2-8] [--from live|grown [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--every n]. --from, --beyond, --detour, --swamp, --rough, --narrow and --gcl are those of sim/run.cjs; the
 // warm-up of a start is not counted. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
@@ -303,6 +303,8 @@ async function main(args) {
   let swamp = false;
   let rough;
   let narrow = false;
+  let passage;
+  let raidRoom;
   try {
     for (let i = 0; i < args.length; i++) {
       if (/^[1-9]\d*$/.test(args[i])) ticks = Number(args[i]);
@@ -334,6 +336,8 @@ async function main(args) {
       else if (args[i] === '--swamp') swamp = true;
       else if (args[i] === '--rough') rough = live.parseRough(args[++i]);
       else if (args[i] === '--narrow') narrow = true;
+      else if (args[i] === '--passage') passage = live.parsePassage(args[++i]);
+      else if (args[i] === '--raid-room') raidRoom = args[++i] || '';
       else if (args[i] === '--stock') stock = args[++i] || '';
       else if (args[i] === '--market') market = args[++i] || '';
       else if (args[i] === '--bare') bare = true;
@@ -348,6 +352,8 @@ async function main(args) {
     live.checkDetour({ detour, beyond, from });
     live.checkSwamp({ swamp, from });
     live.checkTerrain({ rough, narrow, from });
+    live.checkPassage({ passage, from });
+    live.checkRaidRoom({ raidRoom, raiders: raidersFrom });
     if (from !== null) {
       const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => [a.slice(2), true]));
       live.checkStart({ ...flags, from, map: seed, gcl: gcl ?? Infinity });
@@ -381,7 +387,7 @@ async function main(args) {
   }
   const src = path.join(__dirname, '..', 'src');
   const start = from && live.readStart(from, seed);
-  const { server, bot, errors, rooms } = await startColony({ src, start, seed, wide, deep, poor, reserved, lapse, contest, split, keepers, beyond, detour, swamp, rough: live.roughOf(from, rough), narrow, worldSize: from && market ? markets.FAR.worldSize : null, prepare: level && ((world) => setLevel(world, ROOM, level)) });
+  const { server, bot, errors, rooms } = await startColony({ src, start, seed, wide, deep, poor, reserved, lapse, contest, split, keepers, beyond, detour, swamp, rough: live.roughOf(from, rough), narrow, passage, worldSize: from && market ? markets.FAR.worldSize : null, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (stock) await wantStock(server, bot, ROOM, stock);
     if (market && !start) await markets.wantMarket(server, bot, ROOM, level, { offers: market, bare });
@@ -393,7 +399,7 @@ async function main(args) {
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);
     if (contest && !poor) addRival(server, bot, contestRooms(rooms, gcl), contest);
-    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: raidersFrom });
+    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: raidersFrom, only: raidRoom });
     const { db } = server.common.storage;
     const read = roomReader(server, rooms);
     let { objects } = await read();

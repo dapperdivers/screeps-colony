@@ -72,6 +72,26 @@ const roughOf = (from, asked) => (from ? (asked ?? readStart(readStart(from).map
 // What the start sets by itself, or what was made for another map.
 const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers'];
 const TRADES = 'live'; // the start that goes with a market all the same (#317)
+const RAIDED = 'live'; // and with raiders (#372)
+
+// --passage narrows a way in a home of --from live (sim/map.cjs).
+const checkPassage = ({ passage, from }) => {
+  if (passage !== undefined && from !== 'live') throw new Error('--passage needs --from live');
+};
+
+/** The width of --passage as a number. Throws unless it is 1 or 2. @param {any} value */
+function parsePassage(value, name = '--passage') {
+  const width = typeof value === 'string' && /^[12]$/.test(value) ? Number(value) : value;
+  if (width !== 1 && width !== 2) throw new Error(`${name} needs a width of 1 or 2 tiles, got ${JSON.stringify(value)}`);
+  return width;
+}
+
+/** --raid-room names the room of --raiders. Throws unless it is a room name beside them. @param {{ raidRoom?: any, raiders?: any }} opts */
+function checkRaidRoom({ raidRoom, raiders }) {
+  if (raidRoom === undefined) return;
+  if (typeof raidRoom !== 'string' || !/^[WE]\d+[NS]\d+$/.test(raidRoom)) throw new Error(`--raid-room needs a room name, got ${JSON.stringify(raidRoom)}`);
+  if (!raiders) throw new Error('--raid-room needs --raiders');
+}
 
 /** The level that --market goes by: the one asked for, or that of a start's first home. @param {string | null | undefined} from @param {any} [level] */
 const marketLevel = (from, level) => (from ? Object.values(readStart(from).homes)[0].level : level);
@@ -91,7 +111,7 @@ function checkKeepers({ keepers, poor, deep, split, from }) {
 function checkStart({ from, map, gcl, ...opts }) {
   const homes = Object.keys(readStart(from).homes).length;
   if (!map) throw new Error('--from needs --map');
-  const other = ALONE.find((key) => opts[key] && !(key === 'market' && from === TRADES));
+  const other = ALONE.find((key) => opts[key] && !(key === 'market' && from === TRADES) && !(key === 'raiders' && from === RAIDED));
   if (other) throw new Error(`--from cannot be combined with ${other}: the start sets its own`);
   checkKeepers({ ...opts, from });
   if (gcl < homes) throw new Error(`--from ${from} needs --gcl ${homes} or more: it has ${homes} homes`);
@@ -301,4 +321,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
