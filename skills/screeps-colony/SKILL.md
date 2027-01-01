@@ -339,6 +339,12 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   remote haulers whose room was closed stood on both for good. Loaded haulers used free places of upgraders until more
   upgraders took them: then nothing reached the container, and all upgraders stood dry. A closed room, from a rival, core,
   raider or invaders, and a full ring are enough.
+- The same with one room of ours (#344): `standAside()` no longer asks for several rooms. Level 4, starts 0, 3 and 7, over
+  f4a1647: `--cores 500`, 5,000 ticks, +4.0% (error 0.90%; 3 or 6 tiles from the drop spot +2.2%, so 4 stays);
+  `--raiders 300` +3.1% at 2,000 ticks (1.46%) but +0.7% at 5,000 (0.88%, not clear); poor +0.5%, from level 1 +0.3%
+  (start 0: 497,860 against 496,411), both 20,000 ticks and not clear. With cores the parked haulers stood right beside
+  the drop spot (map 1, 2,000 ticks: 1,154 creep-ticks, upgraders dry 42.7% against 31.3%). On maps 1 to 10 the spawn is
+  never nearer than 6 tiles to the drop spot (11 on maps 1 to 3), so the walk towards the spawn stays.
 - With several rooms, swamp counts in the home ways (#333): a miner is due by the larger of the plain lead and the real way
   from the spawn (a swamp tile is five), and haulers are sized with the loaded way slow. Live-like with swamp and old
   containers, `gcl` 2, 20,000 ticks, starts 0, 3 and 7: +4.3% (error 0.34%), mined at home 36.9 to 38.79. Adding the swamp
