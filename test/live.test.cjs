@@ -31,7 +31,7 @@ function copied(t) {
 // Code that wants one more extension and a storage, where main wants neither.
 function greedy(t) {
   const dir = copied(t);
-  fs.appendFileSync(path.join(dir, 'strategy.js'), '\nObject.assign(LEVELS[5], { extensions: 11, poorExtensions: 11 });\n');
+  fs.appendFileSync(path.join(dir, 'strategy.js'), '\nObject.assign(LEVELS[6], { extensions: 11, poorExtensions: 11 });\n');
   fs.appendFileSync(path.join(dir, 'main.js'), `
 const loop = module.exports.loop;
 module.exports.loop = () => {
@@ -56,7 +56,7 @@ test('both sides start with the same buildings, creeps, energy and reservations,
   for (const [room, { level, progress }] of Object.entries(data.homes)) {
     assert.equal(things(room, 'extension').length, 10, room);
     assert.equal(things(room, 'spawn').length, 1, room);
-    for (const type of ['storage', 'link', 'constructionSite']) assert.equal(things(room, type).length, 0, `${room} ${type}`);
+    for (const type of ['storage', 'link', 'terminal', 'lab', 'extractor', 'constructionSite']) assert.equal(things(room, type).length, 0, `${room} ${type}`);
     assert.deepEqual([things(room, 'controller')[0].level, things(room, 'controller')[0].progress], [level, progress]);
     assert.ok(things(room, 'creep').length > 0);
     // The containers beside a source are as old as live's, the others keep what the warm-up left.
@@ -315,7 +315,7 @@ test('warmUp takes only "own", and needs from', () => {
 test('the live start goes with a market, by the level of its first home, and with nothing else that sets a start', async () => {
   const market = 'GH=20.563,mineral=0.292';
   assert.equal(parseArgs(['--map', '1'], JSON.stringify({ from: 'live', market })).market, market);
-  assert.equal(marketLevel('live'), 5);
+  assert.equal(marketLevel('live'), 6);
   assert.equal(marketLevel(null, 7), 7);
   assert.throws(() => checkStart({ from: 'grown', map: '1', market }), /market/);
   for (const key of ['level', 'stock', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers']) {
