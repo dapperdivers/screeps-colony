@@ -139,13 +139,13 @@ function assess(room, hostiles, record) {
   const hurt = fighting.every((c) => c.owner.username === INVADER || c.id in kept);
   const all = fighting.reduce((n, c) => n + damage(c), 0);
   const heal = healing(whole);
-  // Two of the game's small invaders, one of them may be a healer. The shooter left of such a pair looks like a lone one,
-  // so the mark is carried over from the record.
-  const crew = whole.filter((c) => c.body.some((p) => p.type === ATTACK || p.type === RANGED_ATTACK || p.type === HEAL));
+  // Two of the game's small invaders: a melee one with a shooter or a healer. The shooter left of such a pair looks like
+  // a lone one, so the mark is carried over from the record.
+  const has = (c, type) => c.body.some((p) => p.type === type);
+  const crew = whole.filter((c) => has(c, ATTACK) || has(c, RANGED_ATTACK) || has(c, HEAL));
   const pair =
-    crew.length === 2 && crew.every((c) => c.owner.username === INVADER && c.body.length <= SMALL_INVADER)
-      ? true
-      : Boolean(!melee[0] && shooter && before?.shooter?.pair && before.shooter.id === shooter.id);
+    (crew.length === 2 && crew.filter((c) => has(c, ATTACK)).length === 1 && crew.every((c) => c.owner.username === INVADER && c.body.length <= SMALL_INVADER)) ||
+    Boolean(!melee[0] && shooter && before?.shooter?.pair && before.shooter.id === shooter.id);
   return {
     id: first.id,
     hurt,
