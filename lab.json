@@ -1,1 +1,1 @@
-{"ticks":10000,"from":"live","gcl":3,"beyond":true,"detour":true,"warmUp":"own"}
+{"ticks":10000,"from":"live","gcl":3,"beyond":true,"detour":true,"warmUp":"own","pack":[{"name":"crewns","commit":"a8190a416a6bfbf6824ca3200befe933d9956d8a"},{"name":"crewlo","commit":"06c56a3270db6fabfdafa9bbf2d11617a8b9a5b4"},{"name":"crewfull","commit":"c54707ff9f6869126db6beaa05e1b29bf6e8cec5"}]}
