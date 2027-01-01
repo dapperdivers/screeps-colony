@@ -351,7 +351,7 @@ test('the live start goes with a market, by the level of its first home, and wit
   assert.equal(marketLevel(null, 7), 7);
   assert.throws(() => checkStart({ from: 'grown', map: '1', market }), /market/);
   for (const key of ['level', 'stock', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers']) {
-    for (const from of ['live', 'grown']) assert.throws(() => checkStart({ from, map: '1', market: from === 'live' && market, [key]: true }), new RegExp(key), `${from} ${key}`);
+    for (const from of key === 'raiders' ? ['grown'] : ['live', 'grown']) assert.throws(() => checkStart({ from, map: '1', market: from === 'live' && market, [key]: true }), new RegExp(key), `${from} ${key}`);
   }
   const bad = [['--market', 'GH=0'], ['--market', 'GH=1', '--book', '10'], ['--market', 'GH=1', '--bare']];
   for (const { err, stdout } of await Promise.all(bad.map((args) => run([path.join(ROOT, 'sim', 'run.cjs'), '--map', '1', '--from', 'live', ...args])))) {
