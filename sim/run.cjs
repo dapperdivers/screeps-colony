@@ -32,7 +32,7 @@
 // --gcl starts with that global control level, so the colony may own more than one room. It is set after the warm-up.
 // --late has the bot do nothing in the first <n> ticks of the game: the same code from another start (sim/world.cjs).
 // Not with --scenario. With --level those ticks are the first of the warm-up.
-// --from live, with --map, starts from a colony like the real one (sim/live.cjs, sim/live.json): two homes at levels 5 and 4
+// --from live, with --map, starts from a colony like the real one (sim/live.cjs, sim/live.json): two homes at levels 6 and 5
 // that hold their neighbors. grown: three homes at levels 6, 5 and 4 on the map of live with --beyond (sim/grown.json).
 // Not with --level, --scenario or another kind of map. live goes with --market: nothing is given, and the fees are as on live
 // (sim/market.cjs). --beyond adds made-up rooms further out, and --swamp, with --from live only, swamp 3 to 6 tiles from

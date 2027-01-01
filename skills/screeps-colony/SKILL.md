@@ -96,6 +96,20 @@ hostiles, or a state other than "ok" matters more than a benchmark score.
 
 When an issue asks for a long run, open the pull request and use the Compare result. Don't run it in the sandbox.
 
+## The live-like start with swamp (#342)
+
+Since #342 `sim/live.json` has levels 6 and 5 and `"rough": 0.25`. **Don't compare a live-like score with an older one.**
+Lab, `gcl` 2, maps 1 to 3, 10,000 ticks, mean (mined home / away, controllers, creeps, `upgraderUse`): old start 39.1 / 48.7,
+53.0, 27.7, 0.752; renewed without swamp 39.2 / 48.7, 53.9, 27.5, 0.761; 0.12 39.1 / 48.5, 53.3, 27.7, 0.769; 0.18
+39.0 / 48.8, 52.2, 27.9, 0.755; **0.25 38.9 / 48.7, 50.9, 28.3, 0.745** (new baseline; map 1 alone 50.4); live 37.5 / 47.5,
+45.8, 31.1.
+
+Where the first home, W0N1, loses with swamp (2,000 ticks, maps 1 to 3, points of W0N1: 53,207 without, 44,156 with 0.25):
+**the remote haulers' ways through W0N1**. Swamp in W0N1 only loses 87% as much; with none on those ways (43 to 85 tiles a
+map) 73% comes back (within 4 of the controller 43%, ways from the sources to the controller 22%; the pieces overlap).
+`inspect` with 0.25: energy rotting at drop spots 1,647 -> 3,482, upgraders' ticks near the controller 9,308 -> 8,153;
+with the ways cleared 2,350 and 8,789. This is the lead for the next home economy issue.
+
 ## Where the code is
 
 Plan and split work by file: two changes to different files don't collide.
