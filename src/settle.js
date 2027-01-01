@@ -119,7 +119,7 @@ function decide(home, rooms) {
   if (name) return far.records()[name].home === home ? [name, far.records()[name]] : [];
   if (mayFind && unseen().length > 0) return [];
   // Nothing better than what home knows by itself, and the owner can read that in `choice`.
-  return [nearby(rooms) || undefined];
+  return []; // exp: wait for a room with two sources
 }
 
 // The rooms a home knows by itself. Not those of the third ring (ring.js), which are mined only while CPU is spare: they are
