@@ -184,3 +184,9 @@ test('one far from the drop spot and off every way stays where it is, until it h
   assert.deepEqual(parkedRemote(t, 13, { tile, inWay: false }), ['move 20,25']);
   assert.deepEqual(parkedRemote(t, 20, { tile, inWay: false, memory: { park: tile } }), ['move 20,25']);
 });
+
+test('on an exit tile, off every way and without a tile of its own, it is left to remote.act()', (t) => {
+  const tile = { x: 20, y: 25 };
+  assert.deepEqual(parkedRemote(t, 48, { tile, inWay: false }), ['act']);
+  assert.deepEqual(parkedRemote(t, 48, { tile, inWay: false, memory: { park: tile } }), ['move 20,25']);
+});

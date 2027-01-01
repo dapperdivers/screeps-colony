@@ -133,8 +133,8 @@ function awaitLoad(creep, source) {
 
 // An empty remote hauler at home whose room is closed has nowhere to go: remote.act() leaves it where it unloaded, and on
 // the tiles kept for haulers beside the controller's container it blocks every load (#338), as on a narrow way (#372). So
-// it waits on a tile out of the way (park.js), if it is near the drop spot or on a way. Where the room has none, it walks towards the spawn until it is this far
-// from the drop spot.
+// one that is near the drop spot or on a way waits on a tile out of it (park.js). Where the room has none, it walks
+// towards the spawn until it is this far from the drop spot.
 const ASIDE = 4;
 
 // True when it is such a hauler: that is all for this tick. Not for a room of ours, where remote.act() hands it over.
@@ -149,6 +149,8 @@ function standAside(creep) {
     delete creep.memory.park; // its tile is free for others
     return false;
   }
+  // On an exit tile the game would move it out of the room: remote.act() takes it further in.
+  if (!creep.memory.park && remote.nearExit(creep.pos)) return false;
   // One that is out of everybody's way where it stands stays: walking off and back costs it for nothing.
   const near = creep.pos.getRangeTo(economy.dropSpot(creep.room)) <= ASIDE;
   if (!creep.memory.park && !near && !park.inWay(creep, spawn)) return true;

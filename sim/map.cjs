@@ -481,7 +481,7 @@ function addLiveKeepers(rng, rooms, exits, { near, room, behind }) {
 }
 
 // --passage, by map seed: every tile PASSAGE_RANGE from `drop`, the drop spot of `room`, turns into rock but those of the
-// width asked for (#372). The map is drawn before the code picks the drop spot, so test/map.test.cjs holds `drop` against it.
+// width asked for (#372). The map is drawn before the code picks the drop spot, so test/passage.test.cjs holds `drop` against it.
 const PASSAGE_RANGE = 4;
 const PASSAGES = {
   1: { room: 'W0N0', drop: { x: 20, y: 34 }, tiles: { 1: [[18, 30]], 2: [[18, 30], [19, 30]] } },
