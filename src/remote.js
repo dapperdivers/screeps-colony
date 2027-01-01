@@ -1516,6 +1516,24 @@ function travel(creep, way) {
   if (plan && plan.path) follow(creep, routeOf(home, `${room} controller`, plan), way);
 }
 
+// Where only one tile beside the controller is free, one CLAIM holds the reservation at a tick or two, so a single tick
+// without a reserver ends it, and the source drops to half. So the new one changes places with the one it relieves, in one
+// tick: the old one's last reserveController() still counts, as moves come after it.
+/** @param {Creep} creep */
+function relieve(creep) {
+  const { home, room } = creep.memory;
+  const record = roomsOf(home)[room];
+  const controller = creep.room.controller;
+  if (!spread() || !controller || !record?.controller || creep.fatigue > 0 || places(room, record) > 1) return false;
+  const old = creep.pos
+    .findInRange(FIND_MY_CREEPS, 1)
+    .find((c) => c.memory.role === 'reserver' && c.name !== creep.name && c.pos.isNearTo(controller) && !c.fatigue && (c.ticksToLive || 0) < (creep.ticksToLive || 0));
+  if (!old) return false;
+  creep.move(creep.pos.getDirectionTo(old));
+  old.move(old.pos.getDirectionTo(creep));
+  return true;
+}
+
 // Walks to the controller and keeps the room reserved.
 /**
  * @param {Creep} creep
@@ -1530,6 +1548,7 @@ function reserve(creep, route) {
       creep.attackController(controller);
     } else creep.reserveController(controller);
   }
+  else if (there && relieve(creep)) return;
   // The one it relieves may still stand at the end of the route.
   else if (there && creep.pos.inRangeTo(controller, 3)) creep.moveTo(controller, { range: 1, reusePath: 3, maxRooms: 1 });
   else follow(creep, route, 1);
