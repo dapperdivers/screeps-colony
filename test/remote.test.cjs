@@ -3288,3 +3288,64 @@ test('a route may end on the container of its own source, and on no other', () =
     globalThis.PathFinder = PathFinder;
   }
 });
+
+// A miner beside its source at 8,10, and where it places a site.
+function placedBy(home) {
+  const sites = [];
+  remote.act({
+    getActiveBodyparts: () => 1, body: [], memory: { role: 'remoteMiner', home, room: 'EAST', source: 's' },
+    room: { name: 'EAST', createConstructionSite: (x, y) => sites.push(`${x},${y}`) }, store: { energy: 0, getFreeCapacity: () => 50 },
+    pos: { x: 8, y: 10, isNearTo: () => true, findInRange: () => [] }, harvest: () => {}, moveTo: () => {},
+  });
+  return sites;
+}
+
+test('one home more builds its containers every 2,500 ticks from the brake on, by name', () => {
+  crowdedWorld({ done: { HOME: true, TWO: true, THREE: true } });
+  Memory.remote.TWO = Memory.remote.THREE = rooms;
+  const building = (time) => {
+    Game.time = time;
+    rooms.EAST.seen = time - 10;
+    return ['HOME', 'THREE', 'TWO'].filter((home) => placedBy(home).length > 0);
+  };
+  assert.deepEqual(building(1), ['HOME']);
+  assert.deepEqual(building(2500), ['HOME']);
+  assert.deepEqual(building(2501), ['HOME', 'THREE']);
+  assert.deepEqual(building(5001), ['HOME', 'THREE', 'TWO']);
+});
+
+test('a miner whose home is gone places no container', () => {
+  crowdedWorld();
+  delete Game.rooms.HOME;
+  Memory.remote.HOME = rooms;
+  own('FOUR'); // still three rooms of ours
+  assert.deepEqual(placedBy('HOME'), []);
+});
+
+test('a hauler takes a full load at a container and turns for home, also after the brake', () => {
+  world();
+  assert.equal(remote.cramped(), false);
+  const container = { pos: new Pos(8, 10, 'EAST'), store: { energy: 800 } };
+  const miner = { memory: { role: 'remoteMiner' } };
+  const pos = Object.assign(new Pos(9, 10, 'EAST'), {
+    findInRange: (what, range, { filter = () => true } = {}) => (what === 'allStructures' ? [container] : [miner].filter(filter)),
+  });
+  Game.getObjectById = () => ({ id: 's', energy: 100, pos });
+  const did = [];
+  const creep = {
+    getActiveBodyparts: fit, memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 's', working: false },
+    pos: new Pos(7, 10, 'EAST'), room: { name: 'EAST' }, fatigue: 0, ticksToLive: 1000,
+    store: { energy: 0, getFreeCapacity: () => 400 },
+    withdraw: (from) => did.push(from === container ? 'withdraw' : 'withdraw elsewhere'),
+    move: (to) => did.push(`step ${to}`),
+  };
+  const { pilesBeside } = economy;
+  economy.pilesBeside = () => [];
+  try {
+    assert.equal(remote.act(creep), true);
+  } finally {
+    economy.pilesBeside = pilesBeside;
+  }
+  assert.deepEqual(did, ['withdraw', 'step 6,10']);
+  assert.equal(creep.memory.working, true);
+});
