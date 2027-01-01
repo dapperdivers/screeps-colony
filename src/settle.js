@@ -117,7 +117,7 @@ function decide(home, rooms) {
     .filter(far.reachable)
     .sort((a, b) => far.records()[a].ticks - far.records()[b].ticks || minerals(a).localeCompare(minerals(b)));
   if (name) return far.records()[name].home === home ? [name, far.records()[name]] : [];
-  if (mayFind && unseen().length > 0) return [];
+  if (mayFind && scouting.unseen().length > 0) return [];
   // Nothing better than what home knows by itself, and the owner can read that in `choice`.
   return [nearby(rooms) || undefined];
 }
@@ -126,9 +126,6 @@ function decide(home, rooms) {
 // claimed from afar (far.js), as if nobody mined them.
 /** @param {string} home @returns {Record<string, any>} */
 const around = (home) => Object.fromEntries(Object.entries(Memory.remote?.[home] || {}).filter(([, record]) => !record.ring));
-
-// Rooms nobody has ever seen that the explorer can still get to.
-const unseen = () => scouting.targets().filter((name) => !Memory.scouting?.[name]?.seen);
 
 // Sources of a room nearby that no miner of ours works at.
 /** @param {string} name @param {string} home */
@@ -147,7 +144,7 @@ function known(name, record) {
     sources,
     fresh: record ? sources : fresh(name, home),
     waited: Game.time - Memory.settle.since,
-    unseen: unseen().length,
+    unseen: scouting.unseen().length,
     seen: Object.values(Memory.scouting).filter((r) => r.seen).length,
   };
 }

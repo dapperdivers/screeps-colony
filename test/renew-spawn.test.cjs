@@ -32,7 +32,7 @@ test('no renewing while a miner, a reserver or a home creep is due', () => {
   upgrader.more = () => null;
   require('role.mineral').next = () => null;
   miner.first = () => null;
-  globalThis.Game = { time: 1, creeps: {} };
+  globalThis.Game = { time: 1, cpu: { bucket: 10000, limit: 20 }, rooms: {}, creeps: {} };
   const spawn = { spawnCreep: () => -6 };
   globalThis.Memory = {};
   let spawns = [spawn];

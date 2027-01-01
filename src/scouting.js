@@ -11,7 +11,7 @@
 //   tries      explorers sent since the last look, the last at triedAt
 // A way goes only through rooms we have seen that nobody else owns and where nothing armed, no core and no keeper stood.
 // An unseen room may be its end, so the record grows ring by ring. Rooms with another status than home's can't be entered.
-const RANGE = 4; // steps from a home
+const RANGE = 6; // steps from a home: live's free rooms may be reached only round by the highway (#354)
 const MIN_GCL = 2; // the rooms should be known before one may be claimed
 const REFRESH = 10000; // ticks after which a room is looked at again: players move in
 const MAX_TRIES = 3; // explorers in a row that didn't get there before a room is left alone for REFRESH
@@ -36,6 +36,17 @@ const homes = () => Object.keys(Game.rooms).filter((name) => ours(Game.rooms[nam
 function keeperName(name) {
   const at = /^[WE](\d+)[NS](\d+)$/.exec(name);
   return Boolean(at) && [at[1], at[2]].every((n) => Number(n) % 10 >= 4 && Number(n) % 10 <= 6);
+}
+
+// The rooms beside one that may be entered, by its name. Exits never change, so they are kept until the next global reset:
+// asked anew for the 85 rooms and more that may lie in range, they took most of the time of a look at the range.
+/** @type {Record<string, string[]>} */
+const exits = {};
+/** @param {string} name */
+function beside(name) {
+  const found = exits[name] ? null : Game.map.describeExits(name);
+  if (found) exits[name] = Object.values(found).filter((next) => !keeperName(next));
+  return exits[name] || [];
 }
 
 // What closes a room to a way.
@@ -88,8 +99,8 @@ function inRange() {
   for (const [name, steps] of depth) {
     const record = (Memory.scouting || {})[name];
     if (steps >= RANGE || (steps > 0 && record && (record.owner || record.keeper))) continue;
-    for (const next of Object.values(Game.map.describeExits(name) || {})) {
-      if (depth.has(next) || keeperName(next)) continue;
+    for (const next of beside(name)) {
+      if (depth.has(next)) continue;
       const theirs = status(next);
       if (ourStatus && theirs && theirs !== ourStatus) continue;
       depth.set(next, steps + 1);
@@ -106,7 +117,7 @@ function reachable() {
   const steps = new Map(homes().map((name) => [name, 0]));
   for (const [name, n] of steps) {
     if (n >= RANGE || (n > 0 && !passable(name))) continue;
-    for (const next of Object.values(Game.map.describeExits(name) || {})) {
+    for (const next of beside(name)) {
       if (!steps.has(next) && range.has(next)) steps.set(next, n + 1);
     }
   }
@@ -238,6 +249,16 @@ function targets(from) {
     .sort((a, b) => seen(a) - seen(b) || away(a) - away(b) || depth.get(a) - depth.get(b) || a.localeCompare(b));
 }
 
+// The rooms in range that nobody has ever seen and the explorer can still get to. Two aren't among its targets: the one it
+// came into this very tick, which is visible but not written down yet, and the one it is walking to on its last try.
+function unseen() {
+  const depth = inRange();
+  const bound = Object.values(Game.creeps).filter((c) => c.memory.role === 'explorer').map((c) => c.memory.target);
+  const entered = Object.keys(Game.rooms).filter((name) => !ours(Game.rooms[name]));
+  const names = new Set([...targets(), ...[...bound, ...entered].filter((name) => depth.has(name))]);
+  return [...names].filter((name) => !Memory.scouting?.[name]?.seen);
+}
+
 // An explorer sets out for a room.
 /** @param {string} name */
 function tried(name) {
@@ -266,4 +287,4 @@ function run() {
   measure(from);
 }
 
-module.exports = { run, look, started, targets, tried, roomsFor, maySearch, closed, clear };
+module.exports = { run, look, started, targets, unseen, tried, roomsFor, maySearch, closed, clear };

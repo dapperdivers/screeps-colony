@@ -16,7 +16,7 @@ let rooms = 0;
 // A room of 800 capacity at `energy`, with a creep of `role` alive. `at(t)` asks at tick t.
 function standing({ energy = 750, role = 'hauler', spawns = [{ spawning: null }] } = {}) {
   const name = `R${++rooms}`;
-  globalThis.Game = { time: 0, creeps: role ? { a: { memory: { role }, room: { name } } } : {} };
+  globalThis.Game = { time: 0, cpu: { bucket: 10000, limit: 20 }, rooms: {}, creeps: role ? { a: { memory: { role }, room: { name } } } : {} };
   const room = { name, energyAvailable: energy, energyCapacityAvailable: 800, find: () => spawns };
   const at = (time, now = room.energyAvailable) => {
     Game.time = time;

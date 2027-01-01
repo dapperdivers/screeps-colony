@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkDetour, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -587,4 +587,40 @@ test('--rough and --narrow reach both sides, also --rough 0', async (t) => {
   assert.equal(runs.length, 2);
   for (const args of runs) assert.deepEqual([args[args.indexOf('--rough') + 1], args.includes('--narrow')], ['0', true]);
   assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from live, rough 0, narrow')));
+});
+
+test('--detour leads to the rooms of --beyond by the highway south of them, and changes no room but those and the highway', () => {
+  for (const seed of ['1', '2', '3']) {
+    const plain = generateLive(seed, data);
+    const drawn = mapOf(data, true, true);
+    const map = generateLive(seed, drawn.data, { beyond: drawn.beyond });
+    assert.deepEqual(Object.keys(map.rooms).filter((room) => !plain.rooms[room]).sort(), Object.keys(data.detour).sort());
+    for (const [room, old] of Object.entries(plain.rooms)) if (room !== 'W0S2') assert.deepEqual(map.rooms[room], old, `${seed} ${room}`);
+    // W0S1 has no way west, W1S1 none east: the exit tiles of that border are walls on both sides.
+    const edge = (room, x) => Array.from({ length: 50 }, (_, y) => map.rooms[room].terrain[y * 50 + x]);
+    assert.ok(edge('W0S1', 0).every((tile) => tile === '1') && edge('W1S1', 49).every((tile) => tile === '1'), seed);
+    assert.ok(edge('W0S2', 0).includes('0') && edge('W1S2', 49).includes('0'), seed);
+    for (const [room, { sources }] of Object.entries(data.detour)) assert.equal(map.rooms[room].objects.filter((o) => o.type === 'source').length, sources, room);
+  }
+  assert.deepEqual(mapOf(data, true), { data, beyond: true });
+  assert.deepEqual(mapOf(grown, true, true), mapOf(grown));
+});
+
+test('--detour needs --from live and --beyond', () => {
+  assert.doesNotThrow(() => checkDetour({ detour: true, beyond: true, from: 'live' }));
+  assert.doesNotThrow(() => checkDetour({ from: 'grown' }));
+  for (const opts of [{ from: 'live' }, { from: 'grown', beyond: true }, { beyond: true }]) assert.throws(() => checkDetour({ detour: true, ...opts }), /--detour needs --from live and --beyond/);
+  assert.throws(() => parseArgs(['--map', '1', '--from', 'live', '--detour']), /--detour needs/);
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--beyond', '--detour'], null).detour, true);
+  assert.equal(parseLab('{"detour":true}').detour, true);
+  assert.throws(() => parseLab('{"detour":1}'), /detour in lab.json/);
+});
+
+test('--detour reaches both sides, and not the raid', async (t) => {
+  const { calls, lines } = await played(t, ['HEAD', '--map', '1'], { from: 'live', gcl: 3, beyond: true, detour: true });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.deepEqual([args.includes('--beyond'), args.includes('--detour')], [true, true]);
+  for (const args of calls.filter((a) => a.includes('--scenario'))) assert.equal(args.includes('--detour'), false);
+  assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from live and beyond, detour')));
 });
