@@ -23,6 +23,8 @@ const SPLIT_CAPACITY = 650; // energy capacity from which this is done
 const WAITING = ['upgrader', 'builder']; // home roles that wait for a reservation about to run out
 const PLENTY = 1000; // energy waiting at the controller, with remote income, for more builders and all upgraders
 
+const SHED_BUCKET = 7000; // below it a colony with as many rooms as its CPU can feed lets crews for the neighbors run out
+
 // What a creep can leave out while the last extensions are empty, and the most energy that may be short for it.
 const SPARE_PARTS = { remoteMiner: [CARRY], upgrader: [WORK], remoteHauler: [CARRY, MOVE], hauler: [CARRY, MOVE] };
 const SHORT_BY = 100;
@@ -49,7 +51,7 @@ function run(room) {
   const settling = first || held ? null : settle.nextCreep(room);
   // One explorer costs 50 energy, and behind the remote creeps a spawn that is always busy would never order it.
   const looking = first || held || settling ? null : explorer.next(room);
-  const away = first || looking ? null : held || settling || remote.nextCreep(abroad, capacity) || carrier.next(room);
+  const away = first || looking ? null : held || settling || remote.nextCreep(braked(abroad), capacity) || carrier.next(room);
   const own = looking || away || home || mineral.next(room, capacity);
   // Nothing to order here: the spawn may build a hauler for another home.
   const helping = own ? null : remote.help(room);
@@ -75,6 +77,18 @@ function run(room) {
   if (result === OK && !sent && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
   if (sent && result === OK) (settling ? settle : remote).ordered(sent.home || room.name, sent);
   if (result === OK) totals.spawned(next.body);
+}
+
+// With as many rooms as the CPU can feed, a new crew for a neighbor is ordered only while CPU is spent on purpose. What is
+// at work is kept up, but below SHED_BUCKET no miner that died is replaced: its source rests until the bucket is back. A young
+// third home needs up to 27 small haulers of its own, more than 20 CPU feed beside all the neighbors (#354).
+/** @param {ReturnType<typeof remote.survey>} abroad */
+function braked(abroad) {
+  if (!remote.crowded() || situation.spends()) return abroad;
+  const keeps = Game.cpu.bucket >= SHED_BUCKET;
+  const sources = abroad.sources.filter((s) => s.miners > 0 || (keeps && s.due));
+  const rooms = new Set(sources.map((s) => s.room));
+  return { ...abroad, sources, reservations: abroad.reservations.filter((r) => r.given || rooms.has(r.room)) };
 }
 
 // An order for a full spawn doesn't wait for its last extension: the creep comes a little smaller. The order itself
@@ -152,4 +166,4 @@ function nextCreep(colony, capacity) {
   );
 }
 
-module.exports = { run, nextCreep, fit };
+module.exports = { run, nextCreep, fit, braked };

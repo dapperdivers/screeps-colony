@@ -16,18 +16,22 @@ Object.assign(globalThis, {
   STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_CREEPS: 'all', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', OBSTACLE_OBJECT_TYPES: ['constructedWall'], RoomPosition: Pos,
 });
-const scouting = require('scouting');
-const situation = require('situation');
-const totals = require('totals');
-const explorer = require('role.explorer');
+const SRC = path.join(__dirname, '..', 'src');
+let scouting;
+let situation;
+let totals;
+let explorer;
 
 // Rooms in a row, W<n>N1 west of home: HOME is E0N1, and r(1) is beside it.
 const HOME = 'E1N1';
 const r = (n) => `E${1 + n}N1`;
 const row = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => r(from + i));
 let searches;
-function world({ time = 1001, gcl = 2, rooms = row(0, 6), extra = {} } = {}) {
+function world({ time = 1001, gcl = 2, rooms = row(0, 8), extra = {} } = {}) {
   searches = [];
+  // Every module starts anew, as after a global reset: each world has other exits.
+  for (const file of Object.keys(require.cache)) if (file.startsWith(SRC)) delete require.cache[file];
+  [scouting, situation, totals, explorer] = ['scouting', 'situation', 'totals', 'role.explorer'].map((name) => require(name));
   const exits = (name) => {
     const i = rooms.indexOf(name);
     return Object.assign({}, ...[rooms[i - 1], rooms[i + 1]].filter((n) => i >= 0 && n).map((n, k) => ({ [k]: n })));
@@ -88,19 +92,23 @@ test('a room we see is written down with its sources, owner, reservation and min
   assert.equal(Memory.scouting[r(1)].core, true);
 });
 
-test('nothing is kept before global level 2, of our own rooms, or beyond four steps', () => {
+test('nothing is kept before global level 2, of our own rooms, or beyond six steps', () => {
   world({ gcl: 1 });
   scouting.look(visible(r(1)));
   assert.deepEqual(scouting.targets(HOME), []);
   assert.equal(Memory.scouting, undefined);
   world();
-  scouting.look(visible(r(5)));
+  scouting.look(visible(r(7)));
   scouting.look(Game.rooms[HOME]);
   assert.equal(Memory.scouting, undefined);
   // An unseen room may be the end of a way, never a step on it: the search grows room by room.
   assert.deepEqual(scouting.targets(HOME), [r(1)]);
   Memory.scouting = seen(r(1), r(2), r(3));
-  assert.deepEqual(scouting.targets(HOME), [r(4), r(1), r(2), r(3)].slice(0, 1));
+  assert.deepEqual(scouting.targets(HOME), [r(4)]);
+  Memory.scouting = seen(...row(1, 5));
+  assert.deepEqual(scouting.targets(HOME), [r(6)]);
+  Memory.scouting = seen(...row(1, 6));
+  assert.deepEqual(scouting.targets(HOME), []);
 });
 
 test('the nearest unknown room comes first', () => {
@@ -187,7 +195,7 @@ test('one explorer of one MOVE at a time in all homes, from level 4, only while 
     Game.cpu.bucket = 4000;
     assert.equal(explorer.next(home), null);
     Game.cpu.bucket = 10000;
-    for (const name of row(1, 4)) Memory.scouting = { ...Memory.scouting, [name]: { seen: 1000 } };
+    for (const name of row(1, 6)) Memory.scouting = { ...Memory.scouting, [name]: { seen: 1000 } };
     assert.equal(explorer.next(home), null);
   } finally {
     situation.assess = assess;
@@ -276,4 +284,39 @@ test('in a room that turns out to be owned the target and the way are dropped', 
   const there = visible(r(1), { controller: { pos: { x: 1, y: 1 }, owner: { username: 'other' }, level: 3 } });
   explorer.run(walker(new Pos(1, 10, r(1)), there, memory, []));
   assert.equal(memory.target, 'E0N1');
+});
+
+test('exits are asked for once: they never change', () => {
+  world();
+  let asked = 0;
+  const { describeExits } = Game.map;
+  Game.map.describeExits = (name) => (asked++, describeExits(name));
+  scouting.targets(HOME);
+  const once = asked;
+  assert.ok(once > 0);
+  Game.time++;
+  assert.deepEqual(scouting.targets(HOME), [r(1)]);
+  assert.equal(asked, once);
+});
+
+test('the room the explorer has just come into counts as unseen until it is written down, and one out of range never does', () => {
+  world();
+  Memory.scouting = seen(r(1));
+  assert.deepEqual(scouting.unseen(), [r(2)]);
+  Game.rooms[r(2)] = visible(r(2));
+  Game.rooms[r(7)] = visible(r(7));
+  assert.deepEqual(scouting.targets(), []);
+  assert.deepEqual(scouting.unseen(), [r(2)]);
+  scouting.look(Game.rooms[r(2)]);
+  scouting.look(Game.rooms[r(7)]);
+  assert.deepEqual(scouting.unseen(), [r(3)]);
+});
+
+test('a room the third explorer is still walking to counts as unseen, and no longer once that one is dead', () => {
+  world({ rooms: row(0, 1) });
+  for (let i = 0; i < 3; i++) scouting.tried(r(1));
+  Game.creeps.e = { memory: { role: 'explorer', target: r(1) } };
+  assert.deepEqual([scouting.targets(), scouting.unseen()], [[], [r(1)]]);
+  delete Game.creeps.e;
+  assert.deepEqual(scouting.unseen(), []);
 });

@@ -1,4 +1,4 @@
-// The rooms to claim that no home mines or scouts by itself, up to four rooms away: which there are, how long the way is,
+// The rooms to claim that no home mines or scouts by itself, up to six rooms away: which there are, how long the way is,
 // and how the claimer and the settlers walk it. What scouting.js knows of a room goes as soon as it is ours, and
 // Memory.remote must not hold it (remote.js would mine it), so Memory.settle.rooms keeps a record of its own by name:
 //   home       the one that sends the creeps; way: the rooms from there to it, both included; x, y its controller
@@ -13,8 +13,8 @@ const totals = require('totals');
 const walk = require('walk');
 
 // Ticks the slowest settler may walk. It takes 2 per plain and 9 per swamp tile and a claimer of one CLAIM and one MOVE 1
-// and 5, so no way within this limit takes the claimer more than 277 of the 600 ticks it lives.
-const CREW_LIMIT = 500;
+// and 5, so no way within this limit takes the claimer more than 333 of the 600 ticks it lives.
+const CREW_LIMIT = 600;
 const AGAIN = 500; // ticks before a way that is closed, or wasn't found, is searched again
 const SLOWEST = { weight: 5, moves: 3 }; // the settlers' miner (role.settler.js)
 

@@ -50,12 +50,12 @@ const nearby = (id, over) => ({ seen: 990, scouts: 0, taken: false, sources: { [
 const scouted = (over) => ({ seen: 990, steps: 3, sources: 2, controller: true, x: 25, y: 25, made: 990, way: ['old'], distance: 80, ...over });
 
 // Rooms in a row, HOME in the middle: r(1), r(2) and r(-1) are known to home, the others only to the scouting.
-// Each room on a way is 50 tiles of plains.
+// Each room on a way is 50 tiles of plains. r(`last`) is the end of the row, and `wide` another number of tiles.
 let searches;
-function world(over = {}, { capacity = 800 } = {}) {
+function world(over = {}, { capacity = 800, last = 4, wide = 50 } = {}) {
   reset();
   searches = 0;
-  const row = ['W4N1', 'W3N1', 'W2N1', 'W1N1', 'E0N1', HOME, r(1), r(2), r(3), r(4)];
+  const row = ['W4N1', 'W3N1', 'W2N1', 'W1N1', 'E0N1', HOME, ...[1, 2, 3, 4, 5, 6, 7].slice(0, last).map(r)];
   const exits = (name) => Object.assign({}, ...[-1, 1].map((d) => row[row.indexOf(name) + d]).filter(Boolean).map((n, k) => ({ [k]: n })));
   globalThis.Game = {
     time: 1001, creeps: {}, rooms: {}, gcl: { level: 2 }, spawns: { a: { owner: { username: 'me' } } }, cpu: { bucket: 10000, limit: 20 }, getObjectById: () => null,
@@ -75,7 +75,7 @@ function world(over = {}, { capacity = 800 } = {}) {
         const tiles = [];
         for (let i = a; ; i += Math.sign(b - a)) {
           if (opts.roomCallback(row[i]) === false) return { path: tiles, incomplete: true };
-          for (let x = 0; x < 50; x++) tiles.push(new Pos(x, 25, row[i]));
+          for (let x = 0; x < wide; x++) tiles.push(new Pos(x, 25, row[i]));
           if (i === b) return { path: tiles, incomplete: false };
         }
       });
@@ -148,8 +148,8 @@ test('a room of another player, reserved, closed or behind another player is not
 });
 
 // The way to r(3) is 200 tiles: the settlers' miner takes 2 ticks for each and 7 more for each of swamp.
-test('a far room is taken while the slowest settler walks 500 ticks at most, so the claimer keeps one MOVE', () => {
-  for (const [tiles, walk, room] of [[14, 498, r(3)], [15, 505, r(1)]]) {
+test('a far room is taken while the slowest settler walks 600 ticks at most, so the claimer keeps one MOVE', () => {
+  for (const [tiles, walk, room] of [[28, 596, r(3)], [29, 603, r(1)]]) {
     world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
     Game.map.getRoomTerrain = (name) => ({ get: (x) => (name === r(1) && x < tiles ? 2 : 0) });
     const next = wish();
@@ -352,4 +352,35 @@ test('a room that the third ring mines is still picked, from afar', () => {
   assert.deepEqual(Memory.settle.rooms[r(3)].way, [HOME, r(1), r(2), r(3)]);
   assert.equal(Memory.settle.rooms[r(3)].claimers, 1);
   assert.equal(Memory.settle.choice.fresh, 2);
+});
+
+const none = { seen: 990, sources: 0, controller: true, made: 990 };
+test('a free room six steps away is claimed, one seven steps away is never looked at', () => {
+  world({ [r(3)]: none, [r(4)]: none, [r(5)]: none, [r(6)]: scouted({ steps: 6 }) }, { last: 7, wide: 40 });
+  assert.equal(order().room, r(6));
+  const { way, ticks } = Memory.settle.rooms[r(6)];
+  assert.deepEqual([way.length, ticks], [7, 560]);
+  world({ [r(3)]: none, [r(4)]: none, [r(5)]: none, [r(6)]: none }, { last: 7 });
+  assert.equal(scouting.unseen().length, 0);
+  assert.equal(wish().room, r(1)); // and nothing waits for r(7)
+});
+
+test('a nearer free room with two sources goes before one six steps away', () => {
+  world({ [r(4)]: none, [r(5)]: none, [r(6)]: scouted({ steps: 6 }) }, { last: 7, wide: 40 });
+  assert.equal(wish(), null); // one way is searched per tick
+  next();
+  assert.equal(wish().room, r(3));
+});
+
+test('nothing is claimed in the tick the explorer comes into a room that is not written down yet', () => {
+  world({ [r(3)]: none }, { last: 5 });
+  Game.rooms[r(4)] = foreign(r(4));
+  assert.deepEqual(scouting.targets(), []);
+  assert.equal(wish(), null);
+  scouting.look(Game.rooms[r(4)]);
+  next();
+  assert.equal(wish(), null); // r(5) is next
+  Memory.scouting[r(5)] = none;
+  next();
+  assert.equal(wish().room, r(1));
 });

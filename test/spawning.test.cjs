@@ -12,7 +12,7 @@ const remote = require('../src/remote.js');
 const settle = require('../src/settle.js');
 const situation = require('../src/situation.js');
 const survey = require('../src/survey.js');
-const { run, nextCreep, fit } = require('../src/spawning.js');
+const { run, nextCreep, fit, braked } = require('../src/spawning.js');
 
 const COST = { work: 100, carry: 50, move: 50 };
 const cost = (body) => body.reduce((n, p) => n + COST[p], 0);
@@ -332,7 +332,7 @@ test('plenty of waiting energy and remote income do not stop a restart from zero
 
 // run() with a spawn of 800 capacity, and what the second room and the neighbors want. `colony` is what survey() sees.
 function spawned(t, seen, { away = null, settling = null, affordable = true, safeMode = 20000, find = null } = {}) {
-  globalThis.Game = { time: 1, rooms: {}, creeps: {} };
+  globalThis.Game = { time: 1, rooms: {}, creeps: {}, cpu: { bucket: 10000, limit: 20 } };
   const calls = [];
   const spawn = {
     spawning: null,
@@ -624,4 +624,44 @@ test('the explorer comes after the second room and before the neighbors, never b
   assert.deepEqual(ask(rear(), { settling: crew }), ['miner']);
   // No creeps and 200 energy.
   assert.deepEqual(ask(dead({ energy: 200 })), ['harvester']);
+});
+
+// What the neighbors are asked for by a home of a colony with as many rooms as its CPU can feed, or with fewer.
+function wanted(t, { crowded = true, spends = false, bucket = 10000 } = {}) {
+  globalThis.Game = { time: 1, rooms: {}, creeps: {}, cpu: { bucket, limit: 20 } };
+  t.mock.method(remote, 'crowded', () => crowded);
+  t.mock.method(situation, 'spends', () => spends);
+  const sources = [
+    { id: 'new', room: 'N', miners: 0, due: false, carry: 0 },
+    { id: 'kept', room: 'K', miners: 1, due: false, carry: 0 },
+    { id: 'due', room: 'D', miners: 0, due: true, carry: 8 },
+  ];
+  const reservations = [{ room: 'N' }, { room: 'K' }, { room: 'D' }, { room: 'G', given: true }];
+  const left = braked({ sources, reservations, fights: ['f'] });
+  t.mock.restoreAll();
+  assert.deepEqual(left.fights, ['f']);
+  return [left.sources.map((s) => s.id), left.reservations.map((r) => r.room)];
+}
+
+test('with as many rooms as the CPU can feed, a new crew for a neighbor waits for CPU to spare, and what is at work is kept up', (t) => {
+  const all = [['new', 'kept', 'due'], ['N', 'K', 'D', 'G']];
+  assert.deepEqual(wanted(t, { crowded: false, bucket: 100 }), all);
+  assert.deepEqual(wanted(t, { spends: true }), all);
+  assert.deepEqual(wanted(t), [['kept', 'due'], ['K', 'D', 'G']]);
+});
+
+test('below a bucket of 7,000 a miner for a neighbor is not replaced, and its haulers and reserver neither', (t) => {
+  const kept = [['kept'], ['K', 'G']];
+  assert.deepEqual(wanted(t, { bucket: 6999 }), kept);
+  assert.deepEqual(wanted(t, { bucket: 7000 }), [['kept', 'due'], ['K', 'D', 'G']]);
+});
+
+test('the brake on the neighbors holds up no creep of the home itself and no settler', (t) => {
+  t.mock.method(remote, 'crowded', () => true);
+  t.mock.method(situation, 'spends', () => false);
+  assert.deepEqual(spawned(t, dead()).map((m) => m.role), ['harvester']);
+  assert.deepEqual(spawned(t, colony({ sources: [source({ miners: 0 })] })).map((m) => m.role), ['miner']);
+  assert.deepEqual(spawned(t, colony({ sources: [source({ carry: 3 })] })).map((m) => m.role), ['hauler']);
+  assert.deepEqual(spawned(t, colony({ upgraders: 0 })).map((m) => m.role), ['upgrader']);
+  assert.deepEqual(spawned(t, rear(), { settling: crew }).map((m) => m.settles), ['NORTH']);
 });
