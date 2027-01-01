@@ -28,5 +28,12 @@
     "W1S1": { "live": "E57S49", "sources": 1, "exits": ["W0S1"] },
     "W1S0": { "live": "E57S48", "sources": 2, "exits": ["W1S1"] },
     "W2S1": { "live": "E56S49", "sources": 2, "exits": ["W1S1"] }
+  },
+  "detourSource": "only with --beyond --detour, instead of `beyond`: E58S49 has no exit to the west, as live's seems to have none, and the same rooms are reached round by the highway row S50 (#354)",
+  "detour": {
+    "W1S2": { "live": "E57S50", "sources": 0, "exits": ["W0S2"] },
+    "W1S1": { "live": "E57S49", "sources": 1, "exits": ["W1S2"] },
+    "W1S0": { "live": "E57S48", "sources": 2, "exits": ["W1S1"] },
+    "W2S1": { "live": "E56S49", "sources": 2, "exits": ["W1S1"] }
   }
 }

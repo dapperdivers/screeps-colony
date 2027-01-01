@@ -71,14 +71,14 @@ Map 1 from level 1 for 20,000 ticks is not run again: its line is read off the l
 `"fromLong":true`, `controllerEnergy` from the long run's `energyAt[1]`, `rcl` and `levelAt` as they were at tick 20,000.
 It passes when the long run does, and is a crashed or `timedOut` line when that one is. Where `<ticks>` is not one the long
 run has an `energyAt` entry for, map 1 is played like the others.
-Then map 1 `--from live --gcl 3 --beyond`, with `"from":"live"`, `"beyond":true` and a `map 1 live beyond gcl 3` heading
+Then map 1 `--from live --gcl 3 --beyond --detour`, with `"from":"live"`, `"beyond":true`, `"detour":true` and a `map 1 live beyond detour gcl 3` heading
 (#299): it starts like the live colony, with three made-up rooms nobody has seen ("Rooms beyond the neighbors"), plays 10,000 ticks whatever tick count is given (20,000 until #309), and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
 change in `src/`. Right after it comes the same without `--beyond` (`map 1 live gcl 3`, no `"beyond"` in its line, #325), as
 live is while it lists none of those rooms. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown`
 (`map 1 grown`), three homes that have grown, and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
 two rooms, without `--beyond` since #325. **Don't compare the live-like lines without `"beyond"` with older ones**, which all
-had the made-up rooms; only the `map 1 live beyond gcl 3` line goes on as before. Compare, `"beyond": true` in `lab.json` and
+had the made-up rooms. Nor the `beyond` line with one from before #354, which had no `"detour"`. Compare, `"beyond": true` in `lab.json` and
 `--from grown` keep those rooms.
 Both live-like lines without `--beyond` are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
 (`map 2 live gcl 3`). Judge a change by the mean of the three maps: one alone has moved by 3.6% without a reason. When all runs have ended,
@@ -350,7 +350,10 @@ the warm-up, and the NPC terminals stand 12 rooms away (38 for the mineral), whi
 `"warmUp": "own"` in `lab.json` (with `"from"`) has each side play the warm-up with its own code. Use it for a change that
 already acts before the run starts, such as one that opens a room: with the default it can only show from tick 0 on.
 `--gcl 3` lets the colony claim a third room from tick 0 of the run on: `roomsAt` has the room and the tick, `roomSources` how many sources it has.
-`--beyond` (`"beyond": true`) adds three rooms behind E58S49, where #48 shows free ones: nobody has seen those, so their sources are made up. `built` in
+`--beyond` (`"beyond": true`) adds three rooms behind E58S49, where #48 shows free ones: nobody has seen those, so their sources are made up.
+`--detour` beside it (`"detour": true`; `run`, `compare` and `inspect`) closes the way there from E58S49, as live's seems to be
+closed, and leads to the same rooms round by the highway S50, two steps longer (#354). The benchmark's line plays it;
+Compare's live-like part and `--from grown` keep the old way. `built` in
 `RESULT` is the energy that went into construction sites. `main` (9e7a182) gives 49, 52 and 53 energy per tick on maps 1, 2 and 3 over 20,000 ticks;
 the live rows of that evening have 45, and 50 in their last hour.
 
@@ -473,7 +476,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
-- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond`, `--keepers`, `--rough` and `--narrow` go with it. `--from grown` starts them from three grown homes.
+- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond`, `--detour`, `--keepers`, `--rough` and `--narrow` go with it. `--from grown` starts them from three grown homes.
 - `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.
@@ -485,7 +488,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `beyond`, `warmUp`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `beyond`, `detour`, `warmUp`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
