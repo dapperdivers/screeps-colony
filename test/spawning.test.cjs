@@ -681,3 +681,9 @@ test('run() asks the neighbors through the brake: crowded and short of CPU, a so
   run({ name: 'HOME', controller: { level: 4, safeMode: 20000 }, energyAvailable: 800, energyCapacityAvailable: 800, find: () => [spawn] });
   assert.deepEqual(calls.filter((m) => m.room === 'N'), []);
 });
+
+test('with 26 extensions standing, no creeps and 200 energy, the first order costs 200 at most', () => {
+  const next = nextCreep(dead({ energy: 200 }), 1600);
+  assert.equal(next.role, 'harvester');
+  assert.ok(cost(next.body) <= 200);
+});
