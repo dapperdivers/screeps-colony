@@ -85,7 +85,9 @@ function firstTower(colony, capacity, supplied) {
  * @param {boolean} plenty more than the colony spends waits at the controller
  */
 function more(colony, capacity, plenty) {
-  if (!(colony.hasSites && colony.builders < (plenty ? PLENTY_BUILDERS : MAX_BUILDERS))) return null;
+  // A young home's builders are small, and in a crowded colony each costs CPU that the neighbors' crews need (#365).
+  const small = colony.level < 4 && remote.crowded();
+  if (!(colony.hasSites && colony.builders < (plenty && !small ? PLENTY_BUILDERS : MAX_BUILDERS))) return null;
   return { role: 'builder', body: bodyFor(capacity, CARRYING_UNIT) };
 }
 
