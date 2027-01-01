@@ -1261,7 +1261,8 @@ const spread = () => Object.keys(Game.rooms).filter(owned).length > 1;
 const crowded = () => Game.cpu.limit <= SMALL_LIMIT && Object.keys(Game.rooms).filter(owned).length >= SMALL_ROOMS;
 
 // Whether no further room is claimed (settle.js). A crowded colony has the CPU for one more only once it spends less of it
-// on the same energy: with the big crews on and in every home the extensions for them, or its turn to build them over.
+// on the same energy: with the big crews on and in every home the extensions for them, or its turn to build them over. In the lab such a fourth
+// home gave 11% more energy per tick where its room has two sources, and less where it has one (settle.js asks for two).
 function complete() {
   if (!crowded()) return false;
   const homes = Object.keys(Game.rooms).filter(owned);

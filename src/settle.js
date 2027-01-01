@@ -199,7 +199,9 @@ function worth(rooms, name) {
   const record = rooms[name];
   // A room the invaders have reserved is closed. Their core may stand in one that is still ours.
   if (remote.closed(rooms, record) || record.core || !record.controller || !record.controller.distance || givenUp(record)) return false;
-  return count(record) >= MIN_SOURCES || (count(record) > 0 && staying(rooms, name) >= KEEP_SOURCES);
+  if (count(record) >= MIN_SOURCES) return true;
+  // With one source the fourth home at 20 CPU cost more than it saved (#376), so that claim waits for a better room.
+  return !remote.crowded() && count(record) > 0 && staying(rooms, name) >= KEEP_SOURCES;
 }
 
 // The sources home can still mine once it has given this room away: of its free neighbors, those with a known way.

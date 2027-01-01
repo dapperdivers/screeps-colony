@@ -356,6 +356,20 @@ test('at 20 CPU a fourth room is claimed once the big crews are on and every hom
   assert.equal(wish().room, 'FAR');
 });
 
+test('at 20 CPU the fourth room needs two sources, the third one and any with more CPU do not', () => {
+  const only = (names, limit) => {
+    singles();
+    delete rooms.FAR;
+    Object.assign(Game, { gcl: { level: 8 }, cpu: { bucket: 10000, limit } });
+    for (const name of names) owned(name);
+    Memory.cramped = { on: 1, done: { HOME: true, SECOND: true, THIRD: true } };
+    return wish()?.room;
+  };
+  assert.equal(only(['SECOND'], 20), 'EAST');
+  assert.equal(only(['SECOND', 'THIRD'], 20), undefined);
+  assert.equal(only(['SECOND', 'THIRD'], 30), 'EAST');
+});
+
 test('at 20 CPU no fifth room is claimed, with more CPU it is', () => {
   grownThree();
   owned('FOURTH');
