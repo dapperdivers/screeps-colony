@@ -1268,7 +1268,12 @@ function cramped() {
 // Whether the sources of a neighbor get a container (box.js): once the crews are big, and after the home's extensions, so
 // that the income doesn't fall while the third room grows.
 /** @param {string} home @param {string} name */
-const boxes = (home, name) => cramped() && !owned(name) && extended(home);
+const boxes = (home, name) => cramped() && !owned(name) && extended(home) && turn(home);
+
+// One home more every BOX_TURN ticks.
+/** @param {string} home */
+const turn = (home) => Object.keys(Game.rooms).filter(owned).sort().indexOf(home) <= (Game.time - Memory.cramped.on) / BOX_TURN;
+const BOX_TURN = 2500;
 
 // Whether a home has its crowded number of extensions. planner.js notes it, but not where that is no higher than the usual one.
 /** @param {string} home */
