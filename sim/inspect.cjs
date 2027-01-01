@@ -380,7 +380,7 @@ async function main(args) {
     return 2;
   }
   const src = path.join(__dirname, '..', 'src');
-  const start = from && live.readStart(from);
+  const start = from && live.readStart(from, seed);
   const { server, bot, errors, rooms } = await startColony({ src, start, seed, wide, deep, poor, reserved, lapse, contest, split, keepers, beyond, detour, swamp, rough: live.roughOf(from, rough), narrow, worldSize: from && market ? markets.FAR.worldSize : null, prepare: level && ((world) => setLevel(world, ROOM, level)) });
   try {
     if (stock) await wantStock(server, bot, ROOM, stock);

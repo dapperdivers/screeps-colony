@@ -160,7 +160,7 @@ if (args.includes('--from') || args.includes('--start-src') || beyond || detour 
     process.exit(2);
   }
 }
-const start = from && live.readStart(from);
+const start = from && live.readStart(from, seed);
 rough = live.roughOf(from, rough);
 let level = null;
 if (args.includes('--level')) {

@@ -3,23 +3,25 @@
 // buildings that the file doesn't allow are never built, and at tick 0 the code under test takes over with Memory left as
 // it is, like a deploy to the real game. From then on every building costs its energy. `containerHits` of the file is the share of their hits that the containers
 // at home sources have at tick 0: live's are old, and a miner repairs them now and then.
-// --from grown: the same map with the rooms of --beyond, some 20,000 ticks later: main's three homes have grown (#309).
-// sim/grown.json says what they have. `map` in it names the start whose map it uses, so that the rooms are tile for tile
-// the same, and `buildings` of a home what must stand after the warm-up besides the spawn and the extensions.
+// --from grown: the map of --from live --beyond --detour, some 40,000 ticks later: main's three homes have grown (#361).
+// sim/grown.json says what they have. `map` in it names the start whose map and swamp it uses, and `detour` that the rooms
+// of --beyond are reached that way, so that they are tile for tile the same. `buildings` of a home is what must stand
+// after the warm-up besides the spawn and the extensions, and `cramped` that the colony has switched to its big creeps.
 const C = require('@screeps/common/lib/constants');
 const { finish, setGcl, standing } = require('./level.cjs');
 
 const FROM = ['live', 'grown'];
 
-/** The data of a start. @param {string} name */
-function readStart(name) {
+/** The data of a start, with what `byMap` of its file has for that map in place of the rest. @param {string} name @param {string | null} [map] */
+function readStart(name, map = null) {
   if (!FROM.includes(name)) throw new Error(`the start must be one of ${FROM.join(', ')}, got ${JSON.stringify(name)}`);
-  return require(`./${name}.json`);
+  const data = require(`./${name}.json`);
+  return map !== null && data.byMap?.[map] ? { ...data, ...data.byMap[map] } : data;
 }
 
 /** The data that sim/map.cjs draws a start's map from, and whether its rooms further out are there: with `detour` those of that entry. */
 const mapOf = (data, beyond = false, detour = false) => {
-  if (data.map) return { data: readStart(data.map), beyond: true };
+  if (data.map) return mapOf(readStart(data.map), true, data.detour);
   return { data: detour ? { ...data, beyond: data.detour } : data, beyond };
 };
 
@@ -35,12 +37,12 @@ const checkBeyond = ({ beyond, from }) => {
   if (beyond && readStart(from).map) throw new Error(`--beyond cannot be combined with --from ${from}: it always has these rooms`);
 };
 
-// --detour changes the way to the rooms of --beyond (sim/live.json), so it needs them. The grown start keeps its map.
+// --detour changes the way to the rooms of --beyond (sim/live.json), so it needs them. The grown start sets its own way.
 const checkDetour = ({ detour, beyond, from }) => {
   if (detour && (from !== 'live' || !beyond)) throw new Error('--detour needs --from live and --beyond');
 };
 
-// --swamp changes the map of --from live only: the grown start keeps its map.
+// --swamp changes the map of --from live only: the grown start sets its own terrain.
 const checkSwamp = ({ swamp, from }) => {
   if (swamp && from !== 'live') throw new Error('--swamp needs --from live');
 };
@@ -54,15 +56,18 @@ function parseRough(value, name = '--rough') {
   return share;
 }
 
-// --rough and --narrow change the map of --from live only: the grown start keeps its map.
+// --rough and --narrow change the map of --from live only: the grown start sets its own terrain.
 const checkTerrain = ({ rough, narrow, from }) => {
   if (from === 'live') return;
   if (rough !== undefined) throw new Error('--rough needs --from live');
   if (narrow) throw new Error('--narrow needs --from live');
 };
 
-/** The share of swamp of a run: --rough, without it `rough` of the start's file. None is 0. @param {string | null} from @param {number} [asked] */
-const roughOf = (from, asked) => (from === 'live' ? (asked ?? readStart(from).rough ?? 0) : 0);
+/**
+ * The share of swamp of a run: --rough, without it `rough` of the file of the start, or of the one whose map it uses. None
+ * is 0. @param {string | null} from @param {number} [asked]
+ */
+const roughOf = (from, asked) => (from ? (asked ?? readStart(readStart(from).map ?? from).rough ?? 0) : 0);
 
 // What the start sets by itself, or what was made for another map.
 const ALONE = ['level', 'stock', 'market', 'book', 'scenario', 'wide', 'deep', 'poor', 'reserved', 'lapse', 'contest', 'split', 'cores', 'raiders', 'leftovers'];
@@ -174,6 +179,17 @@ async function ageContainers(server, rooms, share) {
 }
 
 /**
+ * Sets Memory.cramped as the code writes it once its brake has switched a crowded colony to big creeps, with every home
+ * done (src/remote.js, src/planner.js). Code that doesn't know it never reads it.
+ */
+async function setCramped(server, bot, homes) {
+  const { env } = server.common.storage;
+  const memory = JSON.parse((await env.get(env.keys.MEMORY + bot.id)) || '{}');
+  memory.cramped = { on: await server.world.gameTime, done: Object.fromEntries(homes.map((room) => [room, true])) };
+  await env.set(env.keys.MEMORY + bot.id, JSON.stringify(memory));
+}
+
+/**
  * Plays the warm-up, sets what the file says and puts the code under test into the bot. Throws if a building is missing, and
  * where the file lists `buildings` also without creeps in that home, or with less in the bucket than the file's `bucket`.
  * @param {Record<string, string>} modules of the code under test
@@ -188,6 +204,8 @@ async function playStart(server, bot, data, modules) {
     data.without.includes(site.structureType) ||
     (site.structureType === 'extension' && (standing(objects).buildings.extension || 0) >= data.homes[room].extensions);
   const drop = (o) => db['rooms.objects'].removeWhere({ _id: o._id });
+  // Before the warm-up, so that it grows the crews and extensions that go with it.
+  if (data.cramped) await setCramped(server, bot, homes);
   for (let i = 0; i < data.warmUp; i++) {
     await server.tick();
     await holdHomes(server, data);
@@ -226,6 +244,8 @@ async function playStart(server, bot, data, modules) {
     for (const rooms of Object.values(memory.remote || {})) if (rooms[room]) rooms[room].reserved = now + left;
   }
   await env.set(env.keys.MEMORY + bot.id, JSON.stringify(memory));
+  // Again: the code deletes it in a tick in which it doesn't see all three rooms as its own.
+  if (data.cramped) await setCramped(server, bot, homes);
   // The driver makes a new isolate for code with a later time, so nothing in the old one's variables is left.
   await db['users.code'].update({ user: bot.id }, { $set: { modules, timestamp: Date.now() } });
 }
