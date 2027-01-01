@@ -542,6 +542,20 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   maps 1 and 2, `gcl` 2, starts 0, 3 and 7, lowest bucket 6,640 to 7,867 and 5,704 to 8,018, energy -0.1% (error 0.50%).
   With one room it is off: the normal maps lost 0.3% (one start). The same for `handOver()` to a hauler did not ship:
   on top of it +0.5% (error 0.52%), and map 1's bucket 6,686.
+- **A fourth room at 20 CPU** (#376, `remote.complete()`) is claimed only while the big crews are on (`remote.cramped()`), every home has its
+  26 extensions, and the room has two sources; no fifth (`MOST_ROOMS`). `"from": "grown"`, `gcl` 4, 30,000 ticks, base 9b5950b, maps 1 to 3, starts 0, 3
+  and 7 (`one`: start 0), energy per tick in the last 10,000:
+
+  | Variant | `main` | Variant | Last 10,000 (error) | Total | Lowest bucket |
+  |---|---|---|---|---|---|
+  | **a room with two sources (shipped)** | 76.1 | 84.3 | **+10.8% (0.5)** | +3.4%, all nine runs ahead | 7,528 |
+  | the same, and a lapsed room behind the neighbors renewed also while the CPU is short | 76.1 | 84.3 | +10.7% (0.5) | +3.3% | 7,528 |
+  | only a room with one source (`one`) | 76.4 | 72.5 | -5.2% (3.0) | -6.5% | 8,428 |
+
+  The fourth home is W2S1, which we mined already: no more energy is mined, but creeps and rot cost less. It is about level in total only at tick 10,000
+  and pays after that. W0S1, behind a neighbor, is then without our reservation for up to 7,200 ticks (map 2), and for 85% of these it has no miner either:
+  the brake rests its source while the fourth home is young, and the reservation ends with that. So renewing it earlier does nothing.
+  In the totals a source-tick without a miner counts as `unreserved`, not `none`, where the room's reservation has lapsed: add both.
 - Fewer actions for the same work (#291; deep poor maps, level 5, `gcl` 2, 40,000 ticks, start 0, `main` 1,644,425 and 40.7
   actions per tick). Shipped, with several rooms and only while the bucket is below 9,000 (`SAVE_BUCKET`): haulers and miners wait for a full load.
   Always on it lost energy (starts 0, 3 and 7: -0.5%, actions 41.1 to 39.3; wide, `gcl` 4, one start: -1.4%, piles lose more). Limits,
