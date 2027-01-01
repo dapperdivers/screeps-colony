@@ -1,1 +1,1 @@
-{ "ticks": 4000, "maps": [1, 2, 3], "from": "live", "gcl": 2, "warmUp": "own", "starts": [0, 3, 7] }
+{"ticks":4000,"maps":[1,2,3],"from":"live","gcl":2,"warmUp":"own","starts":[0,3,7],"alone":true,"main":"lab/main/1c821771-3bec35171f","pack":[{"name":"empty","commit":"666477854a3991735c0456eccafb14a5e1815745"},{"name":"route","commit":"902ccc5e9f814c798e4c7f884b4333fd3c9fd520"},{"name":"both","commit":"b34a4246d2ebc1d6af6c453a4b517d2c90c215b0"}]}
