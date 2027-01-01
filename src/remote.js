@@ -870,7 +870,7 @@ function survey(room) {
   const rooms = roomsOf(room.name);
   const creeps = Object.values(Game.creeps).filter((c) => c.memory.home === room.name);
   const farFrom = farStart(room, rooms, Object.values(Game.map.describeExits(room.name) || {}));
-  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean }[]} */
+  /** @type {{ id: Id<Source>, room: string, distance: number, rate: number, miners: number, carry: number, income: number, due: boolean, boxed?: boolean }[]} */
   const sources = [];
   /** @type {string[]} */
   const scout = [];
@@ -946,6 +946,8 @@ function survey(room) {
         due: staffed === 0 && (miners.length > 0 || carry > 0),
         carry,
         income: Math.min(mined, (rate * carry) / economy.carryNeeded(distance, rate)),
+        // Only a room we see: without a creep there, the miner is ordered first anyway.
+        ...(boxed(name, /** @type {Id<Source>} */ (id)) && { boxed: true }),
       });
     }
     const { controller } = record;
@@ -1172,9 +1174,9 @@ function nextCreep(remote, capacity) {
   const due = spare && sources.find((s) => s.due);
   if (due) return miner(due);
   for (const source of sources) {
-    const { id, room, distance, rate, miners, carry } = source;
+    const { id, room, distance, rate, miners, carry, boxed } = source;
     if (miners === 0) return miner(source);
-    const body = haulerFor(capacity, distance, rate, carry, spare);
+    const body = haulerFor(capacity, distance, rate, carry, spare, boxed);
     if (body) return { role: 'remoteHauler', room, source: id, body };
     // A neighbor is reserved once its own sources are staffed, before the crews further away: a reserver costs less spawn
     // time per energy than another source does.
@@ -1291,6 +1293,13 @@ function extensions(room) {
   return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
 }
 
+// Whether a container stands at a neighbor's source.
+/** @param {string} name @param {Id<Source>} id */
+function boxed(name, id) {
+  const source = !owned(name) && Game.getObjectById(id);
+  return Boolean(source) && Boolean(box.at(source));
+}
+
 // What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
 // one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
 /**
@@ -1320,9 +1329,10 @@ const affords = (least) => (crowded() ? situation.spends() : Game.cpu.bucket >= 
  * @param {number} rate
  * @param {number} carry CARRY parts the source's haulers have
  * @param {boolean} spare whether the colony has several rooms: the crew has slack, and a small leftover stays unserved
+ * @param {boolean} [stored] whether a container stands at the source: nothing rots there, so the crew needs no slack
  */
-function haulerFor(capacity, distance, rate, carry, spare) {
-  const missing = economy.carryNeeded(spare ? distance + HAUL_SLACK : distance, rate) - carry;
+function haulerFor(capacity, distance, rate, carry, spare, stored) {
+  const missing = economy.carryNeeded(spare && !stored ? distance + HAUL_SLACK : distance, rate) - carry;
   if (missing <= 0 || (spare && carry > 0 && missing <= LEFTOVER)) return null;
   return economy.haulerBody(capacity, rate > ENERGY_PER_TICK ? Math.max(MIN_HAULER, missing) : missing);
 }
@@ -1347,9 +1357,9 @@ function help(room) {
     if (spawns.length === 0 || !spawns.every((s) => s.spawning)) continue;
     const abroad = survey(Game.rooms[home]);
     if (!abroad.open) continue;
-    for (const { id, room: name, distance, rate, miners, carry } of abroad.sources) {
+    for (const { id, room: name, distance, rate, miners, carry, boxed } of abroad.sources) {
       if (miners === 0 || abroad.third.has(name) || (!abroad.further && abroad.far.has(name))) continue;
-      const body = haulerFor(capacity, distance, rate, carry, spare);
+      const body = haulerFor(capacity, distance, rate, carry, spare, boxed);
       if (body) return { role: 'remoteHauler', room: name, source: id, body, home };
     }
   }

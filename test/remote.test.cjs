@@ -3349,3 +3349,13 @@ test('a hauler takes a full load at a container and turns for home, also after t
   assert.deepEqual(did, ['withdraw', 'step 6,10']);
   assert.equal(creep.memory.working, true);
 });
+
+test('a crew gets no slack where a container stands at its source, also after the brake', () => {
+  const missing = (carry, boxed) => remote.haulerFor(2000, 60, 10, carry, true, boxed);
+  assert.ok(missing(economy.carryNeeded(60, 10), false));
+  assert.equal(missing(economy.carryNeeded(60, 10), true), null);
+  crowdedWorld({ on: false, beside: [{}] });
+  assert.equal(remote.survey(home()).sources[0].boxed, true);
+  crowdedWorld();
+  assert.equal(remote.survey(home()).sources[0].boxed, undefined);
+});
