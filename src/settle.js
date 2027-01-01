@@ -64,7 +64,7 @@ function choose(room) {
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
   const grown = mine.every((r) => r.controller.level >= MIN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0);
-  if (Game.gcl.level <= mine.length || !grown || remote.crowded()) {
+  if (Game.gcl.level <= mine.length || !grown || remote.complete()) {
     // The room after this one is waited for afresh.
     for (const record of Object.values(rooms)) delete record.waitedFrom;
     reset();
