@@ -81,6 +81,10 @@ const RESERVE_MARGIN = 100; // ticks a reservation should have left when the nex
 const EARLY_MARGIN = 400;
 // Once a rival was seen, every reservation is built up to this: one that runs out is theirs.
 const RIVAL_MARGIN = 1100;
+// With several rooms no more reservers live than tiles are free beside the controller (#343): with one tile the level
+// can't rise, and the second one only stands and waits. The next one is ordered so that it arrives this many ticks before
+// the present one dies.
+const EARLY_TICKS = 20;
 const RIVAL_WAITING = 2; // reservers on their way at most: the third one lost gives the room up (MAX_RESERVERS)
 const LAPSED_TICKS = 1500; // how long after its end a reservation of ours still comes back before anything new
 const RESERVE_GRACE = 50; // ticks a lapsed reservation still counts while a reserver is alive to renew it
@@ -113,6 +117,53 @@ let raceTick = -1;
 let races = {}; // racing() of each room, for this tick
 
 const key = (pos) => `${pos.roomName},${pos.x},${pos.y}`;
+
+// The tiles beside each controller that are no wall, as "x,y". Only a cache: terrain never changes.
+/** @type {Record<string, string[]>} */
+const around = {};
+
+/**
+ * @param {string} name
+ * @param {{ x: number, y: number }} controller
+ */
+function tilesAround(name, { x, y }) {
+  if (around[name]) return around[name];
+  const terrain = Game.map.getRoomTerrain(name);
+  const tiles = [];
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      if ((dx || dy) && !(terrain.get(x + dx, y + dy) & TERRAIN_MASK_WALL)) tiles.push(`${x + dx},${y + dy}`);
+    }
+  }
+  return (around[name] = tiles);
+}
+
+// How many creeps can stand beside a controller. Never fewer than one, or the room would get no reserver.
+/**
+ * @param {string} name
+ * @param {any} record
+ */
+const places = (name, record) =>
+  Math.max(1, tilesAround(name, record.controller).filter((tile) => !record.blocked?.includes(tile)).length);
+
+// What stands beside a controller and can't be walked through: a wall of a player, or a rampart that isn't ours.
+/**
+ * @param {Room} room
+ * @param {any} record
+ */
+function lookAround(room, record) {
+  const { pos } = /** @type {StructureController} */ (room.controller);
+  const blocks = (s) =>
+    s.structureType === STRUCTURE_RAMPART
+      ? !s.my && !s.isPublic
+      : /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES).includes(s.structureType);
+  const blocked = room
+    .find(FIND_STRUCTURES)
+    .filter((s) => s.structureType !== STRUCTURE_CONTROLLER && Math.max(Math.abs(s.pos.x - pos.x), Math.abs(s.pos.y - pos.y)) === 1 && blocks(s))
+    .map((s) => `${s.pos.x},${s.pos.y}`);
+  if (blocked.length > 0) record.blocked = blocked;
+  else delete record.blocked;
+}
 
 /** @param {string} home */
 function roomsOf(home) {
@@ -715,6 +766,7 @@ function look(room, record) {
     record.reservers = 0;
   } else if (record.reserved > Game.time) record.reserved = Game.time;
   if (controller && !record.controller) record.controller = { x: controller.pos.x, y: controller.pos.y };
+  if (controller) lookAround(room, record);
   if (record.sources) return;
   record.sources = {};
   for (const { id, pos } of room.find(FIND_SOURCES)) record.sources[id] = { x: pos.x, y: pos.y };
@@ -806,7 +858,7 @@ function survey(room) {
   const sources = [];
   /** @type {string[]} */
   const scout = [];
-  /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, starting: boolean, waiting: number, allowed: boolean, lapsed: boolean }[]} */
+  /** @type {{ room: string, distance: number, lapsesIn: number, active: boolean, given: boolean, held: boolean, starting: boolean, waiting: number, allowed: boolean, lapsed: boolean }[]} */
   const reservations = [];
   /** @type {{ room: string, body: BodyPartConstant[], ours?: boolean, home?: string }[]} */
   const fights = [];
@@ -891,6 +943,7 @@ function survey(room) {
         reservers.reduce((n, c) => n + parts(c, CLAIM) * (c.ticksToLive || CREEP_CLAIM_LIFE_TIME), 0),
       active,
       given: theirs,
+      held: full(room, name, record, reservers),
       starting: reservers.length > 0 && !active,
       // Alive, or ordered since the reservation was last seen.
       waiting: Math.max(reservers.length, record.reservers || 0),
@@ -947,6 +1000,22 @@ function retakes(room, name, record, creeps) {
   return attacker.ticksLeft(name, record, creeps) <= 3 * RESERVER_BODY.length + record.controller.distance;
 }
 
+// Whether as many reservers as there are places will still live when one ordered now would arrive. One room plays
+// without: it stays as it was.
+/**
+ * @param {Room} room the home
+ * @param {string} name
+ * @param {any} record
+ * @param {Creep[]} reservers
+ */
+function full(room, name, record, reservers) {
+  if (!spread() || reservers.length === 0) return false;
+  const body = economy.reachableCapacity(room) >= BIG_RESERVER_CAPACITY ? BIG_RESERVER_BODY : RESERVER_BODY;
+  const arrives = 3 * body.length + record.controller.distance + EARLY_TICKS;
+  const staying = reservers.filter((c) => (c.ticksToLive || CREEP_CLAIM_LIFE_TIME) > arrives).length;
+  return staying >= places(name, record);
+}
+
 // What reserving a room brings per tick, after paying for the reserver, the bigger miners and the additional haulers.
 /**
  * @param {{ distance?: number }[]} sources
@@ -995,8 +1064,8 @@ const slack = () => (spread() ? SLACK : 0);
  * @param {BodyPartConstant[]} body the reserver's
  * @param {number} margin
  */
-function runsOut(remote, { room, distance, lapsesIn, active, allowed, given }, body, margin) {
-  if (!active || !allowed || lapsesIn > 3 * body.length + distance + margin) return false;
+function runsOut(remote, { room, distance, lapsesIn, active, allowed, given, held }, body, margin) {
+  if (held || !active || !allowed || lapsesIn > 3 * body.length + distance + margin) return false;
   const mined = (s) => s.income > 0 || (spread() && s.miners > 0); // with one room a new miner's hauler goes first
   return given || remote.sources.some((s) => s.room === room && mined(s));
 }
@@ -1054,6 +1123,7 @@ function nextCreep(remote, capacity) {
       .filter(
         (r) =>
           r.active &&
+          !r.held &&
           r.allowed &&
           r.waiting < RIVAL_WAITING &&
           r.lapsesIn <= 3 * reserver.length + r.distance + RIVAL_MARGIN &&
@@ -1656,5 +1726,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, tilesCache: around,
 };

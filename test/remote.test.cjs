@@ -17,6 +17,7 @@ class Pos {
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
+  TERRAIN_MASK_WALL: 1, FIND_STRUCTURES: 'allStructures', STRUCTURE_RAMPART: 'rampart', STRUCTURE_CONTROLLER: 'controller', OBSTACLE_OBJECT_TYPES: ['constructedWall', 'controller', 'spawn'],
   FIND_TOMBSTONES: 'tombstones', EVENT_ATTACK: 1, EVENT_HARVEST: 5, ATTACK_POWER: 30, RANGED_ATTACK_POWER: 10,
   BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } }, heal: { LO: { heal: 2 } } }, HEAL_POWER: 12, MAX_CREEP_SIZE: 50,
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MY_SPAWNS: 'spawns', STRUCTURE_SPAWN: 'spawn', CONTROLLER_STRUCTURES: { spawn: [0, 1, 1, 1, 1, 1, 1, 2, 3] }, FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped',
@@ -34,11 +35,15 @@ const spawning = require('spawning');
 const plan = () => ({ x: 9, y: 10, distance: 60, made: 990, path: [['HOME', '4610471048104910'], ['EAST', '001001100210031004100510061007100810']] });
 let rooms;
 let creeps;
+// Wall tiles of every room, and a fresh count of them for each world.
+let walls = new Set();
 function world(record = { seen: 990, scouts: 0, taken: false, sources: { s: plan() } }, { time = 1000, exits = { 3: 'EAST' } } = {}) {
   rooms = record ? { EAST: record } : {};
+  walls = new Set();
+  for (const name in remote.tilesCache) delete remote.tilesCache[name];
   creeps = {};
   globalThis.Memory = { remote: { HOME: rooms } };
-  globalThis.Game = { time, creeps, rooms: {}, spawns: { a: { owner: { username: 'me' } } }, map: { describeExits: () => exits }, getObjectById: () => null, cpu: { bucket: 10000 } };
+  globalThis.Game = { time, creeps, rooms: {}, spawns: { a: { owner: { username: 'me' } } }, map: { describeExits: () => exits, getRoomTerrain: () => ({ get: (x, y) => (walls.has(`${x},${y}`) ? 1 : 0) }) }, getObjectById: () => null, cpu: { bucket: 10000 } };
 }
 // It has a spawn, or the colony would be rebuilding.
 const home = (capacity = 550, level = 2) => ({
@@ -1526,7 +1531,7 @@ test('a scout that gets no further has the way searched once more, and then dies
 
 test('two neighbors that players walled off do not take turns for good', () => {
   live({ NORTH: reservedBy(), WEST: reservedBy(), CORNER: { scouts: 0, via: 'NORTH' } });
-  Object.assign(globalThis, { OBSTACLE_OBJECT_TYPES: [], FIND_STRUCTURES: 'allStructures', FIND_CONSTRUCTION_SITES: 'allSites' });
+  Object.assign(globalThis, { OBSTACLE_OBJECT_TYPES: ['constructedWall'], FIND_CONSTRUCTION_SITES: 'allSites' });
   // The walls show only while somebody is in the neighbor: unseen, the search finds a way through it.
   finder(['NORTH', 'WEST']);
   const { search } = globalThis.PathFinder;
@@ -3107,4 +3112,90 @@ test('a miner that is due goes before the haulers of a nearer source, a source w
   delete creeps['remoteMiner-1'];
   add('remoteHauler', { memory: { role: 'remoteHauler', home: 'HOME', room: 'EAST', source: 'far' } });
   assert.deepEqual([next(800).role, next(800).source], ['remoteMiner', 'far']);
+});
+
+// The tiles beside the controller at 9,20: those but the first `free` are walls.
+const narrow = (free) => {
+  const tiles = [[8, 19], [9, 19], [10, 19], [8, 20], [10, 20], [8, 21], [9, 21], [10, 21]];
+  for (const [x, y] of tiles.slice(free)) walls.add(`${x},${y}`);
+};
+// A reservation that is due: 6 ticks to spawn and 70 to walk, so 96 ticks of life are enough for a successor.
+function dueAt(free, lives, { ours = ['HOME', 'OTHER'], rival, reserved = 1050 } = {}) {
+  world(claimable({ reserved, ...(rival && { rival }) }));
+  own(...ours);
+  narrow(free);
+  staff(25, 5);
+  for (const ticksToLive of lives) add('reserver', { ticksToLive });
+}
+
+test('with one free tile the next reserver waits until the present one is about to die', () => {
+  dueAt(1, [300]);
+  assert.equal(next(800), null);
+  dueAt(1, [97]);
+  assert.equal(next(800), null);
+  dueAt(1, [96]);
+  assert.equal(next(800).role, 'reserver');
+  dueAt(1, []);
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('with one free tile and a rival on record none is ordered for the reserve either', () => {
+  dueAt(1, [300], { rival: 900, reserved: 1500 });
+  assert.equal(next(800), null);
+  dueAt(2, [300], { rival: 900, reserved: 1500 });
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('with two free tiles no more reservers than two, and one about to die blocks no successor', () => {
+  dueAt(2, [300]);
+  assert.equal(next(800).role, 'reserver');
+  dueAt(2, [300, 50]);
+  assert.equal(next(800).role, 'reserver');
+  dueAt(2, [200, 200], { rival: 900 });
+  assert.equal(next(800), null);
+});
+
+test('one room of ours with a rival on record orders as before at one free tile', () => {
+  dueAt(1, [300], { ours: ['HOME'], rival: 900, reserved: 1500 });
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('a wall seen beside the controller takes a tile until it is gone', () => {
+  dueAt(2, [300]);
+  const wall = { structureType: 'constructedWall', pos: { x: 9, y: 19 } };
+  const see = (structures) => {
+    const known = Game.rooms;
+    visible({ controller: { reservation: { username: 'me', ticksToEnd: 50 } }, allStructures: structures });
+    remote.run({ ...home(), controller: { level: 2 } });
+    delete known.EAST;
+  };
+  see([wall, { structureType: 'road', pos: { x: 8, y: 19 } }]);
+  assert.deepEqual(rooms.EAST.blocked, ['9,19']);
+  assert.equal(next(800), null);
+  see([]);
+  assert.equal(rooms.EAST.blocked, undefined);
+  assert.equal(next(800).role, 'reserver');
+});
+
+test('a rampart beside the controller takes a tile only when it is foreign and not public', () => {
+  dueAt(2, [300]);
+  const blocked = (over) => {
+    visible({ controller: {}, allStructures: [{ structureType: 'rampart', pos: { x: 9, y: 19 }, ...over }] });
+    remote.run({ ...home(), controller: { level: 2 } });
+    delete Game.rooms.EAST;
+    return rooms.EAST.blocked;
+  };
+  assert.equal(blocked({ my: true, isPublic: false }), undefined);
+  assert.equal(blocked({ my: false, isPublic: true }), undefined);
+  assert.deepEqual(blocked({ my: false, isPublic: false }), ['9,19']);
+});
+
+test('from 1,300 capacity the wait for the next reserver allows for the bigger body', () => {
+  // 4 parts take 12 ticks to spawn: 102 ticks of life are enough for a successor, not 96.
+  dueAt(1, [103]);
+  assert.equal(next(1300), null);
+  dueAt(1, [102]);
+  assert.equal(next(1300).role, 'reserver');
+  dueAt(1, [102]);
+  assert.equal(next(800), null);
 });

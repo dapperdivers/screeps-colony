@@ -699,6 +699,19 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   With one room the rule is off: maps 1 to 3 from level 1, starts 0, 3 and 7, fell to 489,017 (floor 496,411).
   `reachableCapacity()` stays: home miners, builders, reservers and fighters are never cut, so one extension nobody
   reaches would hold their order for good.
+- **A reservation at a controller with one free tile can't rise** (#343): one `CLAIM` adds a tick and one passes, so the
+  order for the reserve never stopped and a second reserver stood behind the first. The made-up maps have 4 to 8 free tiles
+  there and hid it. With several rooms no more reservers now live than there are free tiles (terrain, less obstacles seen),
+  and the next one arrives `EARLY_TICKS` before the present one dies. With one free tile at the neighbors (`sim/map.cjs`
+  changed on the lab branch only), 20,000 ticks: live-like `gcl` 2, a rival on record, 0 / 20 / 60 ticks gave +8.6% / +8.8%
+  / +8.4% (one start), reservers alive 9.7 to 5.8, creep cost 31.2 to 27.6 per tick. Beside a rival (map 20261228, 3,000
+  ticks, starts 0, 3 and 7): +7.9% / +10.8% / +4.8%. Ordering the successor ahead of upgraders and miners too scored the
+  same as without, so it is not in `src/`.
+  **The price:** with one tile the reserve drains. At 20,000 ticks live-like, ticks not reserved rose 37% (56,442 to
+  77,523, maps 1 to 3), at 10,000 ticks (starts 3 and 7) rooms were without our reservation 0.8% of the time against 0.4%,
+  with +6.3% energy; no more rooms were lost. A rival that comes at tick 8,000, when the reserve has drained (starts 0, 3
+  and 7): +8.3% energy, 3 rooms lost on both sides. An early rival, 5 starts: 2.8 rooms lost against 2.6. Whoever changes
+  `EARLY_TICKS` should measure these. A `spare` fallback variant scored exactly as 20 ticks did on five starts.
 
 ## Rebuilding a spawn
 

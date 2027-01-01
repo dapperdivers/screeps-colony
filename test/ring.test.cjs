@@ -18,7 +18,7 @@ Object.assign(globalThis, {
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MINERALS: 'minerals', FIND_STRUCTURES: 'allStructures', FIND_CREEPS: 'all', FIND_MY_SPAWNS: 'spawns',
   FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_CONSTRUCTION_SITES: 'allSites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', STRUCTURE_SPAWN: 'spawn', STRUCTURE_CONTAINER: 'container', TOWER_ENERGY_COST: 10,
-  OBSTACLE_OBJECT_TYPES: ['constructedWall'], CARRY_CAPACITY: 50, HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
+  TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['constructedWall'], CARRY_CAPACITY: 50, HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
   EVENT_HARVEST: 5, EVENT_ATTACK: 1,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   RoomPosition: Pos,
@@ -389,4 +389,20 @@ test('the routes of a ring room are searched again after 1,500 ticks, not after 
   };
   assert.equal(searched(990), 0);
   assert.equal(searched(100), 1);
+});
+
+test('with one free tile the ring orders no second reserver while the present one has life left', () => {
+  const ordered = (lives, terrain) => {
+    world({ known: { C: third({ reserved: 1051, sources: { near: plan(120) } }) } });
+    for (const name in remote.tilesCache) delete remote.tilesCache[name];
+    Game.map.getRoomTerrain = () => ({ get: terrain });
+    crew('near');
+    add('reserver', {}, ['claim', 'move']);
+    Object.values(Game.creeps).at(-1).ticksToLive = lives;
+    return next()?.role;
+  };
+  const one = (x, y) => (x === 8 && y === 9 ? 0 : 1);
+  assert.equal(ordered(300, one), undefined);
+  assert.equal(ordered(100, one), 'reserver');
+  assert.equal(ordered(300, () => 0), 'reserver');
 });
