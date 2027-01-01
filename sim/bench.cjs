@@ -81,7 +81,7 @@ const MORE_TICKS = 4000; // of these: with 5,000 the four lines would take a qua
 // What the live-like line of map 1 with LIVE_GCL has no place for, since four more lines came (#317).
 const LONG_DROP = ['containers', 'buildings', 'scouted', 'storage', 'storageStart', 'decayPerTick', 'progress', 'renewTicks', 'spawnParts', 'actionsByRole', 'lateMinerTicks', 'cutTicks'];
 // All that their lines say, and of each of `homes`: four of them must fit into the notices.
-const LIVE_KEEP = ['seed', 'from', 'beyond', 'rough', 'gcl', 'ticks', 'seconds', 'creeps', 'bucketMin', 'homes', 'minedHome', 'minedAway', 'levelAt', 'roomsAt', 'errors', 'controllerEnergy', 'lastPerTick', 'pass'];
+const LIVE_KEEP = ['seed', 'from', 'beyond', 'detour', 'rough', 'gcl', 'ticks', 'seconds', 'creeps', 'bucketMin', 'homes', 'minedHome', 'minedAway', 'levelAt', 'roomsAt', 'errors', 'controllerEnergy', 'lastPerTick', 'pass'];
 const HOME_KEEP = ['level', 'energy', 'levelAt', 'unmined', 'mending'];
 const LIVE_GCL = 3; // the live-like line, with the third room and the rooms beyond (#294)
 const RICH_SEED = '20261228'; // six neighbor sources; a fixed one, so that the live room's kind has a line every day (#148)
@@ -131,13 +131,13 @@ function liveMeans(runs) {
 // printed in one piece when it ends, so runs living side by side don't mix. Resolves with whether it passed and the
 // object of its RESULT line, its heading, the seconds it took and, if the time ran out on it, how (`cut`).
 function runMap(job, start, clock, out) {
-  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, from, beyond, late, trim, brief, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
-  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
+  const { seed, ticks, raid, level, wide, deep, poor, contest, cores, raiders, rich, long, gcl, market, sale, from, beyond, detour, late, trim, brief, drop = contest ? CONTEST_DROP : trim ? START_DROP : [] } = job;
+  const args = [path.join(__dirname, 'run.cjs'), String(ticks), '--map', seed, ...(from ? ['--from', from] : []), ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(raid ? ['--scenario', 'raid'] : []), ...(level ? ['--level', String(level)] : []), ...(market ? ['--market', market] : []), ...(wide ? ['--wide'] : []), ...(poor ? ['--poor'] : []), ...(deep ? ['--deep'] : []), ...(contest ? ['--contest', String(contest)] : []), ...(cores ? ['--cores', String(cores)] : []), ...(raiders ? ['--raiders', String(raiders)] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(late !== undefined ? ['--late', String(late)] : [])];
   // Only the live-like and grown lines of LEVEL_SEED keep `spent`: elsewhere counting it would cost time for nothing.
   if (!(from && seed === LEVEL_SEED && !brief)) args.push('--no-spent');
-  const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
+  const heading = `map ${seed}${from ? ` ${from}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? ' raiders' : ''}${rich ? ' rich' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
-  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
+  const missing = (why) => ({ seed, ...(from && { from }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
     out(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
@@ -235,7 +235,7 @@ async function main(ticks, maps = seeds(), start = spawn, limit = LIMIT_MS, grac
   const queue = [
     { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
     // Starts like the live colony (#299). Second, so that it is never the one cut off.
-    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, drop: LONG_DROP },
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true, drop: LONG_DROP },
     // The same without the made-up rooms, as live is (#325).
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, drop: LIVE_DROP },
     // The same colony when it has grown, and live as it is now.

@@ -17,8 +17,11 @@ function readStart(name) {
   return require(`./${name}.json`);
 }
 
-/** The data that sim/map.cjs draws a start's map from, and whether its rooms further out are there. */
-const mapOf = (data, beyond = false) => (data.map ? { data: readStart(data.map), beyond: true } : { data, beyond });
+/** The data that sim/map.cjs draws a start's map from, and whether its rooms further out are there: with `detour` those of that entry. */
+const mapOf = (data, beyond = false, detour = false) => {
+  if (data.map) return { data: readStart(data.map), beyond: true };
+  return { data: detour ? { ...data, beyond: data.detour } : data, beyond };
+};
 
 /** The global level a start sets by itself, or null where it leaves that to --gcl. @param {string | null} from */
 const gclOf = (from) => {
@@ -30,6 +33,11 @@ const gclOf = (from) => {
 const checkBeyond = ({ beyond, from }) => {
   if (beyond && !from) throw new Error('--beyond needs --from');
   if (beyond && readStart(from).map) throw new Error(`--beyond cannot be combined with --from ${from}: it always has these rooms`);
+};
+
+// --detour changes the way to the rooms of --beyond (sim/live.json), so it needs them. The grown start keeps its map.
+const checkDetour = ({ detour, beyond, from }) => {
+  if (detour && (from !== 'live' || !beyond)) throw new Error('--detour needs --from live and --beyond');
 };
 
 // --swamp changes the map of --from live only: the grown start keeps its map.
@@ -273,4 +281,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
