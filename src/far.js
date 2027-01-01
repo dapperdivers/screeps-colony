@@ -14,7 +14,7 @@ const walk = require('walk');
 
 // Ticks the slowest settler may walk. It takes 2 per plain and 9 per swamp tile and a claimer of one CLAIM and one MOVE 1
 // and 5, so no way within this limit takes the claimer more than 277 of the 600 ticks it lives.
-const CREW_LIMIT = 500;
+const CREW_LIMIT = 800;
 const AGAIN = 500; // ticks before a way that is closed, or wasn't found, is searched again
 const SLOWEST = { weight: 5, moves: 3 }; // the settlers' miner (role.settler.js)
 

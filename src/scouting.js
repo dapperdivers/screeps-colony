@@ -11,7 +11,7 @@
 //   tries      explorers sent since the last look, the last at triedAt
 // A way goes only through rooms we have seen that nobody else owns and where nothing armed, no core and no keeper stood.
 // An unseen room may be its end, so the record grows ring by ring. Rooms with another status than home's can't be entered.
-const RANGE = 4; // steps from a home
+const RANGE = 6; // steps from a home
 const MIN_GCL = 2; // the rooms should be known before one may be claimed
 const REFRESH = 10000; // ticks after which a room is looked at again: players move in
 const MAX_TRIES = 3; // explorers in a row that didn't get there before a room is left alone for REFRESH
