@@ -570,13 +570,33 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   | **one home at a time, no slack (shipped), maps 1 to 3** | **+0.93 (0.37)** | -0.4% (0.29) | about 55,000 | 6,051 |
   | the same, map 1 | +1.42 (0.63) | -0.4% | about 53,000 | 7,714 |
   | one home at a time with the haul slack, map 1 | -0.04 (1.32) | -1.0% | never | 7,714 |
-  | the same, maps 1 to 3 (8 runs) | +0.31 (0.74) | -1.1% (0.42) | never | 6,051 |
+  | the same, maps 1 to 3 (9 runs) | +0.31 (0.66) | -1.1% (0.37) | never | 6,051 |
   | all at once without slack, map 1 | +0.51 (1.56) | -1.0% | | 7,714 |
 
   Grown, 10,000 ticks, maps 1 to 3, starts 0, 3 and 7, last 5,000 (`main` 74.09): all at once +1.51, without slack +1.16, one home at a
   time still building. Rot abroad fell from 7.8 to 1.9 per tick. Two rooms are exactly `main`. Pays back is the tick where the total
   catches up at the rate of the last 20,000. A `Lab curve` notice holds the mean over its job's starts; `main` of a run split by start is
   one `lab/main/` branch per start, named in the variant's `lab.json`.
+- The grown homes send the young third home's miners and haulers after its spawn stands (#365, not in `src/`, the code is on
+  `exp/grown-homes-help-365`): **it wins 15,000 ticks by up to 21% and loses 40,000**. Live-like with the detour, `gcl` 3, `"warmUp": "own"`, base
+  1d6c9de, maps 1 to 3. 15,000 ticks, start 0, `main` 727,454; remote miners and all creeps are means of the rows from tick 3,440 to 10,320:
+
+  | Variant | Energy | Remote miners | All creeps |
+  |---|---|---|---|
+  | help until 650 capacity | +21.1% | 5.5 | 71.2 |
+  | help until level 4, builders sent too | +18.6% | 5.3 | 71.8 |
+  | help until level 4 | +17.5% | 5.4 | 71.2 |
+  | help until 550 capacity | +16.0% | 5.5 | 70.7 |
+  | ten extensions at level 3, alone | +1.3% | 5.1 | 69.0 |
+  | at most 4 builders in the young home, alone | +1.0% | 5.1 | 70.7 |
+  | `main` | | 5.1 | 69.7 |
+
+  Help until level 4 with at most 4 builders, 40,000 ticks, starts 0 and 3 (six pairs): total -2.9% (1.3), last 10,000 67.5 per tick against 75.0
+  (-7.5, 2.5), ahead until about tick 26,000 to 39,000 on four pairs. There the brake kept no source idle for 1,500 ticks in a row, so the 26 extensions
+  and the containers (`Memory.cramped`) came at tick 33,000 or later instead of 5,000 to 6,000. The early lead is that unpaid bill (56,000 built against 190,000
+  at tick 15,000). On the two pairs where they came at 6,000 to 7,000, nearly as with `main`, the total was still -1.6% and -1.2%. The creeps saved at home
+  became upgraders and remote haulers, not remote miners. So **don't judge a change to the young third home by the benchmark's 10,000-tick line**: this one
+  gained 15% there on six pairs. Play 40,000 and look at when `built` in the `Lab curve` passes 60,000.
 - Which start answers which question (#309, #361): what three rooms earn once grown, `"from": "grown"` with 10,000 ticks: read the energy per
   tick of the last 5,000 from the `Lab curve` notices of the map jobs, as the mean of maps 1 to 3 (one map swings by 5), not the total; how fast the third room grows, or when a building pays back in all, `"from": "live", "gcl": 3,
   "beyond": true` with 40,000; what live does now, the same with `"gcl": 2` and 10,000. The first 5,000 ticks of a variant that builds are its price.
