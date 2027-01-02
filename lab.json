@@ -1,1 +1,1 @@
-{ "ticks": 20000, "maps": [1, 2, 3], "from": "grown", "gcl": 3 }
+{"ticks":20000,"maps":[1,2,3],"from":"grown","gcl":3,"pack":[{"name":"ext26","commit":"5da07bf4d5a779e635e2a7c6b7949089aa5d2b93"},{"name":"ext36","commit":"4a54f5c449c2442ca073e5ec64fe35370c072e9e"}]}
