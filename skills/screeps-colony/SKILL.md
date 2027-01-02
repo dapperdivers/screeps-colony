@@ -142,6 +142,26 @@ ticks: the raided spawn stood at about 2,500 with the crew stepping out (`outpos
 walk into a player's raiders (+21.8% in 4,000 ticks). Two guards (5 `ATTACK`, and a 750 shooter) get the spawn up under such raids, but
 cost 2.0% over 20,000 ticks when nobody comes (error 0.66%); one costs 0.8% and wins nothing.
 
+## The first raid on a far home with a spawn but no tower (#400)
+
+It comes at tick 5,900 to 6,300 on maps 1 to 3. Live-like start, `gcl` 3, `beyond`, `detour`, 20,000 ticks, starts 0, 3 and 7.
+Creeps that died per start, and when safe mode went on after the first hostile (`youngRaids` in `RESULT`, also in the lab):
+
+| Variant | Change (error) | Map 1 died, safe mode | Map 2 (a pair) | Map 3 |
+|---|---|---|---|---|
+| `main`: safe mode once they are 8 tiles from the spawn | 1,034,305 | 4/6/9, +43 to +104 | 23/14/25, +200 to +303 | 2/2/2, +8 to +11 |
+| `out`: the crew steps out | -1.1% (0.69) | 5/14/3, +90 to +107 | 11/10/10, **never** | 1/2/2, +8 to +11 |
+| `own`: a fighter of its own spawn that wins | 0%, the same run as `main` | as `main` | as `main` | as `main` |
+| `soon`: safe mode once they have killed one of its creeps | -0.2% (0.57) | 1/6/1, +14 to +31 | 4/3/4, +23 to +29 | as `main` |
+| `own` and `soon` | the same run as `soon` | as `soon` | as `soon` | as `main` |
+| all three | +0.5% (0.57) | 1/4/1, +14 to +24 | 4/3/4, +19 to +38 | 1/2/2, +8 to +11 |
+| `never`: `out` and `own`, no safe mode against invaders | **-1.8% (0.61)** | 6/11/4, never | 11/10/10, never | 7/6/8, never |
+
+None is ahead by more than twice its error, so none shipped: **the lost crew costs next to nothing over 20,000 ticks, and keeping the charge
+costs more than it is worth.** At 550 capacity only an unboosted `smallMelee`
+has a body in `fighter.wanted()` that wins, and none came: shooters need 800, and half of all are boosted.
+Invaders don't attack a spawn they can reach: with no creep of ours in the room they end themselves (100 to 200 ticks with `out`).
+
 ## Slack in remote crews (#348, shipped with #350)
 
 With several rooms, `haulerFor()` sizes a remote crew for `HAUL_SLACK` = 8 tiles more than the distance. Live-like `gcl` 2
