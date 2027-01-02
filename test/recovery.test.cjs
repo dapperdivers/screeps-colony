@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   STRUCTURE_STORAGE: 'storage', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_RAMPART: 'rampart',
   CONSTRUCTION_COST: { spawn: 1, extension: 1, tower: 1, road: 1, container: 1, storage: 1, terminal: 1, constructedWall: 1 },
   LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites', LOOK_CREEPS: 'creeps', LOOK_ENERGY: 'dropped',
-  STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
+  STRUCTURE_WALL: 'constructedWall', STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container',
   OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'constructedWall'],
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -389,7 +389,7 @@ function claimed({ theirs = [], theirSites = [], ours = [], hostiles = [], owned
   };
   room.found.theirs = theirs.map(([type, x, extra]) => thing(type, x, extra));
   room.found.theirSites = theirSites.map(([type, x]) => thing(type, x));
-  room.found.structures.push(...room.found.theirs, ...ours.map(([type, x]) => thing(type, x)));
+  room.found.structures.push(...room.found.theirs, ...ours.map(([type, x, extra]) => thing(type, x, extra)));
   if (spawn) room.found.spawns.push(at(20, 20));
   const create = room.createConstructionSite;
   room.createConstructionSite = (...args) => {
@@ -442,6 +442,25 @@ test('nothing of ours, without an owner, holding something or without a building
   assert.deepEqual(tick(), []);
   // And none of them keeps the spawn site away.
   assert.equal(room.found.sites.length, 1);
+});
+
+test('until our first spawn stands the walls go, nearest to the controller first and 25 per tick, but no border wall', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const ours = [...Array.from({ length: 30 }, (_, i) => ['constructedWall', i + 2, { hits: 1000, n: i }]), ['constructedWall', 40, {}]];
+  const { room, tick } = claimed({ ours, hostiles: [at(2, 2)] });
+  assert.deepEqual(tick(), []); // a hostile creep is there
+  room.found.hostiles.length = 0;
+  room.found.sites.length = 0;
+  assert.equal(tick().length, 25);
+  assert.deepEqual(room.found.structures.map((s) => s.pos.x), [2, 3, 4, 5, 6, 40]);
+  assert.equal(tick().length, 5);
+  assert.deepEqual(tick(), []);
+  assert.deepEqual(room.found.structures.map((s) => s.pos.x), [40]);
+});
+
+test('the walls in a home with a spawn stay', () => {
+  const { tick } = claimed({ ours: [['constructedWall', 20, { hits: 1000 }]], spawn: true });
+  assert.deepEqual(tick(), []);
 });
 
 test('nothing is touched in a room that is not ours', () => {
