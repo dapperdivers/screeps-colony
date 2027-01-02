@@ -567,7 +567,7 @@ test('no settler is ordered while hostiles are in a far room, but not for longer
 test('unarmed hostiles, a spawn or a tower that shoots leave the crew at work', () => {
   for (const over of [{ parts: ['work', 'move'] }, { spawn: true }, { tower: true }]) {
     const { room, record, outpost, look, there } = camp(over);
-    if (over.spawn) { delete record.settling; there.spawns = [{}]; }
+    if (over.spawn) { delete record.settling; there.spawns = [{ pos: new Pos(25, 25, r(3)) }]; }
     if (over.tower) there.structures = [{ structureType: 'tower', store: { energy: 1000 } }];
     look();
     assert.equal(outpost.act(add('miner', { settles: r(3) }, { ...at(r(3)), room })), false, JSON.stringify(over));
@@ -597,4 +597,143 @@ test('a player\'s creep that has hurt nobody is not written down as a foe, and o
   room.getEventLog = () => [{ event: 1, objectId: enemy.id, data: { targetId: 'ours' } }];
   look();
   assert.deepEqual(Object.keys(record.hurtBy), [enemy.id]);
+});
+
+// The same room once its spawn stands: `energy` is in it, and `kinds` are the roles of its crew. A look is one tick of it,
+// in the order of main.js; `near` puts the enemy beside the spawn.
+const young = ({ energy = 550, kinds = ['miner', 'hauler'], ...over } = {}) => {
+  const found = camp({ parts: ['tough', 'move', 'move', 'attack'], ...over });
+  const { room, record, there, enemy } = found;
+  delete record.settling;
+  const made = [];
+  const spawn = {
+    pos: new Pos(25, 25, r(3)), hits: 5000, hitsMax: 5000, isActive: () => true, spawning: null,
+    spawnCreep: (body, name, { memory }) => {
+      made.push({ body, memory });
+      add(memory.role, memory, { ...at(r(3)), room, body: body.map((type) => ({ type, hits: 100 })) });
+      return 0;
+    },
+    recycleCreep: () => (made.push('recycled'), 0),
+  };
+  there.spawns = [spawn];
+  there.tombstones = [];
+  Object.assign(room, { energyAvailable: energy, energyCapacityAvailable: 550 });
+  Object.assign(room.controller, { level: 2, safeModeAvailable: 1, activateSafeMode: () => made.push('safeMode') });
+  const crew = kinds.map((role) => add(role, { base: r(3) }, { ...at(r(3)), room }));
+  // Every tick has a new room object, as what situation.js knows goes by it.
+  const look = () => {
+    Game.time++;
+    Game.rooms[r(3)] = { ...room };
+    require('defense').run(Game.rooms[r(3)]);
+    found.outpost.run(Game.rooms[r(3)]);
+  };
+  // Without an order spawning.js goes on with the usual ones, which this room can't answer.
+  const spawned = () => (look(), found.outpost.order(Game.rooms[r(3)]) && require('spawning').run(Game.rooms[r(3)]));
+  const near = () => (enemy.pos = new Pos(28, 25, r(3)));
+  const guards = () => made.filter((m) => m.memory?.guards === r(3));
+  return { ...found, spawn, made, crew, look, spawned, near, guards };
+};
+// The game's small melee invader with all its boosts.
+const BOOST = { tough: 'GO', ranged_attack: 'KO', attack: 'UH' };
+const boosted = (enemy) =>
+  (enemy.body = ['tough', 'tough', 'move', 'move', 'move', 'move', 'ranged_attack', 'work', 'attack', 'move'].map((type) => ({ type, hits: 100, boost: BOOST[type] })));
+Object.assign(globalThis, { ERR_NOT_IN_RANGE: -9, BOOSTS: { attack: { UH: { attack: 2 } }, ranged_attack: { KO: { rangedAttack: 2 } }, tough: { GO: { damage: 0.7 } } } });
+
+test('a raided young home builds a fighter that wins, at most two per raid, and recycles it after', () => {
+  const { made, outpost, room, there, look, spawned, guards } = young();
+  spawned();
+  assert.deepEqual(guards()[0].body, [...new Array(3).fill('move'), ...new Array(4).fill('attack'), 'move']);
+  spawned();
+  assert.equal(guards().length, 1); // it stands in for another
+  const first = Object.values(Game.creeps).find((c) => c.memory.guards);
+  for (let i = 0; i < 3; i++) {
+    for (const [name, c] of Object.entries(Game.creeps)) if (c.memory.guards) delete Game.creeps[name];
+    spawned();
+  }
+  assert.equal(guards().length, 2);
+  there.hostiles = [];
+  for (let i = 0; i < 60; i++) look();
+  assert.equal(outpost.act(Object.assign(first, { room })), true);
+  assert.equal(made.at(-1), 'recycled');
+});
+
+test('against a boosted invader it saves up for the body with TOUGH', () => {
+  const { enemy, spawned, guards, made, near, look } = young({ energy: 100 });
+  boosted(enemy);
+  look(); // it comes in by an exit: the order is there before it is near the spawn
+  near();
+  spawned();
+  assert.deepEqual(guards()[0].body, [...new Array(5).fill('tough'), 'move', ...new Array(5).fill('attack'), 'move']);
+  assert.equal(made.includes('safeMode'), false);
+});
+
+test('no fighter without a living miner and hauler, or against a player who hurt nobody', () => {
+  for (const over of [{ kinds: [] }, { kinds: ['miner'] }, { kinds: ['hauler'] }, { owner: 'other' }]) {
+    const { spawned, outpost, guards } = young(over);
+    spawned();
+    assert.equal(outpost.order(Game.rooms[r(3)]), null, JSON.stringify(over));
+    assert.equal(guards().length, 0, JSON.stringify(over));
+  }
+});
+
+test('a fighter on order holds safe mode back, but not for a raid that lasts without it being built', () => {
+  const { made, look, near, record } = young({ energy: 100 });
+  look();
+  near();
+  for (let i = 0; i < 299; i++) look(); // the spawn never gets to build it
+  assert.equal(made.includes('safeMode'), false);
+  assert.ok(record.handled >= Game.time - 1);
+  look();
+  look();
+  assert.equal(made.includes('safeMode'), true);
+});
+
+test('a fighter on order does not hold safe mode back with half the spawn gone, or against a player', () => {
+  const half = young({ energy: 100 });
+  half.look();
+  half.near();
+  half.look();
+  half.spawn.hits = 2500;
+  half.look();
+  assert.equal(half.made.includes('safeMode'), false);
+  half.spawn.hits = 2499;
+  half.look();
+  assert.equal(half.made.includes('safeMode'), true);
+
+  // A player who has hurt one of ours is fought too, but the usual rule goes on.
+  const events = [{ event: 1, objectId: 'enemy', data: { targetId: 'hurt' } }];
+  const player = young({ owner: 'other', events, energy: 100 });
+  player.there.tombstones = [{ creep: { id: 'hurt', my: true } }];
+  player.look();
+  assert.ok(player.outpost.order(Game.rooms[r(3)]));
+  player.near();
+  player.look();
+  assert.equal(player.made.includes('safeMode'), true);
+});
+
+test('a player creep that has hurt nobody is left alone by a fighter of the young home', () => {
+  const { outpost, room, record, look } = young({ owner: 'other' });
+  look();
+  const attacked = [];
+  const guard = add('fighter', { guards: r(3) }, { ...at(r(3)), room, attack: (c) => attacked.push(c.id), body: [{ type: 'attack', hits: 100 }], getActiveBodyparts: () => 0 });
+  guard.pos.findClosestByRange = (what, { filter }) => room.find(what, { filter })[0];
+  assert.ok(record.hostile);
+  assert.equal(outpost.act(guard), true);
+  assert.deepEqual(attacked, []);
+});
+
+test('in a home with a spawn the crew stays at work, also a settler that arrived', () => {
+  const { outpost, room, look } = young();
+  look();
+  assert.equal(outpost.act(add('miner', { settles: r(3) }, { ...at(r(3)), room })), false);
+});
+
+test('a room that is no far home has no fighter of its own and the usual safe mode rule', () => {
+  const { made, near, spawned, guards, outpost } = young({ energy: 100 });
+  delete Memory.settle.rooms[r(3)];
+  near();
+  spawned();
+  assert.equal(outpost.order(Game.rooms[r(3)]), null);
+  assert.equal(guards().length, 0);
+  assert.equal(made.includes('safeMode'), true);
 });

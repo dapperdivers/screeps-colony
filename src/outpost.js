@@ -106,7 +106,8 @@ function act(creep) {
   const record = name && far.records()[name];
   if (!record) return false;
   const outside = record.way?.[record.way.length - 2];
-  if (!outside || !remote.owned(name) || !shut(record)) return back(creep);
+  // With a spawn the crew stays, also the settlers who still have `settles`.
+  if (!outside || !record.settling || !remote.owned(name) || !shut(record)) return back(creep);
   if (room.name !== name && room.name !== outside) return false;
   // On the exit the game would carry it back in. Farther inside it makes room for the next one.
   if (room.name === name || (memory.out && edge(creep.pos, name) < EDGE - 1)) {
