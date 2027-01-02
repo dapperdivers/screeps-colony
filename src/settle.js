@@ -22,6 +22,9 @@ const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is
 const RECHECK_TICKS = 5000;
 const SCOUT_TICKS = 3000; // that a claim waits for rooms the explorer may still find
 const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
+const LOOK_AGAIN = 10; // ticks after finding no claim allowed until that is asked again
+/** @type {Record<string, number>} the tick each home last found no claim allowed */
+const refused = {};
 
 // What each home wants, only for the tick it was worked out in.
 /** @type {Record<string, { tick: number, next: ReturnType<typeof choose> }>} */
@@ -60,6 +63,9 @@ function choose(room) {
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
   const beyond = Object.entries(far.records()).find(([name, r]) => r.home === room.name && r.settling && remote.owned(name) && !resting(r));
   if (beyond) return far.open(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
+  // Only what follows waits: rooms to settle are looked for in every tick.
+  const since = Game.time - refused[room.name];
+  if (since > 0 && since < LOOK_AGAIN) return null;
   if (creeps.some((c) => c.memory.role === 'claimer')) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
@@ -68,6 +74,7 @@ function choose(room) {
     // The room after this one is waited for afresh.
     for (const record of Object.values(rooms)) delete record.waitedFrom;
     reset();
+    refused[room.name] = Game.time;
     return null;
   }
   const [name, record] = Memory.scouting ? decide(room.name, rooms) : [nearby(rooms)];
