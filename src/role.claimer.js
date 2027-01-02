@@ -30,6 +30,8 @@ function run(creep) {
     if (refused) Object.assign(refused, { claimers: MAX_CLAIMERS, claimerAt: Game.time });
     return void totals.suicide(creep);
   }
+  // Walls closed the way since the last look, or had not been seen from this side.
+  if (there && scouting.walled(record ? Memory.scouting?.[room] : Memory.remote?.[home]?.[room])) return void totals.suicide(creep);
   if (there && creep.pos.inRangeTo(controller, 3)) return void creep.moveTo(controller, { range: 1, reusePath: 3, maxRooms: 1 });
   if (record) return far.travel(creep, record, 1);
   // The record of a far room went with the claim.

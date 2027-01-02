@@ -8,6 +8,10 @@
 //   armed      true where armed creeps of others stood; core true where an invader core stands
 //   way        the rooms from the nearest home to it, both included, and distance the tiles from that home's spawn
 //              to the controller; made: when they were searched, without `way` if there is none
+//   walls      only where walls or ramparts of others stand and nobody owns the room, in Memory.remote too: count, all that
+//              blocks creeps there, and made, when the way to the controller was searched, from the exit to the room
+//              `from`, or any without it. open: true if a creep can walk it. If not, hits is what stands in the cheapest
+//              way, left out where there is none at all
 //   tries      explorers sent since the last look, the last at triedAt
 // A way goes only through rooms we have seen that nobody else owns and where nothing armed, no core and no keeper stood.
 // An unseen room may be its end, so the record grows ring by ring. Rooms with another status than home's can't be entered.
@@ -16,6 +20,9 @@ const MIN_GCL = 2; // the rooms should be known before one may be claimed
 const REFRESH = 10000; // ticks after which a room is looked at again: players move in
 const MAX_TRIES = 3; // explorers in a row that didn't get there before a room is left alone for REFRESH
 const EVERY = 10; // ticks between two looks at the rooms we can see
+
+const WALL_SCALE = 5000; // hits of a wall that cost a way as much as a tile: 1.2 million are the most a matrix can tell apart
+const WALL_OPS = 5000; // more than a room has tiles
 
 // The rooms within range, only for the tick they were worked out in.
 /** @type {{ tick: number, map?: any, depth: Map<string, number> }} */
@@ -124,22 +131,92 @@ function reachable() {
   return steps;
 }
 
+// Whether a structure stands in a creep's way. OBSTACLE_OBJECT_TYPES doesn't list ramparts: those of others close a tile too.
+/** @param {any} structure */
+const blocks = ({ structureType, my, isPublic }) =>
+  structureType === STRUCTURE_RAMPART ? !my && !isPublic : /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES).includes(structureType);
+
+// The hits that have to go before a creep can enter each tile, as [x, y, hits]. Infinity where that can't be done: the
+// border walls of a start area have no hits, and they are gone once it ends.
+/** @param {Room} room */
+function blockedTiles(room) {
+  /** @type {Map<string, [number, number, number]>} */
+  const tiles = new Map();
+  for (const structure of room.find(FIND_STRUCTURES)) {
+    if (!blocks(structure) || structure.structureType === STRUCTURE_CONTROLLER) continue;
+    const { x, y } = structure.pos;
+    const own = structure.hits > 0 && structure.structureType in CONSTRUCTION_COST ? structure.hits : Infinity;
+    tiles.set(`${x},${y}`, [x, y, own + (tiles.get(`${x},${y}`)?.[2] || 0)]);
+  }
+  return [...tiles.values()];
+}
+
+// Makes tiles cost what has to be taken down there first.
+/** @param {CostMatrix} matrix @param {Room} room */
+function weigh(matrix, room) {
+  for (const [x, y, hits] of blockedTiles(room)) matrix.set(x, y, hits === Infinity ? 255 : Math.min(254, 1 + Math.ceil(hits / WALL_SCALE)));
+  return matrix;
+}
+
+// The cheapest way inside a room, through what may be taken down: its tiles and their hits, or null if there is none.
+/**
+ * @param {Room} room
+ * @param {RoomPosition} from
+ * @param {{ pos: RoomPosition, range: number }[]} goals
+ * @param {boolean} [crowded] whether creeps are in the way too
+ */
+function breach(room, from, goals, crowded) {
+  const matrix = weigh(new PathFinder.CostMatrix(), room);
+  if (crowded) for (const { pos } of room.find(FIND_CREEPS)) matrix.set(pos.x, pos.y, 255);
+  const { path, incomplete } = PathFinder.search(from, goals, { plainCost: 1, swampCost: 5, maxRooms: 1, maxOps: WALL_OPS, roomCallback: () => matrix });
+  if (incomplete) return null;
+  const hits = new Map(blockedTiles(room).map(([x, y, n]) => [`${x},${y}`, n]));
+  return { path, hits: path.reduce((sum, { x, y }) => sum + (hits.get(`${x},${y}`) || 0), 0) };
+}
+
+// Notes in the record of a room we can see whether a creep can walk to its controller, and if not, what stands in its way.
+// Called at every look: the search runs again only when something was built or taken down, or after REFRESH.
+/**
+ * @param {Room} room
+ * @param {any} record in Memory.scouting or Memory.remote
+ * @param {string} [from] the room a claimer comes from, if that is known
+ */
+function mark(room, record, from) {
+  const { controller } = room;
+  const standing = controller && !controller.owner ? room.find(FIND_STRUCTURES).filter(blocks) : [];
+  if (!standing.some((s) => s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART)) return void delete record.walls;
+  const old = record.walls;
+  if (old && old.count === standing.length && old.from === from && Game.time < old.made + REFRESH) return;
+  const side = Object.entries(Game.map.describeExits(room.name) || {}).find(([, name]) => name === from);
+  const exits = room.find(/** @type {FIND_EXIT} */ (side ? Number(side[0]) : FIND_EXIT));
+  const goals = exits.map((pos) => ({ pos, range: 0 }));
+  const shut = new PathFinder.CostMatrix();
+  for (const [x, y] of blockedTiles(room)) shut.set(x, y, 255);
+  const { incomplete } = PathFinder.search(controller.pos, goals, { plainCost: 1, swampCost: 5, maxRooms: 1, maxOps: WALL_OPS, roomCallback: () => shut });
+  const way = incomplete ? breach(room, controller.pos, goals) : null;
+  record.walls = { count: standing.length, made: Game.time, ...(from && { from }), ...(!incomplete ? { open: true } : way && { hits: way.hits }) };
+}
+
+// Whether no creep can walk to the controller of a room, by what was seen there last.
+/** @param {any} record */
+const walled = (record) => Boolean(record?.walls && !record.walls.open);
+
 // A PathFinder roomCallback: only rooms within range that a way may go through, and the two ends of the way. In the room
-// `around` the creeps are in the way too.
+// `around` the creeps are in the way too. In the room `through` walls cost what it takes to open them, so that a room whose
+// controller is walled in has a way while we see it, as it has when we don't.
 /**
  * @param {string[]} ends
  * @param {string} [around]
+ * @param {string} [through]
  */
-function roomsFor(ends, around) {
+function roomsFor(ends, around, through) {
   const depth = inRange();
   return (name) => {
     if (!ends.includes(name) && !(depth.has(name) && passable(name))) return false;
     const matrix = new PathFinder.CostMatrix();
     const room = Game.rooms[name];
-    const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
-    for (const { pos, structureType } of room ? room.find(FIND_STRUCTURES) : []) {
-      if (obstacles.includes(structureType)) matrix.set(pos.x, pos.y, 255);
-    }
+    if (room && name === through && walled(Memory.scouting?.[name])) weigh(matrix, room);
+    else if (room) for (const structure of room.find(FIND_STRUCTURES)) if (blocks(structure)) matrix.set(structure.pos.x, structure.pos.y, 255);
     if (room && name === around) for (const { pos } of room.find(FIND_CREEPS)) matrix.set(pos.x, pos.y, 255);
     return matrix;
   };
@@ -186,6 +263,8 @@ function look(room) {
     Object.assign(record, { made: old.made }, old.way && { way: old.way, distance: old.distance });
   }
   Memory.scouting[room.name] = record;
+  if (old.walls) Object.assign(record, { walls: old.walls });
+  mark(room, record, old.way?.[old.way.length - 2]);
   const shut = closed(record);
   // A room that turns out to be closed: the ways through it are searched again.
   if (shut && !closed(old)) {
@@ -220,7 +299,7 @@ function measure(from) {
     swampCost: 5,
     maxOps: 20000,
     maxRooms: 16,
-    roomCallback: roomsFor([name]),
+    roomCallback: roomsFor([name], undefined, name),
   });
   if (incomplete || path.length === 0) return;
   record.way = [name, ...path.map((p) => p.roomName)].filter((room, i, all) => room !== all[i - 1]).reverse();
@@ -287,4 +366,4 @@ function run() {
   measure(from);
 }
 
-module.exports = { run, look, started, targets, unseen, tried, roomsFor, maySearch, closed, clear, status };
+module.exports = { run, look, started, targets, unseen, tried, roomsFor, maySearch, closed, clear, status, blocks, mark, walled, weigh, breach };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs src/ from a git ref (default origin/main) and from the working tree through sim/run.cjs,
 // for the same number of ticks, and prints both results side by side.
-// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--starts 0,3,7] [--json file]
+// Usage: node sim/compare.cjs [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names]] [--leftovers [walls]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--starts 0,3,7] [--json file]
 // Without --map it plays two maps, the default room and map 1 (which has neighbor rooms), and prints one table for each.
 // With --map <seed> it plays only that map.
 // A plain comparison (no --map, no lab.json, no option that sets a start or a map, --ticks of LIVE_FROM_TICKS or more) also
@@ -111,7 +111,7 @@ function parseLab(text) {
     throw new Error(`lab.json is not JSON: ${err.message}`);
   }
   if (lab === null || typeof lab !== 'object' || Array.isArray(lab)) throw new Error('lab.json must hold an object');
-  const { level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, bot, safe, starts, alone, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, warmUp, pack, novice } = lab;
+  const { level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, bot, safe, starts, alone, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, warmUp, pack, novice, leftovers } = lab;
   for (const [key, value] of [['level', level], ['gcl', gcl]]) {
     if (value !== undefined && !(Number.isInteger(value) && value >= 2 && value <= 8)) {
       throw new Error(`${key} in lab.json must be a whole number from 2 to 8, got ${JSON.stringify(value)}`);
@@ -146,6 +146,7 @@ function parseLab(text) {
   if (beyond !== undefined && typeof beyond !== 'boolean') throw new Error(`beyond in lab.json must be true or false, got ${JSON.stringify(beyond)}`);
   if (detour !== undefined && typeof detour !== 'boolean') throw new Error(`detour in lab.json must be true or false, got ${JSON.stringify(detour)}`);
   if (novice !== undefined && typeof novice !== 'boolean') throw new Error(`novice in lab.json must be true or false, got ${JSON.stringify(novice)}`);
+  if (leftovers !== undefined && typeof leftovers !== 'boolean' && leftovers !== 'walls') throw new Error(`leftovers in lab.json must be true, false or "walls", got ${JSON.stringify(leftovers)}`);
   if (swamp !== undefined && typeof swamp !== 'boolean') throw new Error(`swamp in lab.json must be true or false, got ${JSON.stringify(swamp)}`);
   if (rough !== undefined) {
     if (typeof rough !== 'number') throw new Error(`rough in lab.json must be a number, got ${JSON.stringify(rough)}`);
@@ -162,7 +163,7 @@ function parseLab(text) {
     checkPack(pack);
     if (scenario) throw new Error(`pack in lab.json cannot be combined with the ${scenario}`);
   }
-  return Object.fromEntries(Object.entries({ level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, bot, safe, starts, alone, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, warmUp, pack, novice }).filter(([, value]) => value !== undefined));
+  return Object.fromEntries(Object.entries({ level, stock, market, book, bare, wide, deep, gcl, scenario, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, bot, safe, starts, alone, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, warmUp, pack, novice, leftovers }).filter(([, value]) => value !== undefined));
 }
 
 // Reads the command line without running git or the simulator. `labText` is the content of lab.json, or null without one.
@@ -201,6 +202,8 @@ function parseArgs(argv, labText = null) {
       opts.beyond = true;
     } else if (a === '--novice') {
       opts.novice = true;
+    } else if (a === '--leftovers') {
+      opts.leftovers = argv[i + 1] === 'walls' ? argv[++i] : true;
     } else if (a === '--detour') {
       opts.detour = true;
     } else if (a === '--swamp') {
@@ -265,7 +268,7 @@ function parseArgs(argv, labText = null) {
       opts.ticks = Number(v);
       i++;
     } else if (a.startsWith('--')) {
-      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --deep, --keepers, --poor, --reserved, --lapse, --contest <tick>, --split, --cores <tick>, --raiders <tick>, --invaders <pairs>, --level <n>, --stock <compound>, --market <compound>=<price>, --book <n>, --bare, --gcl <n>, --from live or grown, --beyond, --detour, --novice, --swamp, --rough <share>, --narrow, --passage <1|2>, --raid-room <room>, --starts <n,n,...> and --json <file>)`);
+      throw new Error(`unknown option: ${a} (use --ticks <n>, --map <seed>, --wide, --no-wide, --deep, --keepers, --poor, --reserved, --lapse, --contest <tick>, --split, --cores <tick>, --raiders <tick>, --invaders <pairs>, --leftovers [walls], --level <n>, --stock <compound>, --market <compound>=<price>, --book <n>, --bare, --gcl <n>, --from live or grown, --beyond, --detour, --novice, --swamp, --rough <share>, --narrow, --passage <1|2>, --raid-room <room>, --starts <n,n,...> and --json <file>)`);
     } else if (opts.ref === null) {
       opts.ref = a;
     } else {
@@ -305,6 +308,10 @@ function parseArgs(argv, labText = null) {
   if (opts.cores) {
     if (!opts.map) throw new Error('--cores needs --map: the default room has no neighbors');
     if (opts.scenario) throw new Error(`the ${opts.scenario} sets its own enemies: it cannot be combined with cores`);
+  }
+  if (opts.leftovers) {
+    if (!opts.map) throw new Error('--leftovers needs --map: the default room has no neighbors');
+    if (opts.poor || opts.scenario) throw new Error(`--leftovers cannot be combined with ${opts.poor ? '--poor' : `the ${opts.scenario}`}`);
   }
   if (opts.raiders) {
     if (!opts.map) throw new Error('--raiders needs --map: the default room has no neighbors');
@@ -467,10 +474,10 @@ function withoutRemote(line) {
 
 // `result` is null if the run did not finish, for example because the colony code made run.cjs throw. `crash` is the
 // signal of a run that crashed after it wrote its result, which is worth playing again.
-async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, start, notices, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, novice, startSrc, live, ticks: own }, ticks, spawn) {
+async function runSim({ label, srcDir, jsonFile, map, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, start, notices, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, novice, leftovers, startSrc, live, ticks: own }, ticks, spawn) {
   const sim = await spawn(
     process.execPath,
-    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(map && raiders && invaders ? ['--invaders', invaders] : []), ...(map && raidRoom ? ['--raid-room', raidRoom] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(bare ? ['--bare'] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : []), ...(from ? ['--from', from, ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(swamp ? ['--swamp'] : []), ...(rough !== undefined ? ['--rough', String(rough)] : []), ...(narrow ? ['--narrow'] : []), ...(passage ? ['--passage', String(passage)] : []), ...(novice ? ['--novice'] : []), '--start-src', startSrc] : [])],
+    [path.join(__dirname, 'run.cjs'), String(own || ticks), '--src', srcDir, '--json', jsonFile, ...(map ? ['--map', map] : []), ...(map && wide ? ['--wide'] : []), ...(map && deep ? ['--deep'] : []), ...(map && poor ? ['--poor'] : []), ...(map && keepers ? ['--keepers'] : []), ...(map && reserved ? ['--reserved'] : []), ...(map && lapse ? ['--lapse'] : []), ...(map && contest ? ['--contest', String(contest)] : []), ...(map && split ? ['--split'] : []), ...(map && cores ? ['--cores', String(cores)] : []), ...(map && raiders ? ['--raiders', String(raiders)] : []), ...(map && raiders && invaders ? ['--invaders', invaders] : []), ...(map && raidRoom ? ['--raid-room', raidRoom] : []), ...(map && leftovers ? ['--leftovers', ...(leftovers === 'walls' ? ['walls'] : [])] : []), ...(level ? ['--level', String(level)] : []), ...(stock ? ['--stock', stock] : []), ...(market ? ['--market', market] : []), ...(book ? ['--book', String(book)] : []), ...(bare ? ['--bare'] : []), ...(gcl ? ['--gcl', String(gcl)] : []), ...(scenario ? ['--scenario', scenario] : []), ...(start ? ['--late', String(start)] : []), ...(from ? ['--from', from, ...(beyond ? ['--beyond'] : []), ...(detour ? ['--detour'] : []), ...(swamp ? ['--swamp'] : []), ...(rough !== undefined ? ['--rough', String(rough)] : []), ...(narrow ? ['--narrow'] : []), ...(passage ? ['--passage', String(passage)] : []), ...(novice ? ['--novice'] : []), '--start-src', startSrc] : [])],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const resultLine = (sim.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -614,6 +621,8 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, w
     ...lastOf(own || [result]),
     ...(result.buildings && { buildings: result.buildings }),
     scores: (own || [result]).map(controllerEnergy),
+    // Per run: what the claims cost and brought. A mean over rooms claimed at different ticks says nothing.
+    ...(result.leftovers !== undefined && { claims: (own || [result]).map(({ claimers, dismantlers, roomsAt, roomSources, last2500 }) => ({ claimers, dismantlers, roomsAt, roomSources, last2500 })) }),
     ...(starts && own.some((r) => r.rivalFrom !== undefined) && { rivalFrom: own.map((r) => r.rivalFrom) }),
   });
   // Alone there is no main: tools/lab.cjs takes it from the notice of main's own branch.
@@ -872,10 +881,10 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
     labText = fs.existsSync(labFile) ? fs.readFileSync(labFile, 'utf8') : null;
     opts = parseArgs(argv, labText);
   } catch (err) {
-    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--starts 0,3,7] [--json file]`);
+    console.error(`${err.message}\nusage: npm run compare -- [ref] [--ticks n] [--map seed] [--wide | --no-wide] [--poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick] [--leftovers [walls]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--starts 0,3,7] [--json file]`);
     return 2;
   }
-  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, warmUp, pack, novice } = opts;
+  const { ref, ticks, jsonOut, map, level, stock, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, bot, safe, starts, market, book, bare, alone, from, beyond, detour, swamp, rough, narrow, passage, raidRoom, warmUp, pack, novice, leftovers } = opts;
   const lab = labText !== null || String(env.GITHUB_REF_NAME || '').startsWith('lab/');
   const raided = Boolean(map) && lab && !scenario; // only one map has a notice for the lab
 
@@ -918,7 +927,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
           label: `${name}${tag(m)}${starts ? `, start ${start}` : ''}`,
           srcDir,
           jsonFile: path.join(tmp, `${side}-${i}${starts ? `-${start}` : ''}.json`),
-          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, gcl, scenario, notices: lab && saysRaiders(side), ...duelled, raidRoom, ...(from && { from, beyond, detour, swamp, rough, narrow, passage, novice, startSrc: warmUp ? srcDir : baseSrc }),
+          map: m, side, start, level, stock, market, book, bare, wide, deep, poor, reserved, lapse, contest, split, keepers, cores, raiders, invaders, leftovers, gcl, scenario, notices: lab && saysRaiders(side), ...duelled, raidRoom, ...(from && { from, beyond, detour, swamp, rough, narrow, passage, novice, startSrc: warmUp ? srcDir : baseSrc }),
         })),
       ),
     );
@@ -1088,6 +1097,7 @@ async function main(argv, spawn = run, labFile = LAB_FILE, env = process.env, fe
       ...(s.map && cores && { cores }),
       ...(s.map && raiders && { raiders }),
       ...(s.map && invaders && { invaders }),
+      ...(s.map && leftovers && { leftovers }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: prices(parseMarket(market, marketLevel(from, level))) }),

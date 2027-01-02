@@ -14,6 +14,7 @@ const WORTH_A_TRIP = 50; // energy a pile or container must hold before a creep 
 const WORTH_HANDING = 25; // free capacity a builder must have before a hauler hands it energy
 const MAX_WAIT = 10; // ticks a hauler holds its load at the yard for the builders before it drops where it is
 const YARD_RANGE = 3; // from here a creep reaches the site, and a hauler counts as arrived
+const WALLS_PER_TICK = 25; // destroyed at most: each costs 0.2 CPU
 const SAVE_BELOW = 1000; // ticks to the loss of a controller level at which a creep upgrades
 const SAVED_ABOVE = 2000; // and at which it stops. One upgrade adds 100.
 
@@ -56,7 +57,8 @@ function run(room) {
 
 // The game counts what another player left in a room against what our level allows, so a room with a former owner's
 // spawn never gets ours. Removes their sites and destroys their structures, and says whether there were any. A full
-// storage or terminal stays: it only stands in the way, and holds what we may want.
+// storage or terminal stays: it only stands in the way, and holds what we may want. Until our first spawn stands the walls
+// go too, some per tick: they have no owner, and we build none. The border walls of a start area have no hits and stay.
 /** @param {Room} room */
 function clear(room) {
   if (!room.controller.my) return false;
@@ -67,6 +69,10 @@ function clear(room) {
     const holds = s.structureType === STRUCTURE_STORAGE || s.structureType === STRUCTURE_TERMINAL;
     return !holds || /** @type {StructureStorage | StructureTerminal} */ (s).store.getUsedCapacity() === 0;
   });
+  if (room.find(FIND_MY_SPAWNS).length === 0) {
+    const walls = room.find(FIND_STRUCTURES).filter((s) => s.structureType === STRUCTURE_WALL && s.hits > 0);
+    theirs.push(.../** @type {any[]} */ (walls.sort((a, b) => range(a.pos, room.controller.pos) - range(b.pos, room.controller.pos)).slice(0, WALLS_PER_TICK)));
+  }
   // The game refuses while a hostile creep is in the room.
   if (theirs.length > 0 && room.find(FIND_HOSTILE_CREEPS).length === 0) cleared += theirs.filter((s) => s.destroy() === OK).length;
   if (cleared > 0) console.log(`${room.name}: cleared ${cleared} left by another player`);

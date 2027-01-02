@@ -4,7 +4,7 @@
 //   home       the one that sends the creeps; way: the rooms from there to it, both included; x, y its controller
 //   made       when a way was last searched; without `way` none was ever found
 //   ticks      the walk of the slowest settler
-//   claimers, claimerAt, crews, crewAt, settling: as settle.js keeps them for the rooms nearby
+//   claimers, claimerAt, dismantlers, dismantlerAt, crews, crewAt, settling: as settle.js keeps them for the rooms nearby
 // It is kept while the room is ours, as a room may lose its spawn and be settled again.
 const economy = require('economy');
 const remote = require('remote');
@@ -32,10 +32,10 @@ function of(home, name) {
 const near = (name) => Object.keys(Memory.remote || {}).some((home) => remote.owned(home) && Memory.remote[home][name] && !Memory.remote[home][name].ring);
 
 // The rooms that may be claimed by what the last look said, if there is a way.
-/** @param {number} least sources */
-function candidates(least) {
+/** @param {number} least sources @param {boolean} [walled] those whose controller is behind walls, instead of the others */
+function candidates(least, walled = false) {
   return Object.entries(Memory.scouting || {})
-    .filter(([, seen]) => seen.seen && seen.controller && seen.sources >= least && !seen.reserved && !scouting.closed(seen))
+    .filter(([, seen]) => seen.seen && seen.controller && seen.sources >= least && !seen.reserved && !scouting.closed(seen) && scouting.walled(seen) === walled)
     .filter(([name, seen]) => (seen.way || seen.made === undefined) && !remote.owned(name) && !near(name))
     .map(([name]) => name);
 }
@@ -79,7 +79,7 @@ function measure(name, homes, at) {
     swampCost: 5,
     maxOps: 20000,
     maxRooms: 16,
-    roomCallback: scouting.roomsFor([name]),
+    roomCallback: scouting.roomsFor([name], undefined, name),
   });
   Memory.settle = Memory.settle || {};
   Memory.settle.rooms = Memory.settle.rooms || {};

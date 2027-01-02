@@ -160,13 +160,9 @@ const places = (name, record) =>
  */
 function lookAround(room, record) {
   const { pos } = /** @type {StructureController} */ (room.controller);
-  const blocks = (s) =>
-    s.structureType === STRUCTURE_RAMPART
-      ? !s.my && !s.isPublic
-      : /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES).includes(s.structureType);
   const blocked = room
     .find(FIND_STRUCTURES)
-    .filter((s) => s.structureType !== STRUCTURE_CONTROLLER && Math.max(Math.abs(s.pos.x - pos.x), Math.abs(s.pos.y - pos.y)) === 1 && blocks(s))
+    .filter((s) => s.structureType !== STRUCTURE_CONTROLLER && Math.max(Math.abs(s.pos.x - pos.x), Math.abs(s.pos.y - pos.y)) === 1 && scouting.blocks(s))
     .map((s) => `${s.pos.x},${s.pos.y}`);
   if (blocked.length > 0) record.blocked = blocked;
   else delete record.blocked;
@@ -575,8 +571,10 @@ function run(room) {
   ring.list(room.name, rooms, rings());
   const losses = totals.losses();
   for (const name in rooms) {
-    if (Game.rooms[name]) look(Game.rooms[name], rooms[name]);
-    else if (losses.some((loss) => loss.stood === name)) vanished(rooms[name]);
+    if (Game.rooms[name]) {
+      look(Game.rooms[name], rooms[name]);
+      scouting.mark(Game.rooms[name], rooms[name], wayOf(rooms[name]).pop() || room.name);
+    } else if (losses.some((loss) => loss.stood === name)) vanished(rooms[name]);
   }
   // A reserver that died on its way, in a room that is closed for it, is no try of the room it was for.
   for (const { stood, home, room: target, role } of losses) {
@@ -615,7 +613,7 @@ function run(room) {
     const spawn = economy.reachableCapacity(room) >= RESERVE_CAPACITY && controller && old(controller) && economy.mainSpawn(room);
     if (spawn) {
       lastSearch = Game.time;
-      return search(room, name, controller, spawn.pos, way);
+      return search(room, name, controller, spawn.pos, way, 1, scouting.walled(rooms[name]));
     }
   }
 }
@@ -795,8 +793,9 @@ const isMe = (username) => {
  * @param {RoomPosition} from
  * @param {string[]} [via] the rooms the way may cross
  * @param {number} [range] how close to the target it has to end
+ * @param {boolean} [through] whether the way may go through walls in the target's room
  */
-function search(room, target, plan, from, via = [], range = 1) {
+function search(room, target, plan, from, via = [], range = 1, through = false) {
   plan.made = Game.time;
   const goal = { pos: new RoomPosition(plan.x, plan.y, target), range };
   const { path, cost, incomplete } = PathFinder.search(from, goal, {
@@ -804,7 +803,7 @@ function search(room, target, plan, from, via = [], range = 1) {
     swampCost: 5,
     maxOps: 6000 * (1 + via.length),
     roomCallback: (name) =>
-      name === room.name || name === target || via.includes(name) ? costs(room, name, name === target ? goal.pos : undefined) : false,
+      name === room.name || name === target || via.includes(name) ? costs(room, name, name === target ? goal.pos : undefined, through && name === target) : false,
   });
   if (incomplete || path.length === 0) return;
   // Empty CARRY parts weigh nothing: only the way back is slower in swamps, and there the cost is the time it takes.
@@ -823,12 +822,13 @@ function search(room, target, plan, from, via = [], range = 1) {
  * @param {Room} home
  * @param {string} name
  * @param {RoomPosition} [goal] where the route ends, if in this room
+ * @param {boolean} [through] whether walls cost what it takes to open them
  */
-function costs(home, name, goal) {
+function costs(home, name, goal, through) {
   const matrix = new PathFinder.CostMatrix();
   const room = Game.rooms[name];
   if (!room) return matrix;
-  const obstacles = /** @type {string[]} */ (OBSTACLE_OBJECT_TYPES);
+  if (through) return scouting.weigh(matrix, room);
   const beside = (pos) => Math.max(Math.abs(pos.x - goal.x), Math.abs(pos.y - goal.y)) <= 1;
   let source;
   const own = (pos) => {
@@ -836,9 +836,12 @@ function costs(home, name, goal) {
     source = source ?? room.find(FIND_SOURCES).some((s) => s.pos.x === goal.x && s.pos.y === goal.y);
     return source;
   };
-  for (const { pos, structureType } of [...room.find(FIND_STRUCTURES), ...room.find(FIND_CONSTRUCTION_SITES)]) {
-    if (obstacles.includes(structureType) || (structureType === STRUCTURE_CONTAINER && !own(pos))) matrix.set(pos.x, pos.y, 255);
-  }
+  const close = ({ pos, structureType }, shut) => {
+    if (shut || (structureType === STRUCTURE_CONTAINER && !own(pos))) matrix.set(pos.x, pos.y, 255);
+  };
+  for (const structure of room.find(FIND_STRUCTURES)) close(structure, scouting.blocks(structure));
+  // The site of a rampart closes nothing.
+  for (const site of room.find(FIND_CONSTRUCTION_SITES)) close(site, site.structureType !== STRUCTURE_RAMPART && scouting.blocks(site));
   if (room === home) for (const { x, y } of economy.dropRing(room).places) matrix.set(x, y, 255);
   return matrix;
 }
@@ -1000,9 +1003,11 @@ function survey(room) {
   };
 }
 
-// Whether to send a reserver into a room at all: not after too many that never arrived, and not if it doesn't pay.
+// Whether to send a reserver into a room at all: not to a controller behind walls, not after too many that never arrived,
+// and not if it doesn't pay.
 /** @param {any} record */
 const reservable = (record) =>
+  !scouting.walled(record) &&
   !(record.reservers >= MAX_RESERVERS && Game.time < record.reserverAt + RECHECK_TICKS) &&
   gain(Object.values(record.sources), record.controller.distance) >= MIN_GAIN;
 

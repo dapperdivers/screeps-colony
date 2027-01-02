@@ -11,7 +11,7 @@ const node = async (...args) => {
 };
 
 test('--leftovers without a map, or with --poor or --scenario, exits 2 and runs nothing', async () => {
-  const cases = [[], ['--map', '1', '--poor'], ['--map', '1', '--scenario', 'raid']];
+  const cases = [[], ['ring', '--map', '1'], ['--map', '1', '--poor'], ['--map', '1', '--scenario', 'raid']];
   const results = await Promise.all(cases.map((args) => node(path.join('sim', 'run.cjs'), '2000', '--leftovers', ...args)));
   for (const [i, { code, stdout, stderr }] of results.entries()) {
     assert.equal(code, 2, cases[i].join(' '));
@@ -25,12 +25,16 @@ const SCRIPT = (leftovers) => `
 const { log } = console; // the server replaces it
 const { startColony, stopColony } = require('./sim/world.cjs');
 (async () => {
-  const { server, leftovers, rooms } = await startColony({ src: 'src', seed: '1', wide: true, leftovers: ${leftovers} });
+  const { server, leftovers, rooms } = await startColony({ src: 'src', seed: '1', wide: true, leftovers: ${JSON.stringify(leftovers)} });
   const theirs = [];
+  const walls = [];
   for (const room of rooms) {
-    for (const o of await server.world.roomObjects(room)) if (o.user === 'rival') theirs.push([room, o.type, o.x, o.y]);
+    for (const o of await server.world.roomObjects(room)) {
+      if (o.user === 'rival') theirs.push([room, o.type, o.x, o.y]);
+      if (o.type === 'constructedWall') walls.push([room, o.x, o.y, o.hits]);
+    }
   }
-  const result = JSON.stringify({ leftovers, theirs });
+  const result = JSON.stringify({ leftovers, theirs, walls });
   require('fs').writeFileSync(process.env.SIM_RESULT, result);
   stopColony(server);
   log(result);
@@ -51,14 +55,34 @@ function walk(terrain, blocked, start) {
   return seen;
 }
 
+test('compare and lab.json take leftovers as true or "walls", with a map only', () => {
+  const { parseArgs, parseLab } = require('../sim/compare.cjs');
+  assert.equal(parseArgs(['--map', '1', '--leftovers'], null).leftovers, true);
+  assert.equal(parseArgs(['--leftovers', 'walls', '--map', '1'], null).leftovers, 'walls');
+  assert.equal(parseArgs(['--map', '1'], '{"leftovers":"walls"}').leftovers, 'walls');
+  assert.throws(() => parseLab('{"leftovers":"ring"}'), /leftovers in lab.json must be/);
+  assert.throws(() => parseArgs(['--leftovers'], null), /--leftovers needs --map/);
+  assert.throws(() => parseArgs(['--map', '1', '--poor', '--leftovers'], null), /--leftovers cannot be combined/);
+});
+
 test('--leftovers puts the same buildings into the rooms with two sources, and cuts nothing off', async () => {
-  const [first, second, without] = (await Promise.all([true, true, false].map((on) => runScript(['-e', SCRIPT(on)], { cwd: root })))).map(({ stdout, stderr }) => {
+  const [first, second, without, ringed] = (await Promise.all([true, true, false, 'walls'].map((on) => runScript(['-e', SCRIPT(on)], { cwd: root })))).map(({ stdout, stderr }) => {
     assert.equal(stderr, '');
     return JSON.parse(stdout);
   });
-  assert.deepEqual(without, { leftovers: 0, theirs: [] });
+  assert.deepEqual(without, { leftovers: 0, theirs: [], walls: [] });
   assert.deepEqual(first, second);
   const map = generateMap('1', { wide: true });
+  // With walls the same buildings, and no way from any exit to the tiles beside the controller.
+  assert.deepEqual({ ...ringed, walls: [] }, first);
+  for (const name of new Set(ringed.theirs.map(([room]) => room))) {
+    const { terrain, objects } = map.rooms[name];
+    const { x, y } = objects.find((o) => o.type === 'controller');
+    const ring = ringed.walls.filter(([room]) => room === name);
+    assert.ok(ring.length > 0 && ring.every(([, wx, wy, hits]) => Math.max(Math.abs(wx - x), Math.abs(wy - y)) === 2 && hits === 100000));
+    const inside = walk(terrain, new Set(ring.map(([, wx, wy]) => wy * 50 + wx)), y * 50 + x);
+    assert.ok([...inside].every((i) => Math.max(Math.abs((i % 50) - x), Math.abs(Math.floor(i / 50) - y)) < 2));
+  }
   const sources = (name) => map.rooms[name].objects.filter((o) => o.type === 'source').length;
   const expected = Object.keys(map.rooms).filter((name) => name !== 'W0N1' && sources(name) === 2);
   assert.ok(expected.length > 0);

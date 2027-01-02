@@ -11,6 +11,7 @@ const harvester = require('role.harvester');
 const claimer = require('role.claimer');
 const boost = require('boost');
 const mineral = require('role.mineral');
+const dismantler = require('role.dismantler');
 const settler = require('role.settler');
 const carrier = require('role.carrier');
 const explorer = require('role.explorer');
@@ -20,6 +21,7 @@ function run(creep) {
   if (creep.memory.role === 'miner') return miner.run(creep);
   if (creep.memory.role === 'upgrader') return upgrader.run(creep);
   if (creep.memory.role === 'claimer') return claimer.run(creep);
+  if (creep.memory.role === 'dismantler') return dismantler.run(creep);
   if (creep.memory.role === 'settler') return settler.run(creep);
   if (creep.memory.role === 'carrier') return carrier.run(creep);
   if (creep.memory.role === 'explorer') return explorer.run(creep);

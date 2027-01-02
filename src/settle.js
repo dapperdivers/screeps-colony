@@ -1,6 +1,8 @@
 // Takes one more room when the game allows it: home sends a claimer, then settlers until a spawn stands there. From then
 // on the new room is a home like any other. What is known about a room is its record in Memory.remote[home], as in
 // remote.js. Of a claimed room it also keeps `settling`, so a home that lost its spawn isn't taken for a new one.
+// A room with two sources whose controller is walled in comes after every open one like it, and before those with one: a
+// dismantler (role.dismantler.js) opens the way first. Its tries are counted apart from the claimers'.
 // Rooms further away come from the scouting (far.js, with records of their own): one with two sources goes before a room
 // nearby with one, which we mine already, so that it would add only what lies around it (#295). Memory.settle also keeps
 //   since      the first tick the claim in progress was allowed: it waits for the explorer from then on
@@ -12,6 +14,7 @@ const remote = require('remote');
 const scouting = require('scouting');
 const situation = require('situation');
 const claimer = require('role.claimer');
+const dismantler = require('role.dismantler');
 const settler = require('role.settler');
 
 const MIN_LEVEL = 4; // of home's controller
@@ -21,6 +24,8 @@ const KEEP_SOURCES = 1; // what the other free neighbors must still offer before
 const RECHECK_TICKS = 5000;
 const SCOUT_TICKS = 3000; // that a claim waits for rooms the explorer may still find
 const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
+const DISMANTLER_WORK = 6; // and TICKS_PER_TILE, to tell which walled room is opened and settled soonest
+const TICKS_PER_TILE = 2;
 const LOOK_AGAIN = 10; // ticks after finding no claim allowed until that is asked again
 /** @type {Record<string, number>} the tick each home last found no claim allowed */
 const refused = {};
@@ -65,7 +70,7 @@ function choose(room) {
   // Only what follows waits: rooms to settle are looked for in every tick.
   const since = Game.time - refused[room.name];
   if (since > 0 && since < LOOK_AGAIN) return null;
-  if (creeps.some((c) => c.memory.role === 'claimer')) return null;
+  if (creeps.some((c) => c.memory.role === 'claimer' || c.memory.role === 'dismantler')) return null;
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
   const grown = mine.every((r) => r.controller.level >= MIN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0);
@@ -76,8 +81,11 @@ function choose(room) {
     refused[room.name] = Game.time;
     return null;
   }
-  const [name, record] = Memory.scouting ? decide(room.name, rooms) : [nearby(rooms)];
+  // The scouting begins within ten ticks after the global level allows a claim. What is behind walls is weighed with it.
+  if (!Memory.scouting && Object.keys(rooms).some((name) => opens(rooms, name))) return null;
+  const [name, record, walls] = Memory.scouting ? decide(room.name, rooms) : [nearby(rooms)];
   if (!name) return null;
+  if (walls) return dismantler.next(name, capacity);
   const next = claimer.next(name, capacity);
   return next && Memory.scouting ? { ...next, choice: known(name, record) } : next;
 }
@@ -98,11 +106,11 @@ function nearby(rooms) {
 }
 
 // The room this home claims now, with its record if it is far. All homes decide alike, and the one that is nearest to the
-// room orders.
+// room orders. The third value is true where the way to the controller has to be opened first.
 /**
  * @param {string} home
  * @param {Record<string, any>} rooms its Memory.remote
- * @returns {[string?, any?]}
+ * @returns {[string?, any?, boolean?]}
  */
 function decide(home, rooms) {
   Memory.settle = Memory.settle || {};
@@ -124,9 +132,52 @@ function decide(home, rooms) {
     .sort((a, b) => far.records()[a].ticks - far.records()[b].ticks || minerals(a).localeCompare(minerals(b)));
   if (name) return far.records()[name].home === home ? [name, far.records()[name]] : [];
   if (mayFind && scouting.unseen().length > 0) return [];
+  const shut = walledIn(homes);
+  if (shut === null) return [];
+  if (shut) return shut.home === home ? [shut.name, shut.record, true] : [];
   // Nothing better than what home knows by itself, and the owner can read that in `choice`.
   return [nearby(rooms) || undefined];
 }
+
+// The room with two sources, nearby or far, that is opened and settled soonest of those behind walls. Undefined without one,
+// and null while the way to one is still to be searched: the claim of a poorer room is for good.
+/** @param {string[]} homes @returns {{ name: string, home: string, record?: any } | null | undefined} */
+function walledIn(homes) {
+  const names = far.candidates(MIN_SOURCES, true).filter((name) => {
+    const record = far.records()[name] || {};
+    return !givenUp(record) && openable(record, Memory.scouting[name]);
+  });
+  if (names.map((name) => far.measure(name, homes, Memory.scouting[name])).includes(false)) return null;
+  const ticks = ({ walls }, walk) => walk + walls.hits / (DISMANTLE_POWER * DISMANTLER_WORK);
+  const found = names.filter(far.reachable).map((name) => {
+    const record = far.records()[name];
+    return { name, home: record.home, record, ticks: ticks(Memory.scouting[name], record.ticks) };
+  });
+  for (const home of homes) {
+    const rooms = around(home);
+    for (const name in rooms) {
+      if (opens(rooms, name)) found.push({ name, home, record: undefined, ticks: ticks(rooms[name], TICKS_PER_TILE * rooms[name].controller.distance) });
+    }
+  }
+  return found.sort((a, b) => a.ticks - b.ticks || a.name.localeCompare(b.name))[0];
+}
+
+// Whether a room nearby with two sources is behind walls, and a dismantler may be sent there now.
+/** @param {Record<string, any>} rooms @param {string} name */
+function opens(rooms, name) {
+  const record = rooms[name];
+  if (count(record) < MIN_SOURCES || !scouting.walled(record) || !openable(record, record) || givenUp(record)) return false;
+  return !remote.owned(name) && !remote.closed(rooms, record) && !record.core && Boolean(record.controller?.distance);
+}
+
+// Whether dismantlers may open the way to a walled controller: with few enough hits in it, and not after too many of them in
+// a row opened nothing.
+/** @param {any} record that counts them @param {any} seen the one with `walls`, the same for a room nearby */
+const openable = ({ dismantlers, dismantlerAt }, { walls }) =>
+  walls.hits <= dismantler.MAX_HITS && !tired({ dismantlers, dismantlerAt });
+
+/** @param {any} record */
+const tired = ({ dismantlers, dismantlerAt }) => dismantlers >= dismantler.MAX_DISMANTLERS && Game.time < dismantlerAt + RECHECK_TICKS;
 
 // The rooms a home knows by itself. Not those of the third ring (ring.js), which are mined only while CPU is spare: they are
 // claimed from afar (far.js), as if nobody mined them.
@@ -155,12 +206,13 @@ function known(name, record) {
   };
 }
 
-// No claim is allowed now: the next one waits afresh, and only the records of rooms of ours and of those given up are kept.
+// No claim is allowed now: the next one waits afresh, and only the records of rooms of ours and of those given up, by claimers or
+// dismantlers, are kept.
 function reset() {
   if (!Memory.settle) return;
   delete Memory.settle.since;
   const records = far.records();
-  for (const name in records) if (!remote.owned(name) && !givenUp(records[name])) delete records[name];
+  for (const name in records) if (!remote.owned(name) && !givenUp(records[name]) && !tired(records[name])) delete records[name];
 }
 
 // Once per tick for a room of ours that this home knows: whether it needs settlers.
@@ -203,6 +255,8 @@ const givenUp = ({ claimers, claimerAt }) => claimers >= claimer.MAX_CLAIMERS &&
  */
 function worth(rooms, name) {
   const record = rooms[name];
+  // No claimer gets to a controller behind walls.
+  if (scouting.walled(record)) return false;
   // A room the invaders have reserved is closed. Their core may stand in one that is still ours.
   if (remote.closed(rooms, record) || record.core || !record.controller || !record.controller.distance || givenUp(record)) return false;
   if (count(record) >= MIN_SOURCES) return true;
@@ -249,6 +303,7 @@ function later(rooms, name) {
   const record = rooms[name];
   const { controller, via } = record;
   if (count(record) < MIN_SOURCES || !controller || (record.taken && !record.invaded) || remote.owned(name) || givenUp(record)) return false;
+  if (scouting.walled(record) && !openable(record, record)) return false;
   // A neighbor that another player owns stays closed.
   if (via && rooms[via].taken && rooms[via].claimed !== false && !remote.owned(via)) return false;
   if (!controller.made) return true;
@@ -277,7 +332,14 @@ function ordered(home, next) {
     record.crewAt = Game.time;
     return;
   }
+  if (next.role === 'dismantler') {
+    // After a rest this is the first of a new round.
+    record.dismantlers = record.dismantlers >= dismantler.MAX_DISMANTLERS ? 1 : (record.dismantlers || 0) + 1;
+    record.dismantlerAt = Game.time;
+    return;
+  }
   if (next.role !== 'claimer') return;
+  delete record.dismantlers; // one is only sent where the way is open
   record.claimers = (record.claimers || 0) + 1;
   record.claimerAt = Game.time;
   record.settling = true;
