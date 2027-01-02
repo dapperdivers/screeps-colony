@@ -13,6 +13,7 @@
 const economy = require('economy');
 const far = require('far');
 const remote = require('remote');
+const fighter = require('fighter');
 const scouting = require('scouting');
 const situation = require('situation');
 const claimer = require('role.claimer');
@@ -67,6 +68,8 @@ function choose(room) {
     (name) => rooms[name].settling && remote.owned(name) && rooms[name].controller?.distance && !resting(rooms[name]),
   );
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
+  const help = aid(room, creeps, capacity);
+  if (help) return help;
   const beyond = Object.entries(far.records()).find(([name, r]) => r.home === room.name && r.settling && remote.owned(name) && !resting(r));
   if (beyond) return far.open(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
   // Only what follows waits: rooms to settle are looked for in every tick.
@@ -90,6 +93,25 @@ function choose(room) {
   if (walls) return dismantler.next(name, capacity);
   const next = claimer.next(name, capacity);
   return next && Memory.scouting ? { ...next, choice: known(name, record) } : next;
+}
+
+// A fighter for a room of ours that this home settled from afar, while hostiles are in it and no tower there shoots.
+function aid(room, creeps, capacity) {
+  for (const [name, record] of Object.entries(far.records())) {
+    if (record.home !== room.name || !remote.owned(name)) continue;
+    const there = Game.rooms[name];
+    const hostiles = there.find(FIND_HOSTILE_CREEPS);
+    if (!hostiles.some((c) => fighter.threatens(c, record))) {
+      for (const key of ['threat', 'hostile', 'fighters']) delete record[key];
+      continue;
+    }
+    record.threat = fighter.assess(there, hostiles, record);
+    record.hostile = Game.time;
+    if (situation.danger(there).defense === 'ready' || !far.open(record)) continue;
+    const body = fighter.wanted(record, capacity);
+    if (body && !creeps.some((c) => c.memory.role === 'fighter' && c.memory.room === name && fighter.standsIn(c, record, body))) return { role: 'fighter', room: name, body };
+  }
+  return null;
 }
 
 // The best room among those home knows by itself, or none while a better one may still turn up there.
@@ -337,6 +359,7 @@ function ordered(home, next) {
     record.crewAt = Game.time;
     return;
   }
+  if (next.role === 'fighter') return void (record.fighters = (record.fighters || 0) + 1);
   if (next.role === 'dismantler') {
     // After a rest this is the first of a new round.
     record.dismantlers = record.dismantlers >= dismantler.MAX_DISMANTLERS ? 1 : (record.dismantlers || 0) + 1;

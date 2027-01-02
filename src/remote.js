@@ -1451,6 +1451,13 @@ function act(creep) {
   const { role, home, room, source } = creep.memory;
   const rooms = roomsOf(home);
   const record = rooms[room];
+  if (!record && role === 'fighter') {
+    const from = Memory.settle?.rooms?.[room];
+    if (!from || from.home !== home) return true;
+    if (creep.room.name !== room || nearExit(creep.pos)) require('far').travel(creep, from, 1);
+    else fighter.act(creep, { [room]: from });
+    return true;
+  }
   if (!record) return true;
   if (role === 'scout') {
     // The room is on record from the first tick in it.
