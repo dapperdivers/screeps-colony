@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony like run.cjs, reads the rooms' real state after every tick (never Memory) and reports where the
 // energy went and what the creeps did. Usage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]]
-// [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--every n]. --from, --beyond, --detour, --swamp, --rough, --narrow and --gcl are those of sim/run.cjs; the
+// [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour] [--vacated]] [--swamp] [--keepers] [--rough share] [--narrow]] [--every n]. --from, --beyond, --detour, --swamp, --rough, --narrow and --gcl are those of sim/run.cjs; the
 // warm-up of a start is not counted. With --every it also prints a line for each n ticks while it runs, before the report.
 const path = require('path');
 const live = require('./live.cjs');
@@ -302,6 +302,7 @@ async function main(args) {
   let beyond = false;
   let detour = false;
   let novice = false;
+  let vacated = false;
   let swamp = false;
   let rough;
   let narrow = false;
@@ -339,6 +340,7 @@ async function main(args) {
       else if (args[i] === '--beyond') beyond = true;
       else if (args[i] === '--detour') detour = true;
       else if (args[i] === '--novice') novice = true;
+      else if (args[i] === '--vacated') vacated = true;
       else if (args[i] === '--swamp') swamp = true;
       else if (args[i] === '--rough') rough = live.parseRough(args[++i]);
       else if (args[i] === '--narrow') narrow = true;
@@ -358,6 +360,7 @@ async function main(args) {
     live.checkDetour({ detour, beyond, from });
     live.checkSwamp({ swamp, from });
     live.checkNovice({ novice, from });
+    live.checkVacated({ vacated, beyond, from });
     live.checkTerrain({ rough, narrow, from });
     live.checkPassage({ passage, from });
     live.checkRaidRoom({ raidRoom, raiders: raidersFrom });
@@ -390,7 +393,7 @@ async function main(args) {
     if (contest && seed === null) throw new Error('--contest needs --map: the default room has no neighbors');
     if (contest && (reserved || lapse)) throw new Error('--contest cannot be combined with --reserved or --lapse');
   } catch (err) {
-    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--keepers] [--rough share] [--narrow]] [--every n]`);
+    console.error(`${err.message}\nUsage: npm run inspect -- [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--from live|grown [--novice] [--beyond [--detour] [--vacated]] [--swamp] [--keepers] [--rough share] [--narrow]] [--every n]`);
     return 2;
   }
   const src = path.join(__dirname, '..', 'src');
@@ -402,7 +405,7 @@ async function main(args) {
     if (level) await warmUp(server, ROOM, level);
     if (stock) await fillStock(server, ROOM, stock, ticks, true);
     // Plays the warm-up of a start, which nothing here counts.
-    if (start) await live.playStart(server, bot, start, loadModules(src));
+    if (start) await live.playStart(server, bot, start, loadModules(src), vacated ? live.vacatedRooms(start, detour) : []);
     if (market) await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book: book || 0, own: true, poor, bare, far: Boolean(start) });
     if (gcl) await setGcl(server, bot, gcl);
     if (cores) await addCores(server, seed, neighborsOf(rooms), cores);

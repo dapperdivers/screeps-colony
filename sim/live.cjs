@@ -47,6 +47,34 @@ const checkNovice = ({ novice, from }) => {
   if (novice && !from) throw new Error('--novice needs --from');
 };
 
+// --vacated makes the rooms of --beyond with two sources look owned in the bot's records (playStart), while the game has them free.
+const checkVacated = ({ vacated, beyond, from }) => {
+  if (vacated && (from !== 'live' || !beyond)) throw new Error('--vacated needs --from live and --beyond');
+};
+
+/** The rooms of --vacated: those of `beyond`, or of `detour`, with two sources or more. */
+const vacatedRooms = (data, detour = false) => {
+  const rooms = mapOf(data, true, detour).data.beyond;
+  return Object.keys(rooms).filter((name) => rooms[name].sources >= 2);
+};
+
+const VACATED_AGO = 3000; // ticks before the run that the look of --vacated is said to be from
+
+/**
+ * Writes into the bot's Memory that these rooms had an owner at the last look. Throws without a look at one, as the run
+ * would then test nothing.
+ */
+function vacate(memory, rooms, now) {
+  for (const name of rooms) {
+    const record = memory.scouting?.[name];
+    if (!record?.seen) throw new Error(`--vacated: after the warm-up the bot has no record of ${name}`);
+    Object.assign(record, { owner: 'Rival', level: 3, seen: Math.max(1, now - VACATED_AGO) }); // 0 would read as never seen
+    delete record.made;
+    delete record.way;
+    delete record.distance;
+  }
+}
+
 /**
  * What a --novice run says about its claims: the claimers seen, and how many of them claimed nothing. The game refuses a
  * claim in the runtime and saves no intent, so this counts every claimer that neither brought a room nor still lives.
@@ -225,8 +253,9 @@ async function setCramped(server, bot, homes) {
  * Plays the warm-up, sets what the file says and puts the code under test into the bot. Throws if a building is missing, and
  * where the file lists `buildings` also without creeps in that home, or with less in the bucket than the file's `bucket`.
  * @param {Record<string, string>} modules of the code under test
+ * @param {string[]} [vacated] the rooms of --vacated
  */
-async function playStart(server, bot, data, modules) {
+async function playStart(server, bot, data, modules, vacated = []) {
   const { db, env } = server.common.storage;
   const homes = Object.keys(data.homes);
   const terrain = {};
@@ -275,6 +304,7 @@ async function playStart(server, bot, data, modules) {
     await db['rooms.objects'].update(controllerIn(room), { $set: { reservation: { user: bot.id, endTime: now + left } } });
     for (const rooms of Object.values(memory.remote || {})) if (rooms[room]) rooms[room].reserved = now + left;
   }
+  vacate(memory, vacated, now);
   await env.set(env.keys.MEMORY + bot.id, JSON.stringify(memory));
   // Again: the code deletes it in a tick in which it doesn't see all three rooms as its own.
   if (data.cramped) await setCramped(server, bot, homes);
@@ -333,4 +363,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, checkVacated, gclOf, lastPart, mapOf, marketLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, vacate, vacatedRooms, watchSites };
