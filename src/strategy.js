@@ -23,12 +23,13 @@
 // level 4 the 20 the game allows) beat 18 there, also beside poor neighbors (#307). Where it isn't, they are only a cost:
 // built in every colony of three rooms they lost 9.1% on wide map 3 and 6.7% on deep poor map 3. So the crowded numbers
 // count only once the brake on the neighbors' crews has kept a source idle for a while (remote.cramped).
-// Level 7 allows 50 and level 8 60. One room builds them: there they pay back. With several rooms they don't (#388, 20,000
-// ticks, a first home that has just reached the level, maps 1 to 3). Two rooms at level 7: ten gave 17.2% more than 50 and 5.9%
-// more than 26, at the same energy per tick in the last 10,000. Three rooms before the big crews are on, where the income is
-// still growing: 26 gave MORE than 50, ten less than 26. Two rooms at level 8: 26 gave 8.2% more than 60; ten 11.3%,
-// but 0.35 per tick less, so 26 pass them about 70,000 ticks later. Three rooms with the big crews: 26 gave 6.5% more than 50
-// at level 7 and 5.0% more than 60 at level 8, again at about the same energy per tick.
+// Level 7 allows 50 and level 8 60. One room builds them: there they pay back. With several rooms they don't (#388,
+// 20,000 ticks, a first home that has just reached the level, maps 1 to 3). Two rooms at level 7: ten gave 16.9% more
+// than 50 and 6.0% more than 26, at the same energy per tick in the last 10,000. Two rooms at level 8: 26 gave 8.8% more
+// than 60. Ten gave 11.7%, but 0.23 per tick less, so 26 pass them about 99,000 ticks later: that is close. Three rooms
+// with the big crews: 26 gave 6.5% more than 50 at level 7 and 5.0% more than 60 at level 8, at about the same energy
+// per tick. Before the big crews, at level 7: 26 gave 13.3% more than 50 and 2.4% more than ten, which earned 3.8 per
+// tick less at the end.
 /** @type {Record<number, Row>} */
 const LEVELS = {
   1: { extensions: 0, poorExtensions: 0, sharedExtensions: 0, sharedPoorExtensions: 0, crowdedExtensions: 0, crowdedPoorExtensions: 0, minerWork: 5, upgraderWork: 8, fullLoads: true },

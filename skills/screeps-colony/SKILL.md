@@ -574,16 +574,19 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
     last 20,000 ticks, so it did not pay back. The first home gets its extensions free there (warm-up).
   - A miner with more `WORK` needs no rule for idle ticks: `harvest` on an empty source costs nothing.
 - **Extensions at levels 7 and 8 with several rooms** (#388, `remote.extensions()`, the `shared` columns of `strategy.js`). Base b7f4ecd, `"firstLevel"`,
-  20,000 ticks, maps 1 to 3, start 0 (the first row 0, 3 and 7), against `main`'s 50 or 60; the rate is energy per tick in the last 10,000:
+  20,000 ticks, maps 1 to 3, start 0 (the first row 0, 3 and 7, the two `gcl` 2 rows 0 and 3), against `main`'s 50 or 60; the rate is energy per tick in the last 10,000:
 
   | Start | Extensions | Total | Rate, `main` -> variant |
   |---|---|---|---|
   | grown, `gcl` 3, level 7 | **26** | +6.5% (error 0.36) | 76.5 -> 76.8 |
   | grown, `gcl` 3, level 8 | **26** / 50 | +5.0% / +1.4% | 69.6 -> 69.3 / 69.3 |
-  | live, `gcl` 2, level 7 | **10** / 26 | +17.2% / +10.7% | 52.0 -> 51.9 / 52.0 |
-  | live, `gcl` 2, level 8 | 10 / **26** | +11.3% / +8.2% | 44.0 -> 44.4 / 44.7 |
+  | live, `gcl` 2, level 7 | **10** / 26 | +16.9% / +10.3% | 52.2 -> 52.1 / 52.3 |
+  | live, `gcl` 2, level 8 | 10 / **26** | +11.7% / +8.8% | 43.6 -> 44.4 / 44.6 |
 
-  At level 8 with two rooms 26 pass ten about 70,000 ticks after the run. With one room nothing changed. Judge what is bought early by the rate at the end
+  Three rooms before the big crews (live, `gcl` 3, `beyond`, `detour`, level 7, start 0): 26 +13.3%, ten +10.7%; rate 65.6 -> 64.7 and 60.9. So 26
+  from level 7 on in a crowded colony. **Open:** with 26 the switch (`Memory.cramped.on`) did not come within the 20,000 ticks on maps 2 and 3, where
+  `main`'s came by tick 5,160, and on map 3 `main` earned 5.4 per tick more at the end. Play 40,000 ticks before you build on that row.
+  At level 8 with two rooms 26 pass ten about 99,000 ticks after the run (rate +0.23, error 0.15): close, so look again before you rely on it. With one room nothing changed. Judge what is bought early by the rate at the end
   and by when the dearer one catches up, never by the total alone. A job with three simulators of 20,000 ticks took 22 to 30 minutes.
 - More extensions with three rooms at 20 CPU (#307): 26 at levels 5 and 6 (20 at 4), once the creeps are over `spends()`'s
   forecast. **Not in `src/`**: the code is on `rt/307-fewer-bigger-creeps` (keep that branch). 40,000 ticks, start 0, `gcl` 3,
