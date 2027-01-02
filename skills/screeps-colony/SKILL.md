@@ -585,10 +585,11 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 
   Three rooms before the big crews (live, `gcl` 3, `beyond`, `detour`, level 7, start 0): 26 +13.3%, ten +10.7%; rate 65.6 -> 64.7 and 60.9. So 26
   from level 7 on in a crowded colony. With 26 the switch (`Memory.cramped.on`) often comes late or never, which #392 tried to mend, without a change to `src/`:
-  40,000 ticks, `gcl` 3, level 7, base d76307f, maps 1 to 3. **Switching at once with a home at level 7** gave +3.1% / +2.3% / +2.4% (starts 0 / 3 / 7)
-  with `beyond` and `detour`, but **-5.2% without the made-up rooms** (start 0; -3.8% per tick in the last 10,000, so it doesn't pay back): no source
-  lies idle there, and the big crews are only a cost. Don't switch by level. Counting the brake's ticks without the "in a row" (1,500, less the time nothing is
-  held back) played exactly as `main` without the made-up rooms (share 1); not judged with them or on wide maps (code on `lab/392/b-p2f` and `lab/392/b-p2q`).
+  40,000 ticks, `gcl` 3, level 7, start 0, base d76307f, maps 1 to 3, with / without `beyond` and `detour`. **Switching at once with a home at level 7** gave
+  +3.1% / **-5.2%** (starts 3 and 7 with them: +2.3% / +2.4%). **That and building the level 7 home first** +3.5% / **-5.4%**, **or last** +2.7% / **-5.0%**.
+  Without the made-up rooms no source lies idle, so the big crews are only a cost: don't switch by level. Should live have idle sources behind its neighbors,
+  "first" did best (`exp/big-crews-first-392`). Counting the brake's ticks without the "in a row" (1,500, less the time nothing is held back; both shares) played
+  exactly as `main` on every map, with and without them: it doesn't bring the switch.
   At level 8 with two rooms 26 pass ten about 99,000 ticks after the run (rate +0.23, error 0.15): close, so look again before you rely on it. With one room nothing changed. Judge what is bought early by the rate at the end
   and by when the dearer one catches up, never by the total alone. A job with three simulators of 20,000 ticks took 22 to 30 minutes.
 - More extensions with three rooms at 20 CPU (#307): 26 at levels 5 and 6 (20 at 4), once the creeps are over `spends()`'s
