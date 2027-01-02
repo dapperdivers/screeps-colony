@@ -8,7 +8,7 @@ require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
   FIND_MY_SPAWNS: 'spawns', LOOK_STRUCTURES: 'structures', LOOK_CONSTRUCTION_SITES: 'sites', OBSTACLE_OBJECT_TYPES: [],
-  TERRAIN_MASK_WALL: 1,
+  TERRAIN_MASK_WALL: 1, Game: { time: 1 },
 });
 
 const { PASSAGES, generateLive } = require('../sim/map.cjs');

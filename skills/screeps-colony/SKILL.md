@@ -920,3 +920,10 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
   harvested, was spent on creeps or buildings, or decayed. When a `RESULT` is bad or surprising, run
   `npm run inspect` to see which. An imbalance far from 0 means it misses a way energy moved (tower attacks and heals,
   for one, are named beside it; tower repairs are counted as repaired).
+
+## CPU: work done once (#380)
+
+The drop spot, its ring and the second row are worked out once per room and tick, a creep's upkeep once in its life, and
+"may a room be claimed" every 10 ticks: about 3 of 32 timed CPU per tick in a sandbox, same play. Not waiting an unpaid
+order out: 84% of surveys end in "nothing to order", 2% in one that could be waited for. `hauler.scoop` can't be made
+cheaper by looking faster: it is only the first to touch each creep in a tick and pays for loading it.

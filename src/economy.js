@@ -10,6 +10,19 @@ const TRIP_OVERHEAD = 4; // ticks a round trip loses to loading, unloading and t
 /** @type {Record<string, RoomPosition>} */
 const spots = {};
 
+// The drop spot, the ring around it and the second row are asked for dozens of times a tick, so each is worked out once
+// per room and tick. By Room object, so that tests with several rooms at one tick don't share an answer. Callers must not
+// change what they get.
+/** @typedef {{ tick: number, spot?: RoomPosition, ring?: { haulers: RoomPosition[], places: RoomPosition[] }, rear?: RoomPosition[] }} Seen */
+/** @type {WeakMap<Room, Seen>} */
+const worked = new WeakMap();
+/** @param {Room} room */
+function thisTick(room) {
+  let seen = worked.get(room);
+  if (!seen || seen.tick !== Game.time) worked.set(room, (seen = { tick: Game.time }));
+  return seen;
+}
+
 // When the energy of spawn and extensions stands still short of full, some of them can't be reached, and an order for a
 // full spawn would wait for good: one dead extension stopped a room's orders for the rooms around it (#247).
 // Ticks, while a creep that delivers there is alive. At 50 and 100 healthy rooms were judged low, up to 2% of the score.
@@ -153,6 +166,12 @@ function openAround(room, pos) {
 // farthest first, so filling them in order never shuts off a free one.
 /** @param {Room} room */
 function dropRing(room) {
+  const seen = thisTick(room);
+  return (seen.ring ??= findRing(room));
+}
+
+/** @param {Room} room */
+function findRing(room) {
   const spot = dropSpot(room);
   const spawn = mainSpawn(room);
   const far = (t) => (spawn ? (t.x - spawn.pos.x) ** 2 + (t.y - spawn.pos.y) ** 2 : 0);
@@ -167,6 +186,12 @@ function dropRing(room) {
 // first, as the places.
 /** @param {Room} room */
 function rearPlaces(room) {
+  const seen = thisTick(room);
+  return (seen.rear ??= findRear(room));
+}
+
+/** @param {Room} room */
+function findRear(room) {
   const spot = dropSpot(room);
   const { haulers, places } = dropRing(room);
   const spawn = mainSpawn(room);
@@ -216,6 +241,12 @@ function canReach(room, from, tile, places) {
 // The tile where haulers drop energy: 2 from the controller, so every tile around it is in upgrade range.
 /** @param {Room} room */
 function dropSpot(room) {
+  const seen = thisTick(room);
+  return (seen.spot ??= findSpot(room));
+}
+
+/** @param {Room} room */
+function findSpot(room) {
   // Haulers have to stand on it, so a cached spot that has been built on is picked again.
   if (spots[room.name] && !isBlocked(spots[room.name])) return spots[room.name];
   const terrain = room.getTerrain();

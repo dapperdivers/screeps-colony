@@ -191,15 +191,23 @@ test('where the creeps\' cost comes off, the survey adds up what keeps the home\
   const before = Game.creeps;
   const body = (...types) => types.map((type) => ({ type }));
   Game.creeps = {
-    here: { memory: {}, room: { name: 'upkeep' }, body: body('work', 'work', 'work', 'move', 'move', 'move') }, // 450 / 1500
-    remote: { memory: { home: 'upkeep' }, room: { name: 'far' }, body: body('claim', 'move') }, // 650 / 600
-    other: { memory: { home: 'far' }, room: { name: 'upkeep' }, body: body('work') },
+    here: { name: 'here', memory: {}, room: { name: 'upkeep' }, body: body('work', 'work', 'work', 'move', 'move', 'move') }, // 450 / 1500
+    remote: { name: 'remote', memory: { home: 'upkeep' }, room: { name: 'far' }, body: body('claim', 'move') }, // 650 / 600
+    other: { name: 'other', memory: { home: 'far' }, room: { name: 'upkeep' }, body: body('work') },
   };
   const r = room('upkeep');
   const found = { spawns: [{ pos: new RoomPosition(20, 10) }], creeps: [], mySites: [], sources: [] };
   r.find = (what) => found[what];
   const shares = t.mock.method(upgraderRole, 'shares', () => true);
   assert.equal(survey(r, found.spawns[0]).upkeep, 450 / 1500 + 650 / 600);
+  // One that died is forgotten: its name is worked out anew.
+  const { here } = Game.creeps;
+  delete Game.creeps.here;
+  Game.time++;
+  assert.equal(survey(r, found.spawns[0]).upkeep, 650 / 600);
+  Game.creeps.here = { ...here, body: body('work') };
+  Game.time++;
+  assert.equal(survey(r, found.spawns[0]).upkeep, 650 / 600 + 100 / 1500);
   shares.mock.mockImplementation(() => false);
   assert.equal(survey(r, found.spawns[0]).upkeep, undefined);
   Game.creeps = before;

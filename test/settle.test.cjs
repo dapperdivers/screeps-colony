@@ -821,3 +821,23 @@ test('of two young homes, one of them not growing, the shorter route decides', (
   Game.time = 2000;
   assert.deepEqual(staffing(), ['HOME']);
 });
+
+test('where no claim was allowed it is asked again after ten ticks, but a room to settle is found in every tick', (t) => {
+  t.mock.method(require('economy'), 'dropSpot', () => ({ x: 25, y: 25 }));
+  world();
+  Game.gcl.level = 1;
+  assert.equal(wish(), null);
+  Game.gcl.level = 2;
+  Game.time += 9;
+  assert.equal(wish(), null);
+  Game.time++;
+  assert.equal(wish().role, 'claimer');
+
+  Game.gcl.level = 1;
+  Game.time++;
+  assert.equal(wish(), null);
+  Game.time++;
+  rooms.FAR.settling = true;
+  owned('FAR', { level: 1, capacity: 0, spawn: false, found: { sources: [at('far', 30), at('near', 10)] } });
+  assert.equal(wish().role, 'settler');
+});
