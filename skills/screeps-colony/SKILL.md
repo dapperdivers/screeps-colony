@@ -161,8 +161,8 @@ Creeps that died per start, and when safe mode went on after the first hostile (
 
 **A fighter of the home's own spawn keeps the safe mode charge at no measurable cost**, so the two grown homes can still use theirs. No
 variant gains energy: the lost crew costs next to nothing over 20,000 ticks. `wanted()` has no body at 550 capacity for what came (half of
-these invaders are boosted, shooters need 800); `guardBody()` has one for a small melee invader, boosted or of a pair: in fights in the
-engine it beat a boosted one 4 of 4 times, where four `ATTACK` and four `MOVE` won none. The order holds safe mode back only against
+these invaders are boosted, shooters need 800); `guardBody()` has one for a small melee invader, boosted or of a pair: in the fights on
+#400 it beat a boosted one 4 of 4 times, where four `ATTACK` and four `MOVE` won none. The order holds safe mode back only against
 invaders, not below half the spawn's hits, and not after 300 ticks of a raid without a fighter.
 Invaders don't attack a spawn they can reach: with no creep of ours in the room they end themselves (100 to 200 ticks with `out`).
 
