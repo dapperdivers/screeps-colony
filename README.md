@@ -151,7 +151,9 @@ machine; where the long run crashed or was stopped, it says there is none.
 An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale`, `from`, `long` or `daily`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
 10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed,
-`spawnsAt` the tick at which each of those had its first spawn, all left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
+`spawnsAt` the tick at which each of those had its first spawn, all left out when empty. `youngRaids` has each of those rooms that armed
+hostiles entered while it had no tower that could shoot, or whose safe mode went on (then `ticks` may be 0 and there is no `at`): `at` the first such tick, `ticks` how many there were, `died` how many of its creeps
+died in them before their time, and `safeModeAt` the tick its safe mode went on. The lab shows it per map and start. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map

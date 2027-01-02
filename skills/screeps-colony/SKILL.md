@@ -142,6 +142,30 @@ ticks: the raided spawn stood at about 2,500 with the crew stepping out (`outpos
 walk into a player's raiders (+21.8% in 4,000 ticks). Two guards (5 `ATTACK`, and a 750 shooter) get the spawn up under such raids, but
 cost 2.0% over 20,000 ticks when nobody comes (error 0.66%); one costs 0.8% and wins nothing.
 
+## The first raid on a far home with a spawn but no tower (#400)
+
+It comes at tick 5,900 to 6,300 on maps 1 to 3. Live-like start, `gcl` 3, `beyond`, `detour`, 20,000 ticks, starts 0, 3 and 7.
+Creeps that died per start, and when safe mode went on after the first hostile (`youngRaids` in `RESULT`, also in the lab):
+
+| Variant | Change (error) | Map 1 died, safe mode | Map 2 (a pair) | Map 3 | Charge kept |
+|---|---|---|---|---|---|
+| `main`: safe mode once they are 8 tiles from the spawn | 1,034,305 | 4/6/9, +43 to +104 | 23/14/25, +200 to +303 | 2/2/2, +8 to +11 | 0 of 9 |
+| `out`: the crew steps out | -1.1% (0.69) | 5/14/3, +90 to +107 | 11/10/10, never | 1/2/2, +8 to +11 | 3 of 9 |
+| `own`: a fighter of its own spawn, if `wanted()` names one | 0%, the same run as `main` | as `main` | as `main` | as `main` | 0 of 9 |
+| `soon`: safe mode once they have killed one of its creeps | -0.2% (0.57) | 1/6/1, +14 to +31 | 4/3/4, +23 to +29 | as `main` | 0 of 9 |
+| `own` and `soon` | the same run as `soon` | as `soon` | as `soon` | as `main` | 0 of 9 |
+| `out`, `own` and `soon` | +0.5% (0.57) | 1/4/1, +14 to +24 | 4/3/4, +19 to +38 | 1/2/2, +8 to +11 | 0 of 9 |
+| `never`: `out` and `own`, no safe mode against invaders | -1.8% (0.61) | 6/11/4, never | 11/10/10, never | 7/6/8, never | 9 of 9 |
+| **`tough`, shipped**: `own` with `T5 M1 A5 M1` (550), waits for the energy | -0.2% (0.64) | 7/6/7, never | 2/13/18, never | 4/4/4, never | 9 of 9 |
+| `tough-now`: the same, only when 550 is there | -0.45% (0.60) | 7/6/7 | 2/13/18 | 4/2/2 | 7 of 9 |
+
+**A fighter of the home's own spawn keeps the safe mode charge at no measurable cost**, so the two grown homes can still use theirs. No
+variant gains energy: the lost crew costs next to nothing over 20,000 ticks. `wanted()` has no body at 550 capacity for what came (half of
+these invaders are boosted, shooters need 800); `guardBody()` has one for a small melee invader, boosted or of a pair: in the fights on
+#400 it beat a boosted one 4 of 4 times, where four `ATTACK` and four `MOVE` won none. The order holds safe mode back only against
+invaders, not below half the spawn's hits, and not after 300 ticks of a raid without a fighter.
+Invaders don't attack a spawn they can reach: with no creep of ours in the room they end themselves (100 to 200 ticks with `out`).
+
 ## Slack in remote crews (#348, shipped with #350)
 
 With several rooms, `haulerFor()` sizes a remote crew for `HAUL_SLACK` = 8 tiles more than the distance. Live-like `gcl` 2

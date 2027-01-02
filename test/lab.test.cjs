@@ -190,6 +190,14 @@ test('the tick of the first spawn in a raided new room is told map by map, and n
   assert.doesNotMatch(table([{ name: 'a', lab: lab(200, 1), numbers: [] }]), /first spawn/);
 });
 
+test('the raids on a new home before its tower are told map by map and start by start', () => {
+  const main = { youngRaids: [{ R: { at: 6200, ticks: 1600, died: 21, safeModeAt: 6600 } }, {}] };
+  const variant = { youngRaids: [{ R: { at: 6200, ticks: 300, died: 2 } }, { R: { ticks: 0, died: 0, safeModeAt: 5 } }] };
+  const out = table([{ name: 'a', lab: lab(200, 1), numbers: [{ map: 1, main, variant }] }]);
+  assert.match(out, /^a, raids on a new home before its tower: map 1: tick 6,200, 300 long, 2 died, no safe mode \/ no raid, safe mode at 5 \(tick 6,200, 1,600 long, 21 died, safe mode at 6,600 \/ no raid\)/m);
+  assert.doesNotMatch(table([{ name: 'a', lab: lab(200, 1), numbers: [] }]), /before its tower/);
+});
+
 test('a duel names the bot in the ticks column, and the maps where main lost its spawn too', () => {
   const duel = (map, pass) => ({ map, scenario: 'duel', bot: 'hivemind', main: { pass, closedTicks: 5, remoteRaids: 1 }, variant: { closedTicks: 2, remoteRaids: 1 } });
   const out = table([{ name: 'a', lab: lab(200, 1), numbers: [duel(1, false), duel(2, true)] }]);

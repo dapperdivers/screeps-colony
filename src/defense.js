@@ -153,11 +153,12 @@ function spawnThreatenedElsewhere(room) {
  */
 function needsSafeMode(room, hostiles, towers, target) {
   // The facts of this tick, never the posture that is held.
-  const { protection, threat, defense } = situation.danger(room);
+  const { protection, threat, defense, handled } = situation.danger(room);
   if (!(protection.charges > 0) || protection.ticks || protection.cooldown) return false;
   if (threat === 'spawn') {
     const spawn = economy.mainSpawn(room);
-    if (defense !== 'ready' || spawn.hits < spawn.hitsMax / 2) return true;
+    // A young far home waits while its own fighter deals with an invader (#400), but not with half its spawn gone.
+    if ((defense !== 'ready' && !handled) || spawn.hits < spawn.hitsMax / 2) return true;
   }
   return !room.controller.upgradeBlocked && claimerClose(room, hostiles, towers, target) && !spawnThreatenedElsewhere(room);
 }

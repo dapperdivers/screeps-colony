@@ -4,6 +4,7 @@ const remote = require('remote');
 const renew = require('renew');
 const settle = require('settle');
 const survey = require('survey');
+const outpost = require('outpost');
 const miner = require('role.miner');
 const hauler = require('role.hauler');
 const upgrader = require('role.upgrader');
@@ -38,6 +39,14 @@ function run(room) {
   if (!spawn) {
     if (spawns.length > 0) totals.spawnDoes(room.name, Memory.creeps?.[spawns[0].spawning.name]?.role);
     return;
+  }
+  // A young home under a raid builds its fighter before all else, and saves up for it (#400).
+  const guard = outpost.order(room);
+  if (guard) {
+    totals.spawnDoes(room.name, 'fighter');
+    if (spawn.spawnCreep(guard, `fighter-${Game.time}`, { memory: { role: 'fighter', guards: room.name } }) !== OK) return;
+    outpost.ordered(room);
+    return totals.spawned(guard);
   }
   const capacity = economy.reachableCapacity(room);
   const abroad = remote.survey(room);
