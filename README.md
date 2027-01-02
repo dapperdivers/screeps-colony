@@ -669,5 +669,6 @@ energy, creeps, hostiles, CPU and bucket per room, with the last four days below
 the colony has no room left or the code has stopped writing its numbers. It also lists the last ten visits of invaders and
 players' creeps (`Memory.intruders`, `src/intruders.js`) without the players' names, because the issue is public. The owner
 reads the names in the game's console: `console.log(JSON.stringify(Memory.intruders))`. The same list says why a neighbor
-room we mine brought less: a player's unarmed harvester beside a source, `reservation` (times ours ended) and `minerTicks`
-(ticks an open source had no miner, from 100 in a row on). Nothing decides by it.
+room we mine brought less: a player's unarmed harvester beside a source, `reservation` (times ours stayed away for 50 ticks
+or more, with `unreservedTicks`) and `minerTicks` (ticks an open source had no miner, from 100 in a row on, split into where
+the miner was and what the home's spawn did without one; the keys are at the top of `src/intruders.js`). Nothing decides by it.

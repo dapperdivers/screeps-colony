@@ -111,21 +111,26 @@ test('a harvester beside a source of a room we mine counts, one passing through 
   assert.deepEqual([visit.player, visit.owners, visit.attack], [1, ['bob'], 0]);
 });
 
-test('a lapse is written once, also with two homes, and not when the room is ours', () => {
-  Memory.remote = { H: { A: record({ reserved: 10 }) }, I: { A: record({ reserved: 8 }) } };
+test('a lapse of 49 ticks writes nothing', () => {
+  Memory.remote = { H: { A: record({ reserved: 100 }) } };
   mining({ A: row() });
-  for (let time = 7; time <= 14; time++) tick(time, {});
-  assert.deepEqual(lost(), [['A', 10, 10, { reservation: 1 }]]);
-  // Seen to be gone: remote.js sets `reserved` to this tick.
-  Memory.remote.H.A.reserved = 500;
-  tick(15, {});
-  Memory.remote.H.A.reserved = 16;
-  tick(16, {});
-  assert.deepEqual(lost(), [['A', 10, 16, { reservation: 2 }]]);
-  Memory.remote = { H: { B: record({ reserved: 20 }) } };
-  mining({ B: row() });
-  for (let time = 17; time <= 22; time++) tick(time, { B: [] }, ['B']);
-  assert.equal(lost().length, 1);
+  for (let time = 98; time <= 148; time++) tick(time, {});
+  Memory.remote.H.A.reserved = 5000; // seen to be reserved again at 149
+  tick(149, {});
+  assert.equal(Memory.intruders, undefined);
+});
+
+test('a lapse of 50 ticks is written once, also with two homes, and its ticks go on being counted', () => {
+  Memory.remote = { H: { A: record({ reserved: 100 }) }, I: { A: record({ reserved: 90 }) } };
+  mining({ A: row() });
+  for (let time = 98; time <= 148; time++) tick(time, {});
+  assert.equal(Memory.intruders, undefined);
+  tick(149, {});
+  assert.deepEqual(lost(), [['A', 100, 149, { reservation: 1, unreservedTicks: 50 }]]);
+  for (let time = 150; time <= 160; time++) tick(time, {});
+  reload();
+  tick(161, {});
+  assert.deepEqual(lost(), [['A', 100, 161, { reservation: 1, unreservedTicks: 62 }]]);
 });
 
 test('a skipped tick does not hide a lapse, and a reservation held at one tick writes nothing', () => {
@@ -136,8 +141,18 @@ test('a skipped tick does not hide a lapse, and a reservation held at one tick w
     tick(time, {});
   }
   assert.equal(Memory.intruders, undefined);
-  tick(55, {});
-  assert.deepEqual(lost(), [['A', 55, 55, { reservation: 1 }]]);
+  tick(105, {});
+  assert.deepEqual(lost(), [['A', 51, 105, { reservation: 1, unreservedTicks: 55 }]]);
+});
+
+test('a lapse writes nothing in a room of ours, and an old one without a visit stays unwritten', () => {
+  Memory.remote = { H: { B: record({ reserved: 20 }) } };
+  mining({ B: row() });
+  for (let time = 17; time <= 100; time++) tick(time, { B: [] }, ['B']);
+  assert.equal(Memory.intruders, undefined);
+  tick(900, {});
+  tick(901, {});
+  assert.equal(Memory.intruders, undefined);
 });
 
 // Ticks of totals.js and this module, with a remote miner for W2N1 beside its source or away.
@@ -160,11 +175,11 @@ test('a gap of 99 ticks writes nothing, one of 100 does and goes on', () => {
   span(1101, 1199);
   assert.equal(Memory.intruders, undefined);
   play(1200);
-  assert.deepEqual(lost(), [['W2N1', 1101, 1200, { minerTicks: 100 }]]);
+  assert.deepEqual(lost(), [['W2N1', 1101, 1200, { minerTicks: 100, minerWalking: 100, minerStuck: 91 }]]);
   // Also over a global reset and a skipped tick.
   reload();
   play(1202);
-  assert.deepEqual(lost(), [['W2N1', 1101, 1202, { minerTicks: 102 }]]);
+  assert.deepEqual(lost(), [['W2N1', 1101, 1202, { minerTicks: 102, minerWalking: 102, minerStuck: 93 }]]);
 });
 
 test('a room closed by hostiles or taken by somebody else gives no minerTicks, and closing ends a gap', () => {
@@ -175,7 +190,8 @@ test('a room closed by hostiles or taken by somebody else gives no minerTicks, a
   }
   Memory.remote = { H: { W2N1: record() } };
   span(301, 450);
-  assert.deepEqual(lost(), [['W2N1', 301, 450, { minerTicks: 150 }]]);
+  assert.equal(lost().length, 1);
+  assert.deepEqual([lost()[0].slice(0, 3), Memory.intruders[0].lost.minerTicks], [['W2N1', 301, 450], 150]);
   Memory.remote.H.W2N1.hostile = 99999;
   play(451);
   delete Memory.remote.H.W2N1.hostile;
@@ -203,7 +219,73 @@ test('a Memory.intruders of before goes on, with and without `lost`', () => {
     Memory.intruders = [{ ...old, ...more }];
     Memory.remote = { H: { A: record({ reserved: 50 }) } };
     mining({ A: row() });
-    tick(50, {});
-    assert.deepEqual(lost(), [['A', 1, 50, { ...more.lost, reservation: 1 }]]);
+    tick(99, {});
+    assert.deepEqual(lost(), [['A', 1, 99, { ...more.lost, reservation: 1, unreservedTicks: 50 }]]);
+  }
+});
+
+// As play(), with the miner where \`miner\` says, or no miner, and what the spawn of H did.
+function gapTick(time, { miner, did } = {}) {
+  const creeps = miner ? { m: { name: 'm', id: 'm', pos: { roomName: 'H', x: 11, y: 10 }, ticksToLive: 900, ...miner } } : {};
+  Object.assign(Game, { time, rooms: {}, creeps });
+  Memory.creeps = miner ? { m: { role: 'remoteMiner', home: 'H', room: 'W2N1', source: 's0' } } : {};
+  totals.begin();
+  if (did) totals.spawnDoes('H', did);
+  intruders.run();
+}
+const gap = (from, to, more) => { for (let time = from; time <= to; time++) gapTick(time, typeof more === 'function' ? more(time) : more); };
+// Afresh, with a miner beside the source at tick 1000.
+function startGap() {
+  Object.assign(globalThis, { Memory: {} });
+  reload();
+  totals.begin();
+  Memory.remote = { H: { W2N1: record() } };
+  play(1000, { beside: true });
+}
+const whole = () => Memory.intruders[0].lost;
+
+test('a gap says whether no miner was alive, one was in the spawn or one was walking', () => {
+  for (const [miner, more] of [
+    [undefined, { noMiner: 100, behindNothing: 100 }],
+    [{ spawning: true }, { minerSpawning: 100 }],
+    [{}, { minerWalking: 100, minerStuck: 91 }],
+  ]) {
+    startGap();
+    gap(1001, 1100, { miner });
+    assert.deepEqual(whole(), { minerTicks: 100, ...more });
+  }
+});
+
+test('a miner on one tile is stuck from the 10th tick on', () => {
+  for (const [still, stuck] of [[9, undefined], [10, 1]]) {
+    startGap();
+    // It walks a tile each tick and stands on one for the last \`still\` ticks.
+    gap(1001, 1100, (time) => ({ miner: { pos: { roomName: 'H', x: Math.min(time, 1101 - still), y: 10 } } }));
+    assert.equal(whole().minerStuck, stuck, `${still}`);
+    assert.equal(whole().minerWalking, 100);
+  }
+});
+
+test('a gap says what the spawn of the home did while no miner was alive, and the parts add up', () => {
+  startGap();
+  gap(1001, 1120, { did: 'upgrader' });
+  gap(1121, 1130, { did: 'renewing' });
+  gap(1131, 1135);
+  gap(1136, 1140, { miner: { spawning: true }, did: 'remoteMiner' });
+  gap(1141, 1150, { miner: {} });
+  assert.deepEqual(whole(), {
+    minerTicks: 150, noMiner: 135, behindUpgrader: 120, behindRenewing: 10, behindNothing: 5, minerSpawning: 5, minerWalking: 10, minerStuck: 1,
+  });
+  assert.equal(whole().noMiner + whole().minerSpawning + whole().minerWalking, whole().minerTicks);
+  assert.ok(Object.keys(whole()).every((key) => /^[a-zA-Z]{1,20}$/.test(key)));
+});
+
+test('a Memory.unmined of before goes on, and its ticks are unknown', () => {
+  for (const noted of [0, 150]) {
+    startGap();
+    Memory.unmined = { W2N1: { s0: { at: 1000, noted } } };
+    if (noted) Memory.intruders = [{ room: 'W2N1', from: 1001, to: 1000 + noted, npc: 0, player: 0, lost: { minerTicks: noted } }];
+    gap(1161, 1165, { did: 'upgrader' });
+    assert.deepEqual(whole(), { minerTicks: 165, minerUnknown: 160, noMiner: 5, behindUpgrader: 5 });
   }
 });

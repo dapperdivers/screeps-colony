@@ -33,8 +33,12 @@ const SHORT_BY = 100;
 function run(room) {
   delivery.fed(room);
   // One order per tick, at the first free spawn. The creeps that are still spawning count as alive in the next one.
-  const spawn = remote.orderingSpawns(room).find((s) => !s.spawning);
-  if (!spawn) return;
+  const spawns = remote.orderingSpawns(room);
+  const spawn = spawns.find((s) => !s.spawning);
+  if (!spawn) {
+    if (spawns.length > 0) totals.spawnDoes(room.name, Memory.creeps?.[spawns[0].spawning.name]?.role);
+    return;
+  }
   const capacity = economy.reachableCapacity(room);
   const abroad = remote.survey(room);
   const carried = carrier.income(room);
@@ -61,9 +65,10 @@ function run(room) {
   // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
   const next = several ? fit(own || helping || ring, room.energyAvailable) : own || helping;
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
-  if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return;
+  if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return totals.spawnDoes(room.name, 'renewing');
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
   if (!next || next.body.length === 0) return;
+  totals.spawnDoes(room.name, next.role);
   const memory = Object.assign(
     { role: next.role, working: false },
     next.source && { source: next.source },
