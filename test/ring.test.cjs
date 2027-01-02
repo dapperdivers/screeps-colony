@@ -21,7 +21,7 @@ Object.assign(globalThis, {
   TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['constructedWall'], CARRY_CAPACITY: 50, HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
   EVENT_HARVEST: 5, EVENT_ATTACK: 1,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
-  GCL_NOVICE: 3, GCL_NOVICE: 3, ERR_FULL: -8, ERR_GCL_NOT_ENOUGH: -15, RoomPosition: Pos,
+  GCL_NOVICE: 3, ERR_FULL: -8, ERR_GCL_NOT_ENOUGH: -15, RoomPosition: Pos,
 });
 
 const remote = require('../src/remote.js');
