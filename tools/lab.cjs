@@ -72,7 +72,7 @@ const PER_1000 = {
   normal: 0.63, // without one job of 27 minutes, map 1 of b4b320b5: the same map took 6 to 16 in the others
 };
 // What changes nothing about the time, or is in the name of a setting.
-const TIMED = ['ticks', 'maps', 'starts', 'allStarts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'firstLevel', 'beyond', 'detour', 'swamp', 'rough', 'narrow', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'invaders', 'passage', 'raidRoom', 'novice', 'leftovers', 'vacated', 'market', 'bare', 'reserved', 'lapse', 'split'];
+const TIMED = ['ticks', 'maps', 'starts', 'allStarts', 'alone', 'main', 'pack', 'package', 'parts', 'from', 'firstLevel', 'beyond', 'detour', 'swamp', 'rough', 'narrow', 'warmUp', 'gcl', 'level', 'wide', 'deep', 'poor', 'keepers', 'contest', 'raiders', 'invaders', 'passage', 'raidRoom', 'raidEvery', 'novice', 'leftovers', 'vacated', 'market', 'bare', 'reserved', 'lapse', 'split'];
 
 const USAGE = 'usage: npm run lab -- <issue> [push <name> | push <name>=<commit> ... | rows <name> | package <name> [--wait] | stop <name> ... | clean | --wait], or npm run lab -- queue';
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -349,6 +349,14 @@ function closedCells({ lab, numbers = [] }) {
   return `${text}; without a fighter: never hurt us ${why('unhurt')}, taken ${why('taken')}, no way ${why('noWay')}, too many ${why('crowd')}, no body wins ${why('noBody')}, count used up ${why('usedUp')}, not seen ${why('notSeen')}, wanted, not ordered ${why('notOrdered')}; fighters ordered alone ${ordered('single')}, pairs against a player ${ordered('pairsPlayer')}, against invaders ${ordered('pairsInvader')}; no body wins against ${raiders('variant')} (${raiders('main')})`;
 }
 
+// When the raided new room got its first spawn (`"raidRoom": "new"`), map by map and start by start, with main's in brackets. Null for other runs.
+function spawnCells({ lab, numbers = [] }) {
+  const all = lab.maps.map(({ map }) => mapOf(numbers, map));
+  if (!all.some((m) => m?.variant?.spawnsAt)) return null;
+  const show = (side) => side?.spawnsAt?.map((tick) => (tick === null ? 'never' : n(tick))).join('/') || '-';
+  return lab.maps.map(({ map }, i) => `map ${map} ${show(all[i]?.variant)} (${show(all[i]?.main)})`).join(', ');
+}
+
 // Whether the bucket of the variant fell below 5,000 on a map where main's never did. By map, not by the sums, and a
 // number that a map didn't tell says nothing.
 function lowBucket({ numbers = [] }) {
@@ -437,6 +445,10 @@ function table(rows) {
     if (cells) out.push(`${r.name}, closed ticks by reason: ${cells}`);
   }
   if (done.some(duel)) out.push('Closed ticks of a duel count each home and room: a second home counts the same room again.');
+  for (const r of done) {
+    const cells = spawnCells(r);
+    if (cells) out.push(`${r.name}, tick of the raided new room's first spawn: ${cells}`);
+  }
   for (const r of rows) out.push(...stoppedLines(r));
   for (const r of done.filter((x) => x.why)) out.push(`${r.name}: no change shown, because main's run (${r.main}) is ${r.why}`);
   for (const r of done) for (const note of r.notes || []) out.push(`${r.name}: ${note}`);

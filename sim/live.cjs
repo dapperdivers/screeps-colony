@@ -148,12 +148,23 @@ function parsePassage(value, name = '--passage') {
   return width;
 }
 
-/** --raid-room names the room of --raiders. Throws unless it is a room name beside them. @param {{ raidRoom?: any, raiders?: any }} opts */
-function checkRaidRoom({ raidRoom, raiders }) {
+/**
+ * --raid-room names the room of --raiders, or `new` for the one we claimed last and have no spawn in, and --raid-every the
+ * ticks from one group to the next, or `once`. Throws unless they are beside them.
+ * @param {{ raidRoom?: any, raidEvery?: any, raiders?: any }} opts
+ */
+function checkRaidRoom({ raidRoom, raidEvery, raiders }) {
+  if (raidEvery !== undefined) {
+    if (raidEvery !== 'once' && !(Number.isInteger(raidEvery) && raidEvery >= 1)) throw new Error(`--raid-every needs "once" or a whole number of ticks from 1 up, got ${JSON.stringify(raidEvery)}`);
+    if (!raiders) throw new Error('--raid-every needs --raiders');
+  }
   if (raidRoom === undefined) return;
-  if (typeof raidRoom !== 'string' || !/^[WE]\d+[NS]\d+$/.test(raidRoom)) throw new Error(`--raid-room needs a room name, got ${JSON.stringify(raidRoom)}`);
+  if (raidRoom !== 'new' && (typeof raidRoom !== 'string' || !/^[WE]\d+[NS]\d+$/.test(raidRoom))) throw new Error(`--raid-room needs a room name or "new", got ${JSON.stringify(raidRoom)}`);
   if (!raiders) throw new Error('--raid-room needs --raiders');
 }
+
+/** The value of --raid-every: a number, or the text as it is for checkRaidRoom. @param {string} text */
+const parseRaidEvery = (text) => (/^\d+$/.test(text) ? Number(text) : text);
 
 /** The level that --market goes by: the one asked for, or that of a start's first home. @param {string | null | undefined} from @param {any} [level] @param {number} [firstLevel] */
 const marketLevel = (from, level, firstLevel) => (from ? Object.values(readStart(from, null, firstLevel).homes)[0].level : level);
@@ -387,4 +398,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkFirstLevel, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, checkVacated, gclOf, lastPart, mapOf, marketLevel, parseFirstLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, vacate, vacatedRooms, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkFirstLevel, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, parseRaidEvery, checkStart, checkSwamp, checkTerrain, checkVacated, gclOf, lastPart, mapOf, marketLevel, parseFirstLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, vacate, vacatedRooms, watchSites };
