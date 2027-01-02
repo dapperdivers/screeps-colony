@@ -1338,6 +1338,10 @@ function boxed(name, id) {
  */
 function rests(home, resting) {
   if (!crowded() || cramped()) return;
+  if (Object.values(Game.rooms).some((room) => owned(room.name) && room.controller.level >= 7)) {
+    Memory.cramped = { on: Game.time };
+    return;
+  }
   const state = (Memory.cramped = Memory.cramped || { since: {} });
   if (!resting) delete state.since[home];
   else if (!state.since[home]) state.since[home] = Game.time;
