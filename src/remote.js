@@ -1309,12 +1309,18 @@ function extended(home) {
   return crowded <= usual;
 }
 
-// The extensions of a home's row, and those while the CPU is the limit.
+// The extensions of a home's row, and those while the CPU is the limit. With several rooms the row has other numbers. A
+// crowded colony gets those of one room, but never more than the crowded ones: that is ten up to level 6, and from level 7
+// on what the big crews need, at once and without a turn (#388).
 /** @param {Room} room */
 function extensions(room) {
   const row = strategy.of(room);
   const poor = poorNeighbors(room.name);
-  return { usual: poor ? row.poorExtensions : row.extensions, crowded: poor ? row.crowdedPoorExtensions : row.crowdedExtensions };
+  const alone = poor ? row.poorExtensions : row.extensions;
+  const most = poor ? row.crowdedPoorExtensions : row.crowdedExtensions;
+  if (crowded()) return { usual: Math.min(alone, most), crowded: most };
+  if (!spread()) return { usual: alone, crowded: most };
+  return { usual: poor ? row.sharedPoorExtensions : row.sharedExtensions, crowded: most };
 }
 
 // Whether a container stands at a neighbor's source.

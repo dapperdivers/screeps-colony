@@ -3286,12 +3286,13 @@ test('the miner places a container once three rooms have grown, and its home has
   };
   const { extensions } = strategy.of(home());
   const { of } = strategy;
-  strategy.of = () => ({ extensions, crowdedExtensions: extensions + 6, poorExtensions: extensions, crowdedPoorExtensions: extensions + 6 });
+  const row = (usual, crowded) => ({ extensions: usual, poorExtensions: usual, sharedExtensions: usual, sharedPoorExtensions: usual, crowdedExtensions: crowded, crowdedPoorExtensions: crowded });
+  strategy.of = () => row(extensions, extensions + 6);
   try {
     assert.deepEqual(placed(), ['8,10']);
     assert.deepEqual(placed({ on: false }), []);
     assert.deepEqual(placed({ done: {} }), []);
-    strategy.of = () => ({ extensions: 20, crowdedExtensions: 20, poorExtensions: 20, crowdedPoorExtensions: 20 });
+    strategy.of = () => row(20, 20);
     assert.deepEqual(placed({ done: {} }), ['8,10']); // planner.js never notes a home with no more to build
   } finally {
     strategy.of = of;
