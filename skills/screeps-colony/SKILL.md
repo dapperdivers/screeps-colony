@@ -156,8 +156,8 @@ Creeps that died per start, and when safe mode went on after the first hostile (
 | `own` and `soon` | the same run as `soon` | as `soon` | as `soon` | as `main` | 0 of 9 |
 | `out`, `own` and `soon` | +0.5% (0.57) | 1/4/1, +14 to +24 | 4/3/4, +19 to +38 | 1/2/2, +8 to +11 | 0 of 9 |
 | `never`: `out` and `own`, no safe mode against invaders | -1.8% (0.61) | 6/11/4, never | 11/10/10, never | 7/6/8, never | 9 of 9 |
-| **`tough`, shipped**: `own` with `T5 M1 A5 M1` (550), waits for the energy | -0.18% (0.57) | 7/6/7, never | 2/13/18, never | 4/4/4, never | 9 of 9 |
-| `tough-now`: the same, only when 550 is there | -0.45% (0.50) | 7/6/7 | 2/13/18 | 4/2/2 | 7 of 9 |
+| **`tough`, shipped**: `own` with `T5 M1 A5 M1` (550), waits for the energy | -0.2% (0.64) | 7/6/7, never | 2/13/18, never | 4/4/4, never | 9 of 9 |
+| `tough-now`: the same, only when 550 is there | -0.45% (0.60) | 7/6/7 | 2/13/18 | 4/2/2 | 7 of 9 |
 
 **A fighter of the home's own spawn keeps the safe mode charge at no measurable cost**, so the two grown homes can still use theirs. No
 variant gains energy: the lost crew costs next to nothing over 20,000 ticks. `wanted()` has no body at 550 capacity for what came (half of
