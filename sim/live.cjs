@@ -3,6 +3,7 @@
 // buildings that the file doesn't allow are never built, and at tick 0 the code under test takes over with Memory left as
 // it is, like a deploy to the real game. From then on every building costs its energy. `containerHits` of the file is the share of their hits that the containers
 // at home sources have at tick 0: live's are old, and a miner repairs them now and then.
+// --first-level 7 or 8 starts the first home of either at that level, with the extensions of the file (#388).
 // --from grown: the map of --from live --beyond --detour, some 40,000 ticks later: main's three homes have grown (#361).
 // sim/grown.json says what they have. `map` in it names the start whose map and swamp it uses, and `detour` that the rooms
 // of --beyond are reached that way, so that they are tile for tile the same. `buildings` of a home is what must stand
@@ -11,12 +12,21 @@ const C = require('@screeps/common/lib/constants');
 const { finish, setGcl, standing } = require('./level.cjs');
 
 const FROM = ['live', 'grown'];
+// The levels of --first-level, and the progress of the first home there. It keeps the extensions of the file (#388).
+const FIRST_PROGRESS = { 7: 100000, 8: 0 };
 
-/** The data of a start, with what `byMap` of its file has for that map in place of the rest. @param {string} name @param {string | null} [map] */
-function readStart(name, map = null) {
+/**
+ * The data of a start, with what `byMap` of its file has for that map in place of the rest, and with its first home at the
+ * level of --first-level. That changes a copy: `require` gives everybody the same object.
+ * @param {string} name @param {string | null} [map] @param {number} [firstLevel]
+ */
+function readStart(name, map = null, firstLevel = undefined) {
   if (!FROM.includes(name)) throw new Error(`the start must be one of ${FROM.join(', ')}, got ${JSON.stringify(name)}`);
   const data = require(`./${name}.json`);
-  return map !== null && data.byMap?.[map] ? { ...data, ...data.byMap[map] } : data;
+  const own = map !== null && data.byMap?.[map] ? { ...data, ...data.byMap[map] } : data;
+  if (firstLevel === undefined) return own;
+  const [[first, home], ...rest] = Object.entries(own.homes);
+  return { ...own, homes: Object.fromEntries([[first, { ...home, level: firstLevel, progress: FIRST_PROGRESS[firstLevel] }], ...rest]) };
 }
 
 /** The data that sim/map.cjs draws a start's map from, and whether its rooms further out are there: with `detour` those of that entry. */
@@ -41,6 +51,18 @@ const checkBeyond = ({ beyond, from }) => {
 const checkDetour = ({ detour, beyond, from }) => {
   if (detour && (from !== 'live' || !beyond)) throw new Error('--detour needs --from live and --beyond');
 };
+
+// --first-level starts the first home of a start at level 7 or 8.
+const checkFirstLevel = ({ firstLevel, from }) => {
+  if (firstLevel !== undefined && !from) throw new Error('--first-level needs --from');
+};
+
+/** The level of --first-level as a number. Throws unless it is 7 or 8. @param {any} value */
+function parseFirstLevel(value, name = '--first-level') {
+  const level = typeof value === 'string' && /^[78]$/.test(value) ? Number(value) : value;
+  if (level !== 7 && level !== 8) throw new Error(`${name} must be 7 or 8, got ${JSON.stringify(value)}`);
+  return level;
+}
 
 // --novice, for a start only, puts every room into a novice area (sim/world.cjs).
 const checkNovice = ({ novice, from }) => {
@@ -133,8 +155,8 @@ function checkRaidRoom({ raidRoom, raiders }) {
   if (!raiders) throw new Error('--raid-room needs --raiders');
 }
 
-/** The level that --market goes by: the one asked for, or that of a start's first home. @param {string | null | undefined} from @param {any} [level] */
-const marketLevel = (from, level) => (from ? Object.values(readStart(from).homes)[0].level : level);
+/** The level that --market goes by: the one asked for, or that of a start's first home. @param {string | null | undefined} from @param {any} [level] @param {number} [firstLevel] */
+const marketLevel = (from, level, firstLevel) => (from ? Object.values(readStart(from, null, firstLevel).homes)[0].level : level);
 
 /**
  * Throws unless --keepers, if asked for, has a room to be in: that of a poor deep map, or that of --from live.
@@ -260,9 +282,11 @@ async function playStart(server, bot, data, modules, vacated = []) {
   const homes = Object.keys(data.homes);
   const terrain = {};
   for (const room of homes) [{ terrain: terrain[room] }] = await db['rooms.terrain'].find({ room });
-  // A site the start doesn't allow: of a kind it is without, or an extension more than the file's.
+  // A site the start doesn't allow: of a kind it is without, an extension more than the file's, or from level 7 on a second
+  // spawn, which the colony then pays for in the run.
   const refused = (site, room, objects) =>
     data.without.includes(site.structureType) ||
+    (site.structureType === 'spawn' && standing(objects).buildings.spawn >= 1) ||
     (site.structureType === 'extension' && (standing(objects).buildings.extension || 0) >= data.homes[room].extensions);
   const drop = (o) => db['rooms.objects'].removeWhere({ _id: o._id });
   // Before the warm-up, so that it grows the crews and extensions that go with it.
@@ -363,4 +387,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, checkVacated, gclOf, lastPart, mapOf, marketLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, vacate, vacatedRooms, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkFirstLevel, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, checkVacated, gclOf, lastPart, mapOf, marketLevel, parseFirstLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, vacate, vacatedRooms, watchSites };

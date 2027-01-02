@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { TOTAL_MS, WAIT_MS, countJobs, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, playsAlone, remoteTable, settings, status, table, waitState, withMain } = require('../tools/lab.cjs');
+const { TOTAL_MS, WAIT_MS, countJobs, estimate, join, mainBranch, noise, parseArgs, parseNotice, parseNumbers, parseRemote, playsAlone, remoteTable, settings, status, table, waitState, withMain } = require('../tools/lab.cjs');
 const { labNotice } = require('../sim/compare.cjs');
 
 const lab = (average, change, extra = {}) => ({
@@ -517,6 +517,12 @@ test('the table has what the remote rooms lacked, also beside a main without it,
   const lines = remoteTable(found).split('\n');
   assert.match(lines[1], /^remote room +sources +mined +lapsed +closed +unreserved +onWay +none$/);
   assert.match(lines[2], /^W0N2 +1 +9,000 +20 +0 +5 +7 +0$/);
+});
+
+test('a start with another first level never shares a run of main, and its time is known', () => {
+  const labs = [{ from: 'grown', gcl: 3 }, { from: 'grown', gcl: 3, firstLevel: 7 }, { from: 'grown', gcl: 3, firstLevel: 8 }];
+  assert.equal(new Set(labs.map((lab) => mainBranch('a'.repeat(40), lab, ['x']))).size, labs.length);
+  for (const lab of labs) assert.equal(estimate({ ...lab, ticks: 20000 }).as, 'from grown');
 });
 
 test("two values of rough, and narrow, never share a run of main", () => {

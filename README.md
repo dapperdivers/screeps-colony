@@ -17,7 +17,7 @@ Needs Node 22, Python 3 and a C++ compiler. No Docker, Steam key or game purchas
 npm ci          # about 5 minutes: compiles isolated-vm
 npm test
 npm run sim     # 1,500 ticks in about 15 seconds
-npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, shorter runs from higher levels; stops after 50 minutes
+npm run bench   # the benchmark: 60,000 ticks on map 1, a live-like start, shorter runs from higher levels; stops after 52 minutes
 ```
 
 If the install can't download Node's headers from nodejs.org, point it at the local copy:
@@ -61,7 +61,7 @@ exits to two to four neighboring rooms with sources and a mineral. Each of those
 it, so the game's invaders can come there too. The same seed always gives the same world.
 `npm run bench` runs seeds 1, 2, 3 and one made from today's date (UTC), and prints one `RESULT` line per map. It starts the
 runs in the order of the paragraphs below, by what matters and the long ones first, and prints each line when its run ends.
-After 50 minutes it starts no further run and stops those still running: each missing or stopped one gets a `RESULT` line
+After 52 minutes (50 until #388) it starts no further run and stops those still running: each missing or stopped one gets a `RESULT` line
 with `"pass":false,"timedOut":true` (a stopped one that had already printed its line keeps the score), and the benchmark
 exits 1. So the scores that were ready are still published.
 
@@ -85,9 +85,10 @@ Then map 1 `--from live --gcl 3 --beyond --detour`, with `"from":"live"`, `"beyo
 (#299): it starts like the live colony, with three made-up rooms nobody has seen ("Rooms beyond the neighbors"), plays 10,000 ticks whatever tick count is given (20,000 until #309), and has `lastPerTick`, the energy into the controllers per tick of the last 5,000 ticks. It is second, so that
 it is never the one cut off. `sim/live.json` says what it starts with, so renewing that file moves this line without any
 change in `src/`. Right after it comes the same without `--beyond` (`map 1 live gcl 3`, no `"beyond"` in its line, #325), as
-live is while it lists none of those rooms. Two more of 10,000 ticks follow, with shorter lines: map 1 `--from grown --gcl 4`
+live is while it lists none of those rooms. Three more of 10,000 ticks follow, with shorter lines: map 1 `--from grown --gcl 4`
 (`map 1 grown gcl 4`), three homes that have grown and may claim a fourth room (#376; before, the line
-said `"gcl":3`, and no colony claimed a fourth room at 20 CPU), and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
+said `"gcl":3`, and no colony claimed a fourth room at 20 CPU), the same homes with the first one at level 7
+(`--from grown --first-level 7 --gcl 3`, `"firstLevel":7`, `map 1 grown first level 7 gcl 3`, #388), and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
 two rooms, without `--beyond` since #325. **Don't compare the live-like lines without `"beyond"` with older ones**, which all
 had the made-up rooms. Nor the `beyond` line with one from before #354, which had no `"detour"`. Compare, `"beyond": true` in `lab.json` and
 `--from grown` keep those rooms. `--from grown` takes the detour to them (#361).
@@ -374,6 +375,9 @@ containers, 37.0 to 37.5 with swamp and 36.8 to 37.0 with both; live mined 37.3.
 extensions in the rooms with two sources that nobody owns. `--leftovers walls` (`"leftovers": "walls"`) also closes off the controller
 there with a ring of walls of 100,000 hits, as a former owner may have (#384). `RESULT` then has `claimers`, with walls also
 `dismantlers`, and `last2500`, the energy per tick of the last 2,500 ticks; the lab's notices have them per start in `claims`.
+`--first-level 7` or `8` (`run`, `compare` and `inspect`; `"firstLevel": 7` in `lab.json`), with `--from` only, starts the first home
+at that level, with the extensions it has in the file, 100,000 points at level 7 and none at level 8: what those levels
+build is paid for in the run (#388). A second spawn is never built in the warm-up. `RESULT` has `firstLevel`.
 `--novice` (`run`, `compare` and `inspect`; `"novice": true` in `lab.json`), with `--from` only, puts every room into a novice
 area, warm-up included: `getRoomStatus` says `novice`, and the game refuses a fourth claim with `ERR_FULL`. `RESULT` then has
 `claimers`, the claimers seen, and `claimsRefused`, those that are gone without a room (also one that died on its way).
@@ -514,7 +518,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
 - `--ticks <n>` sets the length of both runs. It must be a positive whole number. The default is 1,500, the same as `npm run sim`.
 - `--map <seed>` runs both sides on the generated map with that seed, instead of the default room.
 - `--level <n>` starts both sides at controller level 2 to 8 ("Start at a controller level").
-- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond`, `--detour`, `--keepers`, `--rough` and `--narrow` go with it. `--from grown` starts them from three grown homes.
+- `--from live` starts both sides from the same colony, like the real one ("Start like the live colony"). It needs `--map`, and `--beyond`, `--detour`, `--keepers`, `--rough` and `--narrow` go with it. `--from grown` starts them from three grown homes. `--first-level` goes with both.
 - `--stock <compound>`, with `--level` 6 or more, fills the terminal ("Start with a full terminal").
 - `--wide` puts rooms to mine behind the neighbors of the generated maps ("Rooms beyond the neighbors"). The default room
   has none, so it stays as it is. `--no-wide` overrules a `lab.json`.

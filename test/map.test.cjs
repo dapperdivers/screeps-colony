@@ -241,8 +241,8 @@ test('a map that crashes still gets a RESULT line, and the others run', async (t
   };
 
   assert.equal(await main(100, ['bad', 'good'], fakeSpawn, undefined, undefined, out), 1);
-  // The long run comes first, then the live-like one, the grown one, live with two rooms, the runs with GCL, live on maps 2 and 3 with three rooms and with two, then the maps that aren't fixed, the sale, level 8 on map 1, the wide map 1 from level 7, the player's raiders on map 1 and on deep poor map 1, the rich map with a rival, the passage on map 3, then (what hardly moves) the invaders, the cores, the raids and the raids on maps 8, 9 and 10.
-  assert.deepEqual(started, ['1', '1', '1', '1', '1', '1', '20261228', '2', '3', '2', '3', 'bad', 'good', '1', '1', '1', '1', '1', '20261228', '20261228', '20261228', '3', '3', '1', 'bad', 'good', '8', '9', '10']);
+  // The long run comes first, then the live-like ones, the grown ones, live with two rooms, the runs with GCL, live on maps 2 and 3 with three rooms and with two, then the maps that aren't fixed, the sale, level 8 on map 1, the wide map 1 from level 7, the player's raiders on map 1 and on deep poor map 1, the rich map with a rival, the passage on map 3, then (what hardly moves) the invaders, the cores, the raids and the raids on maps 8, 9 and 10.
+  assert.deepEqual(started, ['1', '1', '1', '1', '1', '1', '1', '20261228', '2', '3', '2', '3', 'bad', 'good', '1', '1', '1', '1', '1', '20261228', '20261228', '20261228', '3', '3', '1', 'bad', 'good', '8', '9', '10']);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":5000,"pass":false,"crashed":true}\n'));
   assert.ok(printed.includes('\nRESULT {"seed":"bad","ticks":2000,"scenario":"raid","pass":false,"crashed":true}\n'));
@@ -380,6 +380,8 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     ['10000', '--map', '1', '--from', 'live', '--gcl', '3'],
     // Three grown homes, and live as it is now.
     ['10000', '--map', '1', '--from', 'grown', '--gcl', '4'],
+    // The same with the first home at level 7.
+    ['10000', '--map', '1', '--from', 'grown', '--first-level', '7', '--gcl', '3'],
     ['10000', '--map', '1', '--from', 'live', '--gcl', '2'],
     ['8000', '--map', '1', '--level', '4', '--wide', '--gcl', '2'],
     ['10000', '--map', '20261228', '--level', '4', '--gcl', '2'],
@@ -454,13 +456,13 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.equal(sims.length, 3);
   assert.deepEqual(sims.map((sim) => sim.signals), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
   const results = resultsOf(out);
-  // 27 runs and the line read off the long one.
-  assert.equal(results.length, 28);
+  // 28 runs and the line read off the long one.
+  assert.equal(results.length, 29);
   assert.ok(results.every((r) => r.pass === false && r.timedOut === true && !r.crashed));
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
   assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
   assert.deepEqual(results.filter((r) => r.sale).map((r) => [r.seed, r.poor, r.level, r.market]), [['1', true, 6, true]]);
-  assert.deepEqual(results.find((r) => r.from && r.gcl === 3 && r.seed === '1'), { seed: '1', from: 'live', beyond: true, detour: true, gcl: 3, ticks: 10000, pass: false, timedOut: true });
+  assert.deepEqual(results.find((r) => r.from === 'live' && r.gcl === 3 && r.seed === '1'), { seed: '1', from: 'live', beyond: true, detour: true, gcl: 3, ticks: 10000, pass: false, timedOut: true });
 });
 
 test('a long run that never ends gives a timedOut fromLong line without a score, and what is still there gets SIGKILL', async (t) => {
@@ -474,8 +476,8 @@ test('a long run that never ends gives a timedOut fromLong line without a score,
   assert.deepEqual(resultsOf(out).find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, pass: false, timedOut: true });
 });
 
-test('the limit is 50 minutes, and its timer does not outlast the runs', async (t) => {
-  assert.equal(LIMIT_MS, 50 * 60 * 1000);
+test('the limit is 52 minutes, and its timer does not outlast the runs', async (t) => {
+  assert.equal(LIMIT_MS, 52 * 60 * 1000);
   const set = t.mock.method(global, 'setTimeout');
   const cleared = t.mock.method(global, 'clearTimeout');
   const { sims, start } = fakeSim();
@@ -573,7 +575,7 @@ test('the bench counts spent only for the live-like and grown lines of map 1', a
   const { sims, start } = fakeSim({ line: () => 'RESULT {"pass":true}\n' });
   await main(20000, seeds(), start, LIMIT_MS, 10, () => {});
   assert.deepEqual(sims.filter((sim) => !sim.all.includes('--no-spent')).map((sim) => sim.args.slice(0, 5).join(' ')),
-    ['10000 --map 1 --from live', '10000 --map 1 --from live', '10000 --map 1 --from grown', '10000 --map 1 --from live']);
+    ['10000 --map 1 --from live', '10000 --map 1 --from live', '10000 --map 1 --from grown', '10000 --map 1 --from grown', '10000 --map 1 --from live']);
 });
 
 test('a failed raid makes the bench exit 1, after every run has finished', async (t) => {
@@ -591,9 +593,9 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   };
 
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
-  assert.equal(finished, 28);
+  assert.equal(finished, 29);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( live( beyond detour| raiders passage 1)? gcl [23]| grown gcl 4| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 29); // one more: map 1, read off the long line
+  assert.equal(printed.match(/map \d+( live( beyond detour| raiders passage 1)? gcl [23]| grown gcl 4| grown first level 7 gcl 3| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 30); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
@@ -616,22 +618,22 @@ test('the queue has none of the lines that never moved alone', async (t) => {
 test('the summary line comes once, last, and names the runs never started and those stopped', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 2);
   const out = t.mock.fn();
-  // The long run hangs without a line; the other core plays five runs that have their seconds, then hangs on the next.
+  // The long run hangs without a line; the other core plays six runs that have their seconds, then hangs on the next.
   const { sims, start } = fakeSim({ line: () => 'RESULT {"pass":true,"seconds":1000}\n', hangs: (args) => args[0] === '60000' || args.includes('20261228') });
 
   assert.equal(await main(20000, ['1'], start, 100, 1000, out), 1);
-  assert.equal(sims.length, 7);
+  assert.equal(sims.length, 8);
   const printed = out.mock.calls.map((c) => String(c.arguments[0]));
   const lines = printed.join('').split('\n');
   assert.equal(lines.filter((l) => l.startsWith('benchmark seconds')).length, 1);
   assert.equal(printed.at(-1), `${lines.at(-2)}\n`);
   const [, sum, never, stopped] = /^benchmark seconds: (\d+) summed over all runs, 2 at once; limit 0\.1, took \d+; never started: (.*); stopped: (.*); sum: no long run to compare with$/.exec(lines.at(-2));
   // The line read off the long run adds nothing; the two stopped runs add the moment they ran.
-  assert.ok(sum >= 5000 && sum <= 5002, sum);
+  assert.ok(sum >= 6000 && sum <= 6002, sum);
   assert.equal(stopped, 'map 1 long, map 20261228 level 4 rich gcl 2');
   assert.ok(never.startsWith('map 2 live gcl 3, map 3 live gcl 3, map 2 live gcl 2, map 3 live gcl 2, map 1 level 6 sale poor, ') && never.endsWith(', map 1 level 4 cores, map 1 raid, map 8 raid, map 9 raid, map 10 raid'), never);
   // Still one RESULT line per planned run, and the one read off the long run.
-  assert.equal(never.split(', ').length + 7 + 1, resultsOf(out).length);
+  assert.equal(never.split(', ').length + 8 + 1, resultsOf(out).length);
 });
 
 test('the summary line says none when every run ended in time', async (t) => {
@@ -639,7 +641,7 @@ test('the summary line says none when every run ended in time', async (t) => {
   // With its seconds: a fake run takes no real time, and a long run of 0 seconds is none to compare with.
   const { start } = fakeSim({ line: () => 'RESULT {"pass":true,"seconds":1}\n' });
   assert.equal(await main(100, ['1'], start, undefined, undefined, out), 0);
-  assert.match(out.mock.calls.at(-1).arguments[0], /^benchmark seconds: \d+ summed over all runs, \d+ at once; limit 3000, took \d+; never started: none; stopped: none; sum: [\d.]+ times the long run\n$/);
+  assert.match(out.mock.calls.at(-1).arguments[0], /^benchmark seconds: \d+ summed over all runs, \d+ at once; limit 3120, took \d+; never started: none; stopped: none; sum: [\d.]+ times the long run\n$/);
 });
 
 test('the summary line gives the sum in long runs, unless the long run crashed or was stopped', async (t) => {
@@ -685,6 +687,7 @@ test('the lines from three grown homes and from live with two rooms say what the
   const never = await printed({ hangs: (args) => args[0] === '300' }, 20);
   for (const [text, why] of [[crashed, 'crashed'], [never, 'timedOut']]) {
     assert.ok(text.includes(`map 1 grown gcl 4\nRESULT {"seed":"1","from":"grown","gcl":4,"ticks":10000,"pass":false,"${why}":true}\n`), why);
+    assert.ok(text.includes(`map 1 grown first level 7 gcl 3\nRESULT {"seed":"1","from":"grown","firstLevel":7,"gcl":3,"ticks":10000,"pass":false,"${why}":true}\n`), why);
     assert.ok(text.includes(`map 1 live gcl 2\nRESULT {"seed":"1","from":"live","gcl":2,"ticks":10000,"pass":false,"${why}":true}\n`), why);
   }
 });
@@ -694,12 +697,12 @@ test('the two new lines are trimmed, and keep what they are read for', async (t)
   const out = t.mock.fn();
   const line = (args) => `RESULT ${JSON.stringify({ from: args.includes('--from') ? args[args.indexOf('--from') + 1] : '', gcl: Number(args.at(-1)), held: {}, containers: [1], actionsByRole: {}, spawnParts: {}, buildings: {}, ...kept })}\n`;
   await main(100, ['1'], fakeSim({ line }).start, undefined, undefined, out);
-  const [first, plain, grown, two, ...more] = resultsOf(out).filter((r) => r.from);
+  const [first, plain, grown, seven, two, ...more] = resultsOf(out).filter((r) => r.from);
   assert.equal(more.length, 5);
   assert.deepEqual(first.held, {});
   // Without the made-up rooms it is trimmed as the two others, but says when it claimed its rooms.
   assert.deepEqual(Object.keys(plain).filter((key) => !(key in two)), []);
-  for (const r of [grown, two]) {
+  for (const r of [grown, seven, two]) {
     const { from: _from, gcl: _gcl, ...rest } = r;
     assert.deepEqual(rest, kept);
   }
@@ -972,7 +975,7 @@ test('a scheduled run plays the long lines, marked daily, and counts spent on ea
 test('only a scheduled run has another list: a push, a manual run and none at all play the same', () => {
   const queue = (event) => queueFor(event, 20000, ['1', '2'], true);
   for (const event of ['push', 'workflow_dispatch']) assert.deepEqual(queue(event), queue(undefined));
-  assert.equal(queue(undefined).length, 27);
+  assert.equal(queue(undefined).length, 28);
   assert.ok(queue(undefined).every((job) => !job.daily));
   assert.equal(queue('schedule').length, DAILY.length);
 });
