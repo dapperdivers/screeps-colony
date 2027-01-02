@@ -163,9 +163,11 @@ function weigh(matrix, room) {
  * @param {Room} room
  * @param {RoomPosition} from
  * @param {{ pos: RoomPosition, range: number }[]} goals
+ * @param {boolean} [crowded] whether creeps are in the way too
  */
-function breach(room, from, goals) {
+function breach(room, from, goals, crowded) {
   const matrix = weigh(new PathFinder.CostMatrix(), room);
+  if (crowded) for (const { pos } of room.find(FIND_CREEPS)) matrix.set(pos.x, pos.y, 255);
   const { path, incomplete } = PathFinder.search(from, goals, { plainCost: 1, swampCost: 5, maxRooms: 1, maxOps: WALL_OPS, roomCallback: () => matrix });
   if (incomplete) return null;
   const hits = new Map(blockedTiles(room).map(([x, y, n]) => [`${x},${y}`, n]));
