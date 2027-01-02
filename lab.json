@@ -1,1 +1,1 @@
-{"from":"live","gcl":3,"beyond":true,"detour":true,"market":"GH=19,mineral=4.12","ticks":20000,"maps":[1,2,3]}
+{"from":"live","gcl":3,"beyond":true,"detour":true,"market":"GH=19,mineral=4.12","ticks":20000,"maps":[1,2,3],"pack":[{"name":"off","commit":"679a37f9f061c463938b12b82f34fe5af0744c68"},{"name":"later","commit":"51c234b66e07f2e5934a7fa612813122c1ed55e4"}]}
