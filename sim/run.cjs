@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live|grown [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// [--leftovers] [--late 0-30] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
 // leaves all four out.
@@ -39,7 +39,8 @@
 // (sim/market.cjs). --beyond adds made-up rooms further out, --detour leads to them round by the highway, and --swamp, with --from live only, swamp 3 to 6 tiles from
 // each home source (sim/map.cjs). --rough, with --from live only, makes that share of each room's open tiles swamp (0 to 0.5;
 // without it `rough` of sim/live.json, and 0 turns that off), and --narrow leaves one free tile at each neighbor's
-// controller. --passage, with --from live and map 1 or 3, leaves a way 1 or 2 tiles wide to a drop spot. --raid-room
+// controller. --novice, with --from, puts every room into a novice area, and RESULT gets `claimers` and `claimsRefused`.
+// --passage, with --from live and map 1 or 3, leaves a way 1 or 2 tiles wide to a drop spot. --raid-room
 // sends the raiders to that room only, and RESULT gets `sinceRaid`, per home the energy per tick into its controller from
 // the --raiders tick on and the longest stall (sim/stall.cjs). --start-src is the code that plays
 // its warm-up, so that two versions of the code get the same start; the default is --src.
@@ -157,6 +158,13 @@ const beyond = args.includes('--beyond');
 const detour = args.includes('--detour');
 const swamp = args.includes('--swamp');
 const narrow = args.includes('--narrow');
+const novice = args.includes('--novice');
+try {
+  live.checkNovice({ novice, from: args.includes('--from') ? opt('--from') : null });
+} catch (err) {
+  console.error(err.message);
+  process.exit(2);
+}
 let passage;
 let raidRoom;
 try {
@@ -298,7 +306,7 @@ async function main() {
   let prepare = null;
   if (chosen) prepare = (world, spawn) => chosen.prepare(world, ROOM, spawn);
   if (level) prepare = (world) => levels.setLevel(world, ROOM, level);
-  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond, detour, swamp, rough, narrow, passage, worldSize: from && market ? markets.FAR.worldSize : null });
+  const { server, bot, errors, bucket, rival: poorRival, rooms, leftovers: left, keepers: keeperRoom } = await startColony({ src: start ? startSrc : src, start, seed, prepare, wide, deep, poor, reserved, lapse, contest, split, keepers, late, leftovers, beyond, detour, swamp, rough, narrow, passage, novice, worldSize: from && market ? markets.FAR.worldSize : null });
   let deadTicks = 0;
   let maxDeadTicks = 0;
   let cpuMax = 0;
@@ -328,6 +336,8 @@ async function main() {
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
+    const claimers = new Set(); // names of the claimers seen, for --novice
+    let claimersAlive = 0;
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders, only: raidRoom });
     if (raidRoom && !rooms.includes(raidRoom)) throw new Error(`--raid-room ${raidRoom}: the map has no such room`);
@@ -373,6 +383,11 @@ async function main() {
       // Every tick: the entry of a dead creep is gone from Memory soon.
       if (spending && keeperRoom) spending.note(memory.creeps);
       scouting = memory.scouting || scouting;
+      if (novice) {
+        const now = Object.entries(memory.creeps || {}).filter(([, creep]) => creep.role === 'claimer').map(([name, creep]) => `${name} ${creep.room}`);
+        now.forEach((name) => claimers.add(name));
+        claimersAlive = now.length;
+      }
       if (raiders) raiders.read(memory);
       if (!sample) continue;
       last = memory.stats || last;
@@ -443,6 +458,7 @@ async function main() {
       ...(curve && lastPerTick(curve)),
       ...(energyAt.length && { energyAt }),
       rooms: owned,
+      ...(novice && { novice, ...live.claimResult({ seen: claimers.size, alive: claimersAlive, claimed: owned - Object.keys(start.homes).length }) }),
     };
     // `roleCost` is only for the file: the RESULT line has little room.
     const { roleCost, ...spent } = spending ? spendingResult(spending, ticks) : {};

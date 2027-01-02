@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkDetour, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkDetour, claimResult, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -241,6 +241,23 @@ test('--swamp goes with --from live only, and lab.json takes true or false', asy
       assert.match(err.stderr || err.message, /--swamp needs --from live/, tool);
     }
   }
+});
+
+test('--novice goes with --from only, and lab.json takes true or false', async () => {
+  assert.equal(parseArgs(['--map', '1'], '{"from":"grown","gcl":4,"novice":true}').novice, true);
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--novice'], null).novice, true);
+  assert.throws(() => parseArgs(['--map', '1', '--novice'], null), /--novice needs --from/);
+  assert.throws(() => parseLab('{"from":"live","novice":1}'), /novice in lab.json must be true or false/);
+  for (const tool of ['run.cjs', 'inspect.cjs']) {
+    const { err } = await run([path.join(ROOT, 'sim', tool), '--map', '1', '--novice']);
+    assert.equal(err && err.code, 2, tool);
+    assert.match(err.stderr || err.message, /--novice needs --from/, tool);
+  }
+});
+
+test('the refused claims are the claimers that brought no room and are gone', () => {
+  assert.deepEqual(claimResult({ seen: 3, alive: 0, claimed: 0 }), { claimers: 3, claimsRefused: 3 });
+  assert.deepEqual(claimResult({ seen: 2, alive: 1, claimed: 1 }), { claimers: 2, claimsRefused: 0 });
 });
 
 test('the map has the rooms of the file, and the seed draws them', () => {

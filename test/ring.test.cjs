@@ -21,7 +21,7 @@ Object.assign(globalThis, {
   TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['constructedWall'], CARRY_CAPACITY: 50, HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
   EVENT_HARVEST: 5, EVENT_ATTACK: 1,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
-  RoomPosition: Pos,
+  GCL_NOVICE: 3, ERR_FULL: -8, ERR_GCL_NOT_ENOUGH: -15, RoomPosition: Pos,
 });
 
 const remote = require('../src/remote.js');
@@ -141,6 +141,15 @@ test('while one more room may be claimed the ring waits, for 5,000 ticks at most
   assert.equal(next(), null);
   Memory.settle.since = Game.time - 5000;
   assert.equal(next().role, 'remoteMiner');
+});
+
+test('with more than 20 CPU the ring does not wait for a fourth claim that a novice area forbids', () => {
+  for (const [status, role] of [['novice', 'remoteMiner'], ['normal', undefined]]) {
+    world({ known: { C: third() }, ours: ['HOME', 'OTHER', 'THIRD'], limit: 30 });
+    Game.gcl.level = 4;
+    Game.map.getRoomStatus = () => ({ status });
+    assert.equal(next()?.role, role, status);
+  }
 });
 
 test('the best source gets its whole crew, then the room its reserver, then the next source starts', () => {

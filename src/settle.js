@@ -18,7 +18,6 @@ const MIN_LEVEL = 4; // of home's controller
 const MIN_BUCKET = 5000; // two rooms share the CPU of one, so there must be some saved up
 const MIN_SOURCES = 2; // a room with this many is claimed whatever else there is
 const KEEP_SOURCES = 1; // what the other free neighbors must still offer before a room with one source is claimed
-const MAX_CLAIMERS = 3; // claimers in a row that never arrived before a room is left alone for RECHECK_TICKS
 const RECHECK_TICKS = 5000;
 const SCOUT_TICKS = 3000; // that a claim waits for rooms the explorer may still find
 const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
@@ -70,7 +69,7 @@ function choose(room) {
   const mine = Object.values(Game.rooms).filter((r) => r.controller && r.controller.my);
   // One new room at a time: the crews of two at once emptied the bucket (#219), and a grown one needs no help.
   const grown = mine.every((r) => r.controller.level >= MIN_LEVEL && r.find(FIND_MY_SPAWNS).length > 0);
-  if (Game.gcl.level <= mine.length || !grown || remote.complete()) {
+  if (Game.gcl.level <= mine.length || !grown || remote.complete() || remote.barred()) {
     // The room after this one is waited for afresh.
     for (const record of Object.values(rooms)) delete record.waitedFrom;
     reset();
@@ -194,9 +193,9 @@ const resting = ({ crews, crewAt }) => crews >= MAX_CREWS && Game.time >= crewAt
 /** @param {any} record */
 const count = (record) => Object.keys(record.sources || {}).length;
 
-// Whether too many claimers in a row never arrived, only for a while.
+// Whether too many claimers in a row never arrived, or the game refused one (role.claimer.js), only for a while.
 /** @param {any} record */
-const givenUp = ({ claimers, claimerAt }) => claimers >= MAX_CLAIMERS && Game.time < claimerAt + RECHECK_TICKS;
+const givenUp = ({ claimers, claimerAt }) => claimers >= claimer.MAX_CLAIMERS && Game.time < claimerAt + RECHECK_TICKS;
 
 /**
  * @param {Record<string, any>} rooms Memory.remote of the home

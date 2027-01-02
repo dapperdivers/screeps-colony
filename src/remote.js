@@ -1197,10 +1197,11 @@ function nextCreep(remote, capacity) {
 // Whether the third ring is mined: only with several rooms of ours, all of them grown, and not more than the CPU can feed. With
 // one room home still has better things to pay for, a young one has most of its crews yet to order, so the full bucket says
 // nothing, and with three no CPU is left. Nor while one more room may be claimed: a crew ordered then would hardly have paid for
-// itself when that room comes. If none has come after CLAIM_TICKS, there is probably none to claim.
+// itself when that room comes. If none has come after CLAIM_TICKS, there is probably none to claim. One that the area forbids
+// (barred) is none.
 function rings() {
   const ours = Object.values(Game.rooms).filter((room) => owned(room.name));
-  const claims = Game.gcl?.level > ours.length && !(Game.time >= Memory.settle?.since + CLAIM_TICKS);
+  const claims = Game.gcl?.level > ours.length && !barred() && !(Game.time >= Memory.settle?.since + CLAIM_TICKS);
   return ours.length > 1 && !crowded() && !claims && ours.every((room) => room.controller.level >= GROWN_LEVEL);
 }
 
@@ -1267,6 +1268,13 @@ function complete() {
   if (!crowded()) return false;
   const homes = Object.keys(Game.rooms).filter(owned);
   return homes.length >= MOST_ROOMS || !cramped() || !homes.every(extended);
+}
+
+// Whether the area allows no further room: in a novice area a player may own GCL_NOVICE rooms, and the game refuses the
+// next claim with ERR_FULL. The rooms are counted first, as that is cheap and rings() asks in every tick.
+function barred() {
+  const homes = Object.keys(Game.rooms).filter(owned);
+  return homes.length >= GCL_NOVICE && homes.some((name) => scouting.status(name) === 'novice');
 }
 
 // Whether CPU is what limits a crowded colony, so that creeps it saves are worth their energy (strategy.js): the brake has
@@ -1835,5 +1843,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, complete, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, complete, barred, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
 };
