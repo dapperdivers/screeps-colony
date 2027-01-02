@@ -205,6 +205,8 @@ const LEFTOVERS = [
   { type: 'extension', count: 10, capacity: 50, hits: 1000 },
 ];
 
+const RING_HITS = 100000; // of each wall of the ring around the controller (--leftovers walls)
+
 // Tiles for `count` of those in a generated room, nearest to its controller first, where ours would go. They are a
 // checkerboard with no wall around any of them, so whatever goes through one can go round it: nothing is cut off.
 function leftoverTiles({ terrain, objects }, count) {
@@ -223,8 +225,22 @@ function leftoverTiles({ terrain, objects }, count) {
   return tiles.sort((a, b) => range(a, controller) - range(b, controller)).slice(0, count);
 }
 
-// Puts them into every room but home that has two sources and no owner. Returns how many rooms got them.
-async function addLeftovers(world, map) {
+// The open tiles at range 2 of a generated room's controller (--leftovers walls): a ring that closes it off.
+function ringTiles({ terrain, objects }) {
+  const { x, y } = objects.find((o) => o.type === 'controller');
+  const tiles = [];
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const at = { x: x + dx, y: y + dy };
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 2 || at.x < 1 || at.x > 48 || at.y < 1 || at.y > 48) continue;
+      if (terrain[at.y * 50 + at.x] !== '1' && !objects.some((o) => o.x === at.x && o.y === at.y)) tiles.push(at);
+    }
+  }
+  return tiles;
+}
+
+// Puts them into every room but home that has two sources and no owner, with `walls` the ring too. Returns how many rooms got them.
+async function addLeftovers(world, map, walls) {
   const rooms = Object.entries(map.rooms).filter(([name, { objects }]) =>
     name !== ROOM && objects.filter((o) => o.type === 'source').length === 2 && objects.some((o) => o.type === 'controller' && !o.taken));
   for (const [name, room] of rooms) {
@@ -236,6 +252,9 @@ async function addLeftovers(world, map) {
         ...(type === 'spawn' && { name: `Rival-${name}`, spawning: null }),
       });
     }
+    for (const { x, y } of walls ? ringTiles(room) : []) {
+      await world.addRoomObject(name, 'constructedWall', x, y, { hits: RING_HITS, hitsMax: 300000000, notifyWhenAttacked: false });
+    }
   }
   return rooms.length;
 }
@@ -244,7 +263,7 @@ async function addLeftovers(world, map) {
 // Console lines that start with ERROR are collected in `errors`. The caller stops the server.
 // Generated worlds have the game's invaders. The default room has no exits for them to come through.
 // With `wide` there is something to mine behind the neighbor rooms too, and with `deep` further still (sim/map.cjs). With `leftovers` another player's
-// buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them.
+// buildings stand in the rooms with two sources; `leftovers` of the result is how many rooms got them. With 'walls' instead of true a ring of walls closes off the controller there.
 // With `start`, the data of sim/live.cjs, the world is that one, and `src` is only the code of its warm-up. `beyond` adds
 // its rooms further out, `swamp` swamp around its home sources, and `rough` and `narrow` change its terrain (sim/map.cjs).
 // `worldSize` is the width of the world in rooms, for distances past the map (sim/server.cjs).
@@ -262,7 +281,7 @@ async function startColony({ src, seed = null, prepare = null, wide = false, dee
     else await buildRoom(server.world, ROOM);
     // Every room is in a novice area: the game then allows GCL_NOVICE rooms, and getRoomStatus says so, as on live.
     if (novice) await (await server.world.load()).db.rooms.update({}, { $set: { novice: NOVICE_UNTIL } });
-    const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
+    const left = map && leftovers ? await addLeftovers(server.world, map, leftovers === 'walls') : 0;
     const spawn = map ? map.spawn : { x: 25, y: 25 };
     // 20 CPU: what an account without a CPU unlock gets on the official server.
     const own = start ? startModules(loadModules(src), start) : loadModules(src);
