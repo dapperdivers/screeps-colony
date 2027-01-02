@@ -370,6 +370,9 @@ In `homes` of `RESULT`, `mending` counts the ticks in which a source with energy
 repaired, and `unmined` those in which nobody harvested it for another reason, summed over the home's sources: each is
 10 energy. Over 10,000 ticks with `gcl` 2 on maps 1 to 3 (#332), `minedHome` was 39.6 to 39.8 with neither, 39.1 to 39.3 with old
 containers, 37.0 to 37.5 with swamp and 36.8 to 37.0 with both; live mined 37.3. **Don't compare a live-like score from before #332 with one from after it.**
+`--novice` (`run`, `compare` and `inspect`; `"novice": true` in `lab.json`), with `--from` only, puts every room into a novice
+area, warm-up included: `getRoomStatus` says `novice`, and the game refuses a fourth claim with `ERR_FULL`. `RESULT` then has
+`claimers`, the claimers seen, and `claimsRefused`, those that are gone without a room (also one that died on its way).
 `--market` goes with `--from live` ("Buy a boost at a market"), with the prices of #48 in units of energy:
 `GH=20.563,GH2O=36.805,XGH2O=45.910,mineral=0.292`. No building is given, `Memory` keeps the income the colony measured in
 the warm-up, and the NPC terminals stand 12 rooms away (38 for the mineral), which makes the fees live's: 0.33 and 0.72 energy per unit.
@@ -517,7 +520,7 @@ exit code nor the `--json` file, and a side that does not finish is only named. 
   numbers are means. Level, progress and `rivalFrom` are shown per start. One start that does not finish counts as the
   whole side not finishing. Not with a siege or a duel.
 - `--json <file>` writes both results, the verdict and the reasons to a file.
-- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `beyond`, `detour`, `warmUp`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
+- A `lab.json` in the repository root can set `level`, `stock`, `market`, `book`, `bare`, `wide`, `deep`, `poor`, `reserved`, `lapse`, `contest`, `split`, `keepers`, `cores`, `gcl`, `from`, `novice`, `beyond`, `detour`, `warmUp`, `starts`, `alone` (only with `--map`, not in a duel), `pack` (written by `npm run lab`, see "Try several ideas at once") and `scenario` (with `bot` and `safe` for a duel); the command line wins. Only a lab
   branch has that file.
 - Any other option, such as `--ticks=5000`, is an error. It is not silently ignored.
 
