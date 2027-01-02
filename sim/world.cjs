@@ -45,6 +45,7 @@ async function buildRoom(world, room) {
   }
 }
 
+const NOVICE_UNTIL = Date.UTC(2100, 0); // far ahead, so that nothing of a run depends on the clock
 const RIVAL = 'rival'; // owns a room on a poor map or what is left over in others, and does nothing
 const LAPSE_FROM = 5000; // the tick from which it reserves the free neighbor of a lapse map
 const LAPSE_GROWS = 800; // for this long the time left grows by one a tick, as with two CLAIM; then it runs down
@@ -248,7 +249,7 @@ async function addLeftovers(world, map) {
 // its rooms further out, `swamp` swamp around its home sources, and `rough` and `narrow` change its terrain (sim/map.cjs).
 // `worldSize` is the width of the world in rooms, for distances past the map (sim/server.cjs).
 // `prepare(world, spawn)` can change the world once the bot is in it, before the server starts.
-async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false, detour = false, swamp = false, rough = 0, narrow = false, passage = 0, worldSize = null }) {
+async function startColony({ src, seed = null, prepare = null, wide = false, deep = false, poor = false, reserved = false, lapse = false, contest = null, split = false, keepers = false, late = 0, leftovers = false, start = null, beyond = false, detour = false, swamp = false, rough = 0, narrow = false, passage = 0, worldSize = null, novice = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screeps-sim-'));
   const server = new InProcessServer({ path: dir, logdir: path.join(dir, 'logs') });
   server.worldSize = worldSize;
@@ -259,6 +260,8 @@ async function startColony({ src, seed = null, prepare = null, wide = false, dee
     const map = seed === null ? null : drawn ? generateLive(seed, drawn.data, { beyond: drawn.beyond, swamp, rough, narrow, keepers, passage }) : generateMap(seed, { wide, deep, poor, reserved, lapse, contest, split, keepers });
     if (map) await buildMap(server.world, map);
     else await buildRoom(server.world, ROOM);
+    // Every room is in a novice area: the game then allows GCL_NOVICE rooms, and getRoomStatus says so, as on live.
+    if (novice) await (await server.world.load()).db.rooms.update({}, { $set: { novice: NOVICE_UNTIL } });
     const left = map && leftovers ? await addLeftovers(server.world, map) : 0;
     const spawn = map ? map.spawn : { x: 25, y: 25 };
     // 20 CPU: what an account without a CPU unlock gets on the official server.
