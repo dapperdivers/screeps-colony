@@ -23,6 +23,15 @@ const INSIDE = 20; // tiles from the middle of the room outside, at least 4 from
 const TRY = { out: false, own: true, safe: 'today' };
 const MAX_GUARDS = 2; // fighters of its own that a home orders in one raid
 
+// What 550 can pay against a small melee invader, also a boosted one or one of a pair. The four pairs of fighter.js lose to
+// a boosted one in every fight played; the shooter of a pair is left to the safe mode rule.
+/** @type {BodyPartConstant[]} */
+const GUARD = [TOUGH, TOUGH, TOUGH, TOUGH, TOUGH, MOVE, ATTACK, ATTACK, ATTACK, ATTACK, ATTACK, MOVE];
+const GUARD_COST = 550;
+/** @param {any} threat @param {number} energy */
+const tough = (threat, energy) =>
+  threat?.hurt && threat.melee && threat.melee.hits <= 1100 && threat.melee.damage <= 80 && energy >= GUARD_COST ? GUARD : null;
+
 /** @type {Record<string, { tick: number, body: BodyPartConstant[] }>} */
 const orders = {};
 
@@ -62,7 +71,7 @@ function defend(room, hostiles, record) {
   if (record.fighters >= MAX_GUARDS || !['miner', 'hauler'].every((role) => crew.some((c) => c.memory.role === role))) return;
   // With the crew outside nobody fills the extensions, so only what can be paid now.
   const now = fighter.wanted(record, room.energyAvailable);
-  const body = now || (!TRY.out && fighter.wanted(record, economy.reachableCapacity(room)));
+  const body = now || (!TRY.out && fighter.wanted(record, economy.reachableCapacity(room))) || tough(record.threat, room.energyAvailable);
   if (!body) return;
   orders[room.name] = { tick: Game.time, body };
   record.handled = Game.time;
