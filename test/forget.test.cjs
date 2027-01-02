@@ -181,3 +181,9 @@ test('the rooms scouted are forgotten when no room is left, and kept while one i
   assert.deepEqual(run({ rooms: { W1N1: room(true) }, memory: { scouting: { W5N1: { seen: 1 } } } }).scouting, { W5N1: { seen: 1 } });
   assert.equal(run({ memory: { scouting: { W5N1: { seen: 1 } } } }).scouting, undefined);
 });
+
+test('the visits and the gaps are forgotten when no room is left', () => {
+  const memory = { intruders: [{ room: 'W5N1' }], unmined: { W5N1: { s0: { at: 1, noted: 0 } } } };
+  assert.deepEqual(run({ rooms: { W1N1: room(true) }, memory: structuredClone(memory) }), memory);
+  assert.deepEqual(run({ memory }), {});
+});

@@ -13,6 +13,9 @@ let expiry = new Map();
 // home, the room it was for and its role, which main.js deletes right after.
 /** @type {{ stood: string, home?: string, room?: string, role?: string }[]} */
 let gone = [];
+// The sources of the rooms with a row in this tick, and whether each is open with no miner beside it.
+/** @type {{ room: string, id: string, empty: boolean }[]} */
+let posts = [];
 // Creeps we removed ourselves in this tick. They are no loss.
 const removed = new Set();
 
@@ -157,8 +160,11 @@ function countRemote(totals) {
     if (!reserved) row.lapsed++;
     for (const [id, { x, y }] of sources) {
       const beside = ({ pos }) => pos.roomName === name && Math.max(Math.abs(pos.x - x), Math.abs(pos.y - y)) <= 1;
-      if (own.some(beside)) continue;
-      if (closed(rooms, record)) row.closed++;
+      const manned = own.some(beside);
+      const shut = !manned && closed(rooms, record);
+      posts.push({ room: name, id, empty: !manned && !shut });
+      if (manned) continue;
+      if (shut) row.closed++;
       else if (!reserved) row.unreserved++;
       else if (own.some((creep) => /** @type {any} */ (Memory.creeps[creep.name]).source === id)) row.onWay++;
       else row.none++;
@@ -171,6 +177,7 @@ function countRemote(totals) {
 function begin() {
   removed.clear();
   gone = []; // first, so that a failure below leaves no old ones
+  posts = [];
   const totals = load();
   // First: main.js deletes the memory of the dead right after this.
   countLost(totals);
@@ -240,5 +247,6 @@ function recycle(spawn, creep) {
 }
 
 const losses = () => gone;
+const minerPosts = () => posts;
 
-module.exports = { begin, end, losses, error, spawned, suicide, recycle };
+module.exports = { begin, end, losses, minerPosts, error, spawned, suicide, recycle };

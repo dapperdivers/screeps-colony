@@ -1,6 +1,6 @@
 // Forgets what the colony keeps about rooms it no longer owns, so that a respawn starts clean. Memory.remote, Memory.homes,
 // Memory.situation and Memory.market are keyed by room name; Memory.scouting (scouting.js), Memory.intruders
-// (intruders.js) and Memory.settle (settle.js, far.js) go when no room is left. A room we lost keeps its records only while a creep from it still lives:
+// and Memory.unmined (intruders.js) and Memory.settle (settle.js, far.js) go when no room is left. A room we lost keeps its records only while a creep from it still lives:
 // remote.js reads Memory.remote[home] for each of them, and would throw or recreate the record without it.
 // Runs every tick, even when the colony owns no room at all.
 
@@ -22,6 +22,7 @@ module.exports.run = function () {
   if (!Object.keys(Game.rooms).some(owned)) {
     delete Memory.scouting;
     delete Memory.intruders;
+    delete Memory.unmined;
     delete Memory.settle;
   }
   for (const key of ['homes', 'situation', 'market']) {

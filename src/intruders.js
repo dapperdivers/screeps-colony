@@ -7,13 +7,21 @@
 //   boosted    true once one had a boosted part
 //   hurt       true once a player's creep had hit one of ours there (hurtBy of fighter.js, so only in neighbor rooms)
 //   ttl        ticks the longest-lived one had left when last seen
-//   lost       our creeps lost there by role, if any. With npc and player at 0 nobody saw what killed them
-// A player's creeps that only pass through, without any of the four parts, count only in rooms of ours.
+//   lost       what we lost there, if anything: our creeps by role, and in the neighbor rooms we mine
+//                reservation  times our reservation of the room ended
+//                minerTicks   ticks in which an open source had no miner beside it, counted once it had none for MINER_GAP
+//                             ticks in a row. Summed over the sources, so it can be larger than `to - from`
+//              With npc and player at 0 nobody saw what brought it about
+// A player's creeps that only pass through, without any of the four parts, count only in rooms of ours, and in a room we
+// mine while they stand beside a source with a working WORK part. A room we mine has a row in Memory.stats.totals.remote.
+// Memory.unmined[room][source] = { at, noted }: the last tick with a miner beside the source or the room closed, and the
+// ticks since then that are written down already.
 const totals = require('totals');
 
 const MAX = 20;
 const MAX_OWNERS = 5;
 const GAP = 100; // ticks without a sight of anybody after which the next one is a new visit
+const MINER_GAP = 100;
 const INVADER = 'Invader';
 const KEEPER = 'Source Keeper'; // they never leave their rooms
 /** @type {Record<string, BodyPartConstant>} */
@@ -22,15 +30,35 @@ const PARTS = { attack: 'attack', ranged: 'ranged_attack', heal: 'heal', claim: 
 /** @param {Creep} creep */
 const dangerous = (creep) => Object.values(PARTS).some((part) => creep.getActiveBodyparts(part) > 0);
 
+// The tick of the last run. A reservation that ended after it hasn't been written down; after a global reset: one tick.
+/** @type {number | undefined} */
+let ran;
+
+// What each home's Memory.remote says about a room.
+/** @param {string} room */
+const recordsOf = (room) => Object.values(Memory.remote || {}).map((rooms) => rooms?.[room]).filter(Boolean);
+
+const mined = () => Memory.stats?.totals?.remote || {};
+
+// Whether a player's creep takes from a source of a room we mine.
+/**
+ * @param {Creep} creep
+ * @param {string} room
+ */
+const harvests = (creep, room) => Boolean(mined()[room]) && creep.owner.username !== INVADER && creep.getActiveBodyparts('work') > 0
+  && recordsOf(room).some((record) => Object.values(record.sources || {})
+    .some(({ x, y }) => Math.max(Math.abs(creep.pos.x - x), Math.abs(creep.pos.y - y)) <= 1));
+
 // The visit going on in a room, or a new one.
 /**
  * @param {any[]} visits
  * @param {string} room
+ * @param {number} [from] when a new one started
  */
-function visitIn(visits, room) {
+function visitIn(visits, room, from = Game.time) {
   const last = visits.filter((v) => v.room === room).pop();
   if (last && Game.time <= last.to + GAP) return last;
-  const visit = { room, from: Game.time, to: Game.time, npc: 0, player: 0, owners: [], attack: 0, ranged: 0, heal: 0, claim: 0, ttl: 0 };
+  const visit = { room, from, to: Game.time, npc: 0, player: 0, owners: [], attack: 0, ranged: 0, heal: 0, claim: 0, ttl: 0 };
   visits.push(visit);
   return visit;
 }
@@ -52,28 +80,85 @@ function note(visit, creeps) {
   }
   visit.ttl = Math.max(...creeps.map((c) => c.ticksToLive || 0));
   if (creeps.some((c) => c.body.some((p) => p.boost))) visit.boosted = true;
-  const records = Object.values(Memory.remote || {}).map((rooms) => rooms?.[visit.room]);
-  if (players.some((c) => records.some((r) => r?.hurtBy?.[c.id] > Game.time))) visit.hurt = true;
+  const records = recordsOf(visit.room);
+  if (players.some((c) => records.some((r) => r.hurtBy?.[c.id] > Game.time))) visit.hurt = true;
+}
+
+// Adds to what we lost in the visit going on in a room.
+/**
+ * @param {any[]} visits
+ * @param {string} room
+ * @param {string} what
+ * @param {number} amount
+ * @param {number} [from]
+ */
+function lose(visits, room, what, amount, from) {
+  const visit = visitIn(visits, room, from);
+  visit.to = Game.time;
+  visit.lost = { ...visit.lost, [what]: (visit.lost?.[what] || 0) + amount };
+}
+
+// Here and not in totals.begin(): there the records are a tick old, so a reservation held at one tick would seem to end in
+// every tick. remote.js has by now set `reserved` of a room it sees to this tick if the reservation is gone.
+/** @param {any[]} visits */
+function noteLapses(visits) {
+  const since = ran ?? Game.time - 1;
+  ran = Game.time;
+  for (const name in mined()) {
+    if (Game.rooms[name]?.controller?.my) continue; // a claim ends the reservation too
+    const reserved = Math.max(0, ...recordsOf(name).map((record) => record.reserved || 0));
+    if (since < reserved && reserved <= Game.time) lose(visits, name, 'reservation', 1);
+  }
+}
+
+/** @param {any[]} visits */
+function noteEmptySources(visits) {
+  const rows = mined();
+  const gaps = Memory.unmined || {};
+  for (const { room, id, empty } of totals.minerPosts()) {
+    if (!(rows[room]?.mined > 0)) continue; // its first miner hasn't arrived
+    const sources = (gaps[room] ||= {});
+    if (!empty) {
+      sources[id] = { at: Game.time, noted: 0 };
+      continue;
+    }
+    const gap = (sources[id] ||= { at: Game.time - 1, noted: 0 });
+    const ticks = Game.time - gap.at;
+    if (ticks < MINER_GAP) continue;
+    lose(visits, room, 'minerTicks', ticks - gap.noted, gap.at + 1);
+    gap.noted = ticks;
+  }
+  for (const room in gaps) {
+    if (!rows[room]) delete gaps[room];
+  }
+  if (Object.keys(gaps).length > 0) Memory.unmined = gaps;
+  else delete Memory.unmined;
+}
+
+// No key in Memory until there is something to say.
+/** @param {any[]} visits */
+function save(visits) {
+  if (visits.length > 0) Memory.intruders = visits.slice(-MAX);
 }
 
 // Once per tick, after the creeps: by then remote.js has written down who hurt us.
 function run() {
   const visits = Array.isArray(Memory.intruders) ? Memory.intruders : [];
-  const before = visits.length;
   for (const name in Game.rooms) {
     const room = Game.rooms[name];
     const ours = Boolean(room.controller && room.controller.my);
-    const creeps = room.find(FIND_HOSTILE_CREEPS).filter((c) => c.owner.username !== KEEPER && (ours || dangerous(c)));
+    const creeps = room.find(FIND_HOSTILE_CREEPS).filter((c) => c.owner.username !== KEEPER && (ours || dangerous(c) || harvests(c, name)));
     if (creeps.length > 0) note(visitIn(visits, name), creeps);
   }
   for (const { stood, role = 'unknown' } of totals.losses()) {
     if (!stood) continue;
-    const visit = visitIn(visits, stood);
-    visit.to = Game.time;
-    visit.lost = { ...visit.lost, [role]: (visit.lost?.[role] || 0) + 1 };
+    lose(visits, stood, role, 1);
   }
-  // No key in Memory until there is something to say.
-  if (visits.length > before || Memory.intruders) Memory.intruders = visits.slice(-MAX);
+  // Saved before the rest, so that an error there can't cost a visit.
+  save(visits);
+  noteLapses(visits);
+  noteEmptySources(visits);
+  save(visits);
 }
 
 module.exports = { run };
