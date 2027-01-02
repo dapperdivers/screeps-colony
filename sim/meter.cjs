@@ -98,10 +98,10 @@ const bucketOk = (bucketMin) => bucketMin >= MIN_BUCKET;
  * The bucket after a tick: the limit comes in, and the actions and creeps go out, rounded up as the driver does.
  * @param {number} bucket before the tick @param {number} limit CPU per tick
  */
-function nextBucket(bucket, limit, actions, creeps) {
+function nextBucket(bucket, limit, actions, creeps, saved = 0) {
   // toFixed, because 0.2 * 3 + 0.1 * 4 is a hair over 1.
   const used = Math.ceil(Number((ACTION_CPU * actions + CREEP_CPU * creeps).toFixed(6)));
-  return Math.max(0, Math.min(BUCKET_SIZE, bucket + limit - used));
+  return Math.max(0, Math.min(BUCKET_SIZE, bucket + limit - Math.max(0, used - saved)));
 }
 
 /**
@@ -119,6 +119,9 @@ async function addBucket(server, bot) {
   let actions = 0;
   let cut = false;
   const seen = { cutTicks: 0 };
+  // Lab only: `const SAVED_CPU = n` in the code under test makes every tick n CPU cheaper, as if its JavaScript were faster.
+  let saved = 0;
+  let ticks = 0;
   config.on('runnerLoopStage', (stage, result) => {
     // A raider and a rival run too. A tick that the engine skipped has no name, and costs no actions.
     if (stage !== 'saveResultStart' || !result || result.username !== bot.username) return;
@@ -135,7 +138,12 @@ async function addBucket(server, bot) {
     } else {
       // Counted by the database, which is much cheaper than reading the creeps.
       const creeps = await db['rooms.objects'].count({ $and: [{ user: bot.id }, { type: 'creep' }] });
-      bucket = nextBucket(bucket, limit, actions, creeps);
+      if (ticks++ % 50 === 0) {
+        const code = await db['users.code'].findOne({ $and: [{ user: bot.id }, { activeWorld: true }] }) || await db['users.code'].findOne({ user: bot.id });
+        saved = Number(JSON.stringify(code?.modules ?? '').match(/SAVED_CPU = (\d+)/)?.[1] ?? 0);
+        if (ticks % 1000 === 1) console.log(`saved cpu ${saved}`);
+      }
+      bucket = nextBucket(bucket, limit, actions, creeps, saved);
     }
     await db.users.update({ _id: bot.id }, { $set: { cpuAvailable: bucket } });
     actions = 0;

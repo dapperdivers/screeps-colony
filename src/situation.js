@@ -11,6 +11,7 @@ const PLENTY = 1000; // as in spawning.js: this much waiting there is more than 
 const SPEND_FROM = 10000;
 const SPEND_UNTIL = 5000;
 const SPEND_TICKS = 1500; // a creep's life: the bucket shows only then what the crews ordered cost
+const SAVED_CPU = 4; // lab only: see sim/meter.cjs
 const CREEP_CPU = 0.28; // per living creep: 0.1 for itself and 0.2 for each of its 0.9 actions
 const SPEND_ROOM = 0.9; // share of the CPU the forecast may take when spending starts: the crews ordered need the rest
 const WAIT = 5; // ticks without a reason before the posture goes down to a less safe one
@@ -208,7 +209,7 @@ function current(room) {
 // Game.cpu.getUsed(), which is real time in the simulator and never the same twice. In Memory, so a new upload keeps it.
 function spends() {
   const { bucket, limit } = Game.cpu;
-  const forecast = Object.keys(Game.creeps).length * CREEP_CPU;
+  const forecast = Object.keys(Game.creeps).length * CREEP_CPU - SAVED_CPU;
   if (bucket >= SPEND_UNTIL && forecast <= limit) {
     if (Game.time < Memory.spending + SPEND_TICKS) return true;
     if (bucket >= SPEND_FROM && forecast <= limit * SPEND_ROOM) {
@@ -223,6 +224,6 @@ function spends() {
 // Whether a crew that spending has started is kept complete: only while the bucket is nearly full and the living creeps fit
 // into the CPU. spends() starts from fewer creeps than a colony has with that crew, so by it alone the crew would come and go.
 /** @param {number} least the bucket it takes */
-const sustains = (least) => Game.cpu.bucket >= least && Object.keys(Game.creeps).length * CREEP_CPU <= Game.cpu.limit;
+const sustains = (least) => Game.cpu.bucket >= least && Object.keys(Game.creeps).length * CREEP_CPU - SAVED_CPU <= Game.cpu.limit;
 
 module.exports = { THREAT_RANGE, spends, sustains, armed, danger, read, posture, assess, current };
