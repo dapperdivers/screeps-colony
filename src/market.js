@@ -40,7 +40,7 @@ const MINER_COST = 1100; // energy for the two
 // The sale of our mineral. The owner may change these; `on: false` turns it off: nothing is built, dug or sold for a sale.
 // The digger and its hauler stay, so a boost that sells our mineral still counts with them.
 const SALE = {
-  on: true,
+  on: false,
   payback: 45000, // ticks within which boost and sale must have paid for what is missing of extractor and terminal
   reserve: 2000, // credits the account keeps, as the energy that would bring them. Only sales of our mineral fill it
   most: 2000, // units in one deal
