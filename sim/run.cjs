@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers] [--late 0-30] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// [--leftovers [walls]] [--late 0-30] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
 // leaves all four out.
@@ -19,7 +19,8 @@
 // --lapse, with --poor, has it own the room behind the free one, and reserve the free one from tick 5,000 to 6,600.
 // --split, with --poor, cuts the free neighbor in two with walls.
 // --leftovers, with --map, leaves another player's spawn, tower and extensions in each room with two sources that nobody
-// owns (sim/world.cjs). Not with --poor or --scenario.
+// owns (sim/world.cjs). Not with --poor or --scenario. `--leftovers walls` also closes off the controller there with a ring
+// of walls. RESULT gets `claimers`, with walls `dismantlers`, and `last2500`, the energy per tick of the last 2,500 ticks.
 // --cores, with --map, puts an invader core into one neighbor after the other from that tick of the run on, one every 500 ticks.
 // --raiders, with --map, has another player's raiders walk into a neighbor room we mine from that tick of the run on, the
 // next 1,500 ticks after the last (sim/raiders.cjs). Not with --scenario or --cores. With --invaders the game's own
@@ -128,7 +129,13 @@ try {
   console.error(err.message);
   process.exit(2);
 }
-const leftovers = args.includes('--leftovers');
+const LAST_CLAIM = 2500; // ticks at the end whose energy per tick is `last2500` with --leftovers: what a second room is worth shows late
+const leftoversOf = args.includes('--leftovers') ? args[args.indexOf('--leftovers') + 1] : undefined;
+const leftovers = leftoversOf === 'walls' ? 'walls' : args.includes('--leftovers');
+if (leftovers === true && leftoversOf !== undefined && !leftoversOf.startsWith('--')) {
+  console.error(`--leftovers takes nothing or "walls", got ${leftoversOf}`);
+  process.exit(2);
+}
 if (leftovers && (seed === null || poor || args.includes('--scenario'))) {
   console.error(seed === null ? '--leftovers needs --map: the default room has no neighbors' : `--leftovers cannot be combined with ${poor ? '--poor' : '--scenario'}`);
   process.exit(2);
@@ -237,7 +244,7 @@ if (args.includes('--gcl')) {
     gcl = levels.parseGcl(opt('--gcl'));
     if (args.includes('--scenario')) throw new Error('--gcl and --scenario cannot be combined: a scenario sets its own start');
   } catch (err) {
-    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--leftovers] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
+    console.error(`${err.message}\nusage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8] [--leftovers [walls]] [--late 0-30] [--scenario name] [--src dir] [--json file]`);
     process.exit(2);
   }
 }
@@ -335,8 +342,10 @@ async function main() {
     const energyAtStart = await levels.energySpent(server, bot);
     let energyScored = energyAtStart; // before the last tick, which Memory.stats and so the score leave out
     let energyBeforeLast = energyAtStart; // when the last RECENT ticks begin
+    let energyBeforeClaims = energyAtStart; // and when the last LAST_CLAIM ticks do, for --leftovers
     const energyAt = []; // controllerEnergy as it would be for a run that ends there
-    const claimers = new Set(); // names of the claimers seen, for --novice
+    const claimers = new Set(); // names of the claimers seen, for --novice and --leftovers
+    const dismantlers = new Set(); // and of the dismantlers, for --leftovers walls
     let claimersAlive = 0;
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
     const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders, only: raidRoom });
@@ -376,6 +385,7 @@ async function main() {
       if (played) await played.tick(i);
       if (raiders) await raiders.tick(i);
       if (stall) await stall.tick(i);
+      if (leftovers && i === ticks - LAST_CLAIM) energyBeforeClaims = await levels.energySpent(server, bot);
       if (i === ticks - levels.RECENT) energyBeforeLast = await levels.energySpent(server, bot);
       const memory = JSON.parse((await bot.memory) || '{}');
       const sample = i % 10 === 0 || i === ticks;
@@ -383,10 +393,11 @@ async function main() {
       // Every tick: the entry of a dead creep is gone from Memory soon.
       if (spending && keeperRoom) spending.note(memory.creeps);
       scouting = memory.scouting || scouting;
-      if (novice) {
+      if (novice || leftovers) {
         const now = Object.entries(memory.creeps || {}).filter(([, creep]) => creep.role === 'claimer').map(([name, creep]) => `${name} ${creep.room}`);
         now.forEach((name) => claimers.add(name));
         claimersAlive = now.length;
+        for (const [name, creep] of Object.entries(memory.creeps || {})) if (creep.role === 'dismantler') dismantlers.add(name);
       }
       if (raiders) raiders.read(memory);
       if (!sample) continue;
@@ -420,7 +431,7 @@ async function main() {
       ...(lapse && { lapse }),
       ...(rival && { contest, ...rival }),
       ...(split && { split }),
-      ...(leftovers && { leftovers: left }),
+      ...(leftovers && { leftovers: left, ...(leftovers === 'walls' && { walls: true, dismantlers: dismantlers.size }), claimers: claimers.size, ...(ticks > LAST_CLAIM && { last2500: Number(((energyScored - energyBeforeClaims) / LAST_CLAIM).toFixed(2)) }) }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
       ...(stall && { raidRoom, sinceRaid: stall.result() }),
