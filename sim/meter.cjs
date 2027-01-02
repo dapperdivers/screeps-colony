@@ -927,7 +927,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       }
       homes.update(memory.stats?.rooms);
       for (const room of Object.keys(growth.result().roomsAt || {})) {
-        const objects = await server.common.storage.db['rooms.objects'].find({ room });
+        const objects = await server.common.storage.db['rooms.objects'].find({ $and: [{ room }] });
         young.read(room, objects, young.raided(room, objects) ? await ownCreeps() : [], memory.creeps || {}, await server.world.gameTime, ticks);
       }
       // One read for `held`, `homes` and `levelAt`.
