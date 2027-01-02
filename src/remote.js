@@ -1318,7 +1318,7 @@ function extensions(room) {
   const poor = poorNeighbors(room.name);
   const alone = poor ? row.poorExtensions : row.extensions;
   const most = poor ? row.crowdedPoorExtensions : row.crowdedExtensions;
-  if (crowded()) return { usual: Math.min(alone, most), crowded: most };
+  if (crowded()) return { usual: alone, crowded: most };
   if (!spread()) return { usual: alone, crowded: most };
   return { usual: poor ? row.sharedPoorExtensions : row.sharedExtensions, crowded: most };
 }
