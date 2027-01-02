@@ -838,6 +838,6 @@ test('where no claim was allowed it is asked again after ten ticks, but a room t
   assert.equal(wish(), null);
   Game.time++;
   rooms.FAR.settling = true;
-  owned('FAR', { level: 1, spawn: false });
+  owned('FAR', { level: 1, capacity: 0, spawn: false, found: { sources: [at('far', 30), at('near', 10)] } });
   assert.equal(wish().role, 'settler');
 });
