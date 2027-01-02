@@ -136,7 +136,7 @@ function claimerClose(room, hostiles, towers, target) {
 }
 
 // Safe mode can only be on in one room of ours, so one whose spawn is under threat goes before a controller.
-const SOON = true;
+const SOON = false;
 /** @param {Room} room */
 function spawnThreatenedElsewhere(room) {
   return Object.values(Game.rooms || {}).some(

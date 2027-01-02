@@ -20,7 +20,7 @@ const BREAK = 50; // ticks without hostiles after which the next ones are a new 
 const EDGE = 5; // tiles from the exit to the room at which those on their way wait
 const INSIDE = 20; // tiles from the middle of the room outside, at least 4 from its exits, where those that stepped out go
 
-const TRY = { out: true, own: true, safe: 'soon' };
+const TRY = { out: false, own: true, safe: 'today' };
 const MAX_GUARDS = 2; // fighters of its own that a home orders in one raid
 
 /** @type {Record<string, { tick: number, body: BodyPartConstant[] }>} */
