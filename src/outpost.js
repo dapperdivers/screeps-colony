@@ -25,16 +25,42 @@ function run(room) {
   if (!record) return;
   const hostiles = room.find(FIND_HOSTILE_CREEPS).filter((c) => fighter.threatens(c, record));
   fighter.remember(room, hostiles, record);
-  if (!record.settling || hostiles.length === 0 || situation.danger(room).defense === 'ready') {
-    if (!record.settling || Game.time > record.hostile + BREAK) for (const key of ['danger', 'hostile']) delete record[key];
+  if (hostiles.length === 0 || situation.danger(room).defense === 'ready') {
+    if (Game.time > record.hostile + BREAK) for (const key of ['danger', 'hostile']) delete record[key];
     return;
   }
   record.danger = record.danger || Game.time;
   record.hostile = Game.time;
-  if (record.raidAt !== record.crewAt) {
+  if (record.settling && record.raidAt !== record.crewAt) {
     record.raids = (record.raids || 0) + 1;
     record.raidAt = record.crewAt;
   }
+}
+
+// A fighter from the young home's own spawn: it stands there within 30 ticks, one from a grown home after 450.
+/** @param {Room} room @param {number} capacity */
+function defender(room, capacity) {
+  const record = far.records()[room.name];
+  if (!record || record.settling || situation.danger(room).defense === 'ready') return null;
+  const hostiles = room.find(FIND_HOSTILE_CREEPS);
+  if (!hostiles.some((c) => fighter.threatens(c, record))) {
+    for (const key of ['threat', 'fighters']) delete record[key];
+    return null;
+  }
+  record.threat = fighter.assess(room, hostiles, record);
+  const body = fighter.wanted(record, capacity);
+  if (!body || Object.values(Game.creeps).some((c) => c.memory.guards === room.name && fighter.standsIn(c, record, body))) return null;
+  return { role: 'fighter', body, guards: room.name };
+}
+
+/** @param {Creep} creep */
+function guard(creep) {
+  const record = far.records()[creep.memory.guards] || {};
+  const enemy = creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => fighter.foe(c, record) && fighter.threatens(c, record) });
+  if (!enemy) return true;
+  if (creep.attack(enemy) === ERR_NOT_IN_RANGE) creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
+  else if (creep.pos.isNearTo(enemy)) creep.move(creep.pos.getDirectionTo(enemy));
+  return true;
 }
 
 // Whether the room is left to the hostiles for now. Not for longer than a creep lives: one that stays, or a player who sends
@@ -47,8 +73,10 @@ const shut = (record) => Game.time <= record.hostile + LATELY && Game.time < rec
 function act(creep) {
   if (creep.spawning) return false;
   const { memory, room } = creep;
+  if (memory.guards) return guard(creep);
   // One that has arrived keeps only `settles`.
-  const name = memory.settles;
+  // One born there, or settled for good, has it as its base (stay.js).
+  const name = memory.settles || memory.base;
   const record = name && far.records()[name];
   if (!record) return false;
   const outside = record.way?.[record.way.length - 2];
@@ -81,4 +109,4 @@ function edge({ x, y, roomName }, to) {
   return { 1: y, 3: 49 - x, 5: 49 - y, 7: x }[side] ?? Infinity;
 }
 
-module.exports = { run, act, shut };
+module.exports = { run, act, shut, defender };
