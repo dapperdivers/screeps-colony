@@ -48,6 +48,7 @@ const SALE = {
   homes: 1, // of ours that may have a terminal while one more is built for a sale
 };
 const SALE_LEVEL = 6; // the first with a terminal
+const GROWN_HOME = 4; // a home of ours below this level is still growing: no sale building is begun meanwhile (#396)
 const SALE_UNITS = 10000; // the best orders kept, up to this many units
 const SALE_ORDERS = 25; // and this many: Memory is parsed every tick
 const ENERGY_CAP = 10000; // energy the terminal holds at most
@@ -289,7 +290,10 @@ const tooLow = (price, usual) => Boolean(usual) && price < SALE.lowest * usual;
 
 // What the sale of our mineral is worth, in energy per tick over the payback time, without what the boost's lot `found`
 // sells already: no unit counts twice. The deposit is finite, and only units that somebody buys between two checks count.
-function saleOf(current, found) {
+// With `usual`, the last day's mean price, no unit counts for more than that in the gain: all of the mineral takes more
+// than a day to sell (#396). Who buys, and whether digging pays, stay those of today's prices.
+/** @param {number | null} [usual] */
+function saleOf(current, found, usual) {
   const rate = saleRate(current);
   const orders = current.sale || [];
   const worth = (o) => o.price / rate - o.fee - MINER_COST / MINED;
@@ -299,15 +303,17 @@ function saleOf(current, found) {
   const used = found && found.mine ? found.dug / current.ticks : 0; // units per tick
   const perTick = Math.max(0, Math.min(MINED / CREEP_LIFE_TIME, bought / CHECK_TICKS) - used);
   const units = Math.min(perTick * SALE.payback, Math.max(0, current.left - used * SALE.payback));
-  return { orders, rate, gain: round(((units / SALE.payback) * sum(paying, (o) => o.amount * worth(o))) / bought), mine: true };
+  const lasting = (o) => Math.max(0, worth(usual ? { ...o, price: Math.min(o.price, usual) } : o));
+  return { orders, rate, gain: round(((units / SALE.payback) * sum(paying, (o) => o.amount * lasting(o))) / bought), mine: true };
 }
 
 // The sale with the gain of the better of two: the mineral all sold for itself, or the boost with what its lot leaves.
-// The boost's gain counts only if it will be collected: it pays for a lab by itself, or one stands.
-function worthOf(current, found, lab) {
-  const alone = saleOf(current, null);
-  if (!found || !alone.gain || (found.gained < MIN_GAIN && !lab)) return alone;
-  return { ...alone, gain: Math.max(alone.gain, round(found.gained + saleOf(current, found).gain)) };
+// The boost's gain counts only if it will be collected: it pays for a lab by itself, or one stands. `usual` lowers the
+// sale's part only (saleOf).
+function worthOf(current, found, lab, usual) {
+  const alone = saleOf(current, null, usual);
+  if (!found || !saleOf(current, null).gain || (found.gained < MIN_GAIN && !lab)) return alone;
+  return { ...alone, gain: Math.max(alone.gain, round(found.gained + saleOf(current, found, usual).gain)) };
 }
 
 // Starts a check of this room's market, always for this room: other orders may be out of its terminal's reach.
@@ -339,7 +345,8 @@ function step(room, known) {
     // Credits that are earned already pay for the compound, but never for a building: that sum counts its full price.
     const free = freeCredits(room.name);
     settle(room, known, found, free > 0 ? choose(current, free) : found, free);
-    if (SALE.on) settleSale(room, known, worthOf(current, found, labStands(room)));
+    // Only a terminal that is still to be built is decided by the price that lasts.
+    if (SALE.on) settleSale(room, known, worthOf(current, found, labStands(room), terminalOf(room) ? null : known.usual));
     publish(current, known, lotPrices(current.offers));
   }
 }
@@ -469,8 +476,10 @@ function settleSale(room, known, sale) {
   const missingCost = (terminalOf(room) ? 0 : CONSTRUCTION_COST[STRUCTURE_TERMINAL]) + (extractorStands(room) ? 0 : CONSTRUCTION_COST[STRUCTURE_EXTRACTOR]);
   const pays = sale.gain > 0 && sale.gain >= missingCost / SALE.payback;
   const yes = pays ? (before.yes || 0) + 1 : 0;
-  // What is begun is finished, as for a boost.
-  const build = pays ? Boolean(before.build) || (yes >= CHECKS && mayBuild(room)) : Boolean(before.build) && (industrySite(room) || !missingCost);
+  // What is begun is finished, as for a boost. Nothing is begun while it has to wait; the checks that pay count on.
+  const build = pays
+    ? (Boolean(before.build) || (yes >= CHECKS && mayBuild(room))) && (industrySite(room) || !waits(room))
+    : Boolean(before.build) && (industrySite(room) || !missingCost);
   known.sale = { ...sale, yes, build, saved: before.saved || 0, claim: before.claim || 0 };
 }
 
@@ -492,6 +501,15 @@ function mayBuild(room) {
     return r.controller.level >= SALE_LEVEL && building(r.name) && (r.name < room.name || !building(room.name));
   });
   return others.length < SALE.homes;
+}
+
+// Whether a sale's buildings have to wait: they cost what a new room needs to grow, so not while one more room may be
+// claimed or a home is young (#396). A home with a terminal trades as it did.
+/** @param {Room} room */
+function waits(room) {
+  if (terminalOf(room)) return false;
+  const homes = [room, ...otherHomes(room.name)];
+  return remote.mayClaim(homes.length) || homes.some((home) => home.controller.level < GROWN_HOME);
 }
 
 /** @param {Room} room */

@@ -38,6 +38,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { parseMarket, prices } = require('./market.cjs');
+const { marketLevel } = require('./live.cjs');
 const { CURVE_EVERY, onCurve } = require('./meter.cjs');
 
 const TICKS = 20000;
@@ -76,6 +77,7 @@ const RAIDERS_FROM = 1000; // the tick from which a player's raiders come into t
 const RAIDER_TICKS = 10000; // long enough for all five bodies
 const STOCK_LEVEL = 6;
 const SALE = 'mineral=3.36'; // what a neighbor pays for the home's mineral on the sale line: the price of L in energy's (#283)
+const LIVE_MARKET = 'GH=19,mineral=4.12'; // live's prices of 2027-01-02 with energy at 1, on the live line with three rooms (#396)
 const FIXED_SEEDS = ['1', '2', '3'];
 // Maps whose raid took the spawn while the first tower came too late (#235). Played last, and in no average: that stays
 // maps 1 to 3, which Deploy plays as well.
@@ -180,7 +182,7 @@ function runMap(job, start, clock, out) {
   if (!(daily || (from && seed === LEVEL_SEED && !brief))) args.push('--no-spent');
   const heading = `map ${seed}${from ? ` ${from}` : ''}${firstLevel ? ` first level ${firstLevel}` : ''}${beyond ? ' beyond' : ''}${detour ? ' detour' : ''}${raid ? ' raid' : ''}${level ? ` level ${level}` : ''}${sale ? ' sale' : market ? ' market' : ''}${wide ? ' wide' : ''}${poor ? ' poor' : ''}${deep ? ' deep' : ''}${contest ? ` contest ${contest}` : ''}${late !== undefined ? ` late ${late}` : ''}${cores ? ' cores' : ''}${raiders ? (invaders ? ' invaders' : ' raiders') : ''}${passage ? ` passage ${passage}` : ''}${rich ? ' rich' : ''}${daily ? ' daily' : ''}${long ? ' long' : ''}${gcl ? ` gcl ${gcl}` : ''}`;
   // The line of a run that has none of its own.
-  const missing = (why) => ({ seed, ...(from && { from }), ...(firstLevel && { firstLevel }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(invaders && { invaders }), ...(passage && { passage, raidRoom }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(daily && { daily }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level)) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
+  const missing = (why) => ({ seed, ...(from && { from }), ...(firstLevel && { firstLevel }), ...(beyond && { beyond }), ...(detour && { detour }), ...(wide && { wide }), ...(poor && { poor }), ...(deep && { deep }), ...(contest && { contest }), ...(late !== undefined && { late }), ...(cores && { cores: true, coresFrom: cores }), ...(raiders && { raiders }), ...(invaders && { invaders }), ...(passage && { passage, raidRoom }), ...(rich && { rich }), ...(sale && { sale }), ...(long && { long }), ...(daily && { daily }), ...(level && { level }), ...(market && { market: true, prices: prices(parseMarket(market, level ?? marketLevel(from, level, firstLevel))) }), ...(gcl && { gcl }), ticks, ...(raid && { scenario: 'raid' }), pass: false, [why]: true });
   if (clock.expired) {
     const result = missing('timedOut');
     out(`${heading}\nRESULT ${JSON.stringify(result)}\n`);
@@ -277,7 +279,8 @@ function mergeQueue(ticks, maps, derive) {
   return [
     { seed: LEVEL_SEED, ticks: LONG * ticks, long: true },
     // Starts like the live colony (#299). Second, so that it is never the one cut off.
-    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true, drop: LONG_DROP },
+    // With a market for our mineral, so that the terminal a sale builds is paid for here (#396).
+    { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, beyond: true, detour: true, market: LIVE_MARKET, drop: LONG_DROP },
     // The same without the made-up rooms, as live is (#325).
     { seed: LEVEL_SEED, ticks: START_TICKS, from: 'live', gcl: LIVE_GCL, drop: LIVE_DROP },
     // The same colony when it has grown, when its first home then reaches level 7, and live as it is now.

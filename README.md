@@ -90,7 +90,9 @@ live is while it lists none of those rooms. Three more of 10,000 ticks follow, w
 said `"gcl":3`, and no colony claimed a fourth room at 20 CPU), the same homes with the first one at level 7
 (`--from grown --first-level 7 --gcl 3`, `"firstLevel":7`, `map 1 grown first level 7 gcl 3`, #388), and map 1 `--from live --gcl 2` (`map 1 live gcl 2`), the live colony with its
 two rooms, without `--beyond` since #325. **Don't compare the live-like lines without `"beyond"` with older ones**, which all
-had the made-up rooms. Nor the `beyond` line with one from before #354, which had no `"detour"`. Compare, `"beyond": true` in `lab.json` and
+had the made-up rooms. Nor the `beyond` line with one from before #354, which had no `"detour"`. Since #396 the `beyond` line also has
+`--market GH=19,mineral=4.12` (`"market":true`, heading `map 1 live beyond detour market gcl 3`), so that the terminal a sale
+of our mineral builds is paid for: don't compare it with older ones, which had no market. Compare, `"beyond": true` in `lab.json` and
 `--from grown` keep those rooms. `--from grown` takes the detour to them (#361).
 Both live-like lines without `--beyond` are played on maps 2 and 3 too (#317), 4,000 ticks each and after the rich line below, with short lines
 (`map 2 live gcl 3`). Judge a change by the mean of the three maps: one alone has moved by 3.6% without a reason. When all runs have ended,
