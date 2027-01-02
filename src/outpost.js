@@ -25,13 +25,13 @@ function run(room) {
   if (!record) return;
   const hostiles = room.find(FIND_HOSTILE_CREEPS).filter((c) => fighter.threatens(c, record));
   fighter.remember(room, hostiles, record);
-  if (!record.settling || hostiles.length === 0 || situation.danger(room).defense === 'ready') {
-    if (!record.settling || Game.time > record.hostile + BREAK) for (const key of ['danger', 'hostile']) delete record[key];
+  if (hostiles.length === 0 || situation.danger(room).defense === 'ready') {
+    if (Game.time > record.hostile + BREAK) for (const key of ['danger', 'hostile']) delete record[key];
     return;
   }
   record.danger = record.danger || Game.time;
   record.hostile = Game.time;
-  if (record.raidAt !== record.crewAt) {
+  if (record.settling && record.raidAt !== record.crewAt) {
     record.raids = (record.raids || 0) + 1;
     record.raidAt = record.crewAt;
   }
@@ -48,7 +48,8 @@ function act(creep) {
   if (creep.spawning) return false;
   const { memory, room } = creep;
   // One that has arrived keeps only `settles`.
-  const name = memory.settles;
+  // One born there, or settled for good, has it as its base (stay.js).
+  const name = memory.settles || memory.base;
   const record = name && far.records()[name];
   if (!record) return false;
   const outside = record.way?.[record.way.length - 2];
