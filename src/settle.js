@@ -6,6 +6,8 @@
 // Rooms further away come from the scouting (far.js, with records of their own): one with two sources goes before a room
 // nearby with one, which we mine already, so that it would add only what lies around it (#295). Memory.settle also keeps
 //   since      the first tick the claim in progress was allowed: it waits for the explorer from then on
+//   again      set once only a poor choice is left: the explorer also looks again at good rooms that were closed at a look
+//              from before `since` (scouting.js), and the claim waits for that too. Gone once a claimer is ordered
 //   choice     what was last chosen, and from how much: room, at (the tick), sources, fresh (those we didn't mine), waited
 //              (ticks), unseen (rooms the explorer could still get to) and seen (those it knew)
 const economy = require('economy');
@@ -131,7 +133,9 @@ function decide(home, rooms) {
     .filter(far.reachable)
     .sort((a, b) => far.records()[a].ticks - far.records()[b].ticks || minerals(a).localeCompare(minerals(b)));
   if (name) return far.records()[name].home === home ? [name, far.records()[name]] : [];
-  if (mayFind && scouting.unseen().length > 0) return [];
+  // A good room's owner may have left since the last look, and the claim of a poor one is for good (#386).
+  if (mayFind) /** @type {any} */ (Memory.settle).again = true;
+  if (mayFind && (scouting.unseen().length > 0 || scouting.stale().length > 0)) return [];
   const shut = walledIn(homes);
   if (shut === null) return [];
   if (shut) return shut.home === home ? [shut.name, shut.record, true] : [];
@@ -211,6 +215,7 @@ function known(name, record) {
 function reset() {
   if (!Memory.settle) return;
   delete Memory.settle.since;
+  delete /** @type {any} */ (Memory.settle).again;
   const records = far.records();
   for (const name in records) if (!remote.owned(name) && !givenUp(records[name]) && !tired(records[name])) delete records[name];
 }
@@ -339,6 +344,8 @@ function ordered(home, next) {
     return;
   }
   if (next.role !== 'claimer') return;
+  // No claim is waiting now, so no more looks. decide() sets it again if this one fails.
+  delete Memory.settle?.again;
   delete record.dismantlers; // one is only sent where the way is open
   record.claimers = (record.claimers || 0) + 1;
   record.claimerAt = Game.time;

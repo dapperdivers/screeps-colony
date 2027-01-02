@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkDetour, claimResult, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkDetour, claimResult, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, vacate, vacatedRooms, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -673,4 +673,25 @@ test('--detour reaches both sides, and not the raid', async (t) => {
   for (const args of runs) assert.deepEqual([args.includes('--beyond'), args.includes('--detour')], [true, true]);
   for (const args of calls.filter((a) => a.includes('--scenario'))) assert.equal(args.includes('--detour'), false);
   assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from live and beyond, detour')));
+});
+
+test('--vacated goes with --from live --beyond only, and lab.json takes true or false', async () => {
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--gcl', '3', '--beyond', '--vacated'], null).vacated, true);
+  assert.equal(parseLab('{"vacated":true}').vacated, true);
+  assert.throws(() => parseArgs(['--map', '1', '--from', 'live', '--gcl', '3', '--vacated'], null), /--vacated needs --from live and --beyond/);
+  assert.throws(() => parseLab('{"vacated":1}'), /vacated in lab.json must be true or false/);
+  for (const tool of ['run.cjs', 'inspect.cjs']) {
+    const { err } = await run([path.join(ROOT, 'sim', tool), '--map', '1', '--vacated']);
+    assert.equal(err && err.code, 2, tool);
+    assert.match(err.stderr || err.message, /--vacated needs --from live and --beyond/, tool);
+  }
+});
+
+test('--vacated gives the rooms beyond with two sources an old owner, and stops without a look at one', () => {
+  assert.deepEqual(vacatedRooms(data), ['W1S0', 'W2S1']);
+  assert.deepEqual(vacatedRooms(data, true), ['W1S0', 'W2S1']);
+  const memory = { scouting: { W1S0: { seen: 2990, sources: 2, made: 2990, way: ['W0N0'], distance: 90 } } };
+  vacate(memory, ['W1S0'], 5000);
+  assert.deepEqual(memory.scouting.W1S0, { seen: 2000, sources: 2, owner: 'Rival', level: 3 });
+  assert.throws(() => vacate(memory, ['W2S1'], 3000), /no record of W2S1/);
 });
