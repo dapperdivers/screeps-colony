@@ -287,4 +287,4 @@ function run() {
   measure(from);
 }
 
-module.exports = { run, look, started, targets, unseen, tried, roomsFor, maySearch, closed, clear };
+module.exports = { run, look, started, targets, unseen, tried, roomsFor, maySearch, closed, clear, status };

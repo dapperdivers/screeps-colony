@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10,
   HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
-  RoomPosition: Pos,
+  GCL_NOVICE: 3, ERR_FULL: -8, ERR_GCL_NOT_ENOUGH: -15, ERR_BUSY: -4, RoomPosition: Pos,
 });
 const economy = require('economy');
 const survey = require('survey');
@@ -214,6 +214,35 @@ test('after three lost claimers a room is left alone for 5,000 ticks', () => {
   assert.equal(wish().room, 'FAR');
 });
 
+// Two or three rooms of ours, global level 4, and the status the game gives every room.
+const inArea = (status, ours = 3) => {
+  world();
+  owned('SECOND');
+  if (ours === 3) owned('THIRD');
+  Game.gcl.level = 4;
+  Game.cpu.limit = 30;
+  Game.map.getRoomStatus = typeof status === 'function' ? status : () => ({ status });
+};
+
+test('in a novice area no fourth room is claimed, elsewhere it is', () => {
+  inArea('novice');
+  assert.equal(wish(), null);
+  for (const status of ['normal', 'respawn', undefined, () => { throw new Error('no data'); }]) {
+    inArea(status);
+    assert.equal(wish()?.room, 'FAR', String(status));
+  }
+  inArea('novice', 2); // the third is still claimed
+  assert.equal(wish().room, 'FAR');
+});
+
+test('the claim goes ahead once the area opens', () => {
+  inArea('novice');
+  assert.equal(wish(), null);
+  Game.map.getRoomStatus = () => ({ status: 'normal' });
+  Game.time += 10;
+  assert.equal(wish().room, 'FAR');
+});
+
 const walker = (role, room, at, over = {}, memory = {}) => {
   const did = [];
   const creep = add(role, {
@@ -222,6 +251,31 @@ const walker = (role, room, at, over = {}, memory = {}) => {
   }, { home: 'HOME', room: 'FAR', ...memory });
   return { creep, did };
 };
+
+test('a refused claimer ends itself and its room rests, any other answer changes nothing', () => {
+  const claim = (result) => {
+    world();
+    Game.rooms.FAR = { name: 'FAR', controller: { pos: new Pos(25, 25, 'FAR') } };
+    const { creep, did } = walker('claimer', 'FAR', [24, 25], { claimController: () => result });
+    claimer.run(creep);
+    delete Game.creeps[Object.keys(Game.creeps)[0]];
+    delete Game.rooms.FAR;
+    return did;
+  };
+  for (const result of [ERR_FULL, ERR_GCL_NOT_ENOUGH]) {
+    assert.deepEqual(claim(result), [['suicide']]);
+    assert.deepEqual([rooms.FAR.claimers, rooms.FAR.claimerAt], [3, Game.time]);
+    assert.equal(wish(), null);
+    Game.time += 4999;
+    assert.equal(wish(), null);
+    Game.time += 1;
+    assert.equal(wish().room, 'FAR');
+  }
+  for (const result of [OK, ERR_BUSY]) {
+    assert.deepEqual(claim(result), []);
+    assert.equal(rooms.FAR.claimers, undefined);
+  }
+});
 
 test('a claimer follows the route, claims, and is gone once the room is ours or somebody else\'s', () => {
   world();

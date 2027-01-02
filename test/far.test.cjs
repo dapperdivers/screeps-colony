@@ -20,7 +20,7 @@ Object.assign(globalThis, {
   FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, OBSTACLE_OBJECT_TYPES: ['constructedWall'],
   HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
-  RoomPosition: Pos,
+  GCL_NOVICE: 3, ERR_FULL: -8, ERR_GCL_NOT_ENOUGH: -15, RoomPosition: Pos,
 });
 
 const HOME = 'E1N1';
@@ -200,6 +200,23 @@ test('the claimer walks a way of its own and claims', () => {
   creep.claimController = () => creep.did.push('claim');
   claimer.run(creep);
   assert.deepEqual(creep.did, ['claim']);
+});
+
+test('a far room whose claim the game refuses rests, and the next best is tried', () => {
+  world({ [r(4)]: scouted({ steps: 4 }) });
+  wish();
+  next();
+  order();
+  next();
+  const creep = add('claimer', { home: HOME, room: r(3) }, at(r(3), 24, 25));
+  creep.claimController = () => ERR_FULL;
+  claimer.run(creep);
+  assert.deepEqual(creep.did, ['suicide']);
+  assert.deepEqual([Memory.settle.rooms[r(3)].claimers, Memory.settle.rooms[r(3)].claimerAt], [3, Game.time]);
+  delete Game.creeps[creep.name];
+  delete Game.rooms[r(3)];
+  next();
+  assert.equal(wish().room, r(4));
 });
 
 test('the settlers find their way after the scouting record of the room is gone, and after a global reset', () => {

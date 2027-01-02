@@ -6,6 +6,8 @@ const totals = require('totals');
 
 /** @type {BodyPartConstant[]} */
 const BODY = [CLAIM, MOVE]; // 650 energy
+// Claimers in a row that never arrived before settle.js leaves a room alone for a while. A refused claim counts as all.
+const MAX_CLAIMERS = 3;
 
 /** @param {Creep} creep */
 function run(creep) {
@@ -20,7 +22,14 @@ function run(creep) {
     scouting.look(creep.room);
     return void totals.suicide(creep);
   }
-  if (there && creep.pos.isNearTo(controller)) return void creep.claimController(controller);
+  if (there && creep.pos.isNearTo(controller)) {
+    const result = creep.claimController(controller);
+    // The game allows no further room here, and the next claimer would stand here just as long.
+    if (result !== ERR_FULL && result !== ERR_GCL_NOT_ENOUGH) return;
+    const refused = record || Memory.remote?.[home]?.[room];
+    if (refused) Object.assign(refused, { claimers: MAX_CLAIMERS, claimerAt: Game.time });
+    return void totals.suicide(creep);
+  }
   if (there && creep.pos.inRangeTo(controller, 3)) return void creep.moveTo(controller, { range: 1, reusePath: 3, maxRooms: 1 });
   if (record) return far.travel(creep, record, 1);
   // The record of a far room went with the claim.
@@ -34,4 +43,4 @@ function next(room, capacity) {
   return capacity >= cost ? { role: 'claimer', room, body: BODY } : null;
 }
 
-module.exports = { run, next };
+module.exports = { run, next, MAX_CLAIMERS };
