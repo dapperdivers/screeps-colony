@@ -1,1 +1,1 @@
-{ "from": "live", "gcl": 3, "beyond": true, "detour": true, "ticks": 20000, "maps": [1, 2, 3], "starts": [0] }
+{"from":"live","gcl":3,"beyond":true,"detour":true,"ticks":20000,"maps":[1,2,3],"starts":[0],"pack":[{"name":"young-out","commit":"0aaf5896b786db771b96cbf6f79f120b00c02ec1"},{"name":"young-own","commit":"ab96e5e6a8c844e7420a4e798c2fd9f9eb4fd192"},{"name":"young-both","commit":"3de4b0ae220cb41bb94d0cc07d0df12feaedee46"}]}
