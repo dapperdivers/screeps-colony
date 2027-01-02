@@ -485,6 +485,10 @@ const otherHomes = (except) => Object.values(Game.rooms || {}).filter((r) => r.n
 /** @param {Room} room */
 function mayBuild(room) {
   if (terminalOf(room)) return true;
+  // Not while another room may be claimed or a young one grows: the energy is worth more there.
+  const homes = [room, ...otherHomes(room.name)];
+  if (Game.gcl && Game.gcl.level > homes.length && homes.length < 3) return false;
+  if (homes.some((r) => r.controller.level < 4)) return false;
   const isTerminal = (s) => s.structureType === STRUCTURE_TERMINAL;
   const building = (name) => Boolean(((record(name) || {}).sale || {}).build);
   const others = otherHomes(room.name).filter((r) => {
