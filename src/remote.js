@@ -106,6 +106,7 @@ const RESERVED_RECHECK_TICKS = 300;
 const MAX_SCOUTS = 3; // scouts in a row that never arrived before a room is left alone for RECHECK_TICKS
 const BOX_TURN = 2500; // ticks after which one more home builds its containers (turn)
 const CRAMPED_TICKS = 1500; // ticks the brake keeps a source without a miner before the crowded numbers count (cramped)
+const BIG_LEVEL = 7; // a crowded colony with a home at this level doesn't wait for that (rests)
 const SCOUT_STUCK = 50; // ticks a scout may get no further along its route
 const ROUTE_AGE = 500; // new buildings can block a route, so it is searched again after this many ticks
 const RING_ROUTE_AGE = 1500; // over three or more rooms a search costs much more
@@ -1332,12 +1333,18 @@ function boxed(name, id) {
 
 // What spawning.js saw when a home had a spawn free for its neighbors: whether the brake alone held a miner back. By home, as
 // one whose brake holds nothing back says nothing about the others. Ticks nobody saw count only between two that were seen.
+// With a home at BIG_LEVEL the switch goes on at once: it has the crowded extensions anyway (#388), and the wait often
+// never ended (#392). Only the home that asks is looked at.
 /**
  * @param {string} home
  * @param {boolean} resting
  */
 function rests(home, resting) {
   if (!crowded() || cramped()) return;
+  if (Game.rooms[home].controller.level >= BIG_LEVEL) {
+    Memory.cramped = { since: {}, on: Game.time };
+    return;
+  }
   const state = (Memory.cramped = Memory.cramped || { since: {} });
   if (!resting) delete state.since[home];
   else if (!state.since[home]) state.since[home] = Game.time;
