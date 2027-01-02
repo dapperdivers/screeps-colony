@@ -42,6 +42,18 @@ const checkDetour = ({ detour, beyond, from }) => {
   if (detour && (from !== 'live' || !beyond)) throw new Error('--detour needs --from live and --beyond');
 };
 
+// --novice, for a start only, puts every room into a novice area (sim/world.cjs).
+const checkNovice = ({ novice, from }) => {
+  if (novice && !from) throw new Error('--novice needs --from');
+};
+
+/**
+ * What a --novice run says about its claims: the claimers seen, and how many of them claimed nothing. The game refuses a
+ * claim in the runtime and saves no intent, so this counts every claimer that neither brought a room nor still lives.
+ * @param {{ seen: number, alive: number, claimed: number }} counts
+ */
+const claimResult = ({ seen, alive, claimed }) => ({ claimers: seen, claimsRefused: Math.max(0, seen - alive - claimed) });
+
 // --swamp changes the map of --from live only: the grown start sets its own terrain.
 const checkSwamp = ({ swamp, from }) => {
   if (swamp && from !== 'live') throw new Error('--swamp needs --from live');
@@ -321,4 +333,4 @@ function siteMeter(server, bot) {
   };
 }
 
-module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
+module.exports = { CURVE_STEP, FROM, checkBeyond, checkBucket, checkDetour, checkHome, checkKeepers, checkNovice, claimResult, checkPassage, checkRaidRoom, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parsePassage, parseRough, playStart, prepareStart, readStart, roughOf, siteMeter, snapshot, startModules, watchSites };
