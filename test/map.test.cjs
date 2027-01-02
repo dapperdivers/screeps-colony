@@ -376,7 +376,7 @@ test('the bench runs the long runs first, then the raid on every map at a fixed 
     // The long line: map 1 from level 1, three times as long, without --gcl. It takes longest, so it starts first.
     ['60000', '--map', '1'],
     // Starts like the live colony, with the third room, with the made-up rooms and without.
-    ['10000', '--map', '1', '--from', 'live', '--beyond', '--detour', '--gcl', '3'],
+    ['10000', '--map', '1', '--from', 'live', '--beyond', '--detour', '--market', 'GH=19,mineral=4.12', '--gcl', '3'],
     ['10000', '--map', '1', '--from', 'live', '--gcl', '3'],
     // Three grown homes, and live as it is now.
     ['10000', '--map', '1', '--from', 'grown', '--gcl', '4'],
@@ -462,7 +462,7 @@ test('past the limit no run starts, the running ones are stopped, and every plan
   assert.deepEqual(results[0], { long: true, seed: '1', pass: false, energyAt: [5, 7], timedOut: true });
   assert.deepEqual(results.find((r) => r.fromLong), { seed: '1', ticks: 20000, fromLong: true, controllerEnergy: 7, rcl: 1, pass: false, timedOut: true });
   assert.deepEqual(results.filter((r) => r.sale).map((r) => [r.seed, r.poor, r.level, r.market]), [['1', true, 6, true]]);
-  assert.deepEqual(results.find((r) => r.from === 'live' && r.gcl === 3 && r.seed === '1'), { seed: '1', from: 'live', beyond: true, detour: true, gcl: 3, ticks: 10000, pass: false, timedOut: true });
+  assert.deepEqual(results.find((r) => r.from === 'live' && r.gcl === 3 && r.seed === '1'), { seed: '1', from: 'live', beyond: true, detour: true, market: true, prices: { GH: 19, mineral: 4.12 }, gcl: 3, ticks: 10000, pass: false, timedOut: true });
 });
 
 test('a long run that never ends gives a timedOut fromLong line without a score, and what is still there gets SIGKILL', async (t) => {
@@ -595,7 +595,7 @@ test('a failed raid makes the bench exit 1, after every run has finished', async
   assert.equal(await main(20000, ['1', '2', '3'], fakeSpawn, undefined, undefined, out), 1);
   assert.equal(finished, 29);
   const printed = out.mock.calls.map((c) => String(c.arguments[0])).join('');
-  assert.equal(printed.match(/map \d+( live( beyond detour| raiders passage 1)? gcl [23]| grown gcl 4| grown first level 7 gcl 3| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 30); // one more: map 1, read off the long line
+  assert.equal(printed.match(/map \d+( live( beyond detour( market)?| raiders passage 1)? gcl [23]| grown gcl 4| grown first level 7 gcl 3| raid| poor| level \d sale poor| level \d poor deep( raiders)? gcl \d| rich| long| level \d( wide| poor| rich)?( contest \d+ late \d+)?( gcl \d)?( market)?( cores)?( raiders| invaders)?)?\n/g).length, 30); // one more: map 1, read off the long line
   assert.ok(printed.includes('map 1 raid\n'));
 });
 
@@ -664,7 +664,7 @@ test('the summary line gives the sum in long runs, unless the long run crashed o
 test('the live-like line has its own heading, and says what it is when it crashes, is stopped or never starts', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 1);
   const live = (args) => args.includes('--beyond');
-  const missing = (why) => `map 1 live beyond detour gcl 3\nRESULT {"seed":"1","from":"live","beyond":true,"detour":true,"gcl":3,"ticks":10000,"pass":false,"${why}":true}\n`;
+  const missing = (why) => `map 1 live beyond detour market gcl 3\nRESULT {"seed":"1","from":"live","beyond":true,"detour":true,"market":true,"prices":{"GH":19,"mineral":4.12},"gcl":3,"ticks":10000,"pass":false,"${why}":true}\n`;
   const printed = async (options, limit) => {
     const out = t.mock.fn();
     await main(100, ['1'], fakeSim(options).start, limit, 10, out);

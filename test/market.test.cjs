@@ -7,6 +7,7 @@ Object.assign(globalThis, {
   STRUCTURE_LAB: 'lab', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_EXTRACTOR: 'extractor',
   CREEP_LIFE_TIME: 1500, CONTROLLER_MAX_UPGRADE_PER_TICK: 15, LAB_BOOST_MINERAL: 30, ENERGY_DECAY: 1000,
   ERR_NOT_OWNER: -1, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_RESOURCES: -6, ERR_INVALID_TARGET: -7, ERR_FULL: -8, ERR_INVALID_ARGS: -10, ERR_TIRED: -11,
+  GCL_NOVICE: 3,
 });
 const economy = require('economy');
 const market = require('market');
@@ -994,4 +995,67 @@ test('with the switch off nothing is built, dug or sold for a sale, and the boos
     return { compound, need, energy, build, yes, mine };
   };
   assert.deepEqual(decided(false), decided(true));
+});
+
+// A world whose home sells well, with a claim allowed by the global level and another home at `level`.
+function held({ gcl, level, ...options } = {}) {
+  const w = world([ENERGY(), buyer(5)], mined(options));
+  const other = { name: 'W5N5', controller: { my: true, level: level || 5 }, find: () => [] };
+  Game.rooms = { [HOME]: w.room, W5N5: other };
+  Game.gcl = /** @type {any} */ ({ level: gcl || 2 });
+  w.other = other;
+  return w;
+}
+
+test('nothing is begun for a sale while one more room may be claimed, or while a home is young', () => {
+  for (const options of [{ gcl: 3 }, { level: 1 }, { level: 3 }]) {
+    const w = held(options);
+    assert.deepEqual([w.check(4).sale.build, w.known().sale.yes, market.sells(w.room)], [false, 4, false], JSON.stringify(options));
+    // Afterwards it builds as it did, at the next check that pays.
+    Game.gcl.level = 2;
+    w.other.controller.level = 4;
+    assert.equal(w.check().sale.build, true);
+  }
+  // A claim that has waited CLAIM_TICKS in vain is not coming.
+  const w = held({ gcl: 3 });
+  w.check(3);
+  Memory.settle = { since: Game.time - 5000 };
+  assert.equal(w.check().sale.build, true);
+});
+
+test('a terminal that is begun is finished, and a home that has one trades as before', () => {
+  const sites = [];
+  const w = held({ sites });
+  const find = w.room.find;
+  w.room.find = (what) => (what === 'sites' ? sites.map((structureType) => ({ structureType })) : find(what));
+  assert.equal(w.check(3).sale.build, true);
+  Game.gcl.level = 3;
+  sites.push('terminal');
+  assert.deepEqual([w.check().sale.build, market.sells(w.room)], [true, true]);
+  // Decided, but nothing placed yet: that isn't begun.
+  sites.length = 0;
+  assert.equal(w.check().sale.build, false);
+  const standing = held({ gcl: 3, level: 1, terminal: stock(0), lab: null });
+  assert.equal(standing.check(3).sale.build, true);
+});
+
+// Live on 2027-01-02: L at 336.2, energy at 61.3 with 0.77 for the transfer of a unit, 36,148 units left.
+const live = (options) => world([order('buy', 'energy', 61.3 * 1.77), buyer(336.2)], mined({ deposit: 36148, fee: 0.77, ...options }));
+
+test('the buildings are decided by the lower of the price now and the last day\'s mean', () => {
+  const now = live();
+  assert.deepEqual([now.check(3).sale.gain.toFixed(1), now.known().sale.build], ['3.2', true]);
+  const lasting = live();
+  Object.assign(lasting.known(), { usual: 218.8 });
+  const { gain, build, mine, orders } = lasting.check(3).sale;
+  assert.deepEqual([gain.toFixed(2), build, mine, orders[0].price], ['1.66', false, true, 336.2]);
+  // A usual price above today's changes nothing.
+  const dear = live();
+  Object.assign(dear.known(), { usual: 400 });
+  assert.equal(dear.check(3).sale.gain, now.known().sale.gain);
+  // A standing terminal sells as before.
+  const standing = live({ terminal: stock(5000), lab: null });
+  Object.assign(standing.known(), { usual: 218.8 });
+  assert.equal(standing.check().sale.gain.toFixed(1), '3.2');
+  assert.ok(standing.deals.length > 0);
 });
