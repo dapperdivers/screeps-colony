@@ -313,7 +313,17 @@ function wanted(name) {
   const record = (Memory.scouting || {})[name];
   if (!record) return true;
   if (record.tries >= MAX_TRIES && Game.time < record.triedAt + REFRESH) return false;
-  return !record.seen || Game.time >= record.seen + REFRESH;
+  return !record.seen || Game.time >= record.seen + REFRESH || outdated(record);
+}
+
+// Whether the last look at a room may hide one to claim (#386): settle.js is about to take a poor one (`again`), and this
+// one had an owner, a reservation or whatever else closes it, at a look from before the wait began (`since`). Never a
+// keeper room.
+/** @param {any} record */
+function outdated(record) {
+  const { since, again } = /** @type {any} */ (Memory.settle || {});
+  if (!again || !(record.seen < since) || !record.controller || record.keeper || !(record.sources >= 2)) return false;
+  return closed(record) || Boolean(record.reserved);
 }
 
 // The rooms to look at: those never seen first, each group nearest to `from` first, in steps between rooms.
@@ -328,15 +338,21 @@ function targets(from) {
     .sort((a, b) => seen(a) - seen(b) || away(a) - away(b) || depth.get(a) - depth.get(b) || a.localeCompare(b));
 }
 
-// The rooms in range that nobody has ever seen and the explorer can still get to. Two aren't among its targets: the one it
-// came into this very tick, which is visible but not written down yet, and the one it is walking to on its last try.
-function unseen() {
+// The rooms in range that the explorer is still to write down. Two aren't among its targets: the one it came into this very
+// tick, which is visible but not written down yet, and the one it is walking to on its last try.
+function pending() {
   const depth = inRange();
   const bound = Object.values(Game.creeps).filter((c) => c.memory.role === 'explorer').map((c) => c.memory.target);
   const entered = Object.keys(Game.rooms).filter((name) => !ours(Game.rooms[name]));
   const names = new Set([...targets(), ...[...bound, ...entered].filter((name) => depth.has(name))]);
-  return [...names].filter((name) => !Memory.scouting?.[name]?.seen);
+  return [...names];
 }
+
+// Those nobody has ever seen.
+const unseen = () => pending().filter((name) => !Memory.scouting?.[name]?.seen);
+
+// Those to look at again before a poor claim.
+const stale = () => pending().filter((name) => Memory.scouting?.[name]?.seen && outdated(Memory.scouting[name]));
 
 // An explorer sets out for a room.
 /** @param {string} name */
@@ -366,4 +382,4 @@ function run() {
   measure(from);
 }
 
-module.exports = { run, look, started, targets, unseen, tried, roomsFor, maySearch, closed, clear, status, blocks, mark, walled, weigh, breach };
+module.exports = { run, look, started, targets, unseen, stale, tried, roomsFor, maySearch, closed, clear, status, blocks, mark, walled, weigh, breach };

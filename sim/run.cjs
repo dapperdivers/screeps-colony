@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers [walls]] [--late 0-30] [--from live|grown [--novice] [--beyond [--detour]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// [--leftovers [walls]] [--late 0-30] [--from live|grown [--novice] [--beyond [--detour] [--vacated]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
 // leaves all four out.
@@ -41,6 +41,8 @@
 // each home source (sim/map.cjs). --rough, with --from live only, makes that share of each room's open tiles swamp (0 to 0.5;
 // without it `rough` of sim/live.json, and 0 turns that off), and --narrow leaves one free tile at each neighbor's
 // controller. --novice, with --from, puts every room into a novice area, and RESULT gets `claimers` and `claimsRefused`.
+// --vacated, with --from live --beyond, has the bot's records say after the warm-up that the rooms beyond with two sources
+// were owned 3,000 ticks ago, while the game has them free.
 // --passage, with --from live and map 1 or 3, leaves a way 1 or 2 tiles wide to a drop spot. --raid-room
 // sends the raiders to that room only, and RESULT gets `sinceRaid`, per home the energy per tick into its controller from
 // the --raiders tick on and the longest stall (sim/stall.cjs). --start-src is the code that plays
@@ -166,8 +168,10 @@ const detour = args.includes('--detour');
 const swamp = args.includes('--swamp');
 const narrow = args.includes('--narrow');
 const novice = args.includes('--novice');
+const vacated = args.includes('--vacated');
 try {
   live.checkNovice({ novice, from: args.includes('--from') ? opt('--from') : null });
+  live.checkVacated({ vacated, beyond: args.includes('--beyond'), from: args.includes('--from') ? opt('--from') : null });
 } catch (err) {
   console.error(err.message);
   process.exit(2);
@@ -324,7 +328,7 @@ async function main() {
     if (market && !start) await markets.wantMarket(server, bot, ROOM, level, { offers: market, bare });
     if (warmed) await levels.warmUp(server, ROOM, warmed);
     if (stock) await levels.fillStock(server, ROOM, stock, ticks, levels.isOwn(src));
-    if (start) await live.playStart(server, bot, start, loadModules(src));
+    if (start) await live.playStart(server, bot, start, loadModules(src), vacated ? live.vacatedRooms(start, detour) : []);
     // After the warm-up of a start, which has no orders to read.
     if (market) {
       await markets.openMarket(server, bot, { home: ROOM, neighbors: neighborsOf(rooms), level, offers: market, book, own: levels.isOwn(src), poor, bare, far: Boolean(start) });
@@ -436,7 +440,7 @@ async function main() {
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
       ...(stall && { raidRoom, sinceRaid: stall.result() }),
       ...(invaders && { invaders }),
-      ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }) }),
+      ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }), ...(vacated && { vacated }) }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),

@@ -261,6 +261,7 @@ test('a room over the limit, without any way, or taken is left alone and holds u
   }
   for (const over of [{ owner: 'other' }, { reserved: 'other' }, { walls: walls({ hits: 500001 }) }]) {
     world({ scouted: { W3N1: far({ walls: walls(), ...over }) } });
+    Memory.scouting.W3N1.seen = Game.time; // a fresh look: nothing to wait for (#386)
     assert.equal(wish()?.role, 'claimer', JSON.stringify(over));
   }
   world({ rooms: { W2N1: nearby(2, 60, { walls: walls({ hits: 500000 }) }) } });

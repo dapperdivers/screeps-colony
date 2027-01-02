@@ -17,7 +17,7 @@ Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_HOSTILE_CREEPS: 'hostiles', FIND_SOURCES: 'sources', FIND_MINERALS: 'minerals', FIND_STRUCTURES: 'allStructures', FIND_CREEPS: 'all', FIND_MY_SPAWNS: 'spawns',
   FIND_HOSTILE_STRUCTURES: 'hostileStructures', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore', FIND_DROPPED_RESOURCES: 'dropped', FIND_MY_CREEPS: 'creeps',
-  FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, OBSTACLE_OBJECT_TYPES: ['constructedWall'],
+  FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_CONSTRUCTION_SITES: 'allSites', FIND_MY_STRUCTURES: 'structures', STRUCTURE_TOWER: 'tower', TOWER_ENERGY_COST: 10, OBSTACLE_OBJECT_TYPES: ['constructedWall'],
   HARVEST_POWER: 2, ATTACK_POWER: 30, HEAL_POWER: 12, MAX_CREEP_SIZE: 50, CREEP_LIFE_TIME: 1500, CREEP_CLAIM_LIFE_TIME: 600, TERRAIN_MASK_SWAMP: 2,
   BODYPART_COST: { work: 100, carry: 50, move: 50, claim: 600, attack: 80, ranged_attack: 150, heal: 250, tough: 10 },
   GCL_NOVICE: 3, ERR_FULL: -8, ERR_GCL_NOT_ENOUGH: -15, RoomPosition: Pos,
@@ -143,6 +143,7 @@ test('a room of another player, reserved, closed or behind another player is not
   for (const [name, change] of Object.entries(spoil)) {
     world({ [r(4)]: { seen: 990, sources: 0, controller: true, made: 990 } });
     change();
+    Memory.scouting[r(3)].seen = Game.time; // a fresh look: nothing to wait for
     assert.equal(wish()?.room, r(1), name);
   }
 });
@@ -400,4 +401,92 @@ test('nothing is claimed in the tick the explorer comes into a room that is not 
   Memory.scouting[r(5)] = none;
   next();
   assert.equal(wish().room, r(1));
+});
+
+// r(3), with two sources, was closed at the last look, before the wait began. r(1) with one source is the poor choice.
+const old = (over) => world({ [r(3)]: scouted({ owner: 'other', ...over }), [r(4)]: none });
+
+test('a poor room is claimed only after the explorer has looked again at a good one that had an owner, and finds it free', () => {
+  old();
+  assert.deepEqual(scouting.targets(), []); // no look before a claim is about to be made
+  assert.equal(wish(), null);
+  assert.equal(Memory.settle.again, true);
+  assert.deepEqual(scouting.targets(), [r(3)]);
+  assert.deepEqual(scouting.stale(), [r(3)]);
+  assert.deepEqual(scouting.unseen(), []);
+  next(300);
+  assert.equal(wish(), null);
+  Game.rooms[r(3)] = foreign(r(3)); // in the tick the explorer comes in, the old record still stands
+  assert.equal(wish(), null);
+  delete Game.rooms[r(3)];
+  Memory.scouting[r(3)] = scouted({ seen: Game.time });
+  next();
+  assert.equal(order().room, r(3));
+  assert.equal(Memory.settle.choice.waited, 301);
+  assert.equal(Memory.settle.again, undefined); // no claim is waiting, so no more looks
+});
+
+test('an owner who is still there, or a reservation by another player, is looked at once, then the poor room is claimed', () => {
+  for (const over of [{ owner: 'other' }, { owner: undefined, reserved: 'other' }, { owner: undefined, armed: true }, { owner: undefined, core: true }]) {
+    old(over);
+    assert.equal(wish(), null, JSON.stringify(over));
+    next(300);
+    Memory.scouting[r(3)] = scouted({ ...over, seen: Game.time });
+    assert.equal(wish()?.room, r(1), JSON.stringify(over));
+    assert.deepEqual(scouting.targets(), []);
+  }
+});
+
+test('a keeper room, one with one source and one the explorer cannot get to are not waited for', () => {
+  for (const over of [{ keeper: true }, { sources: 1 }, { controller: false }]) {
+    old(over);
+    assert.equal(wish()?.room, r(1), JSON.stringify(over));
+    assert.deepEqual(scouting.targets(), []);
+  }
+  old();
+  Memory.scouting[r(2)].owner = 'other';
+  assert.equal(wish()?.room, r(1));
+});
+
+test('an explorer on its last try to the last such room is waited for, and one that died three times is not', () => {
+  old({ tries: 3, triedAt: 1000 });
+  add('explorer', { target: r(3) });
+  assert.deepEqual(scouting.targets(), []);
+  assert.equal(wish(), null);
+  Game.creeps = {};
+  add('remoteMiner', { home: HOME, source: 'one' });
+  next(10);
+  assert.equal(wish()?.room, r(1));
+});
+
+test('the wait to look again ends with the 3,000 ticks of the claim', () => {
+  old();
+  assert.equal(wish(), null);
+  next(2999);
+  assert.equal(wish(), null);
+  next();
+  assert.equal(wish()?.room, r(1));
+});
+
+test('a good room that is free is claimed at once, and another that had an owner is not looked at', () => {
+  world({ [r(4)]: scouted({ owner: 'other' }) });
+  assert.equal(wish()?.room, r(3));
+  assert.equal(Memory.settle.again, undefined);
+  assert.deepEqual(scouting.targets(), []);
+});
+
+test('the explorer\'s visit refreshes the record of a neighbor that had an owner, which is then claimed', () => {
+  world({ [r(3)]: none, [r(4)]: none, E0N1: scouted({ owner: 'other' }) });
+  Object.assign(Memory.remote[HOME].E0N1, { taken: true, claimed: true, sources: { a: route(40), b: route(40) } });
+  // No scout is waited for behind the neighbors.
+  Object.assign(Memory.remote[HOME], { W1N1: { scouts: 3, via: 'E0N1' }, [r(2)]: { scouts: 3, via: r(1) } });
+  assert.equal(wish(), null);
+  assert.deepEqual(scouting.targets(), ['E0N1']);
+  next(299); // a tick in which remote.js searches no way
+  Game.rooms.E0N1 = foreign('E0N1', {}, { sources: ['a', 'b'].map((id) => ({ id, pos: new Pos(10, 10, 'E0N1') })) });
+  require('remote').run(Game.rooms[HOME]); // main.js runs it before settle
+  assert.equal(Memory.remote[HOME].E0N1.taken, false);
+  scouting.look(Game.rooms.E0N1);
+  next();
+  assert.equal(wish()?.room, 'E0N1');
 });
