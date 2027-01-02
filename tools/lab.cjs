@@ -357,6 +357,15 @@ function spawnCells({ lab, numbers = [] }) {
   return lab.maps.map(({ map }, i) => `map ${map} ${show(all[i]?.variant)} (${show(all[i]?.main)})`).join(', ');
 }
 
+// The raids on homes won during the run, before their tower (#400): map by map and start by start, with main's in brackets. Null without one.
+function youngCells({ lab, numbers = [] }) {
+  const all = lab.maps.map(({ map }) => mapOf(numbers, map));
+  if (!all.some((m) => m?.variant?.youngRaids || m?.main?.youngRaids)) return null;
+  const one = ({ at, ticks, died, safeModeAt }) => `${at === undefined ? 'no raid' : `tick ${n(at)}, ${n(ticks)} long, ${died} died`}, ${safeModeAt === undefined ? 'no safe mode' : `safe mode at ${n(safeModeAt)}`}`;
+  const show = (side) => side?.youngRaids?.map((rooms) => Object.values(rooms).map(one).join(' and ') || 'no raid').join(' / ') || '-';
+  return lab.maps.map(({ map }, i) => `map ${map}: ${show(all[i]?.variant)} (${show(all[i]?.main)})`).join('; ');
+}
+
 // Whether the bucket of the variant fell below 5,000 on a map where main's never did. By map, not by the sums, and a
 // number that a map didn't tell says nothing.
 function lowBucket({ numbers = [] }) {
@@ -448,6 +457,8 @@ function table(rows) {
   for (const r of done) {
     const cells = spawnCells(r);
     if (cells) out.push(`${r.name}, tick of the raided new room's first spawn: ${cells}`);
+    const raids = youngCells(r);
+    if (raids) out.push(`${r.name}, raids on a new home before its tower: ${raids}`);
   }
   for (const r of rows) out.push(...stoppedLines(r));
   for (const r of done.filter((x) => x.why)) out.push(`${r.name}: no change shown, because main's run (${r.main}) is ${r.why}`);

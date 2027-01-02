@@ -642,6 +642,8 @@ function labNumbers({ map, base, head, raid = {}, scenario, bot, starts, runs, w
     ...(result.leftovers !== undefined && { claims: (own || [result]).map(({ claimers, dismantlers, roomsAt, roomSources, last2500 }) => ({ claimers, dismantlers, roomsAt, roomSources, last2500 })) }),
     // Per run too: the tick at which the newly claimed room that is raided had its first spawn, or null.
     ...(result.raidRoom === 'new' && { spawnsAt: (own || [result]).map((r) => Object.values(r.spawnsAt || {})[0] ?? null) }),
+    // Per run: the raids on each home won during it, before its tower (#400).
+    ...((own || [result]).some((r) => r.youngRaids) && { youngRaids: (own || [result]).map((r) => r.youngRaids || {}) }),
     ...(starts && own.some((r) => r.rivalFrom !== undefined) && { rivalFrom: own.map((r) => r.rivalFrom) }),
   });
   // Alone there is no main: tools/lab.cjs takes it from the notice of main's own branch.

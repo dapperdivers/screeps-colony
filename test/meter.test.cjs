@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { run } = require('./child.cjs');
-const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchLosses, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
+const { carryOf, watchKeepers, watchMined, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, startMeter, watchActions, watchGrowth, watchYoung, watchLosses, watchReasons, watchRemote, watchSpawn, watchTotals } = require('../sim/meter.cjs');
 
 const root = path.join(__dirname, '..');
 const NO_CONTROLLERS = { common: { storage: { db: { 'rooms.objects': { find: async () => [] } } } } };
@@ -428,4 +428,26 @@ test('a home source that nobody harvests counts as mending where its miner repai
   read({}, 100, 'other');
   assert.deepEqual(losses.of('H'), { unmined: 3, mending: 1 });
   assert.deepEqual(losses.of('other'), { unmined: 0, mending: 0 });
+});
+
+test('a raid on a home won during the run counts until a tower there can shoot, with the creeps that died early', () => {
+  const young = watchYoung('me');
+  const body = [{ type: 'attack', hits: 100 }];
+  const mine = (id, over = {}) => ({ _id: id, name: id, type: 'creep', user: 'me', room: 'R', ageTime: 1500, ...over });
+  const invader = { _id: 'i', type: 'creep', user: '2', room: 'R', body };
+  const tower = (energy) => ({ type: 'tower', user: 'me', store: { energy } });
+  const controller = (safeMode) => ({ type: 'controller', safeMode });
+  const memory = { out: { base: 'R' }, other: { base: 'H' } };
+  const read = (time, objects, ours) => young.read('R', objects, ours, memory, time, time - 100);
+  read(110, [controller(null)], []);
+  assert.deepEqual(young.result(), {});
+  const crew = [mine('a'), mine('old', { ageTime: 113 }), mine('out', { room: 'X' }), mine('other', { room: 'H' })];
+  assert.equal(young.raided('R', [invader]), true);
+  read(111, [invader, tower(9)], crew);
+  read(112, [invader], crew.slice(1)); // a was killed
+  read(113, [invader, controller(20100)], [crew[2]]); // old died of age, other is of another home
+  read(114, [invader, tower(10)], []); // the one outside was killed too, and the tower shoots
+  assert.equal(young.raided('R', [invader, tower(10)]), false);
+  read(115, [invader, tower(10)], []);
+  assert.deepEqual(young.result(), { youngRaids: { R: { ticks: 3, died: 2, at: 11, safeModeAt: 13 } } });
 });
