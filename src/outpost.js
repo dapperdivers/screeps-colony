@@ -7,16 +7,24 @@
 //   hostile    the last one
 //   hurtBy     the players' creeps that have hurt one of ours (fighter.js)
 //   raids      crews during which armed hostiles were there, raidAt the crew of the last one (settle.js)
+const economy = require('economy');
 const far = require('far');
 const fighter = require('fighter');
 const remote = require('remote');
 const situation = require('situation');
+const totals = require('totals');
 const walk = require('walk');
 
 const LATELY = 3; // ticks without hostiles until the crew goes back
 const BREAK = 50; // ticks without hostiles after which the next ones are a new danger
 const EDGE = 5; // tiles from the exit to the room at which those on their way wait
 const INSIDE = 20; // tiles from the middle of the room outside, at least 4 from its exits, where those that stepped out go
+
+const TRY = { out: true, own: true, safe: 'soon' };
+const MAX_GUARDS = 2; // fighters of its own that a home orders in one raid
+
+/** @type {Record<string, { tick: number, body: BodyPartConstant[] }>} */
+const orders = {};
 
 // Once per tick for a room of ours: who is in it. Only where a crew is at work, as a home defends itself.
 /** @param {Room} room */
@@ -25,16 +33,66 @@ function run(room) {
   if (!record) return;
   const hostiles = room.find(FIND_HOSTILE_CREEPS).filter((c) => fighter.threatens(c, record));
   fighter.remember(room, hostiles, record);
-  if (!record.settling || hostiles.length === 0 || situation.danger(room).defense === 'ready') {
-    if (!record.settling || Game.time > record.hostile + BREAK) for (const key of ['danger', 'hostile']) delete record[key];
+  const { defense, protection } = situation.danger(room);
+  // An empty tower wants its haulers, and in safe mode nobody is hurt.
+  const safe = record.settling ? defense === 'ready' : protection.ticks > 0 || !['none', 'building'].includes(defense);
+  if (hostiles.length === 0 || safe) {
+    if (!(Game.time <= record.hostile + BREAK)) for (const key of ['danger', 'hostile', 'threat', 'fighters', 'handled']) delete record[key];
     return;
   }
   record.danger = record.danger || Game.time;
   record.hostile = Game.time;
+  if (!record.settling) return defend(room, hostiles, record);
   if (record.raidAt !== record.crewAt) {
     record.raids = (record.raids || 0) + 1;
     record.raidAt = record.crewAt;
   }
+}
+
+// A young home's own fighter stands in the room some 25 ticks after the order, one from a grown home after 450. Only once
+// the home has a miner and a hauler, or a raid could keep it from starting again.
+/** @param {Room} room @param {Creep[]} hostiles @param {any} record */
+function defend(room, hostiles, record) {
+  if (TRY.safe === 'never' && hostiles.every((c) => c.owner.username === 'Invader') && shut(record)) record.handled = Game.time;
+  if (!TRY.own) return;
+  record.threat = fighter.assess(room, hostiles, record);
+  const crew = Object.values(Game.creeps).filter((c) => c.memory.base === room.name || c.memory.guards === room.name);
+  const guards = crew.filter((c) => c.memory.guards && record.threat && fighter.suits(c, record.threat));
+  if (guards.length > 0) return void (record.handled = Game.time);
+  if (record.fighters >= MAX_GUARDS || !['miner', 'hauler'].every((role) => crew.some((c) => c.memory.role === role))) return;
+  // With the crew outside nobody fills the extensions, so only what can be paid now.
+  const now = fighter.wanted(record, room.energyAvailable);
+  const body = now || (!TRY.out && fighter.wanted(record, economy.reachableCapacity(room)));
+  if (!body) return;
+  orders[room.name] = { tick: Game.time, body };
+  record.handled = Game.time;
+}
+
+// What the spawn of a raided young home does: orders a fighter, or nothing that would be born into the raid (`waits`).
+/** @param {Room} room */
+function order(room) {
+  const record = far.records()[room.name];
+  const own = orders[room.name];
+  if (!record || record.settling) return { body: null, waits: false };
+  return { body: own && own.tick === Game.time ? own.body : null, waits: TRY.out && shut(record) };
+}
+
+/** @param {Room} room */
+function ordered(room) {
+  const record = far.records()[room.name];
+  record.fighters = (record.fighters || 0) + 1;
+}
+
+// A fighter of a young home. After the raid its energy goes back into the spawn: the next one comes long after its life.
+/** @param {Creep} creep */
+function guard(creep) {
+  const name = creep.memory.guards;
+  const record = far.records()[name] || {};
+  const spawn = Game.rooms[name] && economy.mainSpawn(Game.rooms[name]);
+  if (creep.room.name !== name) creep.moveTo(new RoomPosition(25, 25, name), { range: 20 });
+  else if (record.hostile || !spawn) fighter.fight(creep, record);
+  else if (totals.recycle(spawn, creep) === ERR_NOT_IN_RANGE) creep.moveTo(spawn);
+  return true;
 }
 
 // Whether the room is left to the hostiles for now. Not for longer than a creep lives: one that stays, or a player who sends
@@ -47,8 +105,9 @@ const shut = (record) => Game.time <= record.hostile + LATELY && Game.time < rec
 function act(creep) {
   if (creep.spawning) return false;
   const { memory, room } = creep;
-  // One that has arrived keeps only `settles`.
-  const name = memory.settles;
+  if (memory.guards) return guard(creep);
+  // One that has arrived keeps only `settles`, and once it is settled, or born there, `base` (stay.js).
+  const name = memory.settles || (TRY.out && memory.base);
   const record = name && far.records()[name];
   if (!record) return false;
   const outside = record.way?.[record.way.length - 2];
@@ -81,4 +140,4 @@ function edge({ x, y, roomName }, to) {
   return { 1: y, 3: 49 - x, 5: 49 - y, 7: x }[side] ?? Infinity;
 }
 
-module.exports = { run, act, shut };
+module.exports = { run, act, shut, order, ordered, TRY };

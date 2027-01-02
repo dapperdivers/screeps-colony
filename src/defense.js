@@ -136,6 +136,7 @@ function claimerClose(room, hostiles, towers, target) {
 }
 
 // Safe mode can only be on in one room of ours, so one whose spawn is under threat goes before a controller.
+const SOON = true;
 /** @param {Room} room */
 function spawnThreatenedElsewhere(room) {
   return Object.values(Game.rooms || {}).some(
@@ -153,9 +154,12 @@ function spawnThreatenedElsewhere(room) {
  */
 function needsSafeMode(room, hostiles, towers, target) {
   // The facts of this tick, never the posture that is held.
-  const { protection, threat, defense } = situation.danger(room);
+  const { protection, threat, defense, handled, fallen } = situation.danger(room);
   if (!(protection.charges > 0) || protection.ticks || protection.cooldown) return false;
-  if (threat === 'spawn') {
+  // A young far home: sooner than the usual rule, as by the time they are at its spawn the crew is dead, but not when its
+  // own fighter wins (#400).
+  if (fallen && !handled && SOON) return true;
+  if (threat === 'spawn' && !handled) {
     const spawn = economy.mainSpawn(room);
     if (defense !== 'ready' || spawn.hits < spawn.hitsMax / 2) return true;
   }

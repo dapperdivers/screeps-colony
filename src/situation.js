@@ -18,6 +18,7 @@ const WAIT = 5; // ticks without a reason before the posture goes down to a less
 /**
  * @typedef {{ level: number, protection: { ticks: number, charges: number, cooldown: number },
  *   defense: 'ready' | 'empty' | 'building' | 'none', threat: 'spawn' | 'armed' | 'unarmed' | 'none',
+ *   handled?: boolean, fallen?: boolean,
  *   economy: 'lost' | 'starting' | 'surplus' | 'short' | 'balanced', bucket: number }} Facts
  * @typedef {Omit<Facts, 'economy' | 'bucket'>} Danger
  * @typedef {{ name: string, why: string }} Posture
@@ -67,6 +68,20 @@ function dismantled(room, spawn, close) {
     filter: (s) => s.structureType === STRUCTURE_RAMPART && spawn.pos.isEqualTo(s.pos),
   });
   return ramparts.some(({ id }) => room.getEventLog().some((e) => e.event === EVENT_ATTACK && e.data.targetId === id));
+}
+
+// Whether armed hostiles have just killed one of ours in a far home of ours (far.js) without a tower, and whether that
+// home can deal with them by itself (outpost.js). Nothing for all other rooms, whose safe mode rule is the usual one.
+/** @param {Room} room @param {Facts['defense']} defense */
+function raided(room, defense) {
+  const record = Memory.settle?.rooms?.[room.name];
+  if (!record || (defense !== 'none' && defense !== 'building')) return {};
+  const handled = record.handled >= Game.time - 1;
+  const hostiles = room.find(FIND_HOSTILE_CREEPS).filter(armed).map(({ id }) => id);
+  if (hostiles.length === 0) return { handled };
+  const hit = room.getEventLog().flatMap((e) => (e.event === EVENT_ATTACK && hostiles.includes(/** @type {any} */ (e.objectId)) ? [e.data.targetId] : []));
+  const fallen = hit.length > 0 && room.find(FIND_TOMBSTONES).some((t) => t.creep.my && hit.includes(t.creep.id));
+  return { handled, fallen };
 }
 
 /**
@@ -127,12 +142,14 @@ function danger(room) {
   const cached = endangered.get(room);
   if (cached && cached.tick === Game.time) return cached.facts;
   const { level, safeMode, safeModeAvailable, safeModeCooldown } = room.controller;
+  const defense = defenseOf(room);
   /** @type {Danger} */
   const facts = {
     level,
     protection: { ticks: safeMode || 0, charges: safeModeAvailable || 0, cooldown: safeModeCooldown || 0 },
-    defense: defenseOf(room),
+    defense,
     threat: threatOf(room, economy.mainSpawn(room)),
+    ...raided(room, defense),
   };
   endangered.set(room, { tick: Game.time, facts });
   return facts;

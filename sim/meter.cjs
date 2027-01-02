@@ -651,6 +651,39 @@ function watchGrowth(home, atStart) {
   };
 }
 
+/**
+ * The raids on homes won during the run (#400): while armed hostiles are in one without a tower that can shoot, `ticks`
+ * counts, and `died` how many of its creeps died before their time. `at` is the first such tick, and `safeModeAt` the one
+ * in which its safe mode went on. Call `read` once per tick and room with what is in that room, all creeps of ours
+ * (only needed when `armed` says so), Memory's creeps, the game's time and the ticks of the run.
+ * @param {string} user ours
+ */
+function watchYoung(user) {
+  const seen = {};
+  const known = {}; // by room: creep id -> ageTime, while it is raided
+  const armed = (objects) =>
+    objects.some((o) => o.type === 'creep' && o.user !== user && (o.body || []).some((p) => p.hits > 0 && (p.type === 'attack' || p.type === 'ranged_attack'))) &&
+    !objects.some((o) => o.type === 'tower' && o.user === user && (o.store?.energy || 0) >= 10);
+  return {
+    /** Whether the creeps of the colony are needed for this room. */
+    raided: (room, objects) => armed(objects) || Boolean(known[room]),
+    read(room, objects, ours, memory, time, tick) {
+      const entry = () => (seen[room] ??= { ticks: 0, died: 0 });
+      const controller = objects.find((o) => o.type === 'controller');
+      if (controller?.safeMode > time) entry().safeModeAt ??= tick;
+      const now = armed(objects);
+      if (!now && !known[room]) return;
+      const alive = new Map(ours.map((c) => [c._id, c]));
+      for (const [id, age] of known[room] || []) if (!alive.has(id) && !(age <= time + 2)) entry().died++;
+      if (!now) return void delete known[room];
+      entry().ticks++;
+      entry().at ??= tick;
+      known[room] = new Map(ours.filter((c) => c.room === room || memory[c.name]?.base === room).map((c) => [c._id, c.ageTime]));
+    },
+    result: () => (Object.keys(seen).length ? { youngRaids: seen } : {}),
+  };
+}
+
 /** `roomSources` of a result: how many sources each room of `roomsAt` has in the world, left out without one. */
 function sourcesOf(roomsAt, sources) {
   return roomsAt ? { roomSources: Object.fromEntries(Object.keys(roomsAt).map((room) => [room, sources.filter((s) => s.room === room).length])) } : {};
@@ -811,6 +844,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
     : {};
   const remote = watchRemote(atStart);
   const held = watchHeld(neighbors, bot.id);
+  const young = watchYoung(bot.id);
   const known = Object.keys(atStart.creeps || {});
   const spawn = watchSpawn(home, known);
   const totals = watchTotals(atStart);
@@ -892,6 +926,10 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
         why.read(memory, await ownCreeps(), (room) => capacity[room] || 0, await server.world.gameTime);
       }
       homes.update(memory.stats?.rooms);
+      for (const room of Object.keys(growth.result().roomsAt || {})) {
+        const objects = await server.common.storage.db['rooms.objects'].find({ room });
+        young.read(room, objects, young.raided(room, objects) ? await ownCreeps() : [], memory.creeps || {}, await server.world.gameTime, ticks);
+      }
       // One read for `held`, `homes` and `levelAt`.
       let controllers = null;
       if (ticks % every === 0 || ticks % 10 === 0) {
@@ -946,9 +984,10 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
       ...spawn.result(ticks),
       ...totals.result(ticks),
       ...growth.result(),
+      ...young.result(),
       ...sourcesOf(growth.result().roomsAt, sourcesAtStart),
     }),
   };
 }
 
-module.exports = { REMOTE_KEYS, watchTotals, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchLosses, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
+module.exports = { REMOTE_KEYS, watchTotals, watchYoung, carryOf, watchKeepers, watchMined, CURVE_EVERY, ROW_EVERY, roomPlace, energyInto, loadFighter, addBucket, bucketOk, countActions, lastPerTick, lateSources, nextBucket, onCurve, rowLines, roomsAround, startMeter, topRaiders, watchActions, watchFighters, watchGrowth, watchHeld, watchHomes, watchLosses, watchOrders, watchReasons, watchRemote, watchRows, watchSpawn, whyNone };
