@@ -246,6 +246,19 @@ function wanted({ threat, fighters = 0 }, capacity) {
   return bodies.every(Boolean) ? bodies[0] : null;
 }
 
+// What a young home with 550 builds against a small melee invader that wanted() has no body for: also a boosted one or
+// one of a pair. Four pairs lose to a boosted one in every fight played. The shooter of a pair is left to safe mode (#400).
+/**
+ * @param {any} threat
+ * @param {number} capacity
+ * @returns {BodyPartConstant[] | null}
+ */
+function guardBody(threat, capacity) {
+  const { hurt, melee } = threat || {};
+  if (!hurt || !melee || melee.hits > 1100 || melee.damage > 80 || capacity < 550) return null;
+  return [...new Array(5).fill(TOUGH), MOVE, ...new Array(5).fill(ATTACK), MOVE];
+}
+
 const weaponAgainst = (threat) => (threat.melee ? ATTACK : RANGED_ATTACK);
 
 // Whether this fighter can do something about the enemies on record. One that has lost its weapons can't: it goes home,
@@ -289,6 +302,16 @@ function act(creep, rooms) {
   const next = record.ring ? record.ring[record.ring.indexOf(creep.room.name) + 1] : creep.room.name === memory.home && record.via;
   const goal = (!flees && next) || room;
   if (creep.room.name !== room || flees) return void creep.moveTo(new RoomPosition(25, 25, goal), { range: 20, reusePath: 20 });
+  fight(creep, record);
+}
+
+// Attacks the enemy in the creep's room that it is made for.
+/**
+ * @param {Creep} creep
+ * @param {any} record the room's
+ */
+function fight(creep, record) {
+  const { memory, room } = creep;
   // It also finishes one that has just lost its last weapon.
   const [last] = creep.room.find(FIND_HOSTILE_CREEPS, { filter: (c) => c.id === memory.enemy });
   const melee = (c) => c.getActiveBodyparts(ATTACK) > 0;
@@ -297,7 +320,7 @@ function act(creep, rooms) {
     last ||
     creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => foe(c, record) && melee(c) }) ||
     creep.pos.findClosestByRange(FIND_HOSTILE_CREEPS, { filter: (c) => foe(c, record) && threatens(c, record) });
-  if (!enemy) return void creep.moveTo(new RoomPosition(25, 25, room), { range: 20, reusePath: 20, maxRooms: 1 });
+  if (!enemy) return void creep.moveTo(new RoomPosition(25, 25, room.name), { range: 20, reusePath: 20, maxRooms: 1 });
   memory.enemy = enemy.id;
   if (creep.getActiveBodyparts(RANGED_ATTACK) > 0) {
     creep.rangedAttack(enemy);
@@ -311,4 +334,4 @@ function act(creep, rooms) {
   creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
 }
 
-module.exports = { act, assess, foe, remember, standsIn, suits, threatens, wanted };
+module.exports = { act, assess, fight, foe, guardBody, remember, standsIn, suits, threatens, wanted };
