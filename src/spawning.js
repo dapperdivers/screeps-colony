@@ -10,6 +10,7 @@ const upgrader = require('role.upgrader');
 const builder = require('role.builder');
 const mineral = require('role.mineral');
 const harvester = require('role.harvester');
+const outpost = require('outpost');
 const delivery = require('delivery');
 const carrier = require('role.carrier');
 const explorer = require('role.explorer');
@@ -63,7 +64,8 @@ function run(room) {
   const ring = own || helping ? null : remote.nextRing(abroad, capacity);
   const sent = away || ring;
   // Only with several rooms of ours: with one, maps 1 to 3 from level 1 fell to 489,017, under 496,411 (#254).
-  const next = several ? fit(own || helping || ring, room.energyAvailable) : own || helping;
+  const guards = outpost.defender(room, capacity);
+  const next = guards || (several ? fit(own || helping || ring, room.energyAvailable) : own || helping);
   // Renewing waits for everything but a remote hauler, also for what can't be paid yet.
   if ((!next || next.role === 'remoteHauler') && renew.serve(spawn, abroad)) return totals.spawnDoes(room.name, 'renewing');
   // Not affordable yet: spawnCreep refuses, and the same choice comes up again next tick.
@@ -72,15 +74,17 @@ function run(room) {
   const memory = Object.assign(
     { role: next.role, working: false },
     next.source && { source: next.source },
-    sent && { home: sent.home || room.name, room: sent.room },
+    guards && { guards: room.name },
+    sent && !guards && { home: sent.home || room.name, room: sent.room },
     // A fighter lent to a young home: it walks our way there first (remote.act).
     away && away.home && { from: room.name },
     helping && { home: helping.home, room: helping.room },
-    settling && settling.as && { settles: settling.settles, as: settling.as },
+    !guards && settling && settling.as && { settles: settling.settles, as: settling.as },
   );
   const result = spawn.spawnCreep(next.body, `${next.role}-${Game.time}`, { memory });
   if (result === OK && !sent && next.role === 'harvester' && room.controller.level > 1) delivery.supplyLost(room);
-  if (sent && result === OK) (settling ? settle : remote).ordered(sent.home || room.name, sent);
+  if (guards && result === OK) require('far').records()[room.name].fighters = (require('far').records()[room.name].fighters || 0) + 1;
+  else if (sent && result === OK) (settling ? settle : remote).ordered(sent.home || room.name, sent);
   if (result === OK) totals.spawned(next.body);
 }
 
