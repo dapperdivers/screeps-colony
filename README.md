@@ -668,4 +668,6 @@ The Live workflow reads the colony's `Memory.stats` from the server every hour a
 energy, creeps, hostiles, CPU and bucket per room, with the last four days below. It uses the same secret. It fails when
 the colony has no room left or the code has stopped writing its numbers. It also lists the last ten visits of invaders and
 players' creeps (`Memory.intruders`, `src/intruders.js`) without the players' names, because the issue is public. The owner
-reads the names in the game's console: `console.log(JSON.stringify(Memory.intruders))`.
+reads the names in the game's console: `console.log(JSON.stringify(Memory.intruders))`. The same list says why a neighbor
+room we mine brought less: a player's unarmed harvester beside a source, `reservation` (times ours ended) and `minerTicks`
+(ticks an open source had no miner, from 100 in a row on). Nothing decides by it.

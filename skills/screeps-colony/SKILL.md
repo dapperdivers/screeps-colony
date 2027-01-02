@@ -188,7 +188,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Which of two spawns: the main one, those that are on, those that may order | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`; `remote.orderingSpawns` and `shortOfTime` |
 | The market: when a boost pays, the deals; lab and who fills it; mining the mineral | `market.js`; `boost.js`; `role.mineral.js` |
 | Postures; stats; running totals (every `suicide` and `recycleCreep` goes through it) | `situation.js`; `stats.js`; `totals.js` |
-| Who came into the rooms we see, and where we lost creeps (`Memory.intruders`, only written down; issue #48 shows it without names) | `intruders.js` |
+| Who came into the rooms we see, where we lost creeps, and why a neighbor room brought less: lapsed reservations and sources without a miner (`Memory.intruders`, `Memory.unmined`, only written down; issue #48 shows it without names) | `intruders.js` |
 
 ## Measuring an idea: the lab
 
@@ -701,7 +701,7 @@ the same start and 20 CPU. The defaults are 1,500 ticks and map 1. The bots are 
 - That claim needs #302's one CPU rule for all homes: without it the lowest bucket of the live-like start over 40,000 ticks was
   2,886, with it 6,084 (maps 1 to 3, starts 0, 3 and 7; +31.4% over `main` alone, start 0).
 - The third ring (#300, `--from live --beyond`, `gcl` 2; three steps, reserved, sources that leave 4 per tick or more): W1S1 costs about 11 creeps and 7 actions
-  per tick. 40,000 ticks, maps 1 to 3, starts 0, 3 and 7: the last 10,000 +1.6% (error 0.36), the total +1.9% (0.2), lowest bucket 9,785; W1S1 was without our
+  per tick. 40,000 ticks, maps 1 to 3, starts 0, 3 and 7: the last 10,000 +1.6% (error 0.4), the total +1.9% (0.2), lowest bucket 9,785; W1S1 was without our
   reservation for 6,500 ticks on average. An empty ring costs about 3,400 first. Only one source fits. Deep wide maps: bucket lows as `main`'s, ticks below
   5,000 2,388 against 2,340.
 - Never reserving the third ring gave -0.25% on the total for about 3 fewer actions per tick, and renewing its lapsed reservation early gave no gain (#312).
