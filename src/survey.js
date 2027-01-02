@@ -88,15 +88,35 @@ function haulDistance(ways, upgrading) {
   return upgrading ? Math.max(toSpawn, loaded(ways.spot)) : toSpawn;
 }
 
+// A body never changes, so what keeping a creep replaced costs per tick is worked out once in its life.
+/** @type {Map<string, number>} */
+const shares = new Map();
+let swept = -1;
+/** @param {Creep} creep */
+function share(creep) {
+  let cost = shares.get(creep.name);
+  if (cost === undefined) {
+    const lifetime = creep.body.some((p) => p.type === CLAIM) ? CREEP_CLAIM_LIFE_TIME : CREEP_LIFE_TIME;
+    cost = creep.body.reduce((n, p) => n + BODYPART_COST[p.type], 0) / lifetime;
+    shares.set(creep.name, cost);
+  }
+  return cost;
+}
+
+// Drops the dead, once per tick.
+function sweep() {
+  if (swept === Game.time) return;
+  swept = Game.time;
+  for (const name of shares.keys()) if (!Game.creeps[name]) shares.delete(name);
+}
+
 // Energy per tick that keeps a home's living creeps replaced: each body's cost over its lifetime.
 /** @param {string} home */
 function upkeep(home) {
+  sweep();
   return Object.values(Game.creeps)
     .filter((c) => (c.memory.home || c.room.name) === home)
-    .reduce((n, c) => {
-      const lifetime = c.body.some((p) => p.type === CLAIM) ? CREEP_CLAIM_LIFE_TIME : CREEP_LIFE_TIME;
-      return n + c.body.reduce((cost, p) => cost + BODYPART_COST[p.type], 0) / lifetime;
-    }, 0);
+    .reduce((n, c) => n + share(c), 0);
 }
 
 // What the spawn decides on: every source with the miner and haulers it has now, nearest first.

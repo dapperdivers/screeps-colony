@@ -10,6 +10,7 @@ require('node:module').Module._initPaths();
 const tiles = {};
 Object.assign(globalThis, {
   Memory: {},
+  Game: { time: 1 },
   WORK: 'work', CARRY: 'carry', RESOURCE_ENERGY: 'energy', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', FIND_STRUCTURES: 'allStructures', FIND_CONSTRUCTION_SITES: 'allSites',
   FIND_MY_CREEPS: 'creeps', FIND_SOURCES: 'sources', FIND_MY_CONSTRUCTION_SITES: 'mySites', FIND_DROPPED_RESOURCES: 'dropped',
   FIND_MY_SPAWNS: 'spawns', TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['creep', 'spawn', 'extension'],
@@ -50,7 +51,28 @@ test('a drop spot that is built on later is picked again', () => {
   const r = room('cached');
   const first = dropSpot(r);
   put(first, 'sites', 'extension');
+  Game.time++; // a site created in one tick is seen in the next
   assert.notDeepEqual(dropSpot(r), first);
+});
+
+test('the drop spot and the ring around it are worked out once per room and tick', () => {
+  for (const key in tiles) delete tiles[key];
+  const r = room('once');
+  const [ring, rear] = [dropRing(r), rearPlaces(r)];
+  assert.equal(dropRing(r), ring);
+  assert.equal(rearPlaces(r), rear);
+  Game.time++;
+  assert.notEqual(dropRing(r), ring);
+  assert.deepEqual(dropRing(r), ring);
+});
+
+test('two rooms at the same tick get their own answers', () => {
+  for (const key in tiles) delete tiles[key];
+  const here = room('twin-a');
+  const there = { ...room('twin-b'), controller: { level: 2, pos: new RoomPosition(30, 30) } };
+  const [a, b] = [dropRing(here), dropRing(there)];
+  assert.notDeepEqual(a, b);
+  assert.equal(dropRing(here), a);
 });
 
 test('a road or container does not move the drop spot', () => {
@@ -135,6 +157,7 @@ test('with only two open tiles the upgrader stands on the spot itself', () => {
   const spot = dropSpot(r);
   const { haulers, places } = dropRing(r);
   for (const p of places) put(p, 'structures', 'extension');
+  Game.time++;
   assert.deepEqual(at(dropRing(r).haulers), at(haulers));
   assert.deepEqual(at(dropRing(r).places), at([spot]));
 });
