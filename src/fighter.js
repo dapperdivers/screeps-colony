@@ -311,4 +311,4 @@ function act(creep, rooms) {
   creep.moveTo(enemy, { reusePath: 0, maxRooms: 1 });
 }
 
-module.exports = { act, assess, foe, standsIn, suits, threatens, wanted };
+module.exports = { act, assess, foe, remember, standsIn, suits, threatens, wanted };

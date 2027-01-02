@@ -135,6 +135,13 @@ every idle one off lost 1.4% with `--cores 500` (error 0.65%); only those in the
 An idle creep that may stay where it is still has to be taken in from an exit tile first (`nearExit()`): left there, the game
 carries it back into the closed room every other tick (303 room changes in 700 ticks against 2).
 
+## A raid on a far room without a spawn (#398)
+
+Invaders walk twice as fast as the settlers' miners and builders, so those die whether they work on or flee, and a new miner walks 450
+ticks: the raided spawn stood at about 2,500 with the crew stepping out (`outpost.js`) as without. What it saves is energy: no crews
+walk into a player's raiders (+21.8% in 4,000 ticks). Two guards (5 `ATTACK`, and a 750 shooter) get the spawn up under such raids, but
+cost 2.0% over 20,000 ticks when nobody comes (error 0.66%); one costs 0.8% and wins nothing.
+
 ## Slack in remote crews (#348, shipped with #350)
 
 With several rooms, `haulerFor()` sizes a remote crew for `HAUL_SLACK` = 8 tiles more than the distance. Live-like `gcl` 2
@@ -183,7 +190,7 @@ Plan and split work by file: two changes to different files don't collide.
 | The third ring: rooms three steps out, mined only with two rooms of ours and CPU to spare | `ring.js`; `nextRing` in `remote.js` |
 | What the rooms up to 6 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
 | One more room: which one, when; who goes there; one that is far from home (`Memory.settle`) | `settle.js`; `role.claimer.js`, `role.settler.js`; `far.js` |
-| The crew of a far room that is raided before it has a spawn: who steps out, which guards go along (#398) | `outpost.js`; `role.guard.js` |
+| The crew of a far room that is raided before it has a spawn: who steps out and when they go back (#398) | `outpost.js` |
 | Walking without a route in `Memory.remote` (explorer, claimer and settlers of a far room) | `walk.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | What each controller level builds and how big its creeps get: a variant changes a row | `strategy.js` |

@@ -5,6 +5,7 @@
 //   made       when a way was last searched; without `way` none was ever found
 //   ticks      the walk of the slowest settler
 //   claimers, claimerAt, dismantlers, dismantlerAt, crews, crewAt, settling: as settle.js keeps them for the rooms nearby
+//   danger, hostile, hurtBy, raids, raidAt: who raids it while it has no spawn (outpost.js)
 // It is kept while the room is ours, as a room may lose its spawn and be settled again.
 const economy = require('economy');
 const remote = require('remote');
