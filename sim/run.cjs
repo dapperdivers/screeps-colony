@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
 // Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
-// [--leftovers [walls]] [--late 0-30] [--from live|grown [--novice] [--beyond [--detour] [--vacated]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
+// [--leftovers [walls]] [--late 0-30] [--from live|grown [--first-level 7|8] [--novice] [--beyond [--detour] [--vacated]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
 // leaves all four out.
@@ -43,6 +43,7 @@
 // controller. --novice, with --from, puts every room into a novice area, and RESULT gets `claimers` and `claimsRefused`.
 // --vacated, with --from live --beyond, has the bot's records say after the warm-up that the rooms beyond with two sources
 // were owned 3,000 ticks ago, while the game has them free.
+// --first-level, with --from, starts the first home at level 7 or 8 instead, with the extensions it has in the file.
 // --passage, with --from live and map 1 or 3, leaves a way 1 or 2 tiles wide to a drop spot. --raid-room
 // sends the raiders to that room only, and RESULT gets `sinceRaid`, per home the energy per tick into its controller from
 // the --raiders tick on and the longest stall (sim/stall.cjs). --start-src is the code that plays
@@ -178,7 +179,10 @@ try {
 }
 let passage;
 let raidRoom;
+let firstLevel;
 try {
+  if (args.includes('--first-level')) firstLevel = live.parseFirstLevel(opt('--first-level'));
+  live.checkFirstLevel({ firstLevel, from: args.includes('--from') ? opt('--from') : null });
   if (args.includes('--passage')) passage = live.parsePassage(opt('--passage', ''));
   if (args.includes('--raid-room')) raidRoom = opt('--raid-room', '');
   live.checkRaidRoom({ raidRoom, raiders: raidersFrom });
@@ -204,7 +208,7 @@ if (args.includes('--from') || args.includes('--start-src') || beyond || detour 
     process.exit(2);
   }
 }
-const start = from && live.readStart(from, seed);
+const start = from && live.readStart(from, seed, firstLevel);
 rough = live.roughOf(from, rough);
 let level = null;
 if (args.includes('--level')) {
@@ -231,7 +235,7 @@ const bare = args.includes('--bare');
 if (args.includes('--market') || args.includes('--book') || bare) {
   try {
     if (args.includes('--market')) {
-      market = markets.parseMarket(opt('--market'), live.marketLevel(from, level));
+      market = markets.parseMarket(opt('--market'), live.marketLevel(from, level, firstLevel));
       if (args.includes('--stock')) throw new Error('--market and --stock cannot be combined');
       if (seed === null) throw new Error('--market needs --map: the default room has no neighbors');
     }
@@ -440,7 +444,7 @@ async function main() {
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
       ...(stall && { raidRoom, sinceRaid: stall.result() }),
       ...(invaders && { invaders }),
-      ...(from && { from, built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }), ...(vacated && { vacated }) }),
+      ...(from && { from, ...(firstLevel && { firstLevel }), built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }), ...(vacated && { vacated }) }),
       ...(level && { level }),
       ...(stock && { stock }),
       ...(market && { market: true, prices: markets.prices(market) }),
