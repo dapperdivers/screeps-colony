@@ -15,7 +15,7 @@ test('the means of the live-like lines are let through', () => {
 });
 
 test('the summary line of the benchmark is let through', () => {
-  const line = 'benchmark seconds: 9999 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none';
+  const line = 'benchmark seconds: 9999 summed over all runs, 4 at once; limit 3120, took 2700; never started: none; stopped: none';
   assert.equal(notice('Scores', `map 1\n${line}`), `::notice title=Scores::${line}`);
 });
 
@@ -86,9 +86,10 @@ test('there are at most 10 notices, and the last one says how many lines are mis
 // Then what #317 changed: the poor line from level 4 is gone, the first live-like line and the deep one are trimmed and the one with two rooms
 // has the levels of both homes, and four short ones came for maps 2 and 3. #321 dropped the lines of maps 2 and 3 from
 // level 1, of the deep poor map 2, of the level 6 market and of level 5.
+// #388 added the grown line with its first home at level 7 (1,160, and a limit of 3120).
 // #325 added the live-like line without the made-up rooms (1,100) and `decayedAt` on the four lines with `spent` (90 each).
 const raiders = (count) => Array(count).fill('raider');
-const BENCH = [[856], [825], [882], [974], [884], [845], [853], [...raiders(7), 1659], [877], [590], [590], [591], [...raiders(7), 1086], [1389, 134], [1041], [944], [1044], [1030], [869], [1372], [1481], [928], [1255], [390], [390], [390], [390], [1100 + 4 * 90]];
+const BENCH = [[856], [825], [882], [974], [884], [845], [853], [...raiders(7), 1659], [877], [590], [590], [591], [...raiders(7), 1086], [1389, 134], [1041], [944], [1044], [1030], [869], [1372], [1481], [928], [1255], [390], [390], [390], [390], [1100 + 4 * 90], [1160]];
 const RAIDER = 'raider came: tick 5500, room W1N1, melee 1200/120/24, killed after 132 ticks, room closed 117 ticks, 1 of them after that';
 
 test('the lines of the benchmark fit into ten notices in whatever order the runs end', () => {
@@ -98,7 +99,7 @@ test('the lines of the benchmark fit into ten notices in whatever order the runs
   const last = [
     'live-like gcl 3 at tick 4000 without the made-up rooms: mean 291234; map 1 291234, map 2 291234, map 3 291234',
     'live-like gcl 2 at tick 4000 without the made-up rooms: mean 291234; map 1 291234, map 2 291234, map 3 291234',
-    'benchmark seconds: 10000 summed over all runs, 4 at once; limit 3000, took 2700; never started: none; stopped: none; sum: 4.7 times the long run',
+    'benchmark seconds: 10000 summed over all runs, 4 at once; limit 3120, took 2700; never started: none; stopped: none; sum: 4.7 times the long run',
   ];
   for (let k = 0; k < 2000; k++) {
     for (let i = runs.length - 1; i > 0; i--) {

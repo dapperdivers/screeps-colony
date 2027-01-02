@@ -7,12 +7,12 @@ process.env.NODE_PATH = path.join(__dirname, '..', 'src');
 require('node:module').Module._initPaths();
 
 Object.assign(globalThis, {
-  Game: { cpu: { limit: 100 }, map: { describeExits: () => ({}) } }, Memory: {},
+  Game: { cpu: { limit: 100 }, rooms: {}, map: { describeExits: () => ({}) } }, Memory: {},
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
   FIND_MY_SPAWNS: 'spawns', FIND_STRUCTURES: 'structures', FIND_MY_STRUCTURES: 'structures', FIND_MY_CONSTRUCTION_SITES: 'sites', FIND_CONSTRUCTION_SITES: 'sites', FIND_SOURCES: 'sources',
   STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower', STRUCTURE_CONTAINER: 'container', STRUCTURE_RAMPART: 'rampart', OK: 0, TERRAIN_MASK_WALL: 1, OBSTACLE_OBJECT_TYPES: ['spawn', 'extension', 'tower', 'lab', 'terminal'],
   FIND_MINERALS: 'minerals', STRUCTURE_EXTRACTOR: 'extractor', STRUCTURE_TERMINAL: 'terminal', STRUCTURE_LAB: 'lab',
-  CONTROLLER_STRUCTURES: { spawn: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 3 }, extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2 } },
+  CONTROLLER_STRUCTURES: { spawn: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 3 }, extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30, 6: 40, 7: 50, 8: 60 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2, 8: 2 } },
   FIND_DROPPED_RESOURCES: 'dropped', RESOURCE_ENERGY: 'energy', LOOK_STRUCTURES: 'structure', LOOK_CONSTRUCTION_SITES: 'site',
   RoomPosition: class {
     constructor(x, y) { Object.assign(this, { x, y }); }
@@ -173,7 +173,7 @@ test('level 6 keeps ten extensions too, and level 7 allows them all', () => {
 // One neighbor to the east, with as many sources as given.
 function nextTo(sources, run) {
   const { Game, Memory } = globalThis;
-  globalThis.Game = { cpu: { limit: 100 }, map: { describeExits: () => ({ 3: 'EAST' }) } };
+  globalThis.Game = { cpu: { limit: 100 }, rooms: {}, map: { describeExits: () => ({ 3: 'EAST' }) } };
   globalThis.Memory = { remote: { W35N35: { EAST: { seen: 1, taken: false, sources } } } };
   try {
     run();
@@ -596,8 +596,8 @@ test('a colony short of CPU builds 20 extensions at level 4 and 26 at 5 and 6, a
     Memory.cramped = { on: 1, done: { W35N35: true } };
     return [2, 3, 4, 5, 6, 7].map(placedAt);
   };
-  nextTo({ a: {}, b: {} }, () => assert.deepEqual(placed(), [5, 10, 20, 26, 26, 50]));
-  nextTo({ a: {} }, () => assert.deepEqual(placed(), [5, 7, 20, 26, 26, 50]));
+  nextTo({ a: {}, b: {} }, () => assert.deepEqual(placed(), [5, 10, 20, 26, 26, 26]));
+  nextTo({ a: {} }, () => assert.deepEqual(placed(), [5, 7, 20, 26, 26, 26]));
 });
 
 test('extensions beyond the limit stay when the colony is no longer short of CPU', () => {
@@ -691,4 +691,87 @@ test('no home blocks the next one: below level 4, without a spawn, without a til
     assert.equal(start({ A: 5, B: 5, C: 7 }), 'A');
     assert.equal(turns(t, { A: 5, B: 5, C: 7 }, { haulers, spawnless: ['A'] }), 'B');
   });
+});
+
+// How many extensions a home with `standing` of them orders, in a colony of these levels. `state` is Memory.cramped.
+function ordered(levels, { home = 'A', standing = 10, limit = 20, state, poor = false } = {}) {
+  let count;
+  nextTo({}, () => {
+    const rooms = Object.fromEntries(Object.entries(levels).map(([name, level]) => {
+      const towers = [[23, 23], [27, 27], [23, 27]].map(([x, y]) => ({ structureType: 'tower', pos: { x, y } }));
+      const own = Object.assign(fakeRoom(level, extensions(name === home ? standing : 10), towers), { name });
+      own.controller.my = true;
+      return [name, own];
+    }));
+    Object.assign(Game, { time: 100, creeps: {}, rooms });
+    Game.cpu.limit = limit;
+    Memory.remote = Object.fromEntries(Object.keys(levels).map((name) => [name, { EAST: { seen: 1, taken: false, sources: poor ? { a: {} } : { a: {}, b: {} } } }]));
+    if (state) Memory.cramped = structuredClone(state);
+    run(rooms[home]);
+    count = rooms[home].created.filter((c) => c.type === 'extension').length;
+  });
+  return count;
+}
+const ON = { on: 1, done: {} };
+
+test('with one room a home at level 7 or 8 gets all the extensions there are, whatever the neighbors offer', () => {
+  for (const poor of [false, true]) {
+    assert.equal(ordered({ A: 7 }, { poor }), 40);
+    assert.equal(ordered({ A: 8 }, { poor }), 50);
+  }
+});
+
+test('with two rooms a home at level 7 keeps what it has from level 6, and one at level 8 stops at 26', () => {
+  assert.equal(ordered({ A: 7, B: 5 }), 0);
+  assert.equal(ordered({ A: 7, B: 5 }, { standing: 7 }), 3);
+  assert.equal(ordered({ A: 7, B: 5 }, { standing: 7, poor: true }), 0);
+  for (const poor of [false, true]) {
+    assert.equal(ordered({ A: 8, B: 5 }, { poor }), 16);
+    for (const standing of [26, 40, 60]) assert.equal(ordered({ A: 8, B: 5 }, { poor, standing }), 0);
+  }
+  // A colony that gets its second room in the middle of what it builds with one orders no more, and takes nothing down.
+  assert.equal(ordered({ A: 7 }, { standing: 30 }), 20);
+  assert.equal(ordered({ A: 7, B: 1 }, { standing: 30 }), 0);
+});
+
+test('with three rooms and more than 20 CPU the switch never comes, and the numbers are those of two rooms', () => {
+  assert.equal(ordered({ A: 7, B: 5, C: 5 }, { limit: 100 }), 0);
+  assert.equal(ordered({ A: 8, B: 5, C: 5 }, { limit: 100 }), 16);
+});
+
+test('with three rooms at 20 CPU a home at level 8 stops at 26 before and after the switch, without a turn', () => {
+  for (const poor of [false, true]) {
+    for (const state of [undefined, ON, { on: 1, done: { A: true } }]) {
+      assert.equal(ordered({ A: 8, B: 5, C: 5 }, { state, poor }), 16);
+      assert.equal(ordered({ A: 8, B: 5, C: 5 }, { state, poor, standing: 26 }), 0);
+    }
+  }
+});
+
+test('with three rooms at 20 CPU a home at level 7 stops at 26, before and after the switch to big crews, its turn or not', () => {
+  const three = { A: 7, B: 5, C: 5 };
+  for (const poor of [false, true]) {
+    for (const state of [undefined, ON, { on: 1, done: { A: true } }, { on: 1, done: {}, turn: { home: 'B', since: 99 } }]) {
+      const says = `${JSON.stringify(state)} ${poor}`;
+      assert.equal(ordered(three, { state, poor, standing: 26 }), 0, says);
+      assert.equal(ordered(three, { state, poor, standing: 50 }), 0, says); // what stands is left alone
+    }
+    for (const state of [undefined, ON, { on: 1, done: { A: true } }]) assert.equal(ordered(three, { state, poor }), 16);
+  }
+});
+
+test('with three rooms at 20 CPU homes up to level 6 keep their ten until their turn, and get 26 then', () => {
+  for (const [poor, usual] of /** @type {[boolean, number][]} */ ([[false, 10], [true, 7]])) {
+    for (const level of [5, 6]) {
+      assert.equal(ordered({ A: level, B: 5, C: 5 }, { poor, standing: 0 }), usual);
+      assert.equal(ordered({ A: level, B: 5, C: 5 }, { poor, standing: 0, state: { on: 1, done: { A: true } } }), 26);
+    }
+  }
+});
+
+test('a home that reaches level 7 in its turn builds on to the same number, and holds up nobody', () => {
+  const state = { on: 1, done: {}, turn: { home: 'A', since: 99 } };
+  assert.equal(ordered({ A: 6, B: 5, C: 5 }, { state, standing: 20 }), 6);
+  assert.equal(ordered({ A: 7, B: 5, C: 5 }, { state, standing: 20 }), 6);
+  assert.equal(ordered({ A: 7, B: 5, C: 5 }, { home: 'B', state: { ...state, done: { A: true } } }), 16);
 });

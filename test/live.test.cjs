@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { run, runScript } = require('./child.cjs');
-const { checkBucket, checkDetour, claimResult, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseRough, readStart, roughOf, startModules, vacate, vacatedRooms, watchSites } = require('../sim/live.cjs');
+const { checkBucket, checkDetour, checkFirstLevel, claimResult, checkHome, checkKeepers, checkStart, checkSwamp, checkTerrain, gclOf, lastPart, mapOf, marketLevel, parseFirstLevel, parseRough, readStart, roughOf, startModules, vacate, vacatedRooms, watchSites } = require('../sim/live.cjs');
 const { FAR } = require('../sim/market.cjs');
 const { watchGrowth } = require('../sim/meter.cjs');
 const { generateLive } = require('../sim/map.cjs');
@@ -31,7 +31,7 @@ function copied(t) {
 // Code that wants one more extension and a storage, where main wants neither.
 function greedy(t) {
   const dir = copied(t);
-  fs.appendFileSync(path.join(dir, 'strategy.js'), '\nObject.assign(LEVELS[6], { extensions: 11, poorExtensions: 11 });\n');
+  fs.appendFileSync(path.join(dir, 'strategy.js'), '\nObject.assign(LEVELS[6], { sharedExtensions: 11, sharedPoorExtensions: 11 });\n');
   fs.appendFileSync(path.join(dir, 'main.js'), `
 const loop = module.exports.loop;
 module.exports.loop = () => {
@@ -414,6 +414,56 @@ test('the grown start reaches both sides, without --beyond or --gcl', async (t) 
   const runs = calls.filter((args) => args.includes('--from'));
   assert.equal(runs.length, 2);
   for (const args of runs) assert.deepEqual([args[args.indexOf('--from') + 1], args.includes('--beyond'), args.includes('--gcl')], ['grown', false, false]);
+});
+
+test('--first-level changes the first home alone, and in a copy', () => {
+  for (const [name, file] of [['live', data], ['grown', grown]]) {
+    const before = JSON.stringify(file);
+    for (const [level, progress] of [[7, 100000], [8, 0]]) {
+      const start = readStart(name, '1', level);
+      const [[first, home], ...rest] = Object.entries(start.homes);
+      assert.deepEqual(home, { ...file.homes[first], level, progress });
+      assert.deepEqual([first, ...rest.map(([room]) => room)], Object.keys(file.homes));
+      assert.deepEqual(Object.fromEntries(rest), Object.fromEntries(Object.entries(file.homes).slice(1)));
+      assert.deepEqual({ ...start, homes: null }, { ...file, homes: null });
+    }
+    assert.equal(JSON.stringify(readStart(name)), before);
+  }
+  assert.deepEqual([marketLevel('live', undefined, 7), marketLevel('live', undefined, 8), marketLevel('live')], [7, 8, 6]);
+});
+
+test('--first-level takes 7 or 8 and goes with --from only', async () => {
+  assert.equal(parseArgs(['--map', '1', '--from', 'live', '--first-level', '8'], null).firstLevel, 8);
+  assert.equal(parseArgs(['--map', '1'], '{"from":"grown","firstLevel":7}').firstLevel, 7);
+  for (const value of ['6', '9', '', undefined, 'x', '7.0']) assert.throws(() => parseFirstLevel(value), /--first-level must be 7 or 8/, String(value));
+  assert.throws(() => checkFirstLevel({ firstLevel: 7, from: null }), /--first-level needs --from/);
+  assert.throws(() => parseArgs(['--map', '1'], '{"firstLevel":7}'), /--first-level needs --from/);
+  assert.throws(() => parseLab('{"from":"live","firstLevel":"7"}'), /firstLevel in lab.json must be a number/);
+  assert.throws(() => parseLab('{"from":"live","firstLevel":6}'), /firstLevel in lab.json must be 7 or 8/);
+  await Promise.all(['run.cjs', 'compare.cjs', 'inspect.cjs'].map(async (tool) => {
+    const { err, stderr } = await run([path.join(ROOT, 'sim', tool), '--map', '1', '--first-level', '7']);
+    assert.equal(err && err.code, 2, tool);
+    assert.match(stderr, /--first-level needs --from/, tool);
+  }));
+});
+
+test('the first level reaches both sides, and the heading says so', async (t) => {
+  const { calls, lines } = await played(t, ['HEAD', '--map', '1'], { from: 'grown', gcl: 3, firstLevel: 7 });
+  const runs = calls.filter((args) => args.includes('--from'));
+  assert.equal(runs.length, 2);
+  for (const args of runs) assert.equal(args[args.indexOf('--first-level') + 1], '7');
+  assert.ok(lines.some((l) => l.startsWith('each side ran for') && l.endsWith(', from grown, first home at level 7')));
+});
+
+test('a first home at level 7 starts with the extensions of the file and one spawn, though the warm-up had a site for a second', async () => {
+  const { start, errors, second } = out(await runScript([path.join(__dirname, 'live.child.cjs'), SRC, '0', 'seven']));
+  const things = (room, type) => start[room].map((o) => JSON.parse(o)).filter((o) => o.type === type);
+  assert.deepEqual(second, { before: 1, after: 0 });
+  const [controller] = things('W0N1', 'controller');
+  assert.deepEqual([controller.level, controller.progress], [7, 100000]);
+  assert.deepEqual([things('W0N1', 'spawn').length, things('W0N1', 'extension').length], [1, data.homes.W0N1.extensions]);
+  assert.equal(things('W0N0', 'controller')[0].level, data.homes.W0N0.level);
+  assert.deepEqual(errors, []);
 });
 
 test('swamp reaches both sides, and the heading says so', async (t) => {

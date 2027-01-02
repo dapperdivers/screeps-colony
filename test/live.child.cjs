@@ -2,6 +2,7 @@
 // builds. Usage: node test/live.child.cjs <dir of the code under test> [ticks]. The warm-up is short: the start is the same
 // for both sides at any length. With `rise` as the third argument the second home gets to the next
 // level in tick RISE of the warm-up and the first some progress: `held` is the level and progress of both one tick later.
+// With `seven` the first home is at level 7, and a site of a second spawn is there in tick RISE: `second` counts it then and one tick later.
 // With `grown` it is the start with three grown homes, and the code under test plays the warm-up too: `cramped` is
 // Memory.cramped as the code under test finds it at tick 0, `later` after `ticks` ticks of its own.
 const fs = require('fs');
@@ -18,7 +19,8 @@ const SRC = path.join(__dirname, '..', 'src');
 async function main(dir, ticks, mode) {
   const rise = mode === 'rise';
   const grown = mode === 'grown';
-  const start = { ...readStart(grown ? 'grown' : 'live'), warmUp: 700 };
+  const seven = mode === 'seven';
+  const start = { ...readStart(grown ? 'grown' : 'live', null, seven ? 7 : undefined), warmUp: 700 };
   const { server, bot, errors, rooms } = await startColony({ src: grown ? dir : SRC, seed: '1', start });
   const controller = async (room) => (await server.world.roomObjects(room)).find((o) => o.type === 'controller');
   const out = {};
@@ -33,6 +35,17 @@ async function main(dir, ticks, mode) {
       const [first, second] = await Promise.all(Object.keys(start.homes).map(controller));
       await db['rooms.objects'].update({ _id: first._id }, { $set: { progress: first.progress + 7 } });
       await db['rooms.objects'].update({ _id: second._id }, { $set: { level: second.level + 1, progress: 3 } });
+    };
+  }
+  if (seven) {
+    const count = async () => (await server.world.roomObjects('W0N1')).filter((o) => o.type === 'constructionSite' && o.structureType === 'spawn').length;
+    server.tick = async () => {
+      if (++played === RISE + 1) out.second.after = await count();
+      await tick();
+      if (played !== RISE) return;
+      const { x, y } = (await server.world.roomObjects('W0N1')).find((o) => o.type === 'spawn');
+      await server.common.storage.db['rooms.objects'].insert({ type: 'constructionSite', structureType: 'spawn', name: 'Second', room: 'W0N1', x: x + 2, y, user: bot.id, progress: 0, progressTotal: 15000 });
+      out.second = { before: await count() };
     };
   }
   try {
