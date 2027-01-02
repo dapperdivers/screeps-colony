@@ -35,7 +35,7 @@ const near = (name) => Object.keys(Memory.remote || {}).some((home) => remote.ow
 /** @param {number} least sources */
 function candidates(least) {
   return Object.entries(Memory.scouting || {})
-    .filter(([, seen]) => seen.seen && seen.controller && seen.sources >= least && !seen.reserved && !scouting.closed(seen))
+    .filter(([, seen]) => seen.seen && seen.controller && seen.sources >= least && !seen.reserved && !scouting.closed(seen) && !scouting.walled(seen))
     .filter(([name, seen]) => (seen.way || seen.made === undefined) && !remote.owned(name) && !near(name))
     .map(([name]) => name);
 }
@@ -79,7 +79,7 @@ function measure(name, homes, at) {
     swampCost: 5,
     maxOps: 20000,
     maxRooms: 16,
-    roomCallback: scouting.roomsFor([name]),
+    roomCallback: scouting.roomsFor([name], undefined, name),
   });
   Memory.settle = Memory.settle || {};
   Memory.settle.rooms = Memory.settle.rooms || {};

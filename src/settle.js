@@ -203,6 +203,8 @@ const givenUp = ({ claimers, claimerAt }) => claimers >= claimer.MAX_CLAIMERS &&
  */
 function worth(rooms, name) {
   const record = rooms[name];
+  // No claimer gets to a controller behind walls.
+  if (scouting.walled(record)) return false;
   // A room the invaders have reserved is closed. Their core may stand in one that is still ours.
   if (remote.closed(rooms, record) || record.core || !record.controller || !record.controller.distance || givenUp(record)) return false;
   if (count(record) >= MIN_SOURCES) return true;
@@ -249,6 +251,7 @@ function later(rooms, name) {
   const record = rooms[name];
   const { controller, via } = record;
   if (count(record) < MIN_SOURCES || !controller || (record.taken && !record.invaded) || remote.owned(name) || givenUp(record)) return false;
+  if (scouting.walled(record)) return false;
   // A neighbor that another player owns stays closed.
   if (via && rooms[via].taken && rooms[via].claimed !== false && !remote.owned(via)) return false;
   if (!controller.made) return true;
