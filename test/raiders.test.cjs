@@ -33,7 +33,8 @@ test('raiders appear side by side inside an exit that does not lead to a home of
 });
 
 // A world where `harvesting` says in which room our miner harvests at a tick, and `dies` names raiders that are killed.
-async function play({ ticks, harvesting, dies = () => [] }) {
+// `claimed` are further rooms of ours from tick 20 on, `spawnAt` the tick from which those have a spawn.
+async function play({ ticks, harvesting, dies = () => [], claimed = [], spawnAt = Infinity, options = {} }) {
   let now = 0;
   let creeps = [];
   const graves = [];
@@ -43,7 +44,7 @@ async function play({ ticks, harvesting, dies = () => [] }) {
     users: { findOne: async () => users.rival, insert: async (u) => (users.rival = u), update: async (q, { $set }) => Object.assign(users.rival, $set) },
     'users.code': { findOne: async () => null, insert: async () => {} },
     'rooms.objects': {
-      find: async ({ $and: [{ type }, { user }] }) => (type === 'tombstone' ? graves : type === 'controller' ? [{ room: 'W0N0' }] : user === 'us' ? mine() : creeps),
+      find: async ({ $and: [{ type }, { user }] }) => (type === 'tombstone' ? graves : type === 'controller' ? [{ room: 'W0N0' }, ...(now >= 20 ? claimed : []).map((room) => ({ room }))] : type === 'spawn' ? [{ room: 'W0N0' }, ...(now >= spawnAt ? claimed : []).map((room) => ({ room }))] : user === 'us' ? mine() : creeps),
       removeWhere: async ({ name }) => (creeps = creeps.filter((c) => c.name !== name)),
     },
   };
@@ -53,7 +54,7 @@ async function play({ ticks, harvesting, dies = () => [] }) {
     roomObjects: async () => [],
     addRoomObject: async (room, type, x, y, { name }) => creeps.push({ name, room }),
   };
-  const raiders = createRaiders(world, { home: 'W0N0', rooms: ['W0N0', 'W0N1', 'W1N0'], bot: 'us', from: 10 });
+  const raiders = createRaiders(world, { home: 'W0N0', rooms: ['W0N0', 'W0N1', 'W1N0'], bot: 'us', from: 10, ...options });
   for (now = 1; now <= ticks; now++) {
     for (const name of dies(now)) {
       creeps = creeps.filter((c) => c.name !== name);
@@ -80,6 +81,15 @@ test('one comes into a mined room, the rooms in turn, 1,500 ticks after the last
     `raider came: tick ${50 + INTERVAL}, room W0N1, melee 1400/150/24, removed after ${LIFE} ticks, room closed ${LIFE} ticks, 0 of them after that`,
     `raider came: tick ${50 + 2 * INTERVAL}, room W1N0, melee 1000/170/12, still there after 0 ticks, room closed 1 ticks, 0 of them after that`,
   ]);
+});
+
+test('with the room `new` they come 200 ticks after our first harvest in a room claimed in the run, until it has a spawn', async () => {
+  const run = (over, options) => play({ ticks: 2000, harvesting: (t) => (t < 100 ? 'W0N1' : 'W1N0'), claimed: ['W1N0'], options: { only: 'new', every: 750, ...options }, ...over });
+  const came = ({ raiders }) => raiders.lines(2000).map((line) => line.match(/tick \d+, room \w+/)[0]);
+  assert.deepEqual(came(await run()), ['tick 300, room W1N0', 'tick 1050, room W1N0', 'tick 1800, room W1N0']);
+  assert.deepEqual(came(await run({ spawnAt: 1000 })), ['tick 300, room W1N0']);
+  assert.deepEqual(came(await run({}, { every: 'once' })), ['tick 300, room W1N0']);
+  assert.deepEqual(came(await run({ claimed: [] })), []); // a neighbor we only mine
 });
 
 test('a run in which nobody came does not pass', async () => {

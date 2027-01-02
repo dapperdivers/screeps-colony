@@ -150,8 +150,8 @@ machine; where the long run crashed or was stopped, it says there is none.
 
 An average over the benchmark leaves out the lines with `scenario`, `level`, `wide`, `market`, `gcl`, `poor`, `deep`, `rich`, `contest`, `cores`, `raiders`, `sale`, `from`, `long` or `daily`.
 Every `RESULT` line, also outside the benchmark, says when things happened, in ticks of the run (after a warm-up), exact to
-10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed, both
-left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
+10: `levelAt` the tick at which home reached each level, `roomsAt` the tick at which each further room was claimed,
+`spawnsAt` the tick at which each of those had its first spawn, all left out when empty. A run of more than 20,000 ticks also has `energyAt`, the `controllerEnergy` after every 10,000 ticks.
 GitHub cuts a notice at 4,096 bytes, so the workflows publish long scores as several notices with the same title, up to 10.
 
 ### A poor map
@@ -250,6 +250,11 @@ Of the starts, only `--from live` takes `--raiders`. `--raid-room <room>` (`"rai
 while it isn't mined they wait. `RESULT` then has `sinceRaid`: per home `perTick`, the energy into its controller from the
 `--raiders` tick on, and `longestStall`, the longest stretch of ticks with nothing for it while 500 or more waited at its
 sources (`sim/stall.cjs`).
+
+`--raid-room new` (`"raidRoom": "new"`, #398) sends them into a room we claimed during the run while it has no spawn, for the first time
+200 ticks after our first harvest there; `RESULT` then has no `sinceRaid`. `--raid-every <ticks>` (`"raidEvery"`) sets the ticks from
+one group to the next, 1,500 without it, and `--raid-every once` sends one group only. Read `spawnsAt`, which the lab shows per map. An invader
+that ends itself, because it finds no creep of ours and no spawn, counts as killed in the `raider came:` line.
 
 ### Rooms beyond the neighbors
 

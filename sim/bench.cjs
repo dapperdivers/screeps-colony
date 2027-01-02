@@ -88,7 +88,7 @@ const PAIR_TICKS = 10000; // of the rich line at most: 20,000 until #309
 const START_TICKS = 10000; // of the lines that start like the live colony or from grown homes (#309; the first had 20,000)
 const TWO_ROOMS = 2; // the global level of live as it is now
 // What the grown line and the one with TWO_ROOMS have no place for in the notices, as with CONTEST_DROP: about 900 bytes are left.
-const START_DROP = ['containers', 'buildings', 'actionsByRole', 'spawnParts', 'scouted', 'reservedAt', 'roomSources', 'roomsAt', 'renewTicks', 'storage', 'storageStart', 'decayPerTick', 'progress', 'noMiner', 'held'];
+const START_DROP = ['containers', 'buildings', 'actionsByRole', 'spawnParts', 'scouted', 'reservedAt', 'roomSources', 'roomsAt', 'spawnsAt', 'renewTicks', 'storage', 'storageStart', 'decayPerTick', 'progress', 'noMiner', 'held'];
 const LIVE_DROP = START_DROP.filter((key) => key !== 'roomsAt'); // of the line with LIVE_GCL and no rooms beyond (#325)
 const MORE_SEEDS = ['2', '3']; // the live-like lines beside map 1, for a mean of three maps (#317)
 const MORE_TICKS = 4000; // of these: with 5,000 the four lines would take a quarter longer, and the benchmark may take 4.0 long runs (#321)

@@ -183,6 +183,13 @@ test('pays back is a column where runs have curves, for a main played beside the
   assert.doesNotMatch(table([row('b')]), /pays back/i);
 });
 
+test('the tick of the first spawn in a raided new room is told map by map, and not for other runs', () => {
+  const raided = (map, variant, main) => ({ map, main: { spawnsAt: main }, variant: { spawnsAt: variant } });
+  const out = table([{ name: 'a', lab: lab(200, 1), numbers: [raided(1, [2100], [2396]), raided(2, [null], undefined)] }]);
+  assert.match(out, /^a, tick of the raided new room's first spawn: map 1 2,100 \(2,396\), map 2 never \(-\)$/m);
+  assert.doesNotMatch(table([{ name: 'a', lab: lab(200, 1), numbers: [] }]), /first spawn/);
+});
+
 test('a duel names the bot in the ticks column, and the maps where main lost its spawn too', () => {
   const duel = (map, pass) => ({ map, scenario: 'duel', bot: 'hivemind', main: { pass, closedTicks: 5, remoteRaids: 1 }, variant: { closedTicks: 2, remoteRaids: 1 } });
   const out = table([{ name: 'a', lab: lab(200, 1), numbers: [duel(1, false), duel(2, true)] }]);

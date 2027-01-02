@@ -11,6 +11,7 @@ const { BODIES, raider } = require('./siege.cjs');
 
 const LIFE = 1500; // ticks a raider stays: a creep's life
 const INTERVAL = 1500; // ticks from one that came to the next
+const SETTLED = 200; // ticks after our first harvest in a newly claimed room until raiders come there (`--raid-room new`, #398)
 const LATELY = 300; // ticks since a creep of ours harvested in a room that is still mined: a source's regeneration
 const RIVAL = 'rival';
 const INVADER = '2'; // the server's user of its own creeps, whom the engine moves with no code of ours (`--invaders`)
@@ -194,14 +195,17 @@ function arrivalTiles(terrain, room, homes, count, turn, taken = new Set()) {
  * Lets the raiders come. Call `tick` after every tick of the run, `read` with Memory after it, and `result` and `lines`
  * at its end.
  * @param {any} world the mockup's
- * @param {{ home: string, rooms: string[], bot: string, from: number, only?: string | null }} run `rooms` are all of the world, `bot` is the
+ * @param {{ home: string, rooms: string[], bot: string, from: number, invaders?: string | null, only?: string | null, every?: number | 'once' }} run `rooms` are all of the world, `bot` is the
  *   colony's user id, and `from` the tick of the run from which raiders come. With `only` they come to that room and no
- *   other: while it isn't mined they wait
+ *   other: while it isn't mined they wait. `new` is a room we claimed during the run and have no spawn in yet. `every` is
+ *   the ticks from one group to the next, or `once`
  */
-function createRaiders(world, { home, rooms, bot, from, invaders, only = null }) {
+function createRaiders(world, { home, rooms, bot, from, invaders, only = null, every = INTERVAL }) {
   const groups = invaders ? invaderGroups(invaders) : null;
   const owner = groups ? INVADER : RIVAL;
   const mined = new Map(); // room -> the tick a creep of ours last harvested there
+  const since = new Map(); // room -> the first tick a creep of ours harvested there
+  let atStart = null; // the rooms that were ours when the run began
   const arrivals = [];
   let next = from;
   let turn = null; // the room the last one came to
@@ -230,10 +234,23 @@ function createRaiders(world, { home, rooms, bot, from, invaders, only = null })
     arrivals.push({ tick: i, room, label, names, killed: new Set(), gone: null, closed: 0, after: 0, open: true });
   }
 
+  const owned = async (db) => (await db['rooms.objects'].find({ $and: [{ type: 'controller' }, { user: bot }] })).map((c) => c.room);
+
+  // Those of our rooms that were claimed in this run, have no spawn, and were first mined SETTLED ticks ago or more.
+  async function unsettled(db, ours, i) {
+    const spawns = new Set((await db['rooms.objects'].find({ $and: [{ type: 'spawn' }, { user: bot }] })).map((s) => s.room));
+    return ours.filter((room) => !atStart.has(room) && !spawns.has(room) && i - since.get(room) >= SETTLED);
+  }
+
   async function tick(i) {
     const { db } = await world.load();
     const creeps = await db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: bot }] });
-    for (const c of creeps) if (c.actionLog && c.actionLog.harvest) mined.set(c.room, i);
+    for (const c of creeps) {
+      if (!c.actionLog || !c.actionLog.harvest) continue;
+      mined.set(c.room, i);
+      if (!since.has(c.room)) since.set(c.room, i);
+    }
+    if (only === 'new') atStart = atStart || new Set(await owned(db));
     const theirs = new Set((await db['rooms.objects'].find({ $and: [{ type: 'creep' }, { user: owner }] })).map((c) => c.name));
     // One that dies with more than a tick to live was killed: one that is removed leaves no tombstone.
     const graves = await db['rooms.objects'].find({ $and: [{ type: 'tombstone' }, { user: owner }] });
@@ -250,14 +267,14 @@ function createRaiders(world, { home, rooms, bot, from, invaders, only = null })
       if (!left.length) a.gone = i;
     }
     if (i < next) return;
-    const ours = (await db['rooms.objects'].find({ $and: [{ type: 'controller' }, { user: bot }] })).map((c) => c.room);
+    const ours = await owned(db);
     const homes = [...new Set([home, ...ours])];
-    const names = rooms.filter((room) => (!only || room === only) && !homes.includes(room) && i - mined.get(room) <= LATELY).sort();
+    const names = (only === 'new' ? await unsettled(db, ours, i) : rooms.filter((room) => (!only || room === only) && !homes.includes(room) && i - mined.get(room) <= LATELY)).sort();
     const room = names.find((name) => turn === null || name > turn) || names[0];
     if (!room) return; // the next tick at which one is mined
     turn = room;
     await enter(i, room, homes);
-    next = i + INTERVAL;
+    next = every === 'once' ? Infinity : i + every;
   }
 
   /** @param {{ remote?: Record<string, any> }} memory */

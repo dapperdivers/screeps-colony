@@ -624,6 +624,7 @@ function watchOrders(src) {
  * When things happened: the tick at which `home` reached each level, and the tick at which each further room was
  * claimed. Call `read` with the controllers the colony owns, in all rooms, and the ticks of the run so far. What the run
  * starts with, in `atStart`, is not listed, and a level or room lost and won again keeps its first tick.
+ * `spawnsAt` is the tick at which each of those further rooms had its first spawn; `spawns` is how many each room has.
  * `others` has the levels each other home of the start reached, by room, and only those that reached one.
  */
 function watchGrowth(home, atStart) {
@@ -631,19 +632,22 @@ function watchGrowth(home, atStart) {
   const had = new Set(atStart.map((c) => c.room));
   const levelAt = {};
   const roomsAt = {};
+  const spawnsAt = {};
   const others = {};
   return {
     others,
-    read(controllers, tick) {
+    read(controllers, tick, spawns = {}) {
       for (const { room, level } of controllers) {
         if (room === home) {
           for (let l = startLevel + 1; l <= level; l++) levelAt[l] ??= tick;
-        } else if (!had.has(room)) roomsAt[room] ??= tick;
-        else for (let l = atStart.find((c) => c.room === room).level + 1; l <= level; l++) (others[room] ??= {})[l] ??= tick;
+        } else if (!had.has(room)) {
+          roomsAt[room] ??= tick;
+          if (spawns[room]) spawnsAt[room] ??= tick;
+        } else for (let l = atStart.find((c) => c.room === room).level + 1; l <= level; l++) (others[room] ??= {})[l] ??= tick;
       }
     },
     // An empty one is left out: the Benchmark's notices have little room.
-    result: () => ({ ...(Object.keys(levelAt).length && { levelAt }), ...(Object.keys(roomsAt).length && { roomsAt }) }),
+    result: () => ({ ...(Object.keys(levelAt).length && { levelAt }), ...(Object.keys(roomsAt).length && { roomsAt }), ...(Object.keys(spawnsAt).length && { spawnsAt }) }),
   };
 }
 
@@ -909,7 +913,7 @@ async function startMeter(bot, server, home, { neighbors = [], every = 10, byRol
         homes.sample(memory, creeps, spawns, ticks);
         hourly?.read(ticks, memory, creeps);
         lateMinerTicks += 10 * lateSources(memory, creeps, await server.world.gameTime, miners);
-        growth.read(mine(controllers), ticks);
+        growth.read(mine(controllers), ticks, spawns);
       }
       const bucket = await bot.cpuAvailable;
       bucketMin = Math.min(bucketMin, bucket);

@@ -321,6 +321,9 @@ test('the growth of a colony is the first tick of each level and each further ro
   growth.read([at('H', 3)], 3000); // a lost level and room keep their first tick
   growth.read([at('H', 4), at('R', 2), at('S', 1)], 4000);
   assert.deepEqual(growth.result(), { levelAt: { 2: 640, 3: 2310, 4: 2310 }, roomsAt: { R: 2310, S: 4000 } });
+  growth.read([at('H', 4), at('R', 2), at('S', 1)], 5000, { H: 1, R: 1 });
+  growth.read([at('H', 4), at('R', 2), at('S', 1)], 6000, { H: 1, R: 2, X: 1 });
+  assert.deepEqual(growth.result().spawnsAt, { R: 5000 }); // the first spawn of each, home's left out
 
   const two = watchGrowth('H', [at('H', 4), at('R', 1)]);
   two.read([at('H', 4), at('R', 3)], 10);
