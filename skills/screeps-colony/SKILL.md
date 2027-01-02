@@ -188,7 +188,7 @@ Plan and split work by file: two changes to different files don't collide.
 | Which of two spawns: the main one, those that are on, those that may order | `economy.mainSpawn` and `workingSpawns`: never `find(FIND_MY_SPAWNS)[0]`; `remote.orderingSpawns` and `shortOfTime` |
 | The market: when a boost pays, the deals; lab and who fills it; mining the mineral | `market.js`; `boost.js`; `role.mineral.js` |
 | Postures; stats; running totals (every `suicide` and `recycleCreep` goes through it) | `situation.js`; `stats.js`; `totals.js` |
-| Who came into the rooms we see, where we lost creeps, and why a neighbor room brought less: lapsed reservations and sources without a miner (`Memory.intruders`, `Memory.unmined`, only written down; issue #48 shows it without names) | `intruders.js` |
+| Who came into the rooms we see, where we lost creeps, and why a neighbor room brought less: reservations lapsed for 50 ticks and sources without a miner, with where it was and what the spawn did (`Memory.intruders`, `Memory.unmined`, only written down; issue #48 shows it without names) | `intruders.js` |
 
 ## Measuring an idea: the lab
 

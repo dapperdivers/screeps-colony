@@ -62,3 +62,29 @@ test('no renewing while a miner, a reserver or a home creep is due', () => {
   run();
   assert.equal(asked, 2);
 });
+
+// What intruders.js reads: only a record, by home.
+test('the spawn notes what it builds, waits to pay for or renews', () => {
+  const totals = require('totals');
+  const spawn = { spawnCreep: () => -6, spawning: null };
+  remote.orderingSpawns = () => [spawn];
+  globalThis.Memory = { creeps: { u: { role: 'upgrader' } } };
+  let away = null;
+  remote.nextCreep = () => away;
+  renew.serve = () => false;
+  const did = () => {
+    totals.begin();
+    spawning.run({ name: 'HOME', controller: { level: 6 }, find: () => [spawn], energyCapacityAvailable: 1300 });
+    return totals.spawnDid('HOME');
+  };
+  Object.assign(globalThis, { FIND_HOSTILE_CREEPS: 'hostiles' });
+  assert.equal(did(), 'nothing');
+  away = { role: 'reserver', room: 'EAST', body: ['move'] }; // not paid yet
+  assert.equal(did(), 'reserver');
+  spawn.spawning = { name: 'u' };
+  assert.equal(did(), 'upgrader');
+  spawn.spawning = null;
+  away = null;
+  renew.serve = () => true;
+  assert.equal(did(), 'renewing');
+});

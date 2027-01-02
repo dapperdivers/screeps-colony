@@ -16,6 +16,10 @@ let gone = [];
 // The sources of the rooms with a row in this tick, and whether each is open with no miner beside it.
 /** @type {{ room: string, id: string, empty: boolean }[]} */
 let posts = [];
+// What the spawn of each home did in this tick: the role it was building or had ordered, also one that waits to be paid
+// for, or `renewing`. Only for the record of intruders.js.
+/** @type {Record<string, string>} */
+let spawnWork = {};
 // Creeps we removed ourselves in this tick. They are no loss.
 const removed = new Set();
 
@@ -178,6 +182,7 @@ function begin() {
   removed.clear();
   gone = []; // first, so that a failure below leaves no old ones
   posts = [];
+  spawnWork = {};
   const totals = load();
   // First: main.js deletes the memory of the dead right after this.
   countLost(totals);
@@ -248,5 +253,9 @@ function recycle(spawn, creep) {
 
 const losses = () => gone;
 const minerPosts = () => posts;
+const spawnDoes = (home, role = 'unknown') => {
+  spawnWork[home] = role;
+};
+const spawnDid = (home) => spawnWork[home] || 'nothing';
 
-module.exports = { begin, end, losses, minerPosts, error, spawned, suicide, recycle };
+module.exports = { begin, end, losses, minerPosts, spawnDoes, spawnDid, error, spawned, suicide, recycle };
