@@ -12,7 +12,7 @@ Object.assign(globalThis, {
 });
 
 const { PASSAGES, generateLive } = require('../sim/map.cjs');
-const { checkPassage, checkRaidRoom, checkStart, parsePassage, readStart } = require('../sim/live.cjs');
+const { checkPassage, checkRaidRoom, checkStart, parseRaidEvery, parsePassage, readStart } = require('../sim/live.cjs');
 const { counter, atSources, WAITING } = require('../sim/stall.cjs');
 const economy = require('economy');
 
@@ -69,6 +69,10 @@ test('--passage and --raid-room go with what they change, and --raiders with --f
   assert.throws(() => checkRaidRoom({ raidRoom: 'W0S1' }), /--raiders/);
   assert.throws(() => checkRaidRoom({ raidRoom: '--raiders', raiders: 200 }), /room name/);
   checkRaidRoom({ raidRoom: 'W0S1', raiders: 200 });
+  checkRaidRoom({ raidRoom: 'new', raidEvery: 'once', raiders: 1 });
+  checkRaidRoom({ raidEvery: parseRaidEvery('750'), raiders: 1 });
+  for (const bad of ['0', 'twice', '']) assert.throws(() => checkRaidRoom({ raidEvery: parseRaidEvery(bad), raiders: 1 }), /once/);
+  assert.throws(() => checkRaidRoom({ raidEvery: 'once' }), /--raiders/);
   checkStart({ from: 'live', map: '3', gcl: 2, raiders: 200 });
   assert.throws(() => checkStart({ from: 'grown', map: '3', gcl: 3, raiders: 200 }), /raiders/);
 });

@@ -88,7 +88,7 @@ test('no error, and nothing created, when the keys are missing', () => {
 
 test('main.loop() drops the Memory.creeps entry of a dead creep and keeps a living one', () => {
   // The rest of the colony has no part in this.
-  const stubs = { spawning: {}, roles: { run() {} }, defense: {}, planner: {}, recovery: { act: () => false }, remote: {}, settle: {}, stats: { run() {} }, situation: {} };
+  const stubs = { spawning: {}, roles: { run() {} }, defense: {}, planner: {}, recovery: { act: () => false }, remote: {}, settle: {}, stats: { run() {} }, situation: {}, outpost: { act: () => false } };
   for (const [id, exports] of Object.entries(stubs)) require.cache[require.resolve(id)] = /** @type {any} */ ({ exports });
   const { loop } = require('main');
   globalThis.Game = { time: 1, rooms: {}, creeps: { alive: { memory: {} } }, cpu: { getUsed: () => 0 } };

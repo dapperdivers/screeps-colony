@@ -12,6 +12,7 @@
 //              (ticks), unseen (rooms the explorer could still get to) and seen (those it knew)
 const economy = require('economy');
 const far = require('far');
+const outpost = require('outpost');
 const remote = require('remote');
 const scouting = require('scouting');
 const situation = require('situation');
@@ -26,6 +27,7 @@ const KEEP_SOURCES = 1; // what the other free neighbors must still offer before
 const RECHECK_TICKS = 5000;
 const SCOUT_TICKS = 3000; // that a claim waits for rooms the explorer may still find
 const MAX_CREWS = 3; // crews in a row that got no spawn up before a room is left alone for RECHECK_TICKS
+const MAX_RAIDED = 3; // crews that met raiders and don't count toward these: a raider is no reason for a rest, unless it keeps coming
 const DISMANTLER_WORK = 6; // and TICKS_PER_TILE, to tell which walled room is opened and settled soonest
 const TICKS_PER_TILE = 2;
 const LOOK_AGAIN = 10; // ticks after finding no claim allowed until that is asked again
@@ -68,7 +70,7 @@ function choose(room) {
   );
   if (settling) return remote.passable(rooms, settling) ? settler.next(settling, rooms[settling], creeps, capacity) : null;
   const beyond = Object.entries(far.records()).find(([name, r]) => r.home === room.name && r.settling && remote.owned(name) && !resting(r));
-  if (beyond) return far.open(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
+  if (beyond) return far.open(beyond[1]) && !outpost.shut(beyond[1]) ? settler.next(beyond[0], beyond[1], creeps, capacity) : null;
   // Only what follows waits: rooms to settle are looked for in every tick.
   const since = Game.time - refused[room.name];
   if (since > 0 && since < LOOK_AGAIN) return null;
@@ -228,6 +230,8 @@ function tend(name, record) {
     delete record.settling;
     delete record.crews;
     delete record.crewAt;
+    delete record.raids;
+    delete record.raidAt;
   } else if (!record.settling && deserted(name)) record.settling = true;
 }
 
@@ -245,7 +249,11 @@ function deserted(name) {
 // Creeps on the way overlap, so a crew is one creep lifetime of orders. Whether the last of MAX_CREWS has had its time
 // and the room is left alone.
 /** @param {any} record */
-const resting = ({ crews, crewAt }) => crews >= MAX_CREWS && Game.time >= crewAt + CREEP_LIFE_TIME && Game.time < crewAt + RECHECK_TICKS;
+const resting = (record) => tried(record) && Game.time >= record.crewAt + CREEP_LIFE_TIME && Game.time < record.crewAt + RECHECK_TICKS;
+
+// Whether MAX_CREWS got no spawn up, up to MAX_RAIDED that met armed hostiles (outpost.js) left out.
+/** @param {any} record */
+const tried = ({ crews, raids = 0 }) => crews - Math.min(raids, MAX_RAIDED) >= MAX_CREWS;
 
 /** @param {any} record */
 const count = (record) => Object.keys(record.sources || {}).length;
@@ -333,7 +341,8 @@ function ordered(home, next) {
   if (next.role === 'settler') {
     if (Game.time < record.crewAt + CREEP_LIFE_TIME) return;
     // Nothing is ordered while the room rests, so after MAX_CREWS this is the first of a new round.
-    record.crews = record.crews >= MAX_CREWS ? 1 : (record.crews || 0) + 1;
+    if (tried(record)) for (const key of ['crews', 'raids', 'raidAt']) delete record[key];
+    record.crews = (record.crews || 0) + 1;
     record.crewAt = Game.time;
     return;
   }

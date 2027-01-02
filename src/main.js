@@ -14,6 +14,7 @@ const stay = require('stay');
 const totals = require('totals');
 const scouting = require('scouting');
 const intruders = require('intruders');
+const outpost = require('outpost');
 const hauler = require('role.hauler');
 
 module.exports.loop = function () {
@@ -32,6 +33,7 @@ module.exports.loop = function () {
     guard('defense', () => defense.run(room));
     guard('recovery', () => recovery.run(room));
     guard('remote', () => remote.run(room));
+    guard('outpost', () => outpost.run(room));
     guard('settle', () => settle.run(room));
     guard('market', () => market.run(room));
     guard('spawning', () => spawning.run(room));
@@ -43,7 +45,9 @@ module.exports.loop = function () {
   for (const name in Game.creeps) {
     // In a guard of its own: a throw here must not cost the creep its turn.
     guard(name, () => hauler.scoop(Game.creeps[name]));
-    guard(name, () => stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
+    let out = false;
+    guard(name, () => (out = outpost.act(Game.creeps[name])));
+    guard(name, () => out || stay.run(Game.creeps[name]) || recovery.act(Game.creeps[name]) || roles.run(Game.creeps[name]));
   }
   guard('intruders', () => intruders.run());
   guard('totals', () => totals.end());

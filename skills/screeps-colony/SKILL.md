@@ -32,6 +32,7 @@ description: Write, test and measure code for the Screeps colony in dapperdivers
 | `node sim/run.cjs 1500 --map 1 --level 3 --contest 1000` | Without `--poor`: from that tick a rival reserves any neighbor we don't hold, and a reserver of ours dies every 1,500 ticks (#179); `"contest"` in `lab.json` without `"poor"`; with `--gcl` the rival also takes the rooms around the other homes (#266). Read `held` (per room ours, others', times lost) and the lab's `rooms lost` | GitHub Actions, or 2,000 ticks in the sandbox |
 | `node sim/run.cjs 5000 --map 1 --level 4 --cores 500` | A level 0 invader core in one neighbor after the other, every 500 ticks from that tick of the run on (#51); `compare`, `inspect` and `"cores"` in `lab.json` too. `RESULT` has `coresKilled` and `coreTicks`, the ticks invaders held a neighbor's reservation | GitHub Actions, or 2,000 ticks in the sandbox |
 | `node sim/run.cjs 1500 --map 1 --level 4 --raiders 300` | A player's creeps walk into a neighbor we mine, the next 1,500 ticks after the last (#259); `compare`, `inspect` and `"raiders"` in `lab.json` too. Repeats exactly, unlike a duel. `RESULT` has `raidersCame`, `raidersKilled`, `closedWhy`, `closedRaiders`; `raider came:` lines say per arrival how long the room was closed. A melee raider's damage and healing are the sum of all armed creeps in the room: 1200/200/12 and 1000/170/12 are an attacker with a small shooter, the others one creep | GitHub Actions (10,000 ticks), or 2,000 in the sandbox |
+| `node sim/run.cjs 2000 --map 1 --from live --gcl 3 --beyond --detour --raiders 1 --raid-room new --raid-every once --invaders smallMelee+,smallRanged+` | One raid on the newly claimed third room before it has a spawn (#398): `spawnsAt` in `RESULT` says when that stood; `"raidRoom": "new"` and `"raidEvery"` (ticks, or `"once"`) in `lab.json` | GitHub Actions, or about 8 minutes in the sandbox |
 | `node sim/run.cjs 1500 --map 1 --late 3` | The same code from another start: the bot does nothing in the first `n` ticks (0 to 30, not with `--scenario`) | Sandbox, about a minute |
 | `node sim/run.cjs 2000 --map 1 --wide --level 4 --gcl 2 --leftovers` | Another player's spawn, tower and extensions stand in the rooms with two sources nobody owns (`leftovers` in `RESULT` counts the rooms, 0 means the map can't test it). Without clearing them (#161) a claimed room never got a spawn: 43 creeps against 57 and the clean run's `controllerEnergy`. `--leftovers walls` also rings the controller there with walls (#384; `"leftovers": "walls"` in `lab.json`, `compare` too): read `claimers`, `dismantlers`, `roomsAt`, `roomSources` and `last2500`, not the total, as a run without a second room pays for no settlers and looks better early. Lab, maps 1 to 3, starts 0, 3 and 7, 10,000 ticks: `main` lost 3 to 6 claimers and took a room with one source at tick 1,900 to 4,000; with the walls noted and dismantled one of each sufficed, for a room with two at 1,110 to 1,600 (+9.2%) | Sandbox, a few minutes |
 | `npm run versus -- tooangel --ticks 2000 --map <seed>` | Another bot against our `src/` on the same generated map, scored from the controller | Sandbox, a few minutes; needs GitHub |
@@ -134,6 +135,13 @@ every idle one off lost 1.4% with `--cores 500` (error 0.65%); only those in the
 An idle creep that may stay where it is still has to be taken in from an exit tile first (`nearExit()`): left there, the game
 carries it back into the closed room every other tick (303 room changes in 700 ticks against 2).
 
+## A raid on a far room without a spawn (#398)
+
+Invaders walk twice as fast as the settlers' miners and builders, so those die whether they work on or flee, and a new miner walks 450
+ticks: the raided spawn stood at about 2,500 with the crew stepping out (`outpost.js`) as without. What it saves is energy: no crews
+walk into a player's raiders (+21.8% in 4,000 ticks). Two guards (5 `ATTACK`, and a 750 shooter) get the spawn up under such raids, but
+cost 2.0% over 20,000 ticks when nobody comes (error 0.66%); one costs 0.8% and wins nothing.
+
 ## Slack in remote crews (#348, shipped with #350)
 
 With several rooms, `haulerFor()` sizes a remote crew for `HAUL_SLACK` = 8 tiles more than the distance. Live-like `gcl` 2
@@ -182,6 +190,7 @@ Plan and split work by file: two changes to different files don't collide.
 | The third ring: rooms three steps out, mined only with two rooms of ours and CPU to spare | `ring.js`; `nextRing` in `remote.js` |
 | What the rooms up to 6 steps out are like (`Memory.scouting`, from global level 2); who goes to look | `scouting.js`; `role.explorer.js` |
 | One more room: which one, when; who goes there; one that is far from home (`Memory.settle`) | `settle.js`; `role.claimer.js`, `role.settler.js`; `far.js` |
+| The crew of a far room that is raided before it has a spawn: who steps out and when they go back (#398) | `outpost.js` |
 | Walking without a route in `Memory.remote` (explorer, claimer and settlers of a far room) | `walk.js` |
 | Building plan; spawn rebuild; towers | `planner.js`; `recovery.js`; `defense.js` |
 | What each controller level builds and how big its creeps get: a variant changes a row | `strategy.js` |

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the colony in a real Screeps engine, one tick at a time. No Docker, no
-// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
+// Steam key, no network. Usage: node sim/run.cjs [ticks] [--map seed [--wide | --poor [--reserved | --lapse] [--split]] [--deep [--keepers]] [--contest tick] [--cores tick] [--raiders tick [--invaders pairs|names] [--raid-room name|new] [--raid-every n|once]]] [--level 2-8 [--stock GH|GH2O|XGH2O | --market GH=price[,...] [--book n] [--bare]]] [--gcl 2-8]
 // [--leftovers [walls]] [--late 0-30] [--from live|grown [--first-level 7|8] [--novice] [--beyond [--detour] [--vacated]] [--swamp] [--rough share] [--narrow] [--passage 1|2] [--start-src dir]] [--scenario raid|siege|wipe|wipe-creeps|wipe-late|wipe-creeps-late|wipe-second] [--src dir] [--json file] [--no-spent]
 // RESULT has `spent`, the energy per tick by where it went, and `upgraderUse`, the share of the upgraders' WORK that
 // upgraded, and `decayedAt`, where `spent.decayed` lay (sim/spent.cjs); the --json file has `roleCost` too. --no-spent
@@ -46,7 +46,9 @@
 // --first-level, with --from, starts the first home at level 7 or 8 instead, with the extensions it has in the file.
 // --passage, with --from live and map 1 or 3, leaves a way 1 or 2 tiles wide to a drop spot. --raid-room
 // sends the raiders to that room only, and RESULT gets `sinceRaid`, per home the energy per tick into its controller from
-// the --raiders tick on and the longest stall (sim/stall.cjs). --start-src is the code that plays
+// the --raiders tick on and the longest stall (sim/stall.cjs). --raid-room new sends them into a room claimed in the run
+// that has no spawn yet, 200 ticks after our first harvest there; RESULT always has `spawnsAt`, the tick each further
+// room's first spawn stood. --raid-every sets the ticks from one group to the next, or `once`. --start-src is the code that plays
 // its warm-up, so that two versions of the code get the same start; the default is --src.
 // --scenario raid sends hostile creeps (sim/raid.cjs), and also fails if the colony doesn't beat them.
 // --scenario siege does so six times, each stronger than the last (sim/siege.cjs).
@@ -179,13 +181,15 @@ try {
 }
 let passage;
 let raidRoom;
+let raidEvery;
 let firstLevel;
 try {
   if (args.includes('--first-level')) firstLevel = live.parseFirstLevel(opt('--first-level'));
   live.checkFirstLevel({ firstLevel, from: args.includes('--from') ? opt('--from') : null });
   if (args.includes('--passage')) passage = live.parsePassage(opt('--passage', ''));
   if (args.includes('--raid-room')) raidRoom = opt('--raid-room', '');
-  live.checkRaidRoom({ raidRoom, raiders: raidersFrom });
+  if (args.includes('--raid-every')) raidEvery = live.parseRaidEvery(opt('--raid-every', ''));
+  live.checkRaidRoom({ raidRoom, raidEvery, raiders: raidersFrom });
   live.checkPassage({ passage, from: args.includes('--from') ? opt('--from') : null });
 } catch (err) {
   console.error(err.message);
@@ -356,9 +360,9 @@ async function main() {
     const dismantlers = new Set(); // and of the dismantlers, for --leftovers walls
     let claimersAlive = 0;
     const played = chosen ? chosen.create(server.world, { rooms, bot: bot.id, log: (line) => console.log(line) }) : null;
-    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders, only: raidRoom });
-    if (raidRoom && !rooms.includes(raidRoom)) throw new Error(`--raid-room ${raidRoom}: the map has no such room`);
-    const stall = raidRoom && createStall(server, Object.keys(start ? start.homes : { [ROOM]: 1 }), Number(raidersFrom));
+    const raiders = raidersFrom && createRaiders(server.world, { home: ROOM, rooms, bot: bot.id, from: Number(raidersFrom), invaders, only: raidRoom, every: raidEvery });
+    if (raidRoom && raidRoom !== 'new' && !rooms.includes(raidRoom)) throw new Error(`--raid-room ${raidRoom}: the map has no such room`);
+    const stall = raidRoom && raidRoom !== 'new' && createStall(server, Object.keys(start ? start.homes : { [ROOM]: 1 }), Number(raidersFrom));
     const meter = await startMeter(bot, server, ROOM, { neighbors: neighborsOf(rooms), every: contest === null ? 10 : 1, byRole: Boolean(gcl || start), rows: Boolean(gcl || start), homeLevels: Boolean(start), keepers: keeperRoom, ...(raiders && { orders: src }) });
     const curve = start && { step: live.CURVE_STEP, energy: [], built: [] }; // after every step, from the start on
     const builtSoFar = start && live.siteMeter(server, bot);
@@ -442,7 +446,8 @@ async function main() {
       ...(leftovers && { leftovers: left, ...(leftovers === 'walls' && { walls: true, dismantlers: dismantlers.size }), claimers: claimers.size, ...(ticks > LAST_CLAIM && { last2500: Number(((energyScored - energyBeforeClaims) / LAST_CLAIM).toFixed(2)) }) }),
       ...(cores && { cores: true, coresFrom: Number(coresFrom), ...cores.result() }),
       ...(raiders && (({ pass, ...came }) => came)(raiders.result())),
-      ...(stall && { raidRoom, sinceRaid: stall.result() }),
+      ...(raidRoom && { raidRoom, ...(stall && { sinceRaid: stall.result() }) }),
+      ...(raidEvery && { raidEvery }),
       ...(invaders && { invaders }),
       ...(from && { from, ...(firstLevel && { firstLevel }), built, ...(beyond && { beyond }), ...(detour && { detour }), ...(swamp && { swamp }), ...(rough && { rough }), ...(narrow && { narrow }), ...(passage && { passage }), ...(vacated && { vacated }) }),
       ...(level && { level }),
@@ -507,8 +512,9 @@ async function main() {
     if (raiders) {
       if (!raiders.result().pass) {
         result.pass = false;
-        failed.push('no raider came: no neighbor room was mined');
-        console.log('raider came: none, no neighbor room was mined');
+        const why = raidRoom === 'new' ? 'no newly claimed room without a spawn was mined' : 'no neighbor room was mined';
+        failed.push(`no raider came: ${why}`);
+        console.log(`raider came: none, ${why}`);
       }
       raiders.lines(ticks).forEach((line) => console.log(line));
     }

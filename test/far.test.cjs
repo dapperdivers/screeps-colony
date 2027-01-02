@@ -12,6 +12,7 @@ class Pos {
   inRangeTo(t, n) { return this.getRangeTo(t) <= n; }
   isNearTo(t) { const p = t.pos || t; return p.roomName === this.roomName && this.getRangeTo(p) <= 1; }
   getDirectionTo(t) { return `${t.x},${t.y}`; }
+  findClosestByRange() { return new Pos(0, this.y, this.roomName); } // the exit to the west
 }
 Object.assign(globalThis, {
   WORK: 'work', CARRY: 'carry', MOVE: 'move', CLAIM: 'claim', OK: 0, RESOURCE_ENERGY: 'energy', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', TOUGH: 'tough',
@@ -489,4 +490,111 @@ test('the explorer\'s visit refreshes the record of a neighbor that had an owner
   scouting.look(Game.rooms.E0N1);
   next();
   assert.equal(wish()?.room, 'E0N1');
+});
+
+// A claimed far room without a spawn, and who is in it. `armed` are hostiles with these parts.
+const camp = ({ owner = 'Invader', parts = ['attack', 'move'], events = [], crew = [] } = {}) => {
+  world();
+  const exits = Game.map.describeExits;
+  Game.map.describeExits = (name) => { const [west, east] = [0, 1].map((k) => exits(name)[k]); return { ...(west && { 7: west }), ...(east && { 3: east }) }; };
+  settle.ordered(HOME, wish());
+  const room = owned(r(3), { level: 1, spawn: false, towers: false });
+  Object.assign(Memory.settle.rooms[r(3)], { crews: 1, crewAt: Game.time });
+  const enemy = { id: 'enemy', owner: { username: owner }, body: parts.map((type) => ({ type, hits: 100 })), pos: new Pos(40, 40, r(3)), getActiveBodyparts: (type) => parts.filter((p) => p === type).length };
+  const find = room.find;
+  const there = { hostiles: [enemy], creeps: crew };
+  room.find = (what, opts = {}) => (there[what] ? there[what].filter(opts.filter || (() => true)) : find(what, opts));
+  room.getEventLog = () => events;
+  const outpost = require('outpost');
+  return { room, enemy, there, outpost, record: Memory.settle.rooms[r(3)], look: () => outpost.run(Game.rooms[r(3)]) };
+};
+Object.assign(globalThis, { EVENT_ATTACK: 1, FIND_TOMBSTONES: 'tombstones', RANGED_ATTACK_POWER: 10 });
+
+test('the crew steps out of a raided far room, those on the way wait outside, and all go back once it is clear', () => {
+  const { record, there, outpost, look } = camp();
+  const inside = add('miner', { settles: r(3) }, at(r(3), 2, 25));
+  const near = add('settler', { settles: r(3), home: HOME, room: r(3), as: 'hauler' }, at(r(2), 46, 25));
+  const way = add('settler', { settles: r(3), home: HOME, room: r(3), as: 'hauler' }, at(r(2), 25, 25));
+  const other = add('hauler', {}, at(r(3)));
+  assert.equal(outpost.act(inside), false); // nobody is there yet
+  Game.time++; // one search for a way per tick, and the claim had it
+  look();
+  assert.deepEqual([record.danger, record.hostile], [1002, 1002]);
+  assert.equal(outpost.act(inside), true);
+  assert.equal(inside.did.length, 1); // a step
+  assert.equal(outpost.act(near), true);
+  assert.deepEqual(near.did, []);
+  assert.equal(outpost.act(way), false); // it walks on until it is near the exit
+  assert.equal(outpost.act(other), false);
+  // On the exit tile the game would carry it back in.
+  Object.assign(inside, at(r(2), 47, 25));
+  Game.time++;
+  assert.equal(outpost.act(inside), true);
+  assert.equal(inside.did.length, 2);
+  Object.assign(inside, at(r(2), 40, 25));
+  assert.equal(outpost.act(inside), true);
+  assert.equal(inside.did.length, 2);
+  there.hostiles = [];
+  Game.time += 5;
+  look();
+  for (const creep of [inside, near]) assert.equal(outpost.act(creep), false);
+  assert.deepEqual(inside.memory, { role: 'miner', settles: r(3) });
+});
+
+test('no settler is ordered while hostiles are in a far room, but not for longer than a creep lives', () => {
+  const { record, there, outpost, look } = camp();
+  look();
+  assert.equal(wish(), null);
+  const began = Game.time;
+  for (; Game.time < began + 1500; Game.time += 2) { look(); assert.equal(outpost.shut(record), true); }
+  look();
+  assert.equal(outpost.shut(record), false); // it is still there
+  assert.equal(add('miner', { settles: r(3) }, at(r(3))) && outpost.act(Object.values(Game.creeps).at(-1)), false);
+  // A short gap is no new danger, a long one is.
+  Game.time += 20;
+  const gone = there.hostiles;
+  there.hostiles = [];
+  look();
+  assert.equal(record.danger, began);
+  Game.time += 60;
+  look();
+  assert.deepEqual([record.danger, record.hostile], [undefined, undefined]);
+  there.hostiles = gone;
+  look();
+  assert.equal(outpost.shut(record), true);
+});
+
+test('unarmed hostiles, a spawn or a tower that shoots leave the crew at work', () => {
+  for (const over of [{ parts: ['work', 'move'] }, { spawn: true }, { tower: true }]) {
+    const { room, record, outpost, look, there } = camp(over);
+    if (over.spawn) { delete record.settling; there.spawns = [{}]; }
+    if (over.tower) there.structures = [{ structureType: 'tower', store: { energy: 1000 } }];
+    look();
+    assert.equal(outpost.act(add('miner', { settles: r(3) }, { ...at(r(3)), room })), false, JSON.stringify(over));
+  }
+});
+
+test('crews that hostiles met do not count for the rest, up to three', () => {
+  const { record, look } = camp();
+  for (let crew = 1; crew <= 6; crew++) {
+    look();
+    assert.deepEqual([record.crews, record.raids], [crew, Math.min(crew, 6)]);
+    Game.time += 1500;
+    if (crew === 6) break;
+    settle.ordered(HOME, { role: 'settler', room: r(3) });
+  }
+  // The danger is over: 6 crews less 3, so the room rests, and after that it is counted afresh.
+  delete record.hostile;
+  assert.equal(wish(), null);
+  settle.ordered(HOME, { role: 'settler', room: r(3) });
+  assert.deepEqual([record.crews, record.raids, record.raidAt], [1, undefined, undefined]);
+});
+
+test('a player\'s creep that has hurt nobody is not written down as a foe, and one that has is', () => {
+  const { room, enemy, record, look } = camp({ owner: 'other', crew: [{ id: 'ours' }] });
+  look();
+  assert.equal(record.hurtBy, undefined);
+  room.getEventLog = () => [{ event: 1, objectId: enemy.id, data: { targetId: 'ours' } }];
+  look();
+  assert.deepEqual(Object.keys(record.hurtBy), [enemy.id]);
 });
