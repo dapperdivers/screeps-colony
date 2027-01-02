@@ -1312,17 +1312,27 @@ function extended(home) {
 
 // The extensions of a home's row, and those while the CPU is the limit. With several rooms the row has other numbers. A
 // crowded colony gets those of one room, but never more than the crowded ones: that is ten up to level 6, and from level 7
-// on what the big crews need, at once and without a turn (#388).
+// on what the big crews need (#388). Once those are on, a home at BIG_LEVEL builds the rest in its turn (planner.js): until
+// it had that, its usual number is the one of several rooms.
 /** @param {Room} room */
 function extensions(room) {
   const row = strategy.of(room);
   const poor = poorNeighbors(room.name);
   const alone = poor ? row.poorExtensions : row.extensions;
   const most = poor ? row.crowdedPoorExtensions : row.crowdedExtensions;
-  if (crowded()) return { usual: Math.min(alone, most), crowded: most };
+  const shared = poor ? row.sharedPoorExtensions : row.sharedExtensions;
+  if (crowded()) return { usual: Math.min(waitsForTurn(room) ? shared : alone, most), crowded: most };
   if (!spread()) return { usual: alone, crowded: most };
-  return { usual: poor ? row.sharedPoorExtensions : row.sharedExtensions, crowded: most };
+  return { usual: shared, crowded: most };
 }
+
+// Whether a home is one that takes its turn first.
+/** @param {Room} room */
+const big = (room) => room.controller.level >= BIG_LEVEL;
+
+// Whether such a home still has its turn to come, with the big crews on.
+/** @param {Room} room */
+const waitsForTurn = (room) => big(room) && Boolean(Memory.cramped?.on) && !Memory.cramped.done?.[room.name];
 
 // Whether a container stands at a neighbor's source.
 /** @param {string} name @param {Id<Source>} id */
@@ -1861,5 +1871,5 @@ function ahead(tiles, roomName, at, way) {
 }
 
 module.exports = {
-  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, complete, barred, cramped, rests, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
+  ROLES, run, survey, nextCreep, nextRing, renewal, help, growing, haulerFor, spread, savesActions, crowded, complete, barred, cramped, rests, big, affords, ordered, act, setOut, replaceAhead, owned, passable, unseen, closed, closedTo, shutTo, nearExit, travel, poorNeighbors, racing, shortOfTime, orderingSpawns, extensions, tilesCache: around,
 };

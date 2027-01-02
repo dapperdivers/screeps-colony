@@ -190,7 +190,7 @@ function limit(type, room) {
 }
 
 // The crowded numbers are built in one home at a time, as together they cost three homes 135,000 energy: first where the
-// most remote haulers are at work. The turn stays until that home is done (handOn), as the count changes while it builds.
+// most remote haulers are at work, and a home at level 7 or higher before the others (remote.big). The turn stays until that home is done (handOn), as the count changes while it builds.
 // A home without a spawn, or whose level has no more extensions to give, gets none. In Memory.cramped with the switch.
 /** @param {Room} room */
 function hasTurn(room) {
@@ -205,7 +205,7 @@ function hasTurn(room) {
   };
   if (!state.turn || !waits(state.turn.home)) {
     const haulers = (name) => Object.values(Game.creeps).filter((c) => c.memory.role === 'remoteHauler' && c.memory.home === name).length;
-    const [home] = Object.keys(Game.rooms).filter(waits).sort((a, b) => haulers(b) - haulers(a));
+    const [home] = Object.keys(Game.rooms).filter(waits).sort((a, b) => Number(remote.big(Game.rooms[b])) - Number(remote.big(Game.rooms[a])) || haulers(b) - haulers(a));
     if (home) state.turn = { home, since: Game.time };
     else delete state.turn;
   }
